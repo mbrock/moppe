@@ -18,7 +18,7 @@ namespace moppe::garden {
     std::array<Mount, 3> rides {};
     std::optional<game::SiteFrame> chassis;
     direction_t roof = unit_direction ({ 0, 1, 0 });
-    radians_t steer {};
+    RunningGear gear;
     bool outings = false;
     game::SiteFrame lounge;
     game::Cloth hat;

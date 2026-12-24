@@ -371,6 +371,7 @@ namespace moppe::garden {
       int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
       if (m_view.riding) {
         drive (dt, f, r);
+        follow_ride (dt);
         m_view.target = m_christmas->rides[int (*m_view.riding)].at;
         return;
       }
@@ -663,16 +664,19 @@ namespace moppe::garden {
 
   Frame Garden::camera () const {
     if (m_view.riding) {
-      const auto& ride = m_christmas->rides[int (*m_view.riding)];
-      auto view = m_view;
-      view.mode = Mode::garden;
-      view.target = ride.at;
-      view.heading = ride.heading + m_orbit;
-      view.distance = (m_w < m_h ? 10.f : 8.6f) * u::m;
-      auto chase = view.frame (m_site, m_w, m_h);
-      if (m_w < m_h)
-        chase.focal *= .71f;
-      return chase;
+      const auto dir = direction_value (m_chase.forward ());
+      const radians_t fov =
+        (64.f + 22.f * m_widening.numerical_value_in (one)) * u::deg;
+      const auto right = normalized (cross (dir, Vec3 (0, 1, 0)));
+      return { m_chase.position (),
+               m_chase.state ().target,
+               dir,
+               right,
+               cross (right, dir),
+               display_points (m_w),
+               display_points (m_h),
+               display_points (m_h) * (m_w < m_h ? .43f : .5f) /
+                 std::tan (radians_value (fov) * .5f) };
     }
     auto frame = m_view.frame (m_site, m_w, m_h);
     if (toasting ())

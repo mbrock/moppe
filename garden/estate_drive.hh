@@ -23,6 +23,9 @@ namespace moppe::garden {
     speed_t speed () const;
     direction_t up () const;
     radians_t steer () const;
+    const mov::Car& car () const {
+      return m_car;
+    }
 
   private:
     mov::Car m_car;

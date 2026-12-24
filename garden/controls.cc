@@ -899,6 +899,7 @@ namespace moppe::garden {
     m_y = y;
     if (m_view.riding) {
       if (m_down || platform::touch_controls ()) {
+        m_look_idle = {};
         m_orbit += points_value (dx) * .25f * u::deg;
         m_view.pitch =
           std::clamp (m_view.pitch - points_value (dy) * .19f * u::deg,

@@ -171,20 +171,34 @@ namespace moppe {
         return libm::atan2 (dot (cross (a, b), axis), dot (a, b));
       }
 
-      // The ground's normal, over a road's tread (a bridge's deck) the
-      // road's.
-      Vec3 normal_at (const map::SurfaceGeometry& surface, float x, float z) {
-        return ground_normal (surface, x, z);
+    }
+
+    struct RigidBike::Impl {
+      const map::SurfaceGeometry* surface = nullptr;
+      meters_t spacing {};
+
+      Vec3 normal_at (float x, float z) const {
+        if (surface)
+          return ground_normal (*surface, x, z);
+        // Sample the same height reader as the tyres, including beyond
+        // the resident patch when looking ahead to a landing.
+        const auto height = [&] (meters_t dx, meters_t dz) {
+          return patch.height (
+            plan_position (x + meters_value (dx), z + meters_value (dz)));
+        };
+        return normalized (displacement_value (
+          displacement (height (-spacing, {}) - height (spacing, {}),
+                        2.f * spacing,
+                        height ({}, -spacing) - height ({}, spacing))));
       }
 
       // Where a ballistic reference point next meets the ground at ride
       // height, within a few seconds; the normal there is the plane the
       // airborne bike prepares for.
-      bool predict_landing (const map::SurfaceGeometry& surface,
-                            meters_t ride_height,
+      bool predict_landing (meters_t ride_height,
                             const Vec3& position,
                             const Vec3& velocity,
-                            Vec3& normal) {
+                            Vec3& normal) const {
         constexpr seconds_t step = 0.08f * u::s;
         constexpr seconds_t horizon = 3.0f * u::s;
         for (seconds_t t = step; t <= horizon; t += step) {
@@ -193,20 +207,18 @@ namespace moppe {
           if (!(std::isfinite (sample[0]) && std::isfinite (sample[2])))
             return false;
           const meters_t ground =
-            surface_elevation_at (surface, sample[0], sample[2]) * u::m +
-            ride_height;
+            ride_height +
+            (surface
+               ? surface_elevation_at (*surface, sample[0], sample[2]) * u::m
+               : patch.height (plan_position (sample[0], sample[2])));
           if (static_cast<float> (sample[1]) * u::m > ground)
             continue;
-          normal = normal_at (surface, sample[0], sample[2]);
+          normal = normal_at (sample[0], sample[2]);
           return true;
         }
         return false;
       }
 
-    }
-
-    struct RigidBike::Impl {
-      const map::SurfaceGeometry& surface;
       const Params stock;
       scale_factor_t size = 1.f * scale_factor[one];
       Params params;
@@ -238,13 +250,12 @@ namespace moppe {
       speed_t pre_vy {};
       bool attempting_wheelie = false;
 
-      Impl (const map::SurfaceGeometry& surface, Params params)
-          : surface (surface), stock (params), params (params),
-            rig (this->params.rig),
+      Impl (const auto& source, Params params)
+          : stock (params), params (params), rig (this->params.rig),
             chassis_mass (
               std::max (kilograms_t (bike_rig::min_chassis_share * params.mass),
                         params.mass - 2.0f * rig.wheel_mass)),
-            patch (surface,
+            patch (source,
                    { .ground_friction = bike_rig::ground_friction,
                      .obstacle_friction = bike_rig::trunk_friction,
                      .obstacle_restitution =
@@ -256,6 +267,10 @@ namespace moppe {
                      .samples = bike_rig::patch_samples,
                      .recentre_distance = bike_rig::patch_recentre_distance,
                      .trunk_reach = bike_rig::trunk_reach }) {
+        if constexpr (requires { source.spacing; })
+          spacing = source.spacing;
+        else
+          surface = &source;
         retune ();
       }
 
@@ -480,7 +495,7 @@ namespace moppe {
         const Vec3 p = from_b3 (b3Body_GetPosition (chassis));
         const Vec3 left = from_b3 (b3RotateVector (q, { 1.0f, 0.0f, 0.0f }));
         const Vec3 forward = from_b3 (b3RotateVector (q, { 0.0f, 0.0f, 1.0f }));
-        const Vec3 n = normal_at (surface, p[0], p[2]);
+        const Vec3 n = normal_at (p[0], p[2]);
         const Vec3 tangent = forward - n * dot (forward, n);
         // A positive turn about the left axis lowers the nose.
         if (length2 (tangent) < 1e-6f)
@@ -589,7 +604,7 @@ namespace moppe {
         const Vec3 up = from_b3 (b3RotateVector (q, { 0.0f, 1.0f, 0.0f }));
         const Vec3 forward = from_b3 (b3RotateVector (q, { 0.0f, 0.0f, 1.0f }));
         const Vec3 world_up (0.0f, 1.0f, 0.0f);
-        const Vec3 ground_normal = normal_at (surface, p[0], p[2]);
+        const Vec3 ground_normal = normal_at (p[0], p[2]);
         const bool grounded = front_contact || rear_contact;
         const speed_t vf = dot (v, forward) * u::m / u::s;
         const speed_t speed = length (v) * u::m / u::s;
@@ -787,8 +802,7 @@ namespace moppe {
         const bool midair = !grounded && airborne > bike_rig::landing_delay;
         const bool landing =
           midair && !hanging &&
-          predict_landing (surface,
-                           rig.ride_height (),
+          predict_landing (rig.ride_height (),
                            p + up * meters_value (rig.reference_height),
                            v,
                            landing_normal);
@@ -1054,7 +1068,7 @@ namespace moppe {
           const auto threshold = downhill > .65f * backing_force
                                    ? bike_rig::nearly_still
                                    : bike_rig::reverse_threshold;
-          if (vf > threshold) {
+          if (!controls.allow_reverse || vf > threshold) {
             rear_torque = newton_metres_t (effort * rig.rear_brake_force * r);
             front_torque = newton_metres_t (stoppie_cut * effort *
                                             rig.front_brake_force * r);
@@ -1066,8 +1080,8 @@ namespace moppe {
         // Backing down a hill, gravity can outrun the rider's feet.
         // Use the brakes to hold walking speed instead of asking the
         // reverse drive alone to catch the whole weight of the bike.
-        if (grounded && vf < -rig.reverse_speed && controls.skid <= idle &&
-            wheelie <= idle) {
+        if (controls.allow_reverse && grounded && vf < -rig.reverse_speed &&
+            controls.skid <= idle && wheelie <= idle) {
           front_speed = -rig.reverse_speed / rig.front_radius () * u::rad;
           front_torque = rig.front_brake_force * rig.front_radius ();
           if (throttle <= idle) {
@@ -1252,6 +1266,19 @@ namespace moppe {
                           const Vec3& forward)
         : m_impl (std::make_unique<Impl> (surface, params)) {
       place (reference, forward, Vec3 (0, 1, 0), Vec3 ());
+    }
+
+    RigidBike::RigidBike (const SampledGround& ground,
+                          Params params,
+                          const TrunkField& trunks,
+                          position_t reference,
+                          direction_t forward)
+        : m_impl (std::make_unique<Impl> (ground, params)) {
+      m_impl->trunks = &trunks;
+      place (position_value (reference),
+             direction_value (forward),
+             Vec3 (0, 1, 0),
+             Vec3 ());
     }
 
     RigidBike::~RigidBike () = default;

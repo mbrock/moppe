@@ -3,6 +3,7 @@
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/ride_view.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/camera_reading.hh>
@@ -48,15 +49,8 @@ namespace moppe::game {
         return;
       const radians_t aside =
         std::max (abs (logic.m_look_yaw), radians_t (abs (logic.m_look_pitch)));
-      const seconds_t wait =
-        (0.6f + 1.4f * smoothstep (0.15f, 1.2f, radians_value (aside))) * u::s;
-      const damping_t rate = 1.3f *
-                             smoothstep (seconds_value (wait),
-                                         seconds_value (wait) + 1.0f,
-                                         seconds_value (logic.m_look_idle)) *
-                             smoothstep (0.5f, 6.0f, speed_value (speed)) /
-                             u::s;
-      const blend_weight_t settle = smoothing_alpha (rate, elapsed);
+      const auto settle =
+        settle_glance (aside, logic.m_look_idle, speed, elapsed);
       logic.m_look_yaw -= logic.m_look_yaw * settle.numerical_value_in (one);
       logic.m_look_pitch -=
         logic.m_look_pitch * settle.numerical_value_in (one);
@@ -620,11 +614,7 @@ namespace moppe::game {
                (session.walker ().skiing ()    ? .28f
                 : session.walker ().skating () ? .21f
                                                : .12f)
-           : 0.27f + std::clamp (
-                       (kmh.numerical_value_in (u::km / u::h) - 18.0f) / 135.0f,
-                       0.0f,
-                       1.0f) *
-                       0.73f) *
+           : ride_widening (kmh).numerical_value_in (one)) *
         blend_weight[one];
       const seconds_t step =
         std::isfinite (seconds_value (dt)) && dt > seconds_t {} ? dt

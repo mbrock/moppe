@@ -2,6 +2,7 @@
 
 #include <moppe/shared/site_frame.hh>
 
+#include <array>
 #include <cstddef>
 #include <optional>
 
@@ -13,14 +14,18 @@ namespace moppe::render {
 namespace moppe::garden {
   enum class Ride { car, bike, horse };
 
-  // Ground is under the axle midpoint or the horse's back. Signed travel
-  // keeps the wheels and stride in phase through stops and reversals.
+  struct RunningGear {
+    radians_t steer {}, spin {};
+    std::array<meters_t, 4> drop {};
+  };
+
+  // Ground is under the axle midpoint or the horse's back.
   void draw_ride (render::Renderer&,
                   render::DrawList&,
                   Ride,
                   const game::SiteFrame& ground,
                   direction_t vertical,
-                  radians_t steer,
+                  const RunningGear& gear,
                   meters_t travelled,
                   speed_t speed,
                   seconds_t now,

@@ -877,17 +877,18 @@ namespace moppe::garden {
           for (int i = 0; i < 3; ++i) {
             const auto& ride = christmas->rides[i];
             const auto at = s.on_ground (ride.at);
-            const bool car =
-              Ride (i) == Ride::car && christmas->chassis.has_value ();
+            const bool mounted =
+              view.riding == Ride (i) && christmas->chassis.has_value ();
             if ((at - frame.eye).magnitude () < 130.f * u::m)
               draw_ride (
                 r,
                 m_actor,
                 Ride (i),
-                car ? *christmas->chassis
-                    : game::SiteFrame { at, spatial::bearing (ride.heading) },
-                car ? christmas->roof : unit_direction ({ 0, 1, 0 }),
-                christmas->steer,
+                mounted
+                  ? *christmas->chassis
+                  : game::SiteFrame { at, spatial::bearing (ride.heading) },
+                mounted ? christmas->roof : unit_direction ({ 0, 1, 0 }),
+                mounted ? christmas->gear : RunningGear {},
                 ride.travel,
                 ride.speed,
                 view.elapsed,

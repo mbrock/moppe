@@ -10,6 +10,8 @@
 
 namespace moppe {
   namespace mov {
+    struct SampledGround;
+
     // Keep Box3D's world precision across checkpoints and torus shifts.
     // Only a local difference or a pose for the game needs float lanes.
     struct BodyPosition {
@@ -123,6 +125,8 @@ namespace moppe {
       // Work per metre of deforming the bed, as a fraction of the
       // rear tyre's normal load. Zero on a rigid surface.
       rolling_resistance_t soil {};
+      // A separate brake pedal uses negative throttle without backing up.
+      bool allow_reverse = true;
     };
 
     // The shape and temperament of a bike: where its wheels are, how it is
@@ -433,6 +437,11 @@ namespace moppe {
                  Params params,
                  const Vec3& reference,
                  const Vec3& forward);
+      RigidBike (const SampledGround& ground,
+                 Params params,
+                 const TrunkField& trunks,
+                 position_t reference,
+                 direction_t forward);
       ~RigidBike ();
       RigidBike (const RigidBike&) = delete;
       RigidBike& operator= (const RigidBike&) = delete;

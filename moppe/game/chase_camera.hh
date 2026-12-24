@@ -9,6 +9,7 @@
 namespace moppe {
   namespace mov {
     class TrunkField;
+    struct WalkingGround;
   }
   namespace game {
     // The chase camera from gfx::ThirdPersonCamera, GL-free: instead
@@ -88,6 +89,7 @@ namespace moppe {
       // pivot and the camera, at once, and lets it out again gently over
       // `dt`; a camera that cannot come any closer lifts clear instead.
       void limit (const map::SurfaceGeometry& surface, seconds_t dt = 0 * u::s);
+      void limit (const mov::WalkingGround& ground, seconds_t dt);
       // Adventure view only. Foreground trunks part in this lens.
       void keep_clear (const mov::TrunkField& obstacles);
 
@@ -207,7 +209,8 @@ namespace moppe {
         return quantity_cast<isq::displacement> (point - m_pivot);
       }
 
-      void floor_target (const map::SurfaceGeometry& surface);
+      void floor_target (meters_t height);
+      void limit_ground (const auto& floor_at, seconds_t dt);
 
       radians_t m_pitch_offset;
       meters_t m_distance;

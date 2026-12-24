@@ -44,14 +44,11 @@ namespace moppe {
       // above the ground and to see `toward` over it, the clearance
       // tapering to `at_subject` there. Twelve taps catch narrow ridges
       // that four could step straight across.
-      meters_t lift_needed (const map::SurfaceGeometry& surface,
+      meters_t lift_needed (const auto& floor,
                             const position_t& camera,
                             const position_t& toward,
                             meters_t camera_clearance,
                             meters_t subject_clearance) {
-        const auto floor = [&] (const position_t& at) {
-          return mov::terrain_floor (surface, plan (at), y_of (toward));
-        };
         meters_t needed = camera_clearance + floor (camera);
         const displacement_t span =
           quantity_cast<isq::displacement> (toward - camera);
@@ -74,11 +71,8 @@ namespace moppe {
 
     // Keeps the look point out of the slope as look-ahead carries it
     // across rolling terrain.
-    void ChaseCamera::floor_target (const map::SurfaceGeometry& surface) {
-      const auto pivot = y_of (m_pivot);
-      const meters_t floor =
-        0.35f * u::m +
-        mov::terrain_floor (surface, plan (world (m_target)), pivot) - pivot;
+    void ChaseCamera::floor_target (meters_t height) {
+      const meters_t floor = 0.35f * u::m + height - y_of (m_pivot);
       if (y_of (m_target) < floor) {
         m_target = displacement (x_of (m_target), floor, z_of (m_target));
         if (y_of (m_target_velocity) < 0.0f * (u::m / u::s))
@@ -296,12 +290,11 @@ namespace moppe {
       m_view = m_position;
     }
 
-    void ChaseCamera::limit (const map::SurfaceGeometry& surface,
-                             seconds_t dt) {
+    void ChaseCamera::limit_ground (const auto& floor_at, seconds_t dt) {
       const seconds_t safe_dt =
         std::isfinite (seconds_value (dt)) && dt >= 0.0f * u::s ? dt
                                                                 : 0.0f * u::s;
-      floor_target (surface);
+      floor_target (floor_at (world (m_target)));
 
       const displacement_t boom = m_position;
       const meters_t span = magnitude (boom);
@@ -313,9 +306,6 @@ namespace moppe {
       // March out from the pivot to where the ground first comes within
       // a margin of the boom: a hand's breadth at the subject (or what it
       // has itself), half a metre at the camera.
-      const auto floor_at = [&] (const position_t& at) {
-        return mov::terrain_floor (surface, plan (at), y_of (m_pivot));
-      };
       const meters_t pivot_clearance = y_of (m_pivot) - floor_at (m_pivot);
       const meters_t pivot_margin = std::min (0.25f * u::m, pivot_clearance);
       meters_t clear = span;
@@ -361,10 +351,25 @@ namespace moppe {
       // a ridge in the way, the camera lifts clear.
       m_view = boom * (boom_length / span).numerical_value_in (one);
       const meters_t floor =
-        lift_needed (surface, position (), m_pivot, 0.5f * u::m, 0.25f * u::m) -
+        lift_needed (
+          floor_at, position (), m_pivot, 0.5f * u::m, 0.25f * u::m) -
         y_of (m_pivot);
       if (y_of (m_view) < floor)
         m_view = displacement (x_of (m_view), floor, z_of (m_view));
+    }
+
+    void ChaseCamera::limit (const mov::WalkingGround& ground, seconds_t dt) {
+      limit_ground ([&] (position_t at) { return ground.height (plan (at)); },
+                    dt);
+    }
+
+    void ChaseCamera::limit (const map::SurfaceGeometry& surface,
+                             seconds_t dt) {
+      limit_ground (
+        [&] (position_t at) {
+          return mov::terrain_floor (surface, plan (at), y_of (m_pivot));
+        },
+        dt);
 
       // Inside a rock tunnel bore, keep the chase camera cleanly beneath the
       // curved granite arch and tucked inside the narrow crown profile so long
@@ -494,10 +499,14 @@ namespace moppe {
     }
 
     void ChaseCamera::keep_above (const map::SurfaceGeometry& surface) {
-      floor_target (surface);
+      floor_target (
+        mov::terrain_floor (surface, plan (world (m_target)), y_of (m_pivot)));
+      const auto floor_at = [&] (position_t at) {
+        return mov::terrain_floor (surface, plan (at), y_of (world (m_target)));
+      };
       const meters_t floor =
         lift_needed (
-          surface, position (), world (m_target), 2.2f * u::m, 0.3f * u::m) -
+          floor_at, position (), world (m_target), 2.2f * u::m, 0.3f * u::m) -
         y_of (m_pivot);
       if (y_of (m_view) < floor)
         m_view = displacement (x_of (m_view), floor, z_of (m_view));

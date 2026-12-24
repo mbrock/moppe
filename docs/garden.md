@@ -430,8 +430,10 @@ Drag the date and time sliders, then **Tillbaka** to resume on foot or
 Tap the parked estate, bike or horse and choose **Kör** or **Rid**. The
 walker finds a clear side before mounting. **Gå fram** just walks there.
 Steer with the left thumb and look with the right. Brake with **Bromsa**
-before **Kliv av** (keyboard: WASD, Space, F). The estate runs Moppe's
-car simulation on the survey. The horse and bike follow the ground directly.
+before **Kliv av** (keyboard: WASD, Space, F). The estate and bike run
+Moppe's car and Trail 90 physics on the survey. The horse follows the
+ground directly. On all three, the chase camera holds a sideways look at
+rest and settles behind you as you pick up speed.
 
 The private project opts in with `site/jul.txt`: two numbers in metres
 giving the lounge origin in the ground floor's local X,Z frame. The

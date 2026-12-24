@@ -25,6 +25,34 @@ namespace {
   }
 }
 
+MOPPE_TEST (survey_camera_matches_the_game_through_a_turn_and_low_glance) {
+  const auto surface = level_ground ();
+  const mov::WalkingGround survey ([] (plan_position_t) { return 10.f * u::m; },
+                                   {});
+  game::ChaseCamera world (15.f * u::deg, 5.f * u::m);
+  auto garden = world;
+  const auto dt = seconds (1.f / 60.f);
+  for (int i = 0; i < 180; ++i) {
+    const auto t = std::min (i, 90) * u::deg;
+    const direction_t forward = unit_direction (Vec3 (sin (t), 0, cos (t)));
+    for (auto* camera : { &world, &garden }) {
+      camera->aim ({}, (i >= 60 && i < 100 ? -.6f : 0.f) * u::rad);
+      camera->update (
+        position (Vec3 (100 - 12 * cos (t), 11, 100 + 12 * sin (t))),
+        forward,
+        velocity (i < 90 ? direction_value (forward) * 12.57f : Vec3 ()),
+        dt);
+    }
+    world.limit (surface, dt);
+    garden.limit (survey, dt);
+    MOPPE_CHECK ((world.position () - garden.position ()).magnitude () <
+                 .001f * u::m);
+    MOPPE_CHECK (y_of (garden.position ()) >= 10.49f * u::m);
+    if (i == 45)
+      MOPPE_CHECK (direction_value (garden.forward ())[0] < sin (t) - .1f);
+  }
+}
+
 // At 79 km a float steps by 7.8 mm. Give both cameras exactly the same
 // pivot steps, but much smaller orbit and spring steps between them.
 MOPPE_TEST (chase_camera_tracks_small_motion_far_from_origin) {

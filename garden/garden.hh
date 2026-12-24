@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bike_drive.hh"
 #include "christmas.hh"
 #include "digger.hh"
 #include "estate_drive.hh"
@@ -11,6 +12,7 @@
 #include "scene.hh"
 #include "wheel.hh"
 
+#include <moppe/game/chase_camera.hh>
 #include <moppe/platform/local_file.hh>
 #include <moppe/platform/threads.hh>
 #include <moppe/shared/atmosphere.hh>
@@ -86,6 +88,7 @@ namespace moppe::garden {
     void board (Ride);
     void dismount ();
     void drive (seconds_t dt, int throttle, int steering);
+    void follow_ride (seconds_t dt);
     game::Soundscape listen (const game::SkyReading& sky,
                              const Frame& view) const;
     Visibility camera_visibility () const;
@@ -164,11 +167,15 @@ namespace moppe::garden {
     Gardener m_person;
     std::optional<Christmas> m_christmas;
     std::unique_ptr<EstateDrive> m_car;
+    std::unique_ptr<BikeDrive> m_bike;
+    game::ChaseCamera m_chase { 18.f * u::deg, 8.5f * u::m };
     std::optional<Ride> m_boarding;
     game::SiteFrame m_driveway;
     bool m_to_driveway = false;
     platform::ControlState m_stick;
     degrees_t m_orbit {};
+    seconds_t m_look_idle {};
+    blend_weight_t m_widening {};
     Digger m_digger;
     std::optional<degrees_t> m_yaw;
     std::optional<meters_t> m_distance;
