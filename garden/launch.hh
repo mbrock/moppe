@@ -10,8 +10,8 @@ namespace moppe::garden {
     fs::path reference;
     Mode mode = Mode::garden;
     Layer layer = Layer::terrain;
-    Date date = date_from ("2026-06-21");
-    hours_t hour = 14.5f * si::hour;
+    std::optional<Date> date;
+    std::optional<hours_t> hour;
     std::optional<hours_t> end;
     bool hud = true, hide = false, labels = true, audit = false;
     std::optional<std::size_t> avatar;

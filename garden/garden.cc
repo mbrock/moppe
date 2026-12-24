@@ -34,11 +34,14 @@ namespace moppe::garden {
         throw std::invalid_argument ("No photograph for this plot");
     }
     m_view.go (m_site, o.mode);
-    m_view.date (m_site, o.date);
-    m_view.hour = o.hour;
+    m_christmas = Christmas::load (m_site);
+    const bool eve = m_christmas && m_view.on_foot ();
+    m_view.date (m_site,
+                 o.date.value_or (eve ? date_from ("2026-12-24") : m_view.day));
+    m_view.hour = o.hour.value_or (eve ? 16.f * si::hour : m_view.hour);
+    m_options.hour = m_view.hour;
     m_view.layer = o.layer;
     m_view.labels = o.labels;
-    m_christmas = Christmas::load (m_site);
     m_view.avatar = o.avatar.value_or (m_christmas ? 2 : 0);
     if (o.toast && (!m_christmas || o.mode != Mode::garden))
       throw std::invalid_argument (
@@ -199,12 +202,21 @@ namespace moppe::garden {
     }
     if (!m_view.on_foot ())
       return audio;
-    auto pose = m_person.pose ();
+    if (m_christmas) {
+      const auto distance = (view.focus - m_christmas->lounge.at).magnitude ();
+      const auto gain = 1.f - smoothstep (4.f, 23.f, meters_value (distance));
+      audio.carol =
+        (m_person.indoors () ? .86f : .38f) * gain * proportion[one];
+      if (audio.cork || audio.arrival)
+        audio.carol *= .35f;
+    }
+    const auto pose = m_person.pose ();
+    const auto& steps = toasting () ? m_christmas->marcel : pose;
     audio.wearer.gain =
       (m_view.mode == Mode::walk ? .89f : .65f) * proportion[one];
-    audio.boots.phase = pose.stride_phase;
-    const auto speed = pose.stride_speed.numerical_value_in (u::m / u::s);
-    if (pose.grounded && speed > .1f)
+    audio.boots.phase = steps.stride_phase;
+    const auto speed = steps.stride_speed.numerical_value_in (u::m / u::s);
+    if (steps.grounded && speed > .1f)
       audio.boots.strength = std::min (1.f, .28f * speed) * proportion[one];
     audio.boots.hardness =
       (m_site.parcel.contains (plan (pose.position)) ? .15f : .72f) *
@@ -384,7 +396,7 @@ namespace moppe::garden {
       auto fraction = float (number) / std::max (1, m_options.frames - 1);
       if (m_options.end)
         m_view.hour =
-          m_options.hour + fraction * (*m_options.end - m_options.hour);
+          *m_options.hour + fraction * (*m_options.end - *m_options.hour);
       if (m_options.turn)
         m_view.heading = m_initial + *m_options.turn * fraction;
     }
@@ -429,19 +441,33 @@ namespace moppe::garden {
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
     auto fp = frame.params (sky, m_view.elapsed, m_view.haze (m_site));
-    std::array<render::LocalLight, 2> lamps;
-    if (m_christmas && m_view.on_foot () && m_person.indoors ()) {
-      for (int i = 0; i < 2; ++i)
-        lamps[i] = { .source = m_christmas->lounge.world (
-                       displacement (i ? Vec3 (-.58f, 2.36f, -2.95f)
-                                       : Vec3 (.25f, 2.47f, 1.24f))),
-                     .axis = unit_direction ({ 0, -1, 0 }),
-                     .reach = 5.f * u::m,
-                     .color = { 1.f, .71f, .4f },
-                     .shape = render::LocalLight::Shape::spill,
-                     .lens = false };
+    std::array<render::LocalLight, 4> lamps;
+    if (m_christmas && m_view.on_foot ()) {
+      const auto lamp =
+        [&] (displacement_t at, meters_t reach, DisplayColor color) {
+          return render::LocalLight { .source = m_christmas->lounge.world (at),
+                                      .axis = unit_direction ({ 0, -1, 0 }),
+                                      .reach = reach,
+                                      .color = color,
+                                      .shape = render::LocalLight::Shape::spill,
+                                      .lens = false };
+        };
+      using u::m;
+      lamps = { lamp (displacement (-.58f * m, 2.36f * m, -2.95f * m),
+                      4.f * m,
+                      { 1.f, .53f, .17f }),
+                lamp (displacement (.25f * m, 2.47f * m, 1.24f * m),
+                      5.f * m,
+                      { 1.f, .68f, .39f }),
+                lamp (displacement (1.72f * m, 1.64f * m, -2.46f * m),
+                      2.8f * m,
+                      { 1.f, .46f, .12f }),
+                lamp (displacement (4.3f * m, 2.25f * m, .3f * m),
+                      4.5f * m,
+                      { .95f, .61f, .32f }) };
       fp.lights = lamps;
-      fp.ambient = { .69f, .59f, .52f };
+      if (direction_value (sky.sun)[1] < 0)
+        fp.ambient = { .31f, .36f, .51f };
     }
     if (m_view.on_foot ()) {
       fp.bloom = true;

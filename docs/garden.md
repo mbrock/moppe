@@ -407,7 +407,11 @@ street main, outdoor kitchen and digger.
 
 ## A Christmas toast in the lounge
 
-In Hagelstena, start as Cecilia and click the glittering bottle on the
+Hagelstena opens at 16:00 on Christmas Eve. Snow falls outside and a
+music-box waltz fades as you walk away from the house. The snow covers
+the lawn in winter on foot, without changing the survey or the plan.
+
+Start as Cecilia and click the glittering bottle on the
 high shelf. Choose **Ask Marcel**, or **Sabre it!** if playing as Marcel.
 Escape skips the scene. Click the bottle again for **Encore!**
 

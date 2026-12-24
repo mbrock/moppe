@@ -249,14 +249,14 @@ namespace moppe::garden {
       auto parts = prepare_site (site, shade);
       auto plan = Plan::read (site, o.plan);
       View v;
-      v.date (site, o.date);
+      v.date (site, o.date.value_or (v.day));
       if (o.foliage)
         v.visibility.foliage = *o.foliage;
       if (!o.paper.empty ()) {
         auto out = print_design (site,
                                  shade,
                                  plan,
-                                 o.date,
+                                 v.day,
                                  v.visibility,
                                  Layouts (o.plan).title (),
                                  o.paper,
@@ -270,7 +270,7 @@ namespace moppe::garden {
       parts.clear ();
       auto proposal = plan.shadows (site);
       const SunDay day (site, v.day);
-      auto sky = sky_at (site, v.day, o.hour);
+      auto sky = sky_at (site, v.day, o.hour.value_or (v.hour));
       auto angle = [] (degrees_t d) { return d.numerical_value_in (u::deg); };
       auto hours = [] (hours_t h) { return h.numerical_value_in (si::hour); };
       std::cout << site.name << " " << iso (v.day) << " light "

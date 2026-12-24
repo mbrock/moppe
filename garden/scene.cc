@@ -22,6 +22,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <random>
 #include <stdexcept>
 
 namespace moppe::garden {
@@ -31,6 +32,51 @@ namespace moppe::garden {
     constexpr float tau = std::numbers::pi_v<float> * 2;
     constexpr auto gold = DisplayColor (.98f, .76f, .25f);
     constexpr DisplayColor unchanged (1.f, 1.f, 1.f);
+
+    // A repeating field fixed to the ground, not the camera. Leave the
+    // house dry even when its roof and front wall are cut away.
+    void snowfall (DrawList& dl,
+                   const Frame& frame,
+                   const Platform& floor,
+                   seconds_t now,
+                   bool inside) {
+      dl.clear ();
+      dl.lit (false);
+      dl.begin (Prim::Triangles);
+      std::minstd_rand random (2412);
+      auto roll = [&] { return float (random ()) / float (random.max ()); };
+      const auto centre = plan_value (plan (frame.focus));
+      const auto t = seconds_value (now);
+      const auto depth =
+        dot (position_value (frame.focus) - position_value (frame.eye),
+             frame.forward);
+      for (int i = 0; i < 3200; ++i) {
+        const auto phase = tau * roll ();
+        const auto drift = .42f * std::sin (phase + t * .8f);
+        const auto x =
+          centre.x () +
+          std::remainder (32 * roll () + drift - centre.x (), 32.f);
+        const auto z =
+          centre.z () +
+          std::remainder (32 * roll () + .5f * drift - centre.z (), 32.f);
+        const auto start = 12.f * roll ();
+        const auto y =
+          10.f - std::fmod (start + t * (.63f + .54f * roll ()), 12.f);
+        const auto size = (.021f + .043f * roll ()) * u::m;
+        const auto p = at_height (plan_position (x, z), floor.top + y * u::m);
+        const auto d =
+          dot (position_value (p) - position_value (frame.eye), frame.forward);
+        if (d < (inside ? depth : 1.f) || floor.area.contains (plan (p)))
+          continue;
+        const auto a = frame.right * meters_value (size);
+        const auto b = frame.up * meters_value (size);
+        const auto q = position_value (p);
+        dl.color (1.f, 1.f, 1.f);
+        for (auto v : { q + a, q + b, q - a, q - a, q - b, q + a })
+          dl.vertex (v);
+      }
+      dl.end ();
+    }
 
     struct PictureKey {
       std::weak_ptr<const Photo> source;
@@ -759,10 +805,17 @@ namespace moppe::garden {
     if (scan) {
       draw (m_scan);
     } else {
+      const bool snow = christmas && today && (month == 12 || month <= 2);
+      if (snow && !m_snow)
+        m_snow =
+          r.create_indexed_mesh (plot_land (s, nullptr, 0, LandCover::mapped));
       draw (view.layer == Layer::aerial  ? m_aerial
             : view.layer == Layer::drone ? m_drone
+            : snow                       ? m_snow
                                          : m_land[0],
-            photo ? unchanged : palette.ground);
+            snow    ? DisplayColor (.84f, .91f, 1.f)
+            : photo ? unchanged
+                    : palette.ground);
       draw (m_land[1]);
       if (!s.source.kalna || wide || view.on_foot () ||
           view.mode == Mode::orbit || view.distance > 395.f * u::m) {
@@ -775,7 +828,7 @@ namespace moppe::garden {
           draw (m_hours.soil);
         } else if (routes)
           draw (m_routes.ground);
-        else if (!levels &&
+        else if (!snow && !levels &&
                  (view.on_foot () ||
                   (view.mode == Mode::orbit && view.distance < 94.f * u::m))) {
           if (view.on_foot () || view.distance < 30.f * u::m)
@@ -817,6 +870,14 @@ namespace moppe::garden {
         if (christmas &&
             (frame.eye - christmas->lounge.at).magnitude () < 25.f * u::m)
           christmas->draw (r, m_actor, view);
+        if (snow) {
+          snowfall (m_actor,
+                    frame,
+                    *s.interior.floor,
+                    view.elapsed,
+                    gardener.indoors ());
+          r.draw_list (m_actor);
+        }
         r.light_opaque_scene ({ .use_terrain = false });
         r.draw_model_glass ();
       }

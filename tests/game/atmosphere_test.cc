@@ -11,6 +11,28 @@
 #include <string>
 
 namespace moppe::test {
+  MOPPE_TEST (the_carol_keeps_time_across_buffers_and_fades_when_leaving) {
+    game::Atmosphere film, speakers, quiet;
+    const game::Soundscape music { .carol = .85f * proportion[one] };
+    film.listen (music);
+    speakers.listen (music);
+    std::array<platform::Audio::Stereo, 1600> a {}, b {}, room {};
+    for (int i = 0; i < 100; ++i) {
+      if (i == 70) {
+        film.listen ({});
+        speakers.listen ({});
+      }
+      film.mix (a);
+      speakers.mix (std::span (b).first (513));
+      speakers.mix (std::span (b).subspan (513));
+      quiet.mix (room);
+      MOPPE_CHECK (a == b);
+      if (i < 70)
+        MOPPE_CHECK (a != room);
+    }
+    MOPPE_CHECK (a == room);
+  }
+
   MOPPE_TEST (a_held_cork_cue_pops_once_then_rearms) {
     game::Atmosphere room;
     const auto block = [&] (bool cork) {

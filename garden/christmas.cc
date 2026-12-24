@@ -16,7 +16,7 @@ namespace moppe::garden {
     constexpr float pi = std::numbers::pi_v<float>;
     constexpr DisplayColor gold { 1.f, .72f, .22f }, pearl { 1.f, .97f, .81f },
       pine { .04f, .26f, .16f }, red { .84f, .07f, .08f };
-    const Vec3 up (0, 1, 0), shelf (-.55f, 2.04f, -3.29f);
+    const Vec3 up (0, 1, 0), shelf (-.55f, 1.96f, -3.29f);
 
     void ball (DrawList& dl, Vec3 at, meters_t radius, DisplayColor color) {
       dl.push ();
@@ -193,16 +193,98 @@ namespace moppe::garden {
       return position_value (game::hand_grip (k, side));
     }
 
-    game::AvatarSkeleton
-    walker (seconds_t now, radians_t yaw, speed_t pace = {}) {
+    game::AvatarSkeleton walker (seconds_t now, radians_t yaw) {
       game::WalkerPose w;
       w.heading = unit_direction (
         { std::sin (radians_value (yaw)), 0, std::cos (radians_value (yaw)) });
-      w.stride_speed = pace;
-      w.stride_phase =
-        std::fmod (seconds_value (now) * 1.13f, 1.f) * proportion[one];
       return game::pose_on_ground (w, now, false, nullptr);
     }
+
+    struct Route {
+      displacement_t feet;
+      radians_t heading;
+      blend_weight_t rest;
+    };
+
+    Route route (bool playing, seconds_t clock) {
+      const auto t = seconds_value (clock);
+      const auto phase = std::fmod (t, 24.f);
+      const auto rest = playing ? 1 - smoothstep (.16f, 1.38f, t)
+                                : 1 - smoothstep (7, 8.7f, phase) +
+                                    smoothstep (21, 22.7f, phase);
+      // Accelerate over the first and last sixth of each leg. A steady
+      // middle gives the gait time to plant a full stride at walking pace.
+      const auto travel = [] (auto x) {
+        const auto a = std::clamp (x, 0.f, 1.f);
+        const auto b = std::min (a, 1.f - a);
+        const auto distance = b < 1.f / 6 ? 3.6f * b * b : 1.2f * b - .1f;
+        return a < .5f ? distance : 1.f - distance;
+      };
+      const auto out = playing ? travel ((t - 1.36f) / 2.58f) : 0.f;
+      const auto back = playing ? travel ((t - 5.36f) / 1.46f) : 0.f;
+      const auto wander =
+        playing ? 0.f : travel ((phase - 9) / 3) - travel ((phase - 17) / 3);
+      const auto yaw = playing ? .5f + .46f * smoothstep (1.18f, 1.72f, t) -
+                                   .96f * smoothstep (4.75f, 5.64f, t)
+                               : .5f + .5f * smoothstep (8.7f, 9.4f, phase) -
+                                   smoothstep (12, 14, phase) +
+                                   .5f * smoothstep (20, 21, phase);
+      return { displacement (
+                 (-.78f + .46f * out - .13f * back) * m,
+                 {},
+                 (1.77f - 4.75f * out + 2.28f * back - 2.43f * wander) * m),
+               pi * yaw * u::rad,
+               rest * blend_weight[one] };
+    }
+  }
+
+  // Like the hiker's hammock: sit on the edge, brace, swing each boot
+  // separately and recline. Reverse those targets to get up from the sofa.
+  game::AvatarSkeleton Christmas::sofa_pose (seconds_t now) const {
+    auto standing = game::pose_on_ground (marcel, now, false, nullptr);
+    const auto load =
+      route (playing, playing ? time : idle).rest.numerical_value_in (one);
+    if (load <= 0)
+      return standing;
+    const auto sit = smoothstep (0, .42f, load);
+    const auto swivel = smoothstep (.39f, .81f, load);
+    const auto recline = smoothstep (.48f, 1, load);
+    const auto roll = .5f * pi * recline * u::rad;
+    const auto turn = .5f * pi * swivel * u::rad;
+    const Vec3 level (libm::cos (turn), 0, -libm::sin (turn));
+    const auto right = cross (up, level);
+    game::HoldPose h;
+    h.wearing_pack = false;
+    h.facing =
+      unit_direction (level * libm::cos (roll) + up * libm::sin (roll));
+    h.up = unit_direction (up * libm::cos (roll) - level * libm::sin (roll));
+    h.gaze = direction_value (h.facing);
+    h.head_up = direction_value (h.up);
+    h.lean = (.28f * 4 * sit * (1 - sit) + .08f * recline) * u::rad;
+    h.sole = h.facing;
+    h.instep = h.up;
+    const auto seat = position ({ -.37f, .56f, 0 });
+    h.pelvis = moved (standing.pelvis + (seat - standing.pelvis) * sit,
+                      displacement (-.23f * m, .06f * m, {}) * swivel);
+    for (int i = 0; i < 2; ++i) {
+      const auto side = i ? 1.f : -1.f;
+      const auto lift = smoothstep (.39f + .10f * i, .84f + .10f * i, load);
+      const auto foot =
+        position ({ -.60f + .07f * side, .60f + .07f * i, -.84f });
+      h.ankle[i] =
+        moved (standing.ankle[i] + (foot - standing.ankle[i]) * lift,
+               displacement (.18f * m, .51f * m, {}) * (4 * lift * (1 - lift)));
+      h.knee_pole[i] = h.gaze + right * (side * .18f) + up * lift;
+      const auto brace = position ({ -.33f, .51f, -side * .32f });
+      const auto hand = position ({ -.60f + .25f * side, .71f, -.14f });
+      h.wrist[i] = standing.wrist[i] + (brace - standing.wrist[i]) * sit +
+                   (hand - brace) * swivel;
+      h.elbow_pole[i] = right * side - level * .45f;
+      h.relax[i] = .85f * blend_weight[one];
+    }
+    auto body = game::pose_holding (h);
+    body.eyes_closed = smoothstep (.76f, 1, load) * blend_weight[one];
+    return body;
   }
 
   std::optional<Christmas> Christmas::load (const Survey& site) {
@@ -222,6 +304,7 @@ namespace moppe::garden {
 
   void Christmas::start () {
     playing = true;
+    marcel = {};
     idle = {};
     time = {};
     hat.reset ();
@@ -229,16 +312,34 @@ namespace moppe::garden {
 
   void Christmas::finish () {
     playing = false;
+    marcel = {};
     toasted = true;
     idle = {};
     hat.reset ();
   }
 
   void Christmas::advance (seconds_t dt) {
-    if (!playing)
-      idle += dt;
-    else if ((time += dt) >= end)
-      finish ();
+    if (dt <= seconds_t {})
+      return;
+    auto& clock = playing ? time : idle;
+    const auto before = route (playing, clock);
+    clock += dt;
+    if (playing && time >= end)
+      return finish ();
+    const auto after = route (playing, clock);
+    marcel.heading = unit_direction (
+      { libm::sin (after.heading), 0, libm::cos (after.heading) });
+    marcel.velocity = (after.feet - before.feet) / dt;
+    marcel.stride_speed = marcel.velocity.magnitude ();
+    marcel.turn_speed = (after.heading - before.heading) / dt;
+    const auto gait = game::gait_timing (marcel.stride_speed,
+                                         marcel.turn_speed,
+                                         marcel.heading,
+                                         marcel.velocity,
+                                         marcel.ground_normal);
+    marcel.stride_phase +=
+      (dt * gait.rate).numerical_value_in (one) * proportion[one];
+    marcel.stride_phase = fmod (marcel.stride_phase, 1.f * proportion[one]);
   }
 
   position_t Christmas::bottle () const {
@@ -249,15 +350,17 @@ namespace moppe::garden {
     const auto t = seconds_value (time);
     displacement_t eye, focus;
     meters_t span;
-    if (time < 1.08f * u::s) {
-      eye = displacement (.16f * m, 1.82f * m, 2.85f * m);
-      focus = displacement (-1.21f * m, .95f * m, 1.77f * m);
-      span = 2.21f * m;
+    if (time < 1.28f * u::s) {
+      const auto rise = smoothstep (.42f, 1.24f, t);
+      eye = displacement (.46f * m, 1.64f * m, 3.14f * m);
+      focus = displacement (
+        (-1.21f + .32f * rise) * m, (.83f + .26f * rise) * m, 1.77f * m);
+      span = (2.21f + .72f * rise) * m;
     } else if (time < 3.5f * u::s) {
-      eye =
-        displacement (1.8f * m - time * (.6f * m / u::s), 2.51f * m, 3.26f * m);
-      focus = displacement (-.45f * m, 1.08f * m, time * (-.38f * m / u::s));
-      span = 4.1f * m;
+      const auto walk = smoothstep (1.28f, 3.5f, t);
+      eye = displacement ((2.14f - 1.68f * walk) * m, 1.94f * m, 3.26f * m);
+      focus = displacement (-.45f * m, 1.05f * m, (1.30f - 3.14f * walk) * m);
+      span = 3.56f * m;
     } else if (time < 5.65f * u::s) {
       eye = displacement (-1.67f * m, 1.58f * m, -.59f * m);
       focus = displacement (-.41f * m, 1.78f * m, -2.96f * m);
@@ -312,49 +415,20 @@ namespace moppe::garden {
       }
     }
     const game::figure::ScopedStream stream (r, 1, now);
-    auto draw_person = [&] (game::AvatarSkeleton body,
-                            bool marcel,
-                            displacement_t at,
-                            radians_t recline = {}) {
-      const game::figure::ScopedAvatar look (&looks[marcel ? 3 : 2].style);
-      dl.push ();
-      dl.translate (at);
-      if (recline != radians_t {}) {
-        dl.translate (0, .95f, 0);
-        dl.rotate (recline, 1, 0, 0);
-        dl.translate (0, -.95f, 0);
-      }
-      game::figure::draw (dl, body);
-      if (marcel)
-        wear_hat (dl, body, lounge.world (at), now);
-      dl.pop ();
-    };
+    auto draw_person =
+      [&] (game::AvatarSkeleton body, bool marcel, displacement_t at) {
+        const game::figure::ScopedAvatar look (&looks[marcel ? 3 : 2].style);
+        dl.push ();
+        dl.translate (at);
+        game::figure::draw (dl, body);
+        if (marcel)
+          wear_hat (dl, body, lounge.world (at), now);
+        dl.pop ();
+      };
     if (t < 9.9f) {
-      const auto phase = std::fmod (seconds_value (idle), 24.f);
-      const auto rest =
-        (1 - smoothstep (7, 8.4f, phase) + smoothstep (21, 22.4f, phase)) *
-        (1 - smoothstep (.38f, 1.14f, t));
-      const auto wander =
-        smoothstep (8.4f, 12, phase) - smoothstep (17, 21, phase);
-      const auto walk = smoothstep (.95f, 3.65f, t);
-      const auto back = smoothstep (5.05f, 6.66f, t);
-      const auto from =
-        Vec3 (-.89f - .49f * rest, -.26f * rest, 1.77f - 2.43f * wander);
-      auto at = from * (1 - walk) + Vec3 (-.32f, 0, -2.98f) * walk +
-                Vec3 (-.13f, 0, 2.28f) * back;
-      at +=
-        up * (.21f * (smoothstep (3.7f, 4.37f, t) - smoothstep (4.5f, 5, t)));
-      const auto yaw =
-        playing ? pi * (1 - smoothstep (4.68f, 5.65f, t))
-                : pi * (.5f + .5f * rest + .5f * smoothstep (8, 9, phase) -
-                        smoothstep (12, 14, phase) +
-                        .5f * smoothstep (20, 21, phase));
-      const speed_t pace =
-        playing ? 1.7f * m / u::s * std::abs (std::sin (pi * (walk + back)))
-                : 1.1f * m / u::s * std::sin (pi * wander);
-      auto man = walker (now, yaw * u::rad, pace);
-      if (rest > .5f)
-        man.eyes_closed = rest * blend_weight[one];
+      const auto feet = route (playing, playing ? time : idle).feet;
+      const auto at = displacement_value (feet);
+      auto man = sofa_pose (now);
       if (t > 3.55f) {
         auto raise = smoothstep (3.55f, 4.42f, t);
         auto down = smoothstep (4.45f, 5.48f, t);
@@ -415,7 +489,7 @@ namespace moppe::garden {
         }
       }
       if (playing || view.avatar != 3)
-        draw_person (man, true, displacement (at), rest * 1.49f * u::rad);
+        draw_person (man, true, feet);
       if (playing || view.avatar == 3)
         draw_person (walker (now, -1.92f * u::rad),
                      false,

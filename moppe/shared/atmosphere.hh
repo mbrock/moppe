@@ -54,6 +54,7 @@ namespace moppe::game {
   struct Soundscape {
     bool arrival = false;
     bool cork = false;
+    proportion_t carol {};
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
     Sound river, horn, diesel, sizzle;
     Sound whistle, trumpet, wings;
@@ -92,6 +93,7 @@ namespace moppe::game {
     Soundscape m_target, m_now;
     int m_chime = rate;
     int m_cork = rate;
+    int m_carol = 0;
     int m_tsi_litt = rate;
     radians_t m_wagtail {};
     proportion_t m_duck {}, m_immersed {};

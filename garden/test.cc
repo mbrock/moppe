@@ -17,6 +17,7 @@
 #include "yard.hh"
 
 #include <moppe/environment.hh>
+#include <moppe/shared/avatar.hh>
 #include <moppe/shared/lawn.hh>
 #include <moppe/shared/point_tap.hh>
 #include <tests/recording_renderer.hh>
@@ -74,6 +75,33 @@ namespace moppe::garden {
       MOPPE_CHECK (scene->playing && scene->time == seconds_t {});
       scene->finish ();
       MOPPE_CHECK (!scene->playing);
+    }
+
+    MOPPE_TEST (marcel_sits_up_then_takes_alternating_steps_to_the_shelf) {
+      Christmas scene;
+      scene.start ();
+      const auto nap = scene.sofa_pose ({});
+      MOPPE_CHECK (y_of (nap.head) < 1.f * m);
+      MOPPE_CHECK (y_of (nap.ankle[0]) > .4f * m);
+      scene.advance (.88f * u::s);
+      const auto seated = scene.sofa_pose (scene.time);
+      MOPPE_CHECK (y_of (seated.head) > 1.1f * m);
+      MOPPE_CHECK (y_of (seated.pelvis) < .75f * m);
+      bool swung[2] {};
+      for (int i = 0; i < 180; ++i) {
+        scene.advance ((1.f / 60) * u::s);
+        if (scene.time < 1.8f * u::s || scene.time > 3.5f * u::s)
+          continue;
+        const auto body = scene.sofa_pose (scene.time);
+        for (int side : { 0, 1 })
+          if (y_of (body.ankle[side]) > .14f * m &&
+              y_of (body.ankle[1 - side]) < .11f * m)
+            swung[side] = true;
+      }
+      MOPPE_CHECK (swung[0] && swung[1]);
+      scene.advance (.4f * u::s);
+      for (const auto& ankle : scene.sofa_pose (scene.time).ankle)
+        MOPPE_CHECK (y_of (ankle) < .11f * m);
     }
 
     MOPPE_TEST (garden_wheel_returns_to_the_chosen_bed_on_a_short_page) {

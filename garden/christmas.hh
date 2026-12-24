@@ -4,12 +4,15 @@
 
 #include <moppe/shared/cloth.hh>
 #include <moppe/shared/site_frame.hh>
+#include <moppe/shared/walker_pose.hh>
 
 namespace moppe::garden {
   // All blocking is relative to the lounge, never to a map coordinate.
   struct Christmas {
     game::SiteFrame lounge;
     game::Cloth hat;
+    game::WalkerPose marcel;
+    game::AvatarSkeleton sofa_pose (seconds_t now) const;
     seconds_t idle {}, time {};
     bool playing = false, toasted = false;
     static constexpr auto pop = 7.8f * u::s, clink = 11.6f * u::s;

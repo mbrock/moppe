@@ -504,6 +504,69 @@ namespace moppe::game {
     return { centre + spread, centre - spread };
   }
 
+  namespace {
+    // An original Christmas waltz. Six eighths to a bar, 90 beats/minute.
+    // Numbers are scale degrees from C5, zero leaves the last bell ringing.
+    auto christmas_waltz (int sample) {
+      constexpr int eighth = platform::Audio::rate / 3;
+      constexpr int melody[][6] = {
+        { 3, 0, 5, 0, 8, 7 }, { 6, 0, 5, 0, 3, 0 }, { 4, 0, 6, 5, 4, 3 },
+        { 2, 0, 0, 0, 5, 0 }, { 3, 0, 5, 0, 8, 9 }, { 10, 0, 8, 0, 6, 0 },
+        { 5, 0, 4, 3, 2, 0 }, { 1, 0, 0, 0, 0, 0 }, { 6, 0, 8, 0, 10, 0 },
+        { 9, 0, 7, 0, 5, 0 }, { 8, 0, 7, 6, 5, 3 }, { 4, 0, 0, 0, 3, 2 },
+        { 3, 0, 5, 0, 8, 7 }, { 6, 0, 4, 0, 6, 0 }, { 5, 4, 3, 0, 2, 0 },
+        { 1, 0, 0, 0, 0, 0 }
+      };
+      constexpr int chords[][3] = {
+        { 1, 3, 5 }, { 6, 8, 10 }, { 4, 6, 8 }, { 5, 7, 9 }
+      };
+      constexpr int harmony[] = {
+        0, 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 2, 0, 2, 3, 0
+      };
+      constexpr frequency_t notes[] = { {},
+                                        523.25f * u::Hz,
+                                        587.33f * u::Hz,
+                                        659.26f * u::Hz,
+                                        698.46f * u::Hz,
+                                        783.99f * u::Hz,
+                                        880.f * u::Hz,
+                                        987.77f * u::Hz,
+                                        1046.5f * u::Hz,
+                                        1174.66f * u::Hz,
+                                        1318.51f * u::Hz };
+      const auto bar = sample / (6 * eighth);
+      const auto slot = sample / eighth % 6;
+      const auto& chord = chords[harmony[bar]];
+      const auto tone = [] (frequency_t pitch, int age, seconds_t decay) {
+        const auto t = age * (1.f / platform::Audio::rate) * u::s;
+        const auto phase = PI2 * scalar_value (pitch * t);
+        const auto envelope = std::min (1.f, seconds_value (t) * 150.f) *
+                              std::exp (-scalar_value (t / decay));
+        return envelope * (std::sin (phase) + .24f * std::sin (2.003f * phase) +
+                           .085f * std::sin (4.09f * phase));
+      };
+      auto sound =
+        .052f * tone (notes[chord[0]] / 4, sample % (6 * eighth), .41f * u::s);
+      if (slot >= 2) {
+        const auto age = sample % (2 * eighth);
+        for (int n : { 1, 2 })
+          sound += .021f * tone (notes[chord[n]] / 2, age, .135f * u::s);
+        const auto jingle = age * (1.f / platform::Audio::rate) * u::s;
+        sound += .009f * std::exp (-seconds_value (jingle) * 31.f) *
+                 (std::sin (PI2 * scalar_value (jingle * (4240.f * u::Hz))) +
+                  std::sin (PI2 * scalar_value (jingle * (5530.f * u::Hz))));
+      }
+      for (int i = 0; i < 5; ++i) {
+        const auto beat = (sample / eighth + 96 - i) % 96;
+        if (const int note = melody[beat / 6][beat % 6])
+          sound +=
+            .066f *
+            tone (notes[note], sample % eighth + i * eighth, .29f * u::s);
+      }
+      return sound;
+    }
+  }
+
   void Atmosphere::listen (const Soundscape& scene) {
     std::lock_guard guard (m_mutex);
     m_target = scene;
@@ -541,9 +604,20 @@ namespace moppe::game {
     m_voice.follow (target.body);
     m_soles.follow (target.boots);
     for (auto& frame : frames) {
+      Sample chime {};
+      if (target.carol > proportion_t {} || s.carol > proportion_t {}) {
+        follow (s.carol, target.carol, .09f * u::s);
+        chime = christmas_waltz (m_carol) * s.carol.numerical_value_in (one);
+        if (++m_carol == 32 * rate)
+          m_carol = 0;
+        if (target.carol == proportion_t {} &&
+            s.carol < .0001f * proportion[one]) {
+          s.carol = {};
+          m_carol = 0;
+        }
+      }
       // Two strikes a fifth apart. Let the second ring out across
       // audio buffers, independently of the simulation's frame rate.
-      Sample chime {};
       if (m_chime < rate) {
         const auto age = m_chime++ * sample;
         const auto bell = [] (frequency_t pitch, seconds_t t) -> Sample {
@@ -554,7 +628,7 @@ namespace moppe::game {
           return .13f * std::min (1.f, 180.f * x) * std::exp (-8.f * x) *
                  (std::sin (phase) + .24f * std::sin (2.01f * phase));
         };
-        chime =
+        chime +=
           bell (660.f * u::Hz, age) + bell (990.f * u::Hz, age - .15f * u::s);
       }
       if (m_cork < rate) {
