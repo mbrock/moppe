@@ -468,6 +468,10 @@ namespace moppe {
                                        const FrameView& frame) {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
+      if (m_customizer.snow_scene ())
+        m_customizer.draw_presents (m_world_dl.next (),
+                                    logic ().m_customization.avatar.scale (),
+                                    world_ground ());
       if (frame.actors.plank) {
         const auto rest = logic ().m_shore_repair.resting ();
         draw_plank (m_world_dl.next (),

@@ -34,15 +34,18 @@ namespace moppe::game {
       world, surface (), generated.water_view (), at_height (at, 0.0f * u::m)));
   }
 
+  terrain::SurfaceElevation WorldGround::freeze_line () const {
+    const auto rise =
+      winter ? .001f * u::m : .62f * std::max (1.f * u::m, land_relief);
+    return terrain::surface_elevation_point (world.water_level + rise);
+  }
+
   bool WorldGround::frozen_water (const plan_position_t& at) const {
     const terrain::SurfaceElevation ground = elevation (at);
     const terrain::SurfaceElevation level = still_water (at);
     if (level <= ground)
       return false;
-    const terrain::SurfaceElevation freeze_y =
-      terrain::surface_elevation_point (
-        world.water_level + 0.62f * std::max (1.0f * u::m, land_relief));
-    if (level < freeze_y)
+    if (level < freeze_line ())
       return false;
     return generated.water_view ().holds_ice (at);
   }
@@ -50,8 +53,7 @@ namespace moppe::game {
   std::optional<position_t> WorldGround::skating_lake () const {
     const auto& grid = surface ().domain ();
     const auto step = std::max<std::size_t> (1, grid.width () / 768);
-    const auto high = terrain::surface_elevation_point (
-      world.water_level + .62f * land_relief - 30.f * u::m);
+    const auto high = freeze_line () - 30.f * u::m;
     const auto& ground = spatial::get<terrain::surface_elevation> (surface ());
     // Probe the same sheet the mover stands on, including its shore
     // and current tests. Give room in every direction priority over depth.
@@ -62,7 +64,7 @@ namespace moppe::game {
     };
     for (std::size_t z = 0; z < grid.height (); z += step) {
       for (std::size_t x = 0; x < grid.width (); x += step) {
-        if (ground[z * grid.width () + x] < high)
+        if (!winter && ground[z * grid.width () + x] < high)
           continue;
         const auto p =
           plan_position (static_cast<float> (x) * grid.spacing_x (),
@@ -176,6 +178,11 @@ namespace moppe::game {
             0.88f * part,
             quantity_cast<proportion> (
               generated.reading<map::trail_influence> (where)));
+    if (winter)
+      return band (.55f * part,
+                   .83f * part,
+                   normal.numerical_value_ref_in (one)[1] * part) *
+             (1.f - tread.numerical_value_in (one));
     return band (
              0.63f * part, 0.79f * part, rise + 0.06f * lee + 0.13f * shelter) *
            band (0.55f * part, 0.78f * part, support).numerical_value_in (one) *

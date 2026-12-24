@@ -712,8 +712,8 @@
 (define-shader-abstraction boulder-snow (rock ground)
   `(let* ((altitude (/ (- (swizzle ,rock :y) (swizzle relief :x))
                        (max (swizzle relief :y) 1.0))))
-     (only-where (> altitude 0.50) 0.0
-       (settled-powder altitude (swizzle ,ground :xyz)
+     (only-where (> (max altitude (swizzle ambient :w)) 0.50) 0.0
+       (settled-powder (swizzle ambient :w) altitude (swizzle ,ground :xyz)
          (sample-level floor-sheet linear-repeat
                        (/ (swizzle ,rock :xz)
                           (representation (swizzle world :xy))) 0.0)))))

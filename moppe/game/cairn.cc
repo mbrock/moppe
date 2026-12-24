@@ -274,6 +274,64 @@ namespace moppe::game {
     list.state (render::DrawState ());
   }
 
+  void draw_snowman (render::DrawList& dl,
+                     position_t feet,
+                     direction_t facing,
+                     scale_factor_t size,
+                     DisplayColor scarf) {
+    dl.push ();
+    dl.translate (feet);
+    const auto f = direction_value (facing);
+    dl.rotate (libm::atan2 (f[0], f[2]), 0, 1, 0);
+    dl.scale (size);
+    dl.lit (true);
+    dl.fogged (true);
+    const auto ball = [&] (meters_t x, meters_t y, meters_t z, meters_t r) {
+      dl.push ();
+      dl.translate (displacement (x, y, z));
+      dl.sphere (r, 16, 10);
+      dl.pop ();
+    };
+    constexpr auto m = u::m;
+    dl.color (.96f, .98f, 1.f);
+    ball ({}, .38f * m, {}, .49f * m);
+    ball ({}, .98f * m, {}, .37f * m);
+    ball ({}, 1.48f * m, {}, .29f * m);
+    dl.color (.06f, .07f, .11f);
+    for (int i = -1; i <= 1; ++i)
+      ball ({}, (.98f + .14f * i) * m, (.37f - .03f * i * i) * m, .034f * m);
+    for (int side : { -1, 1 })
+      ball (.105f * side * m, 1.55f * m, .258f * m, .034f * m);
+    for (int i = -2; i <= 2; ++i)
+      ball (.052f * i * m,
+            (1.35f + .01f * i * i) * m,
+            (.26f - .003f * i * i) * m,
+            .018f * m);
+    dl.color (1.f, .38f, .035f);
+    dl.push ();
+    dl.translate (displacement (0.f * m, 1.46f * m, .26f * m));
+    dl.rotate (.14f * u::rad, 1, 0, 0);
+    dl.cone (.067f * m, .28f * m, 12, 1);
+    dl.pop ();
+    dl.color (scarf);
+    dl.push ();
+    dl.translate (displacement (0.f * m, 1.26f * m, 0.f * m));
+    dl.scale (1.f, .31f, 1.f);
+    dl.sphere (.31f * m, 20, 10);
+    dl.pop ();
+    dl.push ();
+    dl.translate (displacement (.18f * m, 1.1f * m, .31f * m));
+    dl.rotate (-.37f * u::rad, 1, 0, 0);
+    dl.scale (.34f, 1.f, .14f);
+    dl.cube (.39f * m);
+    dl.pop ();
+    for (int i = 0; i < 5; ++i)
+      ball ({}, (1.68f + .046f * i) * m, {}, (.25f - .034f * i) * m);
+    dl.color (1.f, .83f, .34f);
+    ball ({}, 2.f * m, {}, .08f * m);
+    dl.pop ();
+  }
+
   void build_fieldstone (render::DrawList& list,
                          std::uint32_t seed,
                          const position_t& centre,

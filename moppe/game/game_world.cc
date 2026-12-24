@@ -15,7 +15,6 @@
 
 #include <cmath>
 #include <cstdlib>
-#include <ctime>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -89,6 +88,28 @@ namespace moppe {
                    world_ground ().trail_heading (),
                    static_cast<std::uint32_t> (recipe ().seed ().value),
                    world_ground ().elevation_field ());
+      if (play_season () == Season::Winter) {
+        const auto ground = world_ground ();
+        const auto forward = ground.trail_heading ();
+        const auto side =
+          unit_direction (cross (Vec3 (0, 1, 0), direction_value (forward)));
+        for (int sign : { -1, 1 }) {
+          const auto site =
+            plan (m_home_base_position + quantity_cast<isq::position_vector> (
+                                           along (side, 2.8f * sign * u::m) -
+                                           along (forward, 3.f * u::m)));
+          if (ground.water_depth (site) > terrain::ElevationChange {})
+            continue;
+          draw_snowman (
+            m_home_base_marker,
+            ground.on_ground (site),
+            unit_direction (normalized (-direction_value (forward) -
+                                        direction_value (side) * (.4f * sign))),
+            (sign > 0 ? 1.f : .76f) * scale_factor[one],
+            sign > 0 ? DisplayColor (.92f, .055f, .08f)
+                     : DisplayColor (.03f, .58f, .35f));
+        }
+      }
     }
 
     void MoppeGame::activate_completed_world (
@@ -119,7 +140,7 @@ namespace moppe {
       m_snow_revision = 0;
       m_recipe = m_generated_world->recipe ();
       // Before the session places anything: its bodies stand on the refined
-      // surface (when active), on roads, and on frozen high-elevation lake ice.
+      // surface (when active), on roads, and on lake ice.
       {
         MOPPE_PROFILE_ZONE ("startup.drainage");
         m_generated_world->capture_coarse_drainage ();
@@ -154,19 +175,18 @@ namespace moppe {
       {
         const GeneratedWorld* gen = m_generated_world.get ();
         const map::SurfaceGeometry* surf = &surface ();
-        const terrain::SurfaceElevation freeze_y =
-          terrain::surface_elevation_point (world ().water_level +
-                                            0.62f * m_land_relief);
+        const auto ground = world_ground ();
+        const auto freeze_y = ground.freeze_line ();
         const terrain::SurfaceElevation no_ice =
           terrain::surface_elevation_point (-1e30f * u::m);
         mov::attach_ice (
           *surf,
-          [gen, surf, freeze_y, no_ice] (
+          [gen, surf, freeze_y, no_ice, winter = ground.winter] (
             plan_position_t pt) -> terrain::SurfaceElevation {
             const position_t where = at_height (pt, 0.0f * u::m);
             const terrain::SurfaceElevation field =
               spatial::sample<terrain::surface_elevation> (*surf, where);
-            if (field < freeze_y - 30.0f * u::m)
+            if (!winter && field < freeze_y - 30.0f * u::m)
               return no_ice;
             const terrain::WaterView water = gen->water_view ();
             if (!water)
@@ -192,12 +212,9 @@ namespace moppe {
         m_session = std::make_unique<GameSession> (world (), surface ());
         if (retired_session)
           logic ().m_customization = retired_session->logic ().m_customization;
-        else {
-          const auto now = std::time (nullptr);
-          if (const auto* date = std::localtime (&now))
-            logic ().m_customization.avatar =
-              AvatarCustomization::for_month (date->tm_mon + 1);
-        }
+        else
+          logic ().m_customization.avatar =
+            AvatarCustomization::for_season (play_season ());
         retired_session.reset ();
         retired_world.reset ();
       }

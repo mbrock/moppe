@@ -27,6 +27,10 @@ namespace moppe::game {
       std::optional<hours_t> first_hour;
     };
 
+    bool flurries () const noexcept {
+      return m_flurries && !m_rain_override;
+    }
+
     const Day& day () const noexcept {
       return m_day;
     }
@@ -76,6 +80,7 @@ namespace moppe::game {
     // Looking ahead only extends the cache of deterministic spells.
     mutable std::optional<WeatherTimeline> m_weather_timeline;
     std::optional<SkyKind> m_logged_sky;
+    bool m_flurries = false;
     SkyReading m_sky;
   };
 }

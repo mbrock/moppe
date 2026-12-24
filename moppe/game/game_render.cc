@@ -282,6 +282,19 @@ namespace moppe {
       }
 
       render::FrameParams params = frame_params_for (frame);
+      params.winter = !on_moon && play_season () == Season::Winter;
+      if (params.winter)
+        frame.visibility.undergrowth = false;
+      if (params.winter && m_sky.flurries ()) {
+        // Dry powder uses the precipitation pass without wetting the
+        // roads or triggering rain sounds.
+        const auto fade = std::clamp (
+          ((3100.f * u::m - y_of (params.camera_pos)) / (850.f * u::m))
+            .numerical_value_in (one),
+          0.f,
+          1.f);
+        params.rain = 1.1f * fade * scale_factor[one];
+      }
       if (selected.scene == PlayScene::customizer &&
           m_customizer.snow_scene ()) {
         params.rain = {};

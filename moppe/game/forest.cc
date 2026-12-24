@@ -8,6 +8,7 @@
 #include <moppe/game/raster_cache.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/render/tree_archetypes.hh>
+#include <moppe/shared/play_season.hh>
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
@@ -2045,6 +2046,20 @@ namespace moppe::game {
 
     GlobalStandRasters stand =
       synthesize_global_stand (*ctx.generated, ctx.seed, ctx.places, files);
+    // Change the display copy after the cache read. The same stand can
+    // be used in every season without recolouring the stored world.
+    const bool turning = play_season () == Season::Autumn;
+    for (std::size_t i = 0; i < stand.litter.size (); ++i) {
+      auto& warmth = stand.closure_rgba[i * 4 + 3];
+      auto& leaves = stand.species_rgba[i * 4 + 2];
+      const int birch = stand.species_rgba[i * 4];
+      const int canopy = stand.closure_rgba[i * 4];
+      leaves = turning ? 150 + leaves * 105 / 255 : 0;
+      warmth = turning ? (warmth * 105 + birch * 150) / 255 : 0;
+      stand.litter[i] =
+        turning ? std::min (255, stand.litter[i] * 2 + birch * canopy / 510)
+                : 0;
+    }
     m_autumn = stand.autumn;
     m_litter = std::move (stand.litter);
     m_litter_size = stand.litter_size;
@@ -2111,6 +2126,10 @@ namespace moppe::game {
                           instances,
                           trunks,
                           snapshot);
+        const bool turning = play_season () == Season::Autumn;
+        for (auto& tree : instances)
+          tree.autumn = turning ? .59f * proportion[one] + .41f * tree.autumn
+                                : proportion_t {};
       },
       [&] (int x, int z, const auto& instances) {
         renderer.set_forest_tile (x, z, instances);
@@ -2221,7 +2240,7 @@ namespace moppe::game {
   void ForestLandscape::draw (render::Renderer& renderer) const {
     if (m_tree_count || m_streaming)
       renderer.draw_forest ();
-    if (m_tree_count || m_streaming)
+    if ((m_tree_count || m_streaming) && play_season () == Season::Autumn)
       renderer.draw_falling_leaves ();
   }
 }

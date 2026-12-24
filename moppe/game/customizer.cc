@@ -1,3 +1,4 @@
+#include <moppe/game/cairn.hh>
 #include <moppe/game/customizer.hh>
 
 #include <moppe/game/fleet_scale.hh>
@@ -17,6 +18,10 @@ namespace moppe::game {
     using Rect = render::ScreenRect;
 
     constexpr int avatar_rows = 13;
+    constexpr const char* seasonal_looks[] = {
+      "Spring Bloom", "Summer Sun", "Autumn Pine", "Winter Gold"
+    };
+    constexpr auto look_count = outfit_count + std::size (seasonal_looks);
     // Keep the existing outfit and swatch rows stable. The character
     // selector has its own row above the hiker wardrobe.
     constexpr int character_row = -2;
@@ -693,8 +698,21 @@ namespace moppe::game {
       };
       switch (m_row) {
       case 0: {
-        const std::size_t next = wrap_step (a.preset, delta, outfit_count);
-        a.apply_preset (static_cast<Outfit> (next));
+        const auto next = wrap_step (a.preset, delta, look_count);
+        if (next < outfit_count) {
+          a.apply_preset (static_cast<Outfit> (next));
+        } else {
+          const auto season = static_cast<Season> (next - outfit_count);
+          auto look = AvatarCustomization::for_season (season);
+          // The outfit row dresses the hiker. Santa has his own entry.
+          look.kind = AvatarKind::Hiker;
+          look.size = a.size;
+          look.skin = a.skin;
+          look.hair = a.hair;
+          look.physique = a.physique;
+          look.facial_hair = a.facial_hair;
+          a = look;
+        }
         act.avatar_changed = true;
         break;
       }
@@ -1080,10 +1098,10 @@ namespace moppe::game {
         return x * x * (3.f - 2.f * x);
       };
       const auto arc = glide (*m_snow_time, 4.f * u::s);
-      const auto close = glide (*m_snow_time - 3.6f * u::s, 3.6f * u::s);
+      const auto close = glide (*m_snow_time - 5.1f * u::s, 2.4f * u::s);
       yaw = (-.72f + 1.08f * arc - .44f * close) * u::rad;
       pitch = (.24f - .31f * arc + .12f * close) * u::rad;
-      avatar_dist = (4.1f - .75f * arc - 2.04f * close) * u::m;
+      avatar_dist = (4.1f - .42f * arc - 2.37f * close) * u::m;
       const auto rise = (1.f + .59f * close) * size * u::m;
       subject = at_height (plan (hiker_at), y_of (hiker_at) + rise);
     }
@@ -1132,6 +1150,75 @@ namespace moppe::game {
         position_value (eye), position_value (target), direction_value (up)),
       .field_of_view = 46.0f * u::deg,
     };
+  }
+
+  void CustomizerScreen::draw_presents (render::DrawList& dl,
+                                        scale_factor_t scale,
+                                        const WorldGround& ground) const {
+    if (!m_snow_time)
+      return;
+    constexpr DisplayColor papers[] = { { .03f, .57f, .36f },
+                                        { .93f, .04f, .12f },
+                                        { .15f, .44f, .88f } };
+    const auto size = scale.numerical_value_in (one);
+    const auto side = rotate_y (m_showcase_fwd, .5f * PI * u::rad);
+    dl.lit (true);
+    dl.fogged (true);
+    for (int sign : { -1, 1 }) {
+      const auto site =
+        plan (m_hiker_pos + quantity_cast<isq::position_vector> (
+                              along (side, 1.15f * sign * size * u::m) -
+                              along (m_showcase_fwd, .74f * size * u::m)));
+      draw_snowman (dl,
+                    ground.on_ground (site),
+                    rotate_y (m_showcase_fwd, -.45f * sign * u::rad),
+                    .82f * scale,
+                    papers[sign > 0]);
+    }
+    for (int i = 0; i < 6; ++i) {
+      const auto t = seconds_value (*m_snow_time) - 1.65f - .17f * i;
+      if (t <= 0.f)
+        continue;
+      const auto sign = i % 2 ? 1.f : -1.f;
+      const auto pair = i / 2;
+      const auto x = sign * (.65f + .44f * pair) * size * u::m;
+      const auto z = (.68f - .32f * pair) * size * u::m;
+      const auto site =
+        plan (m_hiker_pos + quantity_cast<isq::position_vector> (
+                              along (side, x) + along (m_showcase_fwd, z)));
+      const auto phase = std::clamp (t / 2.4f, 0.f, 1.f);
+      const auto edge =
+        (.32f + .06f * pair) * std::min (1.f, t * 3.f) * size * u::m;
+      const auto arc = 4.f * phase * (1.f - phase);
+      const auto bounce = std::clamp ((t - 2.4f) / .32f, 0.f, 1.f);
+      const auto lift =
+        ((1.38f + .16f * pair) * arc + .48f * bounce * (1.f - bounce)) * size *
+        u::m;
+      dl.push ();
+      dl.translate (ground.on_ground (site, edge * .5f + lift));
+      dl.rotate ((.4f * i + sign * 2.f * PI * phase) * u::rad, 0, 1, 0);
+      dl.rotate (sign * arc * .35f * u::rad, 0, 0, 1);
+      dl.color (papers[i % 3]);
+      dl.cube (edge);
+      dl.color (1.f, .77f, .18f);
+      for (int ribbon = 0; ribbon < 2; ++ribbon) {
+        dl.rotate (.5f * PI * u::rad, 0, 1, 0);
+        dl.push ();
+        dl.scale (.16f, 1.02f, 1.02f);
+        dl.cube (edge);
+        dl.pop ();
+      }
+      for (int loop : { -1, 1 }) {
+        dl.push ();
+        dl.translate (
+          displacement (Vec3 (.13f * loop, .6f, 0) * meters_value (edge)));
+        dl.rotate (loop * .41f * u::rad, 0, 0, 1);
+        dl.scale (1.7f, .8f, 1.f);
+        dl.sphere (.1f * edge, 12, 8);
+        dl.pop ();
+      }
+      dl.pop ();
+    }
   }
 
   void CustomizerScreen::draw (const Hud& hud,
@@ -1235,7 +1322,7 @@ namespace moppe::game {
       const auto bar = .073f * height;
       for (auto y : { points_t {}, height - bar })
         fill_rect (dl, { {}, y, width, bar }, panel_bg, 1.f * opacity[one]);
-      if (t > 4.6f)
+      if (t > 5.1f)
         hud.draw_shaded (
           text,
           width * .5f,
@@ -1243,7 +1330,7 @@ namespace moppe::game {
           "Merry Christmas!",
           ui_style (.045f * height,
                     ivory,
-                    std::min (1.f, (t - 4.6f) * 2.f) * opacity[one],
+                    std::min (1.f, (t - 5.1f) * 2.f) * opacity[one],
                     .065f * scale_factor[one]),
           render::TextAlign::Center);
       fill_rect (
@@ -1460,11 +1547,12 @@ namespace moppe::game {
                                                : "Full length",
                       "");
       } else {
-        draw_stepper (0,
-                      "OUTFIT PRESET",
-                      customization_palettes::outfit_label (
-                        static_cast<Outfit> (a.preset % outfit_count)),
-                      "8 styles");
+        const auto index = a.preset % look_count;
+        const auto label =
+          index < outfit_count
+            ? customization_palettes::outfit_label (static_cast<Outfit> (index))
+            : seasonal_looks[index - outfit_count];
+        draw_stepper (0, "OUTFIT PRESET", label, "12 styles");
         draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
         draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
         draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);

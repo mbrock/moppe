@@ -17,7 +17,7 @@
       (sun-direction :vec4)        ; toward the sun; w: cloud cover
       (sun-diffuse :vec4)
       (sun-specular :vec4)
-      (ambient :vec4)
+      (ambient :vec4)              ; w: winter snow down to sea level
       (fog-color :vec4)            ; w: fog scale
       (relief :vec4)               ; sea level, land relief, previous time,
                                    ; valley mist

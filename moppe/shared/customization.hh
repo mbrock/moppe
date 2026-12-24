@@ -5,6 +5,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/shared/machine_id.hh>
 #include <moppe/shared/outfit.hh>
+#include <moppe/shared/season.hh>
 
 #include <array>
 #include <cstddef>
@@ -132,7 +133,7 @@ namespace moppe::game {
                                             : scale ();
     }
 
-    static AvatarCustomization for_month (int month) noexcept;
+    static AvatarCustomization for_season (Season season) noexcept;
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 
     void apply_preset (Outfit outfit) noexcept;

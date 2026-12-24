@@ -53,6 +53,7 @@
 #include <moppe/shared/cursor.hh>
 #include <moppe/shared/garments.hh>
 #include <moppe/shared/local_route.hh>
+#include <moppe/shared/play_season.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <atomic>
@@ -184,7 +185,11 @@ namespace moppe {
       // The active world as what stands on it reads it, and what parking
       // reads and moves.
       WorldGround world_ground () const {
-        return { world (), generated_world (), m_trunk_field, m_land_relief };
+        return { world (),
+                 generated_world (),
+                 m_trunk_field,
+                 m_land_relief,
+                 play_season () == Season::Winter };
       }
 
       // Far travel must see the same resident ground as the first frame.

@@ -20,6 +20,7 @@ namespace moppe::game {
     const GeneratedWorld& generated;
     const mov::TrunkField& trunks;
     meters_t land_relief = 1.0f * u::m;
+    bool winter = false;
 
     const map::SurfaceGeometry& surface () const noexcept {
       return generated.surface ();
@@ -50,7 +51,10 @@ namespace moppe::game {
       return still_water (at) - elevation (at);
     }
 
-    // True where still standing water lies at or above the alpine freeze line
+    // Winter brings the freeze line down to just above sea level.
+    terrain::SurfaceElevation freeze_line () const;
+
+    // True where still standing water lies at or above the freeze line
     // and forms solid rideable lake ice.
     bool frozen_water (const plan_position_t& at) const;
 
@@ -66,7 +70,7 @@ namespace moppe::game {
     // cliff under the first turn. This only finds terrain, never edits it.
     std::optional<SkiRun> ski_run (position_t snowfield) const;
 
-    // How deeply snow covers dry ground (or snow-patched alpine lake ice) at
+    // How deeply snow covers dry ground (or snow-patched lake ice) at
     // `at` (0..1), matching the terrain shader's snow-reach: altitude, NNE-E
     // leeward drift, concave basin shelter, broad slope support, and trails.
     proportion_t snow_cover (const plan_position_t& at) const;

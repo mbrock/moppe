@@ -379,7 +379,7 @@ namespace moppe::nhal::core {
                                  params.cloud_cover.numerical_value_in (one));
     frame.sun_diffuse = linear (params.sun_diffuse);
     frame.sun_specular = linear (params.sun_specular);
-    frame.ambient = linear (params.ambient);
+    frame.ambient = linear (params.ambient, params.winter ? 1.f : 0.f);
     frame.fog_color =
       linear (params.clear_color, attenuation_value (params.fog_scale));
     frame.relief = { terrain::surface_elevation_value (lighting.sea_level),

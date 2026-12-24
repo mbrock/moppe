@@ -21,6 +21,12 @@ namespace moppe::game {
                     std::uint32_t seed,
                     const terrain::ElevationField& ground);
 
+  void draw_snowman (render::DrawList& dl,
+                     position_t feet,
+                     direction_t facing,
+                     scale_factor_t size,
+                     DisplayColor scarf);
+
   // One flat, faceted fieldstone of weathered granite, as the cairn is
   // built of: `centre` the middle of its bottom face, `tilt` leaning its
   // up away from the vertical (a level offset added to the unit up, so

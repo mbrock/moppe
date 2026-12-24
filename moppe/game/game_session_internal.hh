@@ -29,7 +29,7 @@ namespace moppe::game::session_detail {
   }
 
   // Rivers and lakes hold back what goes through them as the sea does,
-  // except high alpine lakes locked under solid ice.
+  // except where lake ice supports the player.
   inline meters_t water_at (const WorldParams& world,
                             const map::SurfaceGeometry& surface,
                             terrain::WaterView water,

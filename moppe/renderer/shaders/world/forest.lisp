@@ -119,13 +119,13 @@
 ;;; Early-autumn alpine rime and snow dusting strictly at the climatic snowline
 ;;; (matching terrain-snow.lisp's 0.63..0.79 snow-reach), catching only the
 ;;; upward-facing upper crown boughs of trees actually standing beside snow.
-(define-shader-function crown-frost (world normal ao relief)
+(define-shader-function crown-frost (winter world normal ao relief)
   (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
                   (max (swizzle relief :y) 1.0)))
-         (alt (smoothstep 0.68 0.86 rise))
+         (alt (max winter (smoothstep 0.68 0.86 rise)))
          (up-face (smoothstep 0.34 0.82 (swizzle normal :y)))
          (top-catch (smoothstep 0.55 0.92 ao)))
-    (* alt up-face top-catch 0.45)))
+    (* alt up-face top-catch (mix 0.45 0.92 winter))))
 
 ;;; Shared foliage optical finish across 3D trees and far canopy: waxy cuticle
 ;;; sheen, warm backlit leaf transmission (amplified at golden hour), grazing
@@ -1437,7 +1437,7 @@
                                                                 relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (frost (crown-frost world-position n ao relief))
+           (frost (crown-frost (swizzle ambient :w) world-position n ao relief))
            (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
@@ -1806,7 +1806,8 @@
                                                                 relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (frost (* foliage (crown-frost world-position n ao relief)))
+           (frost (* foliage (crown-frost (swizzle ambient :w)
+                                          world-position n ao relief)))
            (detail (+ 0.49 (* 0.35 (swizzle blade :x))
                         (* 0.45 (swizzle blade :w))))
            (surface (* albedo (mix 1.0 detail weight)))
@@ -1905,7 +1906,8 @@
                                                                 relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (frost (* foliage (crown-frost world-position n ao relief)))
+           (frost (* foliage (crown-frost (swizzle ambient :w)
+                                          world-position n ao relief)))
            (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
@@ -2085,7 +2087,7 @@
                                 (sin tumble))))
          (side (normalize (cross3 axis (vec3 (cos spin) 0.0 (sin spin)))))
          (height (* drop (- 1.0 fall)))
-         (half-length (mix 0.035 0.062 (plant-hash id (uint 10)))))
+         (half-length (mix 0.046 0.082 (plant-hash id (uint 10)))))
     (make-falling-leaf
      :centre (vec3 (swizzle xz :x) height (swizzle xz :y))
      :across side :along (cross3 axis side)

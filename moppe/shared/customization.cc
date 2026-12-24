@@ -183,26 +183,36 @@ namespace moppe::game {
     return custom;
   }
 
-  // Local calendar month, using the Nordic meteorological seasons.
-  AvatarCustomization AvatarCustomization::for_month (int month) noexcept {
-    if (month >= 3 && month <= 5) {
-      auto look = from_outfit (Outfit::green_jacket);
+  AvatarCustomization AvatarCustomization::for_season (Season season) noexcept {
+    AvatarCustomization look;
+    switch (season) {
+    case Season::Spring:
+      look.apply_preset (Outfit::green_jacket);
+      look.cap = 6; // Birch cream with a blossom pin.
+      look.pack = 7;
       look.neckerchief = Neckerchief::Honey;
-      return look;
-    }
-    if (month >= 6 && month <= 8) {
-      auto look = from_outfit (Outfit::ochre_jacket);
+      break;
+    case Season::Summer:
+      look.apply_preset (Outfit::ochre_jacket);
+      look.cap = 8;  // Glacier teal
+      look.pack = 3; // Fjord navy
       look.eyewear = Eyewear::Shades;
-      return look;
-    }
-    if (month >= 9 && month <= 11) {
-      auto look = from_outfit (Outfit::rust_jacket);
+      break;
+    case Season::Autumn:
+      look.apply_preset (Outfit::rust_jacket);
+      look.cap = 2;
+      look.neckerchief = Neckerchief::Honey;
       look.cloak = Cloak::Pine;
-      return look;
+      break;
+    case Season::Winter:
+      look.apply_preset (Outfit::blue_jacket);
+      look.kind = AvatarKind::Santa;
+      look.hairstyle = HairStyle::Yule;
+      look.cloak = Cloak::Saffron;
+      look.neckerchief = Neckerchief::Ember;
+      break;
     }
-    auto look = from_outfit (Outfit::blue_jacket);
-    look.cloak = Cloak::Saffron;
-    look.neckerchief = Neckerchief::Ember;
+    look.preset = outfit_count + static_cast<std::size_t> (season);
     return look;
   }
 

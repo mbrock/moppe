@@ -164,14 +164,18 @@ build, test, and change the code; read this when working on a feature.
 - Press `Y` in play to open **Avatar & Ride**. Select **Character** with
   the arrow buttons or press `G` to cycle through Hiker, Gardener,
   Santa Claus and Elf. Press Enter to play as the selected character.
-  With Santa selected, press `C` to watch him summon a snowstorm.
+  With Santa selected, press `C` to watch him summon a snowstorm
+  with tumbling presents and carrot-nosed snowmen.
   Any key or click skips the eight-second scene. For captures use
   `MOPPE_CUSTOMIZER=santa`, or play directly with `MOPPE_AVATAR=santa`
   or `MOPPE_AVATAR=elf`.
-  New sessions start with a Hiker dressed for the local calendar month.
-  March to May brings moss green with a honey scarf, June to August
-  ochre with sunglasses, September to November rust with a pine cloak,
-  and December to February fjord blue with a saffron cloak and red scarf.
+  The local calendar month at launch sets the season. Override it with
+  `MOPPE_SEASON=spring|summer|autumn|winter`. From March to May the Hiker
+  wears a flower on a cream cap and a green shirt. June to August brings
+  a teal cap, sunglasses and a gold shirt. September to November brings
+  rust and a pine cloak. December to February starts you as Santa.
+  Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
+  All four Hiker looks are available year-round under **Outfit preset**.
   Switching characters keeps the hiker's wardrobe and skin tone.
   Just below Character, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
@@ -1223,7 +1227,10 @@ build, test, and change the code; read this when working on a feature.
   Under it the rigid bike stays a live Box3D assemblage that the wing's
   pull flies (`Vehicle::hang`), so it lands on its wheels with the glide's
   speed and meets trunks on the way; a pilot alone lands running.
-- To skate, stand on a frozen lake, press `B` and select the ice skate.
+- Winter freezes still lakes at all elevations, leaving the sea and
+  flowing inlets open. Snow covers the lowlands and hides the grass.
+  In other seasons only high lakes freeze.
+  To skate, stand on a frozen lake, press `B` and select the ice skate.
   In a world with a large enough lake, choose the skate icon under
   Places on the vehicle wheel to arrive on foot. Alternatively, press
   `M`, then `Enter` twice. Type `skating`, press `Enter` and
@@ -1353,8 +1360,8 @@ build, test, and change the code; read this when working on a feature.
   uplands first: birch there turns, crown tops first and clump by
   clump, along a ramp from green through lime and lemon to gold, amber,
   and for a few russet (`autumn-leaf` and `tree-palette`), drops a leaf
-  carpet
-  (the `leaves` program adds falling leaves), and the high heath turns.
+  carpet, and the high heath turns. The `leaves` program adds falling
+  leaves only in autumn.
   Look for small fans of leaves on short birch twigs, forked tufts of
   Scots pine needles and the droop of the older spruce limbs. The
   open-grown trees spread more, especially birch. Wider crowns count
@@ -1383,12 +1390,12 @@ build, test, and change the code; read this when working on a feature.
   `follow METRES` and `above 1.7`, as in [this
   drive](../tools/forest-road.shots).
 - Look for apple trees beside kept farmhouses, in short rows behind them
-  and occasionally on grazed meadow edges. Their low forks carry ripe
-  apples by default. To stage [the same garden](../tools/apple.shots), set
+  and occasionally on grazed meadow edges. Their low forks follow
+  the season. To stage [the same garden](../tools/apple.shots), set
   `MOPPE_APPLE_SEASON` at launch to `spring` (pink buds and blossom),
   `summer` (small green fruit), `autumn` (ripening fruit and turning leaves)
-  or `winter` (bare spurs). Only the apple trees change. The game clock
-  advances the day, not the season.
+  or `winter` (bare spurs). This override affects only apple trees.
+  The season stays fixed during play.
 - The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
   cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
   rolled sleeves, a split hem and an open collar. Press `Y` to add a
@@ -2111,9 +2118,9 @@ build, test, and change the code; read this when working on a feature.
   each, two-hour changes), so two players sharing a clock share it.
   Rain comes only out of an overcast (wet some 8% of the time), mist
   mostly at dawn, thunder mostly by night, lightning flashing the haze
-  and the ground (`lightning_flash`). The first morning is fair, for
-  the opening; the default world clears the first night and rains into
-  a storm the second evening. The state is `GameLogicState::m_weather`
+  and the ground (`lightning_flash`). Summer holds clear skies and
+  winter brings snow flurries. In spring and autumn the first morning
+  is fair, then the weather changes. The state is `GameLogicState::m_weather`
   and the log says `moppe: weather: rain from 15.1 h`.
   `MOPPE_WEATHER=clear|fair|overcast|mist|drizzle|rain|storm` holds one
   kind. A held sun keeps the drifting sky. The NHAL renderer draws the
@@ -2200,12 +2207,15 @@ build, test, and change the code; read this when working on a feature.
   wheel.
 - Play **Games** on a radar-house computer (`5` or `games` in the shell)
   or tap **Games** at the top of the phone (`Tab` when no dispatch is
-  pending). Use the chevrons to page through three sets of games, or
-  `Q`/`E` to cycle through all nine. Click tiles or move with the arrows
+  pending). Use the chevrons to page through four sets of games, or
+  `Q`/`E` to cycle through all ten. Click tiles or move with the arrows
   and play with `Enter` or `Space`. `R` starts a new round. Each device keeps
   its own boards. Tap **Chat** to return to your draft. Snake remains on the
   computer's `4` tab. For screenshots, combine `MOPPE_PHONE=games` or
   `MOPPE_TERMINAL=games` with a title such as `MOPPE_ARCADE=Ice`.
+  - **Glow** puts a firefly in a maze with two spiders. Use the arrows
+    or tap in the direction you want to go. Collect every spark to win.
+    Mint pickups freeze both spiders briefly.
   - **Grove** is a miniature island sandbox. Choose a corner tool (`B`
     cycles). Build cycles through trees, mountains, ponds, houses and grass.
     Raise and Lower change the ground beneath them. Clear resets a tile.

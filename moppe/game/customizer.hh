@@ -71,6 +71,8 @@ namespace moppe::game {
                         Machine machine);
 
     void tick (seconds_t dt) noexcept;
+    void
+    draw_presents (render::DrawList&, scale_factor_t, const WorldGround&) const;
     bool snow_scene () const noexcept {
       return m_snow_time.has_value ();
     }

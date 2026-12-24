@@ -2,15 +2,16 @@
 #define MOPPE_RENDER_APPLE_HH
 
 #include <moppe/environment.hh>
+#include <moppe/shared/play_season.hh>
 
 namespace moppe::render {
-  // Moppe stands at the autumn equinox. Stage the same orchard at other
-  // points in the year without moving its trees or changing their wood.
-  enum class AppleSeason { Spring, Summer, Autumn, Winter };
+  using AppleSeason = game::Season;
 
   inline AppleSeason apple_season () {
     const char* value = environment ("MOPPE_APPLE_SEASON");
-    const std::string_view season = value ? value : "";
+    if (!value)
+      return game::play_season ();
+    const std::string_view season = value;
     if (season == "spring")
       return AppleSeason::Spring;
     if (season == "summer")

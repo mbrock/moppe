@@ -14,6 +14,31 @@ namespace moppe::game::figure {
     thread_local const ScopedSeat* seat = nullptr;
     thread_local const ScopedGarments* garments = nullptr;
 
+    void draw_blossom (render::DrawList& dl, const AvatarSkeleton& k) {
+      // A pink apple blossom on the cream cap above the left temple.
+      const auto right = unit_direction (normalized (
+        cross (direction_value (k.head_up), direction_value (k.head_forward))));
+      dl.push ();
+      dl.translate (k.neck);
+      dl.translate (along (k.head_up, .232f * u::m) +
+                    along (k.head_forward, .114f * u::m) -
+                    along (right, .067f * u::m));
+      dl.lit (true);
+      dl.color (1.f, .54f, .71f);
+      for (int i = 0; i < 5; ++i) {
+        const auto angle = (2.f * PI * i / 5.f) * u::rad;
+        dl.push ();
+        dl.translate (along (right, .021f * libm::cos (angle) * u::m) +
+                      along (k.head_up, .021f * libm::sin (angle) * u::m));
+        dl.sphere (.014f * u::m, 10, 6);
+        dl.pop ();
+      }
+      dl.color (1.f, .77f, .16f);
+      dl.translate (along (k.head_forward, .009f * u::m));
+      dl.sphere (.014f * u::m, 10, 6);
+      dl.pop ();
+    }
+
     void draw_santa_beard (render::DrawList& dl, const AvatarSkeleton& k) {
       dl.push ();
       dl.translate (k.neck);
@@ -281,6 +306,10 @@ namespace moppe::game::figure {
     const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
       cloak->draw (dl, dye (style.cloak), atlas, &k);
+    // Match the swatches so peers see the pin without a new wire field.
+    if (!headless && !k.full_face_helmet && style.hairstyle == HairStyle::Cap &&
+        style.cap == 6 && style.jacket == 1)
+      draw_blossom (dl, k);
     if (!headless && !k.full_face_helmet && style.kind == AvatarKind::Santa)
       draw_santa_beard (dl, k);
     if (!headless && style.hairstyle == HairStyle::Yule)

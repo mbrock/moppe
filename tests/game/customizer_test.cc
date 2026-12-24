@@ -332,15 +332,24 @@ MOPPE_TEST (motocross_repaint_keeps_the_race_plates_and_running_gear) {
   }
 }
 
-MOPPE_TEST (seasonal_hikers_keep_holiday_characters_opt_in) {
+MOPPE_TEST (winter_starts_as_santa_and_other_seasons_as_hikers) {
   for (int month = 1; month <= 12; ++month) {
-    const auto look = AvatarCustomization::for_month (month);
+    const auto look =
+      AvatarCustomization::for_season (season_for_month (month));
+    if (month < 3 || month == 12) {
+      MOPPE_CHECK (look.kind == AvatarKind::Santa);
+      MOPPE_CHECK (look.dressed ().hairstyle == HairStyle::Yule);
+      continue;
+    }
     MOPPE_CHECK (look.kind == AvatarKind::Hiker);
-    const auto expected = month < 3 || month == 12 ? Outfit::blue_jacket
-                          : month < 6              ? Outfit::green_jacket
-                          : month < 9              ? Outfit::ochre_jacket
-                                                   : Outfit::rust_jacket;
+    const auto expected = month < 6   ? Outfit::green_jacket
+                          : month < 9 ? Outfit::ochre_jacket
+                                      : Outfit::rust_jacket;
     MOPPE_CHECK (look.nearest_outfit () == expected);
+    if (month >= 6 && month <= 8)
+      MOPPE_CHECK (look.eyewear == Eyewear::Shades);
+    if (month >= 9)
+      MOPPE_CHECK (look.cloak == Cloak::Pine);
   }
 }
 
@@ -390,6 +399,8 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   terrain::WaterSheets water (domain);
   std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
                      terrain::surface_elevation_point (50.0f * u::m));
+  spatial::get<terrain::surface_elevation> (water)[0] =
+    terrain::surface_elevation_point (81.f * u::m);
   map::SurfaceReadings readings (domain);
   terrain::TrailNetwork trails { .domain = domain,
                                  .use = terrain::TrailUseMap (domain) };
@@ -421,8 +432,18 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   GameSession session (params, generated.surface ());
   session.set_mode (Doing::on_foot ());
   const auto base = position (Vec3 (128, 80, 128));
+  ground.land_relief = 400.f * u::m;
+  auto winter = ground;
+  winter.winter = true;
+  const auto pond = plan_position (0.f * u::m, 0.f * u::m);
+  MOPPE_CHECK (!ground.frozen_water (pond));
+  MOPPE_CHECK (winter.frozen_water (pond));
+  MOPPE_CHECK (ground.snow_cover (plan (base)) == proportion_t {});
+  MOPPE_CHECK (winter.snow_cover (plan (base)) == 1.f * proportion[one]);
   const auto sun = unit_direction (Vec3 (0, 0, 1));
   session.walker ().spawn (base, sun);
+  MOPPE_CHECK (session.walker ().can_ski (winter.surface (),
+                                          winter.snow_cover (plan (base))));
   CustomizerScreen screen;
   PlayerCustomization clothes;
   const auto parked = session.pickup ().position ();

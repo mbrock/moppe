@@ -10,10 +10,10 @@
   (* (smoothstep 0.63 0.79 (+ rise (* 0.06 lee) (* 0.13 shelter) wander))
      (smoothstep 0.55 0.78 support)))
 
-(define-shader-function settled-powder (rise normal sheet)
+(define-shader-function settled-powder (winter rise normal sheet)
   (let* ((lee (+ (* -0.80 (swizzle normal :z))
                  (* 0.60 (swizzle normal :x)))))
-    (* (snow-reach rise (swizzle sheet :y) lee 0.0 0.0)
+    (* (max winter (snow-reach rise (swizzle sheet :y) lee 0.0 0.0))
        (smoothstep 0.48 0.53 (swizzle sheet :x))
        (- 1.0 (smoothstep 0.74 0.87 (swizzle sheet :z)))
        (smoothstep 0.55 0.83 (swizzle normal :y)))))
@@ -73,9 +73,11 @@
          (vec3 hit (powder-height hit))))))
 
 ;;; Coverage before cliffs, water and trails cut into the snowfield.
-(define-shader-function snow-coverage (normal rise support shelter drift edge)
+(define-shader-function snow-coverage (winter normal rise support shelter
+                                        drift edge)
   (let* ((lee (+ (* -0.80 (swizzle normal :z)) (* 0.60 (swizzle normal :x))))
-         (reach (snow-reach rise support lee shelter (* 0.10 (- drift 0.5)))))
+         (reach (max winter (snow-reach rise support lee shelter
+                                        (* 0.10 (- drift 0.5))))))
     (smoothstep 0.29 0.68 (+ reach (* 0.52 edge)))))
 
 (define-shader-function snow-tone (world patch fleck)

@@ -1,5 +1,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/sky_clock.hh>
+#include <moppe/shared/play_season.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +52,14 @@ namespace moppe::game {
       if (!m_held_sky)
         std::cerr << "moppe: weather: no kind named " << name
                   << "; the weather changes" << std::endl;
+    }
+    if (!moppe::environment ("MOPPE_WEATHER")) {
+      if (play_season () == Season::Summer)
+        m_held_sky = SkyKind::clear;
+      if (play_season () == Season::Winter) {
+        m_held_sky = SkyKind::fair;
+        m_flurries = true;
+      }
     }
     // After the rain: puddles under whatever sky is held.
     if (const char* wet = moppe::environment ("MOPPE_WETNESS"))
@@ -155,6 +164,7 @@ namespace moppe::game {
   }
 
   void SkyClock::set_weather_override (std::optional<SkyKind> kind) {
+    m_flurries = false;
     m_held_sky = kind;
   }
 

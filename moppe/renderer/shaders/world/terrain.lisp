@@ -1240,13 +1240,13 @@
           (rise (/ (- height (swizzle relief :x))
                    (max 1.0 (swizzle relief :y)))))
      (+ height
-        (only-where (> rise 0.50) 0.0
+        (only-where (> (max rise (swizzle ambient :w)) 0.50) 0.0
           (let* ((normal (normal-at normals linear-repeat site extent))
                  (floor (sample-level ground linear-repeat
                                      (/ (+ site (vec2 0.5 0.5)) extent) 0.0))
                  (xz (+ (* site (vec2 (swizzle scale :x) (swizzle scale :z)))
                         (swizzle origin :zw))))
-            (* (settled-powder rise normal floor)
+            (* (settled-powder (swizzle ambient :w) rise normal floor)
                (swizzle (drift-profile xz) :x)))))))
 
 ;;; A replacement floor inherits the displaced parent nodes exactly.
@@ -1254,7 +1254,9 @@
 ;;; underneath a window of small triangles.
 (define-shader-abstraction terrain-weather-height (level)
   `(let* ((rise (/ (- own-y (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
-          (mantle (only-where (and (< blend 1.0) (> rise 0.50)) 0.0
+          (mantle (only-where (and (< blend 1.0)
+                                   (> (max rise (swizzle ambient :w)) 0.50))
+                      0.0
                     (let* ((normal
                              ,(if (not (eq level :far))
                                   `(ground-normal-at heights fine-heights
@@ -1265,7 +1267,7 @@
                            (floor (sample-level ground linear-repeat
                                     (/ (+ grid (vec2 0.5 0.5)) extent)
                                     0.0)))
-                      (* (settled-powder rise normal floor)
+                      (* (settled-powder (swizzle ambient :w) rise normal floor)
                          (swizzle (drift-profile ground-xz) :x)))))
           ;; Only a fine enough grid can carry the actual grooves. A
           ;; single sample on a metre-wide triangle otherwise drags a
@@ -1645,7 +1647,7 @@
 ;;; the ground (fireweed, grazing, how recently it burnt, how far it has
 ;;; recovered); BEDROCK the basement scoured bare and the spring fen.
 ;;; ABOVE-SEA is in metres.
-(define-shader-function ground-surface (world normal land floor rise
+(define-shader-function ground-surface (winter world normal land floor rise
                                         above-sea stand plants more scars
                                         bedrock micro meso macro region)
   (let* ((up (swizzle normal :y))
@@ -2070,10 +2072,10 @@
          ;; Snow lies where the ground is level enough to hold it, deeper
          ;; the higher it is and in wind-sheltered leeward cirques and
          ;; snow valleys; a trail is ridden through it.
-         (frozen-shore (smoothstep 0.56 0.68 rise))
+         (frozen-shore (max winter (smoothstep 0.56 0.68 rise)))
          (snow-sunk (mix sunk (smoothstep 0.35 1.10 (* -1.0 shore))
                          frozen-shore))
-         (snow (* (snow-coverage normal rise (swizzle floor :y)
+         (snow (* (snow-coverage winter normal rise (swizzle floor :y)
                                  (swizzle land :z) drift edge)
                   (- 1.0 cliff)
                   (- 1.0 snow-sunk)
@@ -2909,7 +2911,8 @@
                               metres ,footprint))
           (region (read-detail detail linear-repeat ,field-uv *detail-region*
                                metres ,footprint))
-          (surface (ground-surface eval-world normal land floor-fields rise
+          (surface (ground-surface (swizzle ambient :w) eval-world normal
+                                   land floor-fields rise
                                    above-sea stand plants-here more-here
                                    scars-here bedrock-here micro meso macro
                                    region))

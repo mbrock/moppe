@@ -1043,7 +1043,7 @@
                         (* (swizzle w-dy :z) (swizzle w-dy :z)))))
          (sheet-slope (max (/ (abs (swizzle w-dx :y)) (max w-hx 0.001))
                            (/ (abs (swizzle w-dy :y)) (max w-hy 0.001))))
-         ;; Still alpine lakes above the freezing altitude lock into solid
+         ;; Still lakes above the seasonal freeze line lock into solid
          ;; glacial lake ice (blankis) with pressure cracks and wind-blown
          ;; snow patches.  Gate strictly to truly level basins so steep alpine
          ;; seepage or snow-slope cells never render as tilted cyan aprons.
@@ -1054,7 +1054,9 @@
          ;; lake stays under it. Ease the footprint through the cell,
          ;; using the same field as WaterView::holds_ice. Use
          ;; the spare lane in the sparse current pages, only on cold water.
-         (cold (smoothstep 0.598 0.62 water-rise))
+         (cold (max (smoothstep 0.598 0.62 water-rise)
+                    (* (swizzle ambient :w)
+                       (step 0.001 (- true-water-y (swizzle relief :x))))))
          (stir (only-where (and (> cold 0.0) (> (swizzle moving :w) 0.02))
                   0.0
                   (let* ((site (/ xz cell))
