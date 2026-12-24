@@ -3,6 +3,7 @@
 #include <moppe/game/boarding.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/companionship.hh>
 #include <moppe/game/fire_truck.hh>
 #include <moppe/game/fleet_render.hh>
@@ -26,6 +27,7 @@
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/garments.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <iostream>
@@ -927,11 +929,31 @@ namespace moppe::game {
     active.clear ();
     active_outfits.clear ();
     for (RemotePeer& peer : peers) {
+      const auto last_hearth = peer.snapshot && peer.snapshot->hearth_laid
+                                 ? std::optional { peer.snapshot->hearth }
+                                 : std::nullopt;
       peer.snapshot = peer.track.advance (now, interval);
       if (!peer.snapshot)
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
+      const auto time = session.logic ().m_total_time;
+      const bool warm =
+        theirs.hearth_laid && theirs.fire_burn > proportion_t {};
+      if (!last_hearth ||
+          length (terrain::torus_offset (
+            plan (*last_hearth), plan (theirs.hearth), period)) > .3f * u::m) {
+        peer.thaw = {};
+        peer.heat_initial = {};
+        peer.heat_changed = time;
+      }
+      if (warm != peer.fire_warm) {
+        peer.heat_initial = peer.thaw;
+        peer.fire_warm = warm;
+        peer.heat_changed = time;
+      }
+      peer.thaw = hearth_thaw (
+        warm, peer.heat_initial, seconds_between (time, peer.heat_changed));
       // Appearance may arrive during interpolation between two poses.
       if (theirs.walker && peer.dressed.gardener ())
         theirs.walker->adjusting_pack = {};

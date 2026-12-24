@@ -138,12 +138,12 @@ MOPPE_TEST (campfires_clear_snow_underfoot_even_across_the_world_seam) {
   winter.snow_melt.add (base, fire_thaw_radius);
   MOPPE_CHECK (cover (128.f * u::m) == proportion_t {});
   MOPPE_CHECK (!can_ski ());
-  MOPPE_CHECK (cover (130.7f * u::m) > proportion_t {} &&
-               cover (130.7f * u::m) < 1.f * proportion[one]);
-  MOPPE_CHECK (cover (132.f * u::m) == 1.f * proportion[one]);
+  MOPPE_CHECK (cover (129.3f * u::m) > proportion_t {} &&
+               cover (129.3f * u::m) < 1.f * proportion[one]);
+  MOPPE_CHECK (cover (130.f * u::m) == 1.f * proportion[one]);
   // The second camp sits one period east of the first one's edge.
-  winter.snow_melt.add (position (Vec3 (452, 80, 128)), fire_thaw_radius);
-  MOPPE_CHECK (cover (130.7f * u::m) == proportion_t {});
+  winter.snow_melt.add (position (Vec3 (450, 80, 128)), fire_thaw_radius);
+  MOPPE_CHECK (cover (129.3f * u::m) == proportion_t {});
 }
 
 MOPPE_TEST (fire_nozzle_coupling_and_stream_share_the_drawn_barrel) {

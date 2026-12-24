@@ -1788,19 +1788,26 @@ namespace moppe::game {
              : 0.0f * proportion[one];
   }
 
-  meters_t hearth_thaw (const Camp& camp, play_time_t now) {
-    const auto age = seconds_between (now, camp.fire_time);
-    if (!hearth_laid (camp) || age < seconds_t {} ||
-        !std::isfinite (seconds_value (age)))
+  meters_t hearth_thaw (bool lit, meters_t initial, seconds_t age) {
+    if (age < seconds_t {} || !std::isfinite (seconds_value (age)))
       return {};
-    if (camp.fire)
-      return std::max (camp.thaw_at_change,
-                       fire_thaw_radius *
-                         fire_burn (camp, now).numerical_value_in (one));
-    // Keep the earth warm until the flames die. Loose snow drifts
-    // inward while the last wood smoulders.
-    return camp.thaw_at_change *
+    // The logs catch in seconds. Warm the ground much more slowly,
+    // starting just under the embers, even in accelerated daylight.
+    if (lit) {
+      const auto fraction = std::min (1.f, scalar_value (age / (60.f * u::s)));
+      return lerp (std::max (.2f * u::m, initial),
+                   fire_thaw_radius,
+                   fraction * blend_weight[one]);
+    }
+    return initial *
            (1.f - band (1.5f * u::s, 9.f * u::s, age).numerical_value_in (one));
+  }
+
+  meters_t hearth_thaw (const Camp& camp, play_time_t now) {
+    if (!hearth_laid (camp))
+      return {};
+    return hearth_thaw (
+      camp.fire, camp.thaw_at_change, seconds_between (now, camp.fire_time));
   }
 
   position_t fire_light_position (position_t hearth) {

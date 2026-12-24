@@ -34,10 +34,9 @@ namespace moppe {
       static_assert (max_companions + 1 <= SnowMelt {}.patches.size ());
       const auto& camp = logic ().m_camp;
       melt.add (camp.hearth, hearth_thaw (camp, logic ().m_total_time));
-      for (const auto& peer : m_company.snapshots ())
-        if (peer.hearth_laid)
-          melt.add (peer.hearth,
-                    fire_thaw_radius * peer.fire_burn.numerical_value_in (one));
+      for (const auto& peer : m_company.peers)
+        if (peer.snapshot && peer.snapshot->hearth_laid)
+          melt.add (peer.snapshot->hearth, peer.thaw);
       return ground;
     }
 

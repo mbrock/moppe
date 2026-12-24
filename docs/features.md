@@ -668,9 +668,9 @@ build, test, and change the code; read this when working on a feature.
   ground, and `T` near it puts it out. Sparks and woodsmoke follow the
   breeze. Each nearby fire lights the ground and mist through the same
   grid as vehicle lights. Heat ripples above the nearest fire.
-  On snow, the fire clears a patch of damp earth as it catches. A
-  full campfire melts the snow out to about three metres. After you
-  put it out, snow gradually covers the ground again over nine seconds.
+  Snow melts slowly from the embers outward, reaching a radius of
+  1.5 metres after a full minute of play. After you put the fire out,
+  snow gradually covers the ground again over nine seconds.
   For a close view try
   `MOPPE_WALK_CAMERA=eyes MOPPE_WEATHER=mist tools/record
   OUT.mp4 --clock 22 --start 2.6 --seconds 3 --control 'wait .2' 'tap T'

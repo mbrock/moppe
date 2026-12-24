@@ -176,7 +176,8 @@ namespace moppe::game {
   // How fiercely the fire burns: it catches over a few seconds and dies
   // quickly when put out.
   proportion_t fire_burn (const Camp& camp, play_time_t now);
-  inline constexpr meters_t fire_thaw_radius = 3.2f * u::m;
+  inline constexpr meters_t fire_thaw_radius = 1.5f * u::m;
+  meters_t hearth_thaw (bool lit, meters_t initial, seconds_t age);
   meters_t hearth_thaw (const Camp& camp, play_time_t now);
   // The fire's light at a moment: its place, and its colour at full
   // strength, flickering.

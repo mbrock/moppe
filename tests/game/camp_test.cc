@@ -426,11 +426,17 @@ MOPPE_TEST (snow_thaws_as_a_campfire_catches_and_returns_after_dousing) {
   light_fire (session, hearth);
   MOPPE_CHECK (radius () == growing);
   now = play_time (16.);
-  MOPPE_CHECK (radius () == fire_thaw_radius);
+  MOPPE_CHECK (radius () < .4f * u::m);
+  now = play_time (42.);
+  MOPPE_CHECK (radius () > .75f * u::m && radius () < 1.f * u::m);
+  now = play_time (71.);
+  MOPPE_CHECK (radius () < fire_thaw_radius);
+  now = play_time (72.);
+  MOPPE_CHECK (radius () == 1.5f * u::m);
   douse_fire (session);
-  now = play_time (21.);
+  now = play_time (77.);
   MOPPE_CHECK (radius () > meters_t {} && radius () < fire_thaw_radius);
-  now = play_time (26.);
+  now = play_time (82.);
   MOPPE_CHECK (radius () == meters_t {});
 }
 

@@ -64,6 +64,10 @@ namespace moppe::game {
     FireHose fire_hose;
     HeliBucket heli_bucket;
     SnowTrail snow {};
+    // The wire carries flame strength. Time the ground warming locally.
+    bool fire_warm = false;
+    play_time_t heat_changed {};
+    meters_t heat_initial {}, thaw {};
     IceTrail ice_trail;
     SkiTrail ski_trail;
     clock_time_t hours = clock_time (-1.0);
