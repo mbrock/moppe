@@ -21,6 +21,8 @@ namespace moppe {
     // falls, the wheel's roll and the crank's turn) are gathered here.
     class Vehicle {
     public:
+      enum class JetSupply { finite, unlimited };
+
       struct State {
         // The coarse pose, derived from the assemblage; restoring a state
         // whose coarse pose was edited moves the assemblage rigidly to
@@ -64,7 +66,8 @@ namespace moppe {
                newtons_t max_thrust,
                watts_t power,
                kilograms_t mass,
-               const BikeRig& rig = trail90_rig);
+               const BikeRig& rig = trail90_rig,
+               JetSupply jets = JetSupply::finite);
       Vehicle (const SampledGround&,
                const TrunkField&,
                position_t reference,
@@ -106,13 +109,6 @@ namespace moppe {
       // Continuous jump jets.  boost is 0..1; drive is -1..1 and tilts
       // the jet backward/vertical/forward to match the driving stick.
       void set_boost (proportion_t boost, control_signal_t drive);
-      void replenish_boost (proportion_t amount) {
-        if (!std::isfinite (amount.numerical_value_in (one)))
-          return;
-        m_boost_charge = std::clamp (m_boost_charge + amount,
-                                     0.0f * proportion[one],
-                                     1.0f * proportion[one]);
-      }
 
       // The rear brake stamped on, 0..1: the rear wheel locks and slides,
       // and the handlebar swings the tail round (RigidBikeControls::skid).
@@ -321,6 +317,7 @@ namespace moppe {
       void update_jets (seconds_t dt, bool grounded);
 
       const kilograms_t m_mass;
+      const JetSupply m_jets = JetSupply::finite;
 
       radians_t m_yaw {};        // smoothed actual steering
       radians_t m_yaw_target {}; // raw steering input

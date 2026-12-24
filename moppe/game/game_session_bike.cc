@@ -361,13 +361,6 @@ namespace moppe::game::session_detail {
                              .numerical_value_in (one));
         logic.m_score += logic.m_landed_points;
         logic.m_landed_age = 0.0f * u::s;
-
-        // A clean stunt keeps the ride flowing: the better the whip, the more
-        // jump-jet reserve comes back for the next launch.
-        if (clean_stunt_landing)
-          vehicle.replenish_boost (std::min (
-            0.35f * proportion[one],
-            (0.10f + 0.04f * landed_trick_quarters) * proportion[one]));
       }
       logic.m_jump_airtime = 0.0f * u::s;
       logic.m_jump_spin = 0.0f * u::rad;
@@ -748,8 +741,6 @@ namespace moppe::game::session_detail {
                               5,
                               DisplayColor (1.0f, 0.95f, 0.55f),
                               flash);
-        if (logic.m_doing != Doing::gliding ())
-          vehicle.replenish_boost (0.25f * picked * proportion[one]);
       }
     }
 

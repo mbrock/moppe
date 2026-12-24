@@ -204,7 +204,36 @@ MOPPE_TEST (air_steering_visibly_whips_the_motocross) {
   MOPPE_CHECK (std::abs (direction_value (vehicle.forward ())[0]) > 0.25f);
 }
 
-MOPPE_TEST (clean_air_whip_banks_points_and_recharges_jump_jets) {
+MOPPE_TEST (motocross_boost_holds_full_power_until_released) {
+  using namespace moppe;
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (160, 20, 160));
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (17, 17, world.map_size));
+  game::GameSession session (world, surface);
+  auto& bike = session.bike ();
+  auto old = bike.state ();
+  old.boost_charge = 0.06f * proportion[one];
+  bike.restore (old);
+  bike.join (b3_nullWorldId, 0);
+  bike.set_parked (false);
+  constexpr auto full = 1.f * proportion[one];
+  bike.set_boost (full, {});
+  for (int i = 0; i < 12; ++i) {
+    bike.update (1.f * u::s);
+    MOPPE_CHECK (bike.boost_level () == full);
+    MOPPE_CHECK (bike.boost_charge () == full);
+  }
+  MOPPE_CHECK (!bike.grounded ());
+  bike.set_boost (.5f * full, {});
+  bike.update (.1f * u::s);
+  MOPPE_CHECK (bike.boost_level () == .5f * full);
+  bike.set_boost ({}, {});
+  bike.update (.1f * u::s);
+  MOPPE_CHECK (bike.boost_level () == proportion_t {});
+}
+
+MOPPE_TEST (clean_air_whip_banks_points) {
   using namespace moppe;
   map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
     17, 17, spatial_extent_in_metres (Vec3 (160, 0, 160))));
@@ -224,8 +253,6 @@ MOPPE_TEST (clean_air_whip_banks_points_and_recharges_jump_jets) {
   flight.heading = unit_direction (Vec3 (0, 0, 1));
   flight.airborne_time = seconds (1.5f);
   flight.fall_top = 18 * u::m;
-  flight.boost_charge = 0.2f * proportion[one];
-  flight.boost_recharge_delay = seconds (1.0f);
   session.bike ().restore (flight);
 
   const seconds_t step = seconds (1.0f / 60.0f);
@@ -271,7 +298,6 @@ MOPPE_TEST (clean_air_whip_banks_points_and_recharges_jump_jets) {
     session.logic ().m_landed_spin.numerical_value_in (u::deg), 90.0f, 1.0f);
   MOPPE_CHECK (session.logic ().m_landed_points > 350);
   MOPPE_CHECK (session.logic ().m_score == session.logic ().m_landed_points);
-  MOPPE_CHECK (session.bike ().boost_charge () > 0.3f * proportion[one]);
   MOPPE_CHECK (!session.dust ().state ().emissions.empty ());
 }
 

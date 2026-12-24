@@ -385,6 +385,9 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_DOWNHILL` numbers the lines from 1. `MOPPE_RIDE_CAMERA=ridge`
   tracks the hillside from above. The available runs, lengths and jump
   positions vary by world. See [the club survey](trails.md#club-downhills).
+- On the Motocross, hold `Space` for unlimited jump jets. Tilt the thrust
+  with `W` or `S` and release `Space` to cut power. The trigger on a pad
+  still gives proportional thrust.
 - Wheel spray, leaves, landing dust and hot jet embers follow their own
   arcs. `tools/record OUT.mp4 ride --seconds 6` shows the trail and the
   jet. `snowmobile` shows the lit powder kicked up by the track. Use the

@@ -21,6 +21,7 @@ namespace moppe {
         constexpr acceleration_component_t boost_acceleration =
           26.0f * isq::acceleration[u::m / pow<2> (u::s)];
         constexpr radians_t boost_max_tilt = 60.0f * u::deg;
+        constexpr proportion_t full_charge = 1.f * proportion[one];
         constexpr seconds_t boost_full_burn_time = 3.0f * u::s;
         constexpr seconds_t boost_recharge_time = 5.0f * u::s;
         constexpr seconds_t boost_recharge_pause = 0.65f * u::s;
@@ -63,8 +64,9 @@ namespace moppe {
                       newtons_t max_thrust,
                       watts_t power,
                       kilograms_t mass,
-                      const BikeRig& rig)
-        : m_mass (mass) {
+                      const BikeRig& rig,
+                      JetSupply jets)
+        : m_mass (mass), m_jets (jets) {
       RigidBike::Params params;
       params.max_drive_force = max_thrust;
       params.power = power;
@@ -138,8 +140,10 @@ namespace moppe {
       m_boost_input = state.boost_input;
       m_boost_drive = state.boost_drive;
       m_boost_level = state.boost_level;
-      m_boost_charge = state.boost_charge;
-      m_boost_recharge_delay = state.boost_recharge_delay;
+      if (m_jets == JetSupply::finite) {
+        m_boost_charge = state.boost_charge;
+        m_boost_recharge_delay = state.boost_recharge_delay;
+      }
       m_hop = state.hop;
       m_hop_buffer = state.hop_buffer;
       m_coyote = state.coyote;
@@ -176,7 +180,7 @@ namespace moppe {
       m_boost_input = {};
       m_boost_drive = {};
       m_boost_level = {};
-      m_boost_charge = 1.0f * proportion[one];
+      m_boost_charge = vehicle_rig::full_charge;
       m_boost_recharge_delay = {};
       m_hop = {};
       m_hop_buffer = m_coyote = {};
@@ -197,12 +201,17 @@ namespace moppe {
                       m_rigid->velocity ());
     }
 
-    // The trigger meters a finite reserve.  Recharging pauses after a
-    // burn and is deliberately slower in the air, so feathering the
-    // jets cannot produce permanent flight.
     void Vehicle::update_jets (seconds_t dt, bool grounded) {
       if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)))
         return;
+      if (m_jets == JetSupply::unlimited) {
+        const bool firing = m_boost_input > vehicle_rig::boost_dead_zone;
+        m_boost_level = firing ? m_boost_input : proportion_t {};
+        if (firing)
+          m_boost_flight = true;
+        return;
+      }
+
       // The share of a full charge a full burn spends over the step.
       const proportion_t burn =
         quantity_cast<proportion> (dt / vehicle_rig::boost_full_burn_time);
@@ -232,7 +241,7 @@ namespace moppe {
           const proportion_t recharge_scale =
             grounded ? 1.0f * proportion[one] : vehicle_rig::air_recharge_share;
           m_boost_charge = std::min (
-            1.0f * proportion[one],
+            vehicle_rig::full_charge,
             m_boost_charge +
               quantity_cast<proportion> (
                 recharge_scale * (dt / vehicle_rig::boost_recharge_time)));

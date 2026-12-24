@@ -2,7 +2,8 @@
 // changing it. Each row supplies the name, body, label and constructor
 // arguments in GameSession (where world and surface are available).
 MOPPE_MACHINE (bike, Vehicle, "Motocross", world.spawn_position (),
-               45 * u::deg, surface, 1800 * u::N, 5.2f * u::kW, 175 * u::kg)
+               45 * u::deg, surface, 1800 * u::N, 5.2f * u::kW, 175 * u::kg,
+               mov::trail90_rig, mov::Vehicle::JetSupply::unlimited)
 MOPPE_MACHINE (jeep, Car, "Jeep", surface, mov::jeep_rig)
 MOPPE_MACHINE (tractor, Tractor, "Tractor", surface)
 MOPPE_MACHINE (caddy, Car, "Caddy", surface, mov::caddy_rig)
