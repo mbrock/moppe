@@ -711,6 +711,8 @@ namespace moppe::game {
     using namespace programming_terminal_parts;
     const seconds_t safe_dt = std::clamp (dt, 0.0f * u::s, 0.12f * u::s);
     m_clock += safe_dt;
+    if (m_open && m_tab == Tab::games)
+      m_arcade.tick (safe_dt);
     m_pulse_age += safe_dt;
     m_track.found_banner_age += safe_dt;
 

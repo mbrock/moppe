@@ -24,11 +24,13 @@ namespace moppe::game {
       ice,
       push,
       flow,
+      glow,
       count
     };
     using Area = render::ScreenRect;
 
     Arcade ();
+    void tick (seconds_t dt);
     void key (platform::Key key);
     void click (Area area, points_t x, points_t y);
     void draw (render::DrawList& dl,
@@ -72,9 +74,11 @@ namespace moppe::game {
       return m_rounds[int (m_game)];
     }
     bool world () const {
-      return m_game >= Game::grove;
+      return m_game >= Game::grove && m_game <= Game::flow;
     }
     int side () const {
+      if (m_game == Game::glow)
+        return 9;
       return world () ? 5 : m_game == Game::three ? 3 : 4;
     }
     bool walking () const {
@@ -93,6 +97,18 @@ namespace moppe::game {
     void restart ();
     void play ();
     void play_three ();
+
+    struct Glow {
+      std::array<bool, 81> sparks {};
+      std::array<int, 2> spiders { 10, 70 };
+      int remaining = 0;
+      int heading = -1;
+      int turn = -1;
+      int shield = 0;
+      int step = 0;
+      seconds_t elapsed {};
+    } m_glow;
+    void advance_glow ();
 
     enum class Tool { raise, lower, clear, build };
     Tool m_tool = Tool::build;

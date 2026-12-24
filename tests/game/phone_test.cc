@@ -210,6 +210,38 @@ MOPPE_TEST (phone_games_keep_chat_and_dispatch_separate) {
   MOPPE_CHECK (phone.draft () == "hello");
 }
 
+MOPPE_TEST (glow_steers_by_touch_pauses_and_has_a_winning_route) {
+  using platform::Key;
+  Arcade game;
+  const Arcade::Area area { {}, {}, 270.f * u::pt, 372.f * u::pt };
+  for (int i = 0; i < 2; ++i)
+    game.click (area, 255.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (game.game () == Arcade::Game::glow);
+  game.click (area, 245.f * u::pt, 195.f * u::pt);
+  game.tick (.23f * u::s);
+  MOPPE_CHECK (game.player () == 41 && game.moves () == 1);
+  game.key (Key::E);
+  MOPPE_CHECK (game.game () == Arcade::Game::lights);
+  game.tick (.46f * u::s);
+  game.key (Key::Q);
+  MOPPE_CHECK (game.player () == 41);
+  game.key (Key::R);
+  MOPPE_CHECK (game.player () == 40 && game.moves () == 0);
+  constexpr std::string_view route =
+    "RDDLDLLLUURRULURURURRRDDLDDRDDLRUULLUURRUULLLDLDLLUUR";
+  for (char step : route) {
+    MOPPE_CHECK (!game.finished ());
+    game.key (step == 'R'   ? Key::Right
+              : step == 'L' ? Key::Left
+              : step == 'U' ? Key::Up
+                            : Key::Down);
+    game.tick (.23f * u::s);
+  }
+  MOPPE_CHECK (game.finished ());
+  for (int i = 0; i < 81; ++i)
+    MOPPE_CHECK (game.visible_tile (i) <= 0);
+}
+
 MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
   using platform::Key;
   Arcade games;

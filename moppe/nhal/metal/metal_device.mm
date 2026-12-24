@@ -264,9 +264,11 @@ namespace moppe::nhal {
         }
 
         // As on Vulkan, film shots can bring several full-detail walkers
-        // into one frame. Keep the smaller allocation for ordinary play.
-        const auto arena_capacity = (environment ("MOPPE_VIDEO") ? 96u : 16u)
-                                    << 20;
+        // into one frame. The radar house and its live computer screen
+        // can exceed 16 MiB on the Mac even outside a recording.
+        constexpr auto play_mib = TARGET_OS_IPHONE ? 16u : 32u;
+        const auto arena_capacity =
+          (environment ("MOPPE_VIDEO") ? 96u : play_mib) << 20;
         for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
           m_allocators[i] = [m_device newCommandAllocator];
           m_arena_buffers[i] =

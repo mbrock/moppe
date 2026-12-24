@@ -486,6 +486,8 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     m_anim_clock += dt;
+    if (m_open && m_games)
+      m_arcade.tick (dt);
     m_toast_age = std::min (100.0f * u::s, m_toast_age + dt);
 
     const proportion_t target = (m_open ? 1.0f : 0.0f) * proportion[one];

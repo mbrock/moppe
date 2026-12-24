@@ -12,7 +12,21 @@ namespace moppe::game {
     using Area = Arcade::Area;
     constexpr std::string_view arcade_names[] = { "Lights", "Pairs", "Three",
                                                   "Grove",  "Dig",   "Span",
-                                                  "Ice",    "Push",  "Flow" };
+                                                  "Ice",    "Push",  "Flow",
+                                                  "Glow" };
+    static_assert (std::size (arcade_names) == int (Arcade::Game::count));
+
+    constexpr std::string_view lantern_maze = "#########"
+                                              "#..#...*#"
+                                              "#.#..##.#"
+                                              "#...#...#"
+                                              "##.....##"
+                                              "#...#...#"
+                                              "#.##..#.#"
+                                              "#*...#..#"
+                                              "#########";
+    constexpr int glow_steps[] = { -9, 1, 9, -1 };
+
     constexpr platform::Key directions[] = { platform::Key::Up,
                                              platform::Key::Right,
                                              platform::Key::Down,
@@ -368,7 +382,15 @@ namespace moppe::game {
   void Arcade::restart () {
     auto& r = round ();
     r = {};
-    if (m_game == Game::lights) {
+    if (m_game == Game::glow) {
+      m_glow = {};
+      r.player = 40;
+      for (int i = 0; i < 81; ++i)
+        if (lantern_maze[i] != '#' && i != r.player) {
+          m_glow.sparks[i] = true;
+          ++m_glow.remaining;
+        }
+    } else if (m_game == Game::lights) {
       // Scramble by legal presses so every board has a solution.
       do {
         for (int i = 0; i < 16; ++i)
@@ -387,6 +409,8 @@ namespace moppe::game {
   }
 
   int Arcade::visible_tile (int i) const {
+    if (m_game == Game::glow)
+      return lantern_maze[i] == '#' ? -1 : int (m_glow.sparks[i]);
     if (m_game == Game::dig && !round ().marked[i])
       return -1;
     if (m_game == Game::pairs && !m_matched[i] && i != m_first && i != m_second)
@@ -460,6 +484,89 @@ namespace moppe::game {
     }
   }
 
+  void Arcade::tick (seconds_t dt) {
+    if (m_game != Game::glow || finished () || m_glow.turn < 0 ||
+        !std::isfinite (seconds_value (dt)) || dt <= seconds_t {})
+      return;
+    constexpr auto interval = .23f * u::s;
+    m_glow.elapsed += std::min (dt, 2.f * interval);
+    while (m_glow.elapsed >= interval && !finished ()) {
+      m_glow.elapsed -= interval;
+      advance_glow ();
+    }
+  }
+
+  void Arcade::advance_glow () {
+    auto& g = m_glow;
+    auto& r = round ();
+    const auto clear = [&] (int d) {
+      return d >= 0 && lantern_maze[r.player + glow_steps[d]] != '#';
+    };
+    if (clear (g.turn))
+      g.heading = g.turn;
+    if (clear (g.heading)) {
+      r.player += glow_steps[g.heading];
+      ++r.moves;
+      if (g.sparks[r.player]) {
+        g.sparks[r.player] = false;
+        --g.remaining;
+        if (lantern_maze[r.player] == '*')
+          g.shield = 14;
+      }
+    }
+    const auto caught = [&] {
+      return !g.shield &&
+             std::ranges::find (g.spiders, r.player) != g.spiders.end ();
+    };
+    if (caught ()) {
+      r.result = "Caught!";
+      return;
+    }
+    if (!g.remaining) {
+      r.result = "Grove lit!";
+      return;
+    }
+    ++g.step;
+    if (g.shield) {
+      --g.shield;
+      return;
+    }
+    // A flood from the firefly gives both spiders a route around walls.
+    // They walk at different speeds and cannot share a square.
+    if (g.step % 2 && g.step % 3)
+      return;
+    std::array<int, 81> dist;
+    dist.fill (81);
+    std::array<int, 81> queue {};
+    queue[0] = r.player;
+    dist[r.player] = 0;
+    int tail = 1;
+    for (int head = 0; head < tail; ++head) {
+      const auto at = queue[head];
+      for (int offset : glow_steps) {
+        const int next = at + offset;
+        if (lantern_maze[next] != '#' && dist[next] == 81) {
+          dist[next] = dist[at] + 1;
+          queue[tail++] = next;
+        }
+      }
+    }
+    for (int i = 0; i < 2; ++i) {
+      if (g.step % (2 + i))
+        continue;
+      auto& at = g.spiders[i];
+      int best = at;
+      for (int offset : glow_steps) {
+        const int next = at + offset;
+        if (next != g.spiders[1 - i] && dist[next] < dist[best])
+          best = next;
+      }
+      at = best;
+    }
+    if (caught ())
+      r.result = "Caught!";
+  }
+
   void Arcade::key (platform::Key k) {
     using Key = platform::Key;
     int& i = round ().cursor;
@@ -469,7 +576,14 @@ namespace moppe::game {
       m_game = Game ((int (m_game) + (k == Key::Q ? count - 1 : 1)) % count);
     else if (k == Key::R)
       restart ();
-    else if (m_game == Game::grove && k == Key::B)
+    else if (m_game == Game::glow) {
+      for (int d = 0; d < 4; ++d)
+        if (k == directions[d] && !finished ()) {
+          if (m_glow.turn < 0 && lantern_maze[player () + glow_steps[d]] == '#')
+            return;
+          m_glow.turn = d;
+        }
+    } else if (m_game == Game::grove && k == Key::B)
       m_tool = Tool ((int (m_tool) + 1) % 4);
     else if (walking ()) {
       auto& history = m_history[m_game == Game::push];
@@ -496,16 +610,32 @@ namespace moppe::game {
     for (int d : { -1, 1 })
       if (l.page (d).contains_half_open (x, y)) {
         const int count = int (Game::count);
-        m_game = Game ((int (m_game) + count + d * 3) % count);
+        const int pages = (count + 2) / 3;
+        const int page = (int (m_game) / 3 + pages + d) % pages;
+        m_game = Game (std::min (count - 1, page * 3 + int (m_game) % 3));
         return;
       }
     for (int i = 0; i < 3; ++i)
       if (l.tab (i).contains_half_open (x, y)) {
-        m_game = Game (int (m_game) / 3 * 3 + i);
+        const int index = int (m_game) / 3 * 3 + i;
+        if (index < int (Game::count))
+          m_game = Game (index);
         return;
       }
     if (l.reset ().contains_half_open (x, y)) {
       restart ();
+      return;
+    }
+    if (m_game == Game::glow) {
+      if (l.board ().contains_half_open (x, y)) {
+        const auto firefly = l.tile (player ());
+        const auto dx = x - firefly.x - l.cell / 2.f;
+        const auto dy = y - firefly.y - l.cell / 2.f;
+        if (abs (dx) > abs (dy))
+          key (dx > points_t {} ? platform::Key::Right : platform::Key::Left);
+        else
+          key (dy > points_t {} ? platform::Key::Down : platform::Key::Up);
+      }
       return;
     }
     if (m_game == Game::grove)
@@ -761,10 +891,11 @@ namespace moppe::game {
                                       "Link the towers with 4 planks",
                                       "Slide to collect every crystal",
                                       "Push both boxes onto gold pads",
-                                      "Turn canals to water the tree" };
+                                      "Turn canals to water the tree",
+                                      "Gather sparks. Mint freezes spiders" };
     button (l.page (-1), "<", false);
     button (l.page (1), ">", false);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3 && int (m_game) / 3 * 3 + i < int (Game::count); ++i)
       button (l.tab (i),
               arcade_names[int (m_game) / 3 * 3 + i],
               i == int (m_game) % 3);
@@ -772,7 +903,28 @@ namespace moppe::game {
     label ({ p.x, p.y + 30.f * u::pt, p.w, 30.f * u::pt },
            hints[int (m_game)],
            white);
-    if (world ()) {
+    if (m_game == Game::glow) {
+      box (l.board (), ink, {});
+      for (int i = 0; i < 81; ++i) {
+        const auto a = l.tile (i);
+        if (lantern_maze[i] == '#') {
+          box (a, { .18f, .32f, .49f }, a.w * .035f);
+          box (a, { .11f, .21f, .35f }, a.w * .13f);
+        } else if (i == player ()) {
+          box (a, gold, a.w * .19f);
+          label (a, "+", ink, a.w * .64f);
+        } else if (i == m_glow.spiders[0] || i == m_glow.spiders[1]) {
+          const DisplayColor red { 1.f, .29f, .43f };
+          label (a, "*", m_glow.shield ? mint : red, a.w * 1.14f);
+          box (a, m_glow.shield ? mint : red, a.w * .32f);
+        } else if (m_glow.sparks[i]) {
+          if (lantern_maze[i] == '*')
+            label (a, "+", mint, a.w * .85f);
+          else
+            box (a, gold, a.w * .41f);
+        }
+      }
+    } else if (world ()) {
       draw_world (
         dl, text, font, l.board (), alpha, island_pick (l.board (), mx, my));
       if (m_game == Game::grove) {
@@ -827,6 +979,10 @@ namespace moppe::game {
     button (reset, "New [R]", false);
     std::string status =
       std::to_string (moves ()) + (moves () == 1 ? " move" : " moves");
+    if (m_game == Game::glow)
+      status = m_glow.turn < 0
+                 ? "Tap or use arrows"
+                 : std::to_string (m_glow.remaining) + " sparks left";
     if (m_game == Game::dig)
       status = std::to_string (16 - moves ()) + " digs left";
     if (m_game == Game::span)
