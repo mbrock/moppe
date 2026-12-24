@@ -38,6 +38,9 @@ committed roadmap.
 - `world-as-lab.md` imagines the resulting open-world experience: riding as a
   way to reach places where observation, experiment, care, making, and memory
   become the larger game.
+- [The Living Atlas](living-atlas.md) puts a garden outside the window of
+  an illustrated encyclopedia. Agents gather and reconcile the sources;
+  readers can try what they learn in the world and return to see what grew.
 - `structure-of-space.md` develops the irregular cellular tissue through
   which continuous terrain can become places, construction, and persistent
   history.
