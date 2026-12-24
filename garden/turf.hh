@@ -12,8 +12,12 @@ namespace moppe::garden {
     void changed () {
       m_centre.reset ();
     }
-    void
-    prepare (render::Renderer&, const Survey&, const Plan*, plan_position_t);
+    // Snow replaces the green layer with just the standing dry stems.
+    void prepare (render::Renderer&,
+                  const Survey&,
+                  const Plan*,
+                  plan_position_t,
+                  bool snow = false);
     struct Patch {
       std::vector<spatial::Footprint> excluded;
       render::MeshPtr leaves, flowers;
@@ -27,5 +31,6 @@ namespace moppe::garden {
     std::map<Tile, Patch> m_patches;
     std::optional<Tile> m_centre;
     bool m_proposed = false;
+    bool m_snow = false;
   };
 }

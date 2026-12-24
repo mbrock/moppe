@@ -38,12 +38,13 @@ namespace moppe::garden {
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
              "[--frames N] [--fps N] [--audio FILE.wav]\n"
              "  [--avatar gardener|hiker|cecilia|marcel] [--end-time HOURS] "
-             "[--turn DEG] [--toast]\n"
+             "[--turn DEG] [--toast] [--cinematic]\n"
              "  [--audit | --pdf OUTPUT_DIRECTORY]\n";
     }
 
     Options parse (int argc, char** argv, platform::Config& window) {
       Options result;
+      window.indirect = render::IndirectLight::screen;
       bool explicit_mode = false;
       for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -82,7 +83,10 @@ namespace moppe::garden {
           result.audio = text ();
         else if (arg == "--toast")
           result.toast = true;
-        else if (arg == "--frames")
+        else if (arg == "--cinematic") {
+          result.cinematic = true;
+          window.indirect = render::IndirectLight::trace;
+        } else if (arg == "--frames")
           result.frames = std::stoi (text ());
         else if (arg == "--fps")
           result.fps = std::stoi (text ());

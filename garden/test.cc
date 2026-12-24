@@ -1479,6 +1479,15 @@ start 212 206
       lawn.changed ();
       lawn.prepare (r, s, &plan, mid);
       MOPPE_CHECK (baked.empty ());
+
+      // Change season without moving the camera. A mown lawn under snow
+      // has no dry stalks; thawing restores both leaves and flowers.
+      lawn.prepare (r, s, &plan, mid, true);
+      const auto& winter = lawn.patches ().at ({ 1, 1 });
+      MOPPE_CHECK (!winter.leaves && !winter.flowers);
+      lawn.prepare (r, s, &plan, mid, false);
+      const auto& summer = lawn.patches ().at ({ 1, 1 });
+      MOPPE_CHECK (summer.leaves && summer.flowers);
     }
 
     MOPPE_TEST (local_plot_pick_from_beyond_the_ground) {

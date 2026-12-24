@@ -16,6 +16,7 @@ namespace moppe::garden {
     bool hud = true, hide = false, labels = true, audit = false;
     std::optional<std::size_t> avatar;
     bool toast = false;
+    bool cinematic = false;
     bool resume = false, use_arrival = false;
     std::optional<bool> foliage;
     int frames = 18, fps = 30;

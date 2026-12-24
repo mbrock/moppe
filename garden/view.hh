@@ -48,7 +48,8 @@ namespace moppe::garden {
   };
 
   struct View {
-    bool swedish = false, outings = false;
+    bool christmas = false, outings = false;
+    bool cinematic = false;
     bool sun_card = false;
     std::optional<Ride> riding;
     Mode mode = Mode::orbit;
@@ -82,6 +83,12 @@ namespace moppe::garden {
     seconds_t elapsed {};
     bool on_foot () const {
       return mode == Mode::garden || mode == Mode::walk;
+    }
+    bool landscape () const {
+      return layer == Layer::terrain && (on_foot () || mode == Mode::orbit);
+    }
+    bool snow (unsigned month) const {
+      return christmas && landscape () && (month == 12 || month <= 2);
     }
     attenuation_t haze (const Survey&) const;
     Frame frame (const Survey&, int w, int h) const;

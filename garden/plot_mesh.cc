@@ -58,7 +58,7 @@ namespace moppe::garden {
     const auto plane = g.plane_normal ();
     DrawState state;
     state.cull = false;
-    return grid_mesh (
+    auto mesh = grid_mesh (
       g.width,
       g.height,
       state,
@@ -98,6 +98,38 @@ namespace moppe::garden {
         v.lit = v.fogged = cover != LandCover::photo;
       },
       inner);
+    if (cover == LandCover::photo)
+      return mesh;
+
+    // Survey meshes have no forest height texture. Bake the missing sky
+    // into the material AO channel, including the snow under the trees.
+    // Only permanent trees belong here; edits still cast live shadows.
+    for (const auto& tree : site.trees) {
+      const auto at = plan (tree.foot);
+      const auto root = std::max (.42f * m, tree.trunk_radius * 4);
+      const auto spread =
+        plan_displacement (std::max (root, 1.4f * tree.east_radius),
+                           std::max (root, 1.4f * tree.north_radius));
+      const auto [left, top, right, bottom] =
+        g.cells ({ at - spread, at + spread });
+      for (int j = top; j <= bottom; ++j)
+        for (int i = left; i <= right; ++i) {
+          const auto offset = g.point (i, j) - at;
+          const auto x = scalar_value (x_of (offset) / x_of (spread));
+          const auto z = scalar_value (z_of (offset) / z_of (spread));
+          const auto radius = x * x + z * z;
+          if (radius >= 1.f)
+            continue;
+          const auto collar = scalar_value (length (offset) / root);
+          const auto shade = (tree.evergreen () ? .37f : .19f) *
+                               (1.f - smoothstep (0.f, 1.f, radius)) +
+                             .44f * (1.f - smoothstep (.1f, 1.f, collar));
+          auto& v = mesh.vertices[j * g.width + i];
+          v.surface = Surface::of (0.f, .94f, 0.f, 0.f);
+          v.wind = std::max (v.wind, PackedRgba8::quantize (shade));
+        }
+    }
+    return mesh;
   }
 
   // Clip the terrain's triangles in photograph coordinates with the game

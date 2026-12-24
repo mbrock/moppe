@@ -35,7 +35,7 @@ namespace moppe::garden {
     }
     m_view.go (m_site, o.mode);
     m_christmas = Christmas::load (m_site);
-    m_view.swedish = m_christmas.has_value ();
+    m_view.christmas = m_christmas.has_value ();
     m_view.outings = m_christmas && m_christmas->outings;
     const bool eve = m_christmas && m_view.on_foot ();
     m_view.date (m_site,
@@ -62,6 +62,7 @@ namespace moppe::garden {
     }
     m_view.hide_trees = o.hide;
     m_view.hud = o.hud;
+    m_view.cinematic = o.cinematic;
     if (!o.reference.empty ()) {
       open_reference (o.reference);
       m_options.reference.clear ();
@@ -368,8 +369,11 @@ namespace moppe::garden {
     if (!m_inspect.editing && !m_wheel.open ()) {
       int f = int (m_held.contains (Key::W)) - int (m_held.contains (Key::S));
       int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
-      if (m_view.riding)
-        return drive (dt, f, r);
+      if (m_view.riding) {
+        drive (dt, f, r);
+        m_view.target = m_christmas->rides[int (*m_view.riding)].at;
+        return;
+      }
       if (m_view.on_foot ()) {
         if (r || f) {
           m_to_driveway = false;
@@ -545,18 +549,22 @@ namespace moppe::garden {
       if (direction_value (sky.sun)[1] < 0)
         fp.ambient = { .31f, .36f, .51f };
     }
-    if (m_view.on_foot ()) {
-      fp.bloom = true;
-      fp.lens_flare = !m_person.indoors ();
-      fp.auto_exposure = true;
-      if (m_view.mode == Mode::garden && !toasting ()) {
-        const auto& home = m_site.interior;
-        const auto& floor = m_person.show_loft () ? home.loft : home.floor;
-        if (floor && m_inside > .005f * proportion[one]) {
-          fp.cutaway = game::indoor::cutaway (room_for (*floor), frame.eye, {});
-          fp.cutaway.amount = m_inside;
-        }
+    if (m_view.mode == Mode::garden && !toasting ()) {
+      const auto& home = m_site.interior;
+      const auto& floor = m_person.show_loft () ? home.loft : home.floor;
+      if (floor && m_inside > .005f * proportion[one]) {
+        fp.cutaway = game::indoor::cutaway (room_for (*floor), frame.eye, {});
+        fp.cutaway.amount = m_inside;
       }
+    }
+    if (m_view.landscape ()) {
+      fp.bloom = fp.auto_exposure = true;
+      fp.lens_flare = !m_view.on_foot () || !m_person.indoors ();
+      if (m_view.cinematic)
+        fp.render_scale_override = 1.f * scale_factor[one];
+      // Let the sky and the reflected-light pass supply the fill outdoors.
+      fp.ambient =
+        mix_display (fp.ambient, sky.ambient, .54f * blend_weight[one]);
     }
     if (m_view.mode == Mode::scan)
       fp.clear_color = DisplayColor (.17f, .22f, .21f);
@@ -576,8 +584,21 @@ namespace moppe::garden {
                   m_person,
                   m_digger,
                   m_christmas && m_view.on_foot () ? &*m_christmas : nullptr);
-    m_panel.swedish (m_view.swedish);
-    if (toasting ())
+    if (m_view.landscape ()) {
+      const bool daylight = direction_value (sky.sun)[1] > .02f;
+      if (daylight || !fp.lights.empty ())
+        r.apply_light_shafts ({ .sun_dir = sky.sun,
+                                .sun_color = sky.light_diffuse,
+                                .strength = (daylight ? .55f : 0.f) * one });
+      if (toasting ())
+        r.apply_depth_of_field (
+          { .focus_distance = (frame.focus - frame.eye).magnitude (),
+            .max_blur = 6.f * u::pt,
+            .near_strength = .7f * proportion[one],
+            .far_strength = .48f * proportion[one] });
+    }
+    m_panel.swedish (m_view.christmas);
+    if (toasting () && m_view.hud)
       m_panel.toast (r, frame, m_christmas->time);
     else if (m_wheel.open ())
       m_panel.wheel (r, frame, m_wheel, m_inspect, m_choices);

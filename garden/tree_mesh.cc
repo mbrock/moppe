@@ -67,6 +67,19 @@ namespace moppe::garden {
       }
     }
 
+    // Only interpret unlabelled woodland envelopes, never a garden tree.
+    // Mix low-skirted spruce under the high pine crowns. Broad groups and
+    // scrub are poor evidence for a single conifer; leave them deciduous.
+    Tree woodland_form (const Tree& t, unsigned number) {
+      if (t.kind != "canopy" || t.height < 6.f * u::m ||
+          t.east_radius + t.north_radius > t.height * .66f ||
+          (number >> 2) % 5 >= 2)
+        return t;
+      auto form = t;
+      form.kind = t.height < 14.f * u::m || (number & 256u) ? "spruce" : "pine";
+      return form;
+    }
+
     // Every tree has a measured or annotated foot. Scale the game's
     // botanical models to each stem and its two measured crown radii.
     void garden_tree (const TreeArchetypeLibrary& lib,
@@ -90,6 +103,14 @@ namespace moppe::garden {
                        : ForestSpecies::Broadleaf;
       const auto variant = number % lib.variants;
       const auto slice = lib.slice_for (species, variant, tier);
+      // Keep the middle tier's woody forks visible in winter. For foliage
+      // use Moppe's two-sided folded sprays, not the solid ellipsoids.
+      const auto index = std::size_t (species) * lib.variants + variant;
+      const auto crown = tier == 2   ? slice
+                         : tier == 1 ? lib.boughs[index]
+                                     : lib.crowns[index];
+      const auto profile = tree_species_profile (species);
+      const auto crown_base = profile.crown_base_ratio.numerical_value_in (one);
       const auto base = position_value (t.foot);
       const float sin_a = std::sin (number * 2.4f);
       const float cos_a = std::cos (number * 2.4f);
@@ -110,45 +131,52 @@ namespace moppe::garden {
                          : t.kind == "berry" ? DisplayColor (.25f, .48f, .23f)
                          : t.kind == "fruit" ? DisplayColor (.325f, .54f, .19f)
                                              : DisplayColor (.31f, .44f, .19f);
-      auto record =
-        [&] (DrawList& dl, unsigned first, unsigned end, bool leaf) {
-          const auto color = leaf ? green : bark;
-          for (auto k = first; k < end; ++k) {
-            const auto& v = lib.vertices[lib.indices[slice.first_index + k]];
-            // The game's autumn apple mesh stores fruit with the wood.
-            // A calendar-driven garden adds fruit on a separate pass.
-            if (v.uv_meta[3] == float (TreePart::fruit))
-              continue;
-            const auto& pos = v.pos_scale;
-            const auto& n = v.norm_ao;
-            const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
-            const auto rz = pos[3] < .5f ? t.trunk_radius : t.north_radius;
-            // Low regrowth forks near the ground. Keep the measured top.
-            const auto y = brush ? pos[1] * (.16f + .84f * pos[1]) : pos[1];
-            const auto p =
-              Vec3 ((pos[0] * cos_a + pos[2] * sin_a) * meters_value (rx),
-                    y * meters_value (t.height),
-                    (pos[2] * cos_a - pos[0] * sin_a) * meters_value (rz));
-            const auto seed = pos[3] > 1 ? pos[3] - 1 : v.uv_meta[0];
-            const float c = (leaf ? .54f + .46f * n[3] : .24f + .76f * n[3]) *
-                            (leaf ? .95f + .41f * seed : 1.f);
-            if (leaf) {
-              dl.wind (std::clamp (pos[1] * .33f, 0.f, .55f) * proportion[one]);
-              dl.flutter (std::clamp (.66f * v.uv_meta[2], .02f, .9f) *
-                          proportion[one]);
-              if (tier == 2)
-                dl.uv (v.uv_meta[0], v.uv_meta[1]);
-            } else {
-              dl.uv (v.uv_meta[0] * .81f, p[1] * .52f);
-            }
-            dl.color (color.red * c, color.green * c, color.blue * c);
-            dl.normal (Vec3 (
-              n[0] * cos_a + n[2] * sin_a, n[1], n[2] * cos_a - n[0] * sin_a));
-            dl.vertex (base + p);
+      auto record = [&] (DrawList& dl, bool leaf) {
+        const auto color = leaf ? green : bark;
+        const auto mesh = leaf ? crown : slice;
+        const auto first = leaf ? mesh.wood_index_count : 0u;
+        const auto end = leaf ? mesh.index_count : mesh.wood_index_count;
+        for (auto k = first; k < end; ++k) {
+          const auto& v = lib.vertices[lib.indices[mesh.first_index + k]];
+          // The game's autumn apple mesh stores fruit with the wood.
+          // A calendar-driven garden adds fruit on a separate pass.
+          if (v.uv_meta[3] == float (TreePart::fruit))
+            continue;
+          const auto& pos = v.pos_scale;
+          const auto& n = v.norm_ao;
+          const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
+          const auto rz = pos[3] < .5f ? t.trunk_radius : t.north_radius;
+          // Low regrowth forks near the ground. Keep the measured top.
+          const auto y = brush ? pos[1] * (.16f + .84f * pos[1]) : pos[1];
+          const auto p =
+            Vec3 ((pos[0] * cos_a + pos[2] * sin_a) * meters_value (rx),
+                  y * meters_value (t.height),
+                  (pos[2] * cos_a - pos[0] * sin_a) * meters_value (rz));
+          float c = .24f + .76f * n[3];
+          if (leaf) {
+            // Light reaches the leader and the outer tips first. Keep
+            // the spray's own occlusion and tint through both folds.
+            const auto rise =
+              std::clamp ((pos[1] - crown_base) / (1.f - crown_base), 0.f, 1.f);
+            const auto edge = std::min (1.f, pos[0] * pos[0] + pos[2] * pos[2]);
+            c = (.44f + .56f * n[3]) * (.95f + .41f * (pos[3] - 1.f)) *
+                (.72f + .35f * rise + .12f * edge + .07f * cos_a);
+            dl.wind (std::clamp (pos[1] * .33f, 0.f, .55f) * proportion[one]);
+            dl.flutter (std::clamp (.66f * v.uv_meta[2], .02f, .9f) *
+                        proportion[one]);
+            if (tier == 2)
+              dl.uv (v.uv_meta[0], v.uv_meta[1]);
+          } else {
+            dl.uv (v.uv_meta[0] * .81f, p[1] * .52f);
           }
-        };
-      record (wood, 0, slice.wood_index_count, false);
-      record (leaves, slice.wood_index_count, slice.index_count, true);
+          dl.color (color.red * c, color.green * c, color.blue * c);
+          dl.normal (Vec3 (
+            n[0] * cos_a + n[2] * sin_a, n[1], n[2] * cos_a - n[0] * sin_a));
+          dl.vertex (base + p);
+        }
+      };
+      record (wood, false);
+      record (leaves, true);
     }
 
     void far_tree (const Tree& t, DrawList& wood, DrawList& leaves) {
@@ -229,15 +257,18 @@ namespace moppe::garden {
     auto single = [&] (const Tree& t) {
       return t.local || (s.source.kalna && t.evergreen ());
     };
-    auto foliage = [&] (const Tree& t) -> DrawList& {
-      return t.evergreen () ? evergreens : leaves;
+    auto stand = [&] (const Tree& t, unsigned tier) {
+      const auto number = s.source.kalna ? i++ : variant_at (t);
+      const auto form = s.source.kalna ? t : woodland_form (t, number);
+      auto& foliage = form.evergreen () ? evergreens : leaves;
+      garden_tree (lib, form, number, wood, foliage, tier);
     };
     for (const auto& t : s.trees) {
       if (single (t)) {
         auto number = !s.source.kalna ? variant_at (t) : i++;
         local.push_back (grow (r, t, number, wood, atlas));
       } else if (distance (t) < street_radius)
-        garden_tree (lib, t, i++, wood, foliage (t));
+        stand (t, 2);
     }
     for (auto list : { &leaves, &evergreens }) {
       list->end ();
@@ -247,7 +278,7 @@ namespace moppe::garden {
     for (const auto& t : s.trees) {
       const auto dist = distance (t);
       if (!single (t) && dist >= street_radius && dist < blocks_radius)
-        garden_tree (lib, t, i++, wood, foliage (t), 1);
+        stand (t, 1);
     }
     wood.end ();
     leaves.end ();
@@ -266,13 +297,13 @@ namespace moppe::garden {
           far_tree (t, wood, leaves);
       wood.end ();
     } else {
-      // Keep each species' silhouette on open terrain, using the game's
-      // coarsest solid trees rather than the close-up sprays.
+      // Reduced crowns retain the folded boughs' side and top profiles.
+      leaves.state ().cull = false;
       for (auto list : { &wood, &leaves, &evergreens })
         list->begin (Prim::Triangles);
       for (const auto& t : s.trees)
         if (!single (t) && distance (t) >= blocks_radius)
-          garden_tree (lib, t, variant_at (t), wood, foliage (t), 0);
+          stand (t, 0);
       for (auto list : { &wood, &leaves, &evergreens })
         list->end ();
     }

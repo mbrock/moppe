@@ -787,6 +787,10 @@ For a specific property, set `PROJECT` to its folder and try these commands.
   --frames 240 --fps 24 --video /tmp/garden.mp4 --audio /tmp/garden.wav
 ```
 
+Add `--cinematic` for full-resolution landscape captures with ray-traced
+bounce light on hardware that supports mesh queries. Ordinary play uses
+screen-space bounce. The sun study still uses the surveyed geometry.
+
 An audit compares the chosen layout with buildings excluded and with
 leaves off. It writes the grid to `exports/`. Video and stereo sound use
 the same frame clock. A scripted walk can use `MOPPE_CONTROL_FILE` as in the

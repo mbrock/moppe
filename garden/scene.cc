@@ -527,14 +527,17 @@ namespace moppe::garden {
                           const Plan& plan,
                           const View& view,
                           const Gardener* live) {
+    const auto season = Season (view.day, site.latitude).month ();
     if (!site.source.kalna && !m_grass && view.layer == Layer::terrain &&
         (view.on_foot () ||
          (view.mode == Mode::orbit && view.distance < 30.f * u::m)))
-      m_turf.prepare (
-        r, site, view.visibility.proposed ? &plan : nullptr, view.target);
+      m_turf.prepare (r,
+                      site,
+                      view.visibility.proposed ? &plan : nullptr,
+                      view.target,
+                      view.snow (season));
     // Per-crop stages use the same local season as the trees.
-    const auto month =
-      view.mature_crops ? 7u : Season (view.day, site.latitude).month ();
+    const auto month = view.mature_crops ? 7u : season;
     if (!live && month == m_crop_month)
       return;
     for (auto& item : m_items) {
@@ -782,7 +785,9 @@ namespace moppe::garden {
               foliage (*item.canopy);
       }
     };
-    if (today && direction_value (sky.sun)[1] > 0) {
+    const bool daylight = direction_value (sky.sun)[1] > 0;
+    // Mesh queries for indoor lamps need nearby casters even after sunset.
+    if (today && (daylight || view.cinematic)) {
       r.begin_shadow_casters ();
       draw (m_land[0]);
       draw (m_land[1]);
@@ -795,6 +800,8 @@ namespace moppe::garden {
           view.elapsed,
           Mat4::scaling (Vec3 (1, 1, 1) * stature.numerical_value_in (one)));
       r.end_shadow_casters ();
+    }
+    if (today && daylight) {
       // Keep the side fences in the first cascade across the usable
       // width of the garden. Blending at a wall gives blocky shadows
       // when the sun skims the line of posts.
@@ -817,7 +824,7 @@ namespace moppe::garden {
     if (scan) {
       draw (m_scan);
     } else {
-      const bool snow = christmas && today && (month == 12 || month <= 2);
+      const bool snow = today && view.snow (month);
       if (snow) {
         for (std::size_t i = 0; i < s.ground.size (); ++i) {
           if (!m_snow[i])
@@ -845,23 +852,25 @@ namespace moppe::garden {
           draw (m_hours.soil);
         } else if (routes)
           draw (m_routes.ground);
-        else if (!snow && !levels &&
+        else if (!levels &&
                  (view.on_foot () ||
                   (view.mode == Mode::orbit && view.distance < 94.f * u::m))) {
           if (view.on_foot () || view.distance < 30.f * u::m)
             for (const auto& [_, patch] : m_turf.patches ()) {
-              draw (patch.leaves, palette.turf);
+              draw (patch.leaves, snow ? unchanged : palette.turf);
               if (flowering)
                 draw (patch.flowers);
             }
-          draw (m_grass, palette.turf);
-          draw (m_herbs, palette.turf);
-          if (month == 10)
-            draw (m_litter);
-          else if (month >= 11 || month < 4)
-            draw (m_litter, { .69f, .73f, .85f });
-          if (flowering)
-            draw (m_blossom);
+          if (!snow) {
+            draw (m_grass, palette.turf);
+            draw (m_herbs, palette.turf);
+            if (month == 10)
+              draw (m_litter);
+            else if (month >= 11 || month < 4)
+              draw (m_litter, { .69f, .73f, .85f });
+            if (flowering)
+              draw (m_blossom);
+          }
         }
         solids (false);
         if (christmas && view.outings)
@@ -909,7 +918,21 @@ namespace moppe::garden {
         if (christmas &&
             (frame.eye - christmas->lounge.at).magnitude () < 25.f * u::m)
           christmas->draw (r, m_actor, view);
-        if (snow) {
+        OpaqueLighting light { .use_terrain = false };
+        if (s.interior.floor && view.visibility.buildings &&
+            view.landscape ()) {
+          const auto& floor = *s.interior.floor;
+          const auto base =
+            game::SiteFrame::at_height (floor.area.frame, floor.top);
+          light.footings[light.footing_count++] = { base.at - frame.eye,
+                                                    base.forward,
+                                                    floor.area.width / 2,
+                                                    floor.area.depth / 2,
+                                                    .85f * proportion[one] };
+        }
+        r.light_opaque_scene (light);
+        r.draw_model_glass ();
+        if (snow && christmas) {
           snowfall (m_actor,
                     frame,
                     *s.interior.floor,
@@ -917,8 +940,6 @@ namespace moppe::garden {
                     !view.riding && gardener.indoors ());
           r.draw_list (m_actor);
         }
-        r.light_opaque_scene ({ .use_terrain = false });
-        r.draw_model_glass ();
       }
     }
     if (view.mode == Mode::plan && view.layer == Layer::terrain &&
