@@ -301,6 +301,13 @@ namespace moppe::game {
       step_field (plan, input, dt, total_time, looking);
     }
     check_lunar_transfer (input, dt);
+    auto& goals = m_phone.goals ();
+    if (!goals.started ()) {
+      const bool live = m_capture.keeping_pace () && walk_script ().empty () &&
+                        !environment ("MOPPE_DEMO");
+      goals.start (live ? platform::cache_path ("trail-goals.txt") : "");
+    }
+    goals.step (session (), dt);
   }
 
   void MoppeGame::tick_communications (seconds_t dt) {

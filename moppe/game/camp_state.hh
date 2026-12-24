@@ -101,6 +101,10 @@ namespace moppe::game {
       return guest_bed ? *guest_bed : hammock;
     }
     bool resting = false;
+    bool asleep (play_time_t now) const {
+      return resting && place_rest.kind != PlaceRest::Kind::bench &&
+             seconds_between (now, rest_time) > 2.9f * u::s;
+    }
     // When the hiker last lay down or got up.
     play_time_t rest_time = play_time (-100.0);
     // Fraction of the transition already complete if it was reversed.

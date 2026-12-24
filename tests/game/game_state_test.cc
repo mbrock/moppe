@@ -5,6 +5,7 @@
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/trail_goals.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/roads.hh>
@@ -12,7 +13,9 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -204,6 +207,78 @@ MOPPE_TEST (air_steering_visibly_whips_the_motocross) {
   MOPPE_CHECK (std::abs (direction_value (vehicle.forward ())[0]) > 0.25f);
 }
 
+MOPPE_TEST (trail_goals_wait_for_sleep_and_celebrate_each_badge_once) {
+  using namespace moppe;
+  using game::TrailGoals;
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (160, 20, 160));
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (17, 17, world.map_size));
+  game::GameSession session (world, surface);
+  session.start_on_foot ();
+  TrailGoals goals;
+  goals.start ("");
+  auto& logic = session.logic ();
+  auto& camp = logic.m_camp;
+  camp.resting = true;
+  camp.place_rest.kind = game::PlaceRest::Kind::bench;
+  logic.m_total_time = game::play_time (7.);
+  goals.step (session, .1f * u::s);
+  MOPPE_CHECK (!goals.celebration ());
+  game::light_fire (session, session.subject_position ());
+  camp.rest_time = logic.m_total_time;
+  camp.place_rest.kind = game::PlaceRest::Kind::shelter;
+  goals.step (session, .1f * u::s);
+  MOPPE_CHECK (goals.celebration () == TrailGoals::spark);
+  MOPPE_CHECK (!goals.earned (TrailGoals::dreams));
+  logic.m_total_time += 3.f * u::s;
+  goals.step (session, 3.f * u::s);
+  MOPPE_CHECK (goals.earned (TrailGoals::dreams));
+  goals.step (session, 1.f * u::s);
+  MOPPE_CHECK (goals.celebration () == TrailGoals::dreams);
+  goals.step (session, 4.f * u::s);
+  MOPPE_CHECK (!goals.celebration ());
+  MOPPE_CHECK (goals.total () == 2);
+}
+
+MOPPE_TEST (trail_goals_count_movement_on_foot_and_survive_a_restart) {
+  using namespace moppe;
+  namespace fs = std::filesystem;
+  using game::TrailGoals;
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (160, 20, 160));
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (17, 17, world.map_size));
+  game::GameSession session (world, surface);
+  session.start_on_foot ();
+  const auto token = std::chrono::steady_clock::now ().time_since_epoch ();
+  const auto file = fs::temp_directory_path () /
+                    ("moppe-goals-" + std::to_string (token.count ()));
+  TrailGoals goals;
+  goals.start (file.string ());
+  auto pose = session.walker ().state ();
+  pose.runners.kind = game::Walker::Runners::skates;
+  pose.body.grounded = true;
+  pose.body.velocity = {};
+  session.walker ().restore (pose);
+  goals.step (session, .1f * u::s);
+  MOPPE_CHECK (!goals.earned (TrailGoals::ice));
+  pose.body.velocity = velocity (Vec3 (0, 0, 3));
+  session.walker ().restore (pose);
+  goals.step (session, .1f * u::s);
+  MOPPE_CHECK (goals.earned (TrailGoals::ice));
+  MOPPE_CHECK (!goals.earned (TrailGoals::moon));
+  session.walker ().stow_runners ();
+  session.logic ().m_on_moon = true;
+  goals.step (session, .1f * u::s);
+  TrailGoals next;
+  next.start (file.string ());
+  fs::remove (file);
+  MOPPE_CHECK (next.total () == 2);
+  MOPPE_CHECK (next.earned (TrailGoals::moon));
+  MOPPE_CHECK (!next.celebration ());
+}
+
 MOPPE_TEST (motocross_boost_holds_full_power_until_released) {
   using namespace moppe;
   game::WorldParams world;
@@ -218,9 +293,14 @@ MOPPE_TEST (motocross_boost_holds_full_power_until_released) {
   bike.join (b3_nullWorldId, 0);
   bike.set_parked (false);
   constexpr auto full = 1.f * proportion[one];
+  game::TrailGoals goals;
+  goals.start ("");
+  session.logic ().m_doing = game::Doing::driving (game::Machine::bike);
   bike.set_boost (full, {});
   for (int i = 0; i < 12; ++i) {
     bike.update (1.f * u::s);
+    goals.step (session, 1.f * u::s);
+    MOPPE_CHECK (goals.earned (game::TrailGoals::sky) == (i >= 4));
     MOPPE_CHECK (bike.boost_level () == full);
     MOPPE_CHECK (bike.boost_charge () == full);
   }

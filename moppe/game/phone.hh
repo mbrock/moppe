@@ -14,6 +14,7 @@
 #include <moppe/color.hh>
 #include <moppe/game/arcade.hh>
 #include <moppe/game/doing.hh>
+#include <moppe/game/trail_goals.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/draw.hh>
@@ -84,6 +85,9 @@ namespace moppe::game {
     static constexpr std::size_t max_draft_bytes = 112;
     static constexpr std::size_t max_messages = 64;
 
+    TrailGoals& goals () {
+      return m_goals;
+    }
     bool open () const noexcept {
       return m_open;
     }
@@ -193,9 +197,11 @@ namespace moppe::game {
                                 const PhoneContext& ctx);
     void ensure_greeting (const PhoneContext& ctx);
 
-    void switch_app ();
+    enum class App { chat, games, goals };
+    void switch_app (App app);
+    TrailGoals m_goals;
     Arcade m_arcade;
-    bool m_games = false;
+    App m_app = App::chat;
     bool m_open = false;
     bool m_greeted = false;
     proportion_t m_slide = 0.0f * proportion[one];

@@ -190,6 +190,22 @@ MOPPE_TEST (phone_guards_nan_inputs_peer_truncation_and_tiny_viewports) {
   MOPPE_CHECK (!open_dl.vertices ().empty ());
 }
 
+MOPPE_TEST (phone_goals_keep_drafts_and_unread_messages) {
+  using platform::Key;
+  Phone phone;
+  const auto ctx = sample_context ();
+  phone.set_open (true, ctx);
+  phone.text_input ("Meet at the jetty");
+  phone.handle_key (Key::Right, true, ctx);
+  phone.text_input ("extra");
+  MOPPE_CHECK (!phone.handle_key (Key::Enter, true, ctx));
+  phone.receive_peer_message ("Rider", ctx.self_jacket, "Hi", ctx.clock);
+  MOPPE_CHECK (phone.unread_count () == 1);
+  phone.handle_key (Key::Tab, true, ctx);
+  MOPPE_CHECK (phone.unread_count () == 0);
+  MOPPE_CHECK (phone.draft () == "Meet at the jetty");
+}
+
 MOPPE_TEST (phone_games_keep_chat_and_dispatch_separate) {
   using platform::Key;
   Phone phone;

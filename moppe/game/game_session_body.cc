@@ -130,8 +130,7 @@ namespace moppe::game::session_detail {
         if (camp.resting) {
           const bool bench = camp.place_rest.kind == PlaceRest::Kind::bench;
           d.rest = bench ? .68f * full : full;
-          d.sleeping = !bench && seconds_between (logic.m_total_time,
-                                                  camp.rest_time) > 2.9f * u::s;
+          d.sleeping = camp.asleep (logic.m_total_time);
         } else if (w.swimming ()) {
           // Stroke speed excludes the current. Drifting and treading
           // need less effort than swimming against a river.

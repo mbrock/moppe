@@ -37,7 +37,7 @@ namespace moppe::game {
         Rect screen;
         Rect status_bar;
         Rect header;
-        Rect switch_app;
+        Rect switch_app, goals;
         Arcade::Area games;
         Rect close_btn;
         Rect chat_area;
@@ -75,10 +75,14 @@ namespace moppe::game {
         l.header = {
           l.screen.x, l.status_bar.y + l.status_bar.h, l.screen.w, 48.0f * u::pt
         };
-        l.switch_app = { l.screen.x + l.screen.w * .5f - 43.f * u::pt,
+        l.switch_app = { l.screen.x + l.screen.w * .5f - 74.f * u::pt,
                          l.screen.y + 2.f * u::pt,
                          86.f * u::pt,
                          24.f * u::pt };
+        l.goals = { l.switch_app.x + 90.f * u::pt,
+                    l.switch_app.y,
+                    58.f * u::pt,
+                    l.switch_app.h };
         l.games = { l.screen.x + 6.f * u::pt,
                     l.header.y + l.header.h,
                     l.screen.w - 12.f * u::pt,
@@ -134,6 +138,143 @@ namespace moppe::game {
       using render::ui::fill_rect;
       using render::ui::fill_rounded_rect;
       using render::ui::make_style;
+
+      constexpr DisplayColor medal_gold { 1.f, .77f, .32f };
+
+      void rosette (render::DrawList& dl,
+                    points_t cx,
+                    points_t cy,
+                    points_t radius,
+                    opacity_t alpha) {
+        for (int i = 0; i < 10; ++i) {
+          const radians_t a = i * 36.f * u::deg;
+          fill_circle (dl,
+                       cx + .71f * radius * cos (a),
+                       cy + .71f * radius * sin (a),
+                       .30f * radius,
+                       medal_gold,
+                       alpha);
+        }
+        fill_circle (dl, cx, cy, radius * .78f, medal_gold, alpha);
+        fill_circle (dl, cx, cy, radius * .69f, { .69f, .34f, .08f }, alpha);
+        fill_circle (dl, cx, cy, radius * .60f, medal_gold, alpha);
+        fill_circle (dl,
+                     cx - radius * .15f,
+                     cy - radius * .18f,
+                     radius * .26f,
+                     { 1.f, .92f, .65f },
+                     alpha);
+      }
+
+      void draw_badges (render::DrawList& dl,
+                        render::TextList& text,
+                        const render::Font& font,
+                        const PhoneLayout& l,
+                        const TrailGoals& goals,
+                        opacity_t alpha) {
+        const auto label = [&] (points_t x,
+                                points_t y,
+                                std::string_view word,
+                                points_t size,
+                                DisplayColor color) {
+          font.draw (text,
+                     points_value (x),
+                     points_value (y),
+                     word,
+                     make_style (size, color, alpha));
+        };
+        const auto left = l.header.x + 14.f * u::pt;
+        label (left,
+               l.header.y + 21.f * u::pt,
+               "Trail goals",
+               17.f * u::pt,
+               text_bright);
+        label (left,
+               l.header.y + 37.f * u::pt,
+               std::to_string (goals.total ()) + " of " +
+                 std::to_string (TrailGoals::count) + " badges earned",
+               12.f * u::pt,
+               medal_gold);
+        const auto step =
+          (l.screen.h - 94.f * u::pt) / static_cast<float> (TrailGoals::count);
+        for (int i = 0; i < TrailGoals::count; ++i) {
+          const auto mid =
+            l.header.y + l.header.h + 6.f * u::pt + (i + .5f) * step;
+          const auto& badge = TrailGoals::badges[i];
+          const bool done = goals.earned (static_cast<TrailGoals::Goal> (i));
+          fill_rounded_rect (dl,
+                             { left - 6.f * u::pt,
+                               mid - .5f * step + 2.f * u::pt,
+                               l.screen.w - 16.f * u::pt,
+                               step - 4.f * u::pt },
+                             10.f * u::pt,
+                             done ? DisplayColor (.09f, .24f, .24f) : header_bg,
+                             alpha);
+          const auto cx = left + 17.f * u::pt;
+          if (done)
+            rosette (dl, cx, mid, 14.f * u::pt, alpha);
+          else
+            render::ui::stroke_circle (
+              dl, cx, mid, 11.f * u::pt, text_dim, alpha, 2.f * u::pt);
+          label (left + 41.f * u::pt,
+                 mid - 1.f * u::pt,
+                 badge.name,
+                 14.f * u::pt,
+                 done ? medal_gold : text_bright);
+          label (left + 41.f * u::pt,
+                 mid + 14.f * u::pt,
+                 badge.task,
+                 11.5f * u::pt,
+                 done ? text_bright : text_muted);
+        }
+      }
+
+      void celebrate (render::DrawList& dl,
+                      render::TextList& text,
+                      const render::Font& font,
+                      points_t width,
+                      const TrailGoals& goals) {
+        const render::ui::Overlay overlay (dl);
+        const auto& badge = TrailGoals::badges[*goals.celebration ()];
+        const auto age = goals.age ();
+        const auto fade = std::min (
+          1.f * proportion[one],
+          quantity_cast<proportion> (
+            std::min (age, TrailGoals::duration - age) / (.32f * u::s)));
+        const auto alpha = quantity_cast<opacity> (fade);
+        const auto w = std::min (244.f * u::pt, width - 8.f * u::pt);
+        const auto x = (width - w) * .5f;
+        const auto y = (32.f * fade.numerical_value_in (one) - 12.f) * u::pt;
+        const auto cx = x + 34.f * u::pt;
+        const auto cy = y + 29.f * u::pt;
+        fill_rounded_rect (dl,
+                           { x, y, w, 58.f * u::pt },
+                           22.f * u::pt,
+                           { .045f, .13f, .17f },
+                           .96f * alpha);
+        rosette (dl, cx, cy, 17.f * u::pt, alpha);
+        const auto burst = std::min (1.f, seconds_value (age) / 1.1f);
+        for (int i = 0; i < 14; ++i) {
+          const radians_t a = (i * 360.f / 14.f + 24.f * burst) * u::deg;
+          const auto r = (15.f + (i % 2 ? 31.f : 48.f) * burst) * u::pt;
+          fill_circle (dl,
+                       cx + r * cos (a),
+                       cy + r * sin (a),
+                       2.5f * u::pt,
+                       i % 2 ? medal_gold : online_mint,
+                       (1.f - burst) * alpha);
+        }
+        font.draw (text,
+                   points_value (x + 65.f * u::pt),
+                   points_value (y + 22.f * u::pt),
+                   "GOAL COMPLETE",
+                   make_style (11.f * u::pt, medal_gold, alpha));
+        font.draw (text,
+                   points_value (x + 65.f * u::pt),
+                   points_value (y + 44.f * u::pt),
+                   badge.name,
+                   make_style (19.f * u::pt, text_bright, alpha));
+      }
 
       std::string format_clock (hours_t clock_hours) {
         if (!std::isfinite (clock_hours.numerical_value_in (u::h)))
@@ -381,6 +522,7 @@ namespace moppe::game {
 
   void Phone::reset_for_new_world () {
     m_dispatch.reset ();
+    m_goals.reset_visit ();
     m_open = false;
     m_slide = 0.0f * proportion[one];
     m_draft.clear ();
@@ -393,7 +535,7 @@ namespace moppe::game {
 
   void Phone::set_open (bool open, const PhoneContext& ctx) {
     m_open = open;
-    m_games = false;
+    m_app = App::chat;
     if (m_open) {
       m_unread = 0;
       m_scroll = 0.0f * u::pt;
@@ -486,7 +628,7 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     m_anim_clock += dt;
-    if (m_open && m_games)
+    if (m_open && m_app == App::games)
       m_arcade.tick (dt);
     m_toast_age = std::min (100.0f * u::s, m_toast_age + dt);
 
@@ -521,7 +663,7 @@ namespace moppe::game {
           .is_location = false,
           .sent_clock = ctx.clock,
         });
-        if (!m_open || m_games) {
+        if (!m_open || m_app != App::chat) {
           ++m_unread;
           m_toast_sender = "Freja";
           m_toast_text = std::move (reply);
@@ -606,7 +748,7 @@ namespace moppe::game {
       .is_location = is_pin,
       .sent_clock = clock,
     });
-    if (!m_open || m_games) {
+    if (!m_open || m_app != App::chat) {
       ++m_unread;
       m_toast_sender = std::move (who);
       m_toast_text = std::move (cleaned);
@@ -615,9 +757,9 @@ namespace moppe::game {
     }
   }
 
-  void Phone::switch_app () {
-    m_games = !m_games;
-    if (!m_games) {
+  void Phone::switch_app (App app) {
+    m_app = app;
+    if (m_app == App::chat) {
       m_unread = 0;
       m_toast_age = 100.f * u::s;
     }
@@ -625,7 +767,7 @@ namespace moppe::game {
 
   void Phone::text_input (const char* utf8) {
     using namespace phone_parts;
-    if (!m_open || m_games || !utf8)
+    if (!m_open || m_app != App::chat || !utf8)
       return;
     utf8::append_line (m_draft, utf8, max_draft_bytes);
   }
@@ -636,16 +778,22 @@ namespace moppe::game {
     if (!m_open || !down)
       return std::nullopt;
     if (k == platform::Key::Tab) {
-      if (!m_games && m_dispatch)
+      if (m_app == App::chat && m_dispatch)
         return respond (ctx);
-      switch_app ();
+      switch_app (m_app == App::chat ? App::games : App::chat);
       return std::nullopt;
     }
     if (k == platform::Key::Escape) {
       m_open = false;
       return std::nullopt;
     }
-    if (m_games) {
+    if (m_app == App::chat && k == platform::Key::Right) {
+      switch_app (App::goals);
+      return std::nullopt;
+    }
+    if (m_app == App::goals)
+      return std::nullopt;
+    if (m_app == App::games) {
       m_arcade.key (k);
       return std::nullopt;
     }
@@ -675,7 +823,8 @@ namespace moppe::game {
   }
 
   void Phone::handle_pointer_scroll (platform::wheel_travel_t delta) noexcept {
-    if (!m_open || m_games || !std::isfinite (delta.numerical_value_in (one)))
+    if (!m_open || m_app != App::chat ||
+        !std::isfinite (delta.numerical_value_in (one)))
       return;
     const points_t step = delta.numerical_value_in (one) * 28.0f * u::pt;
     m_scroll = std::clamp (m_scroll + step, 0.0f * u::pt, 1200.0f * u::pt);
@@ -701,10 +850,16 @@ namespace moppe::game {
       return std::nullopt;
     }
     if (l.switch_app.contains (x, y)) {
-      switch_app ();
+      switch_app (m_app == App::chat ? App::games : App::chat);
       return std::nullopt;
     }
-    if (m_games) {
+    if (l.goals.contains (x, y)) {
+      switch_app (m_app == App::goals ? App::games : App::goals);
+      return std::nullopt;
+    }
+    if (m_app == App::goals)
+      return std::nullopt;
+    if (m_app == App::games) {
       m_arcade.click (l.games, x, y);
       return std::nullopt;
     }
@@ -1000,6 +1155,8 @@ namespace moppe::game {
         height <= 0.0f * u::pt)
       return;
 
+    if (!visible () && font && m_goals.celebration ())
+      celebrate (dl, text, *font, width, m_goals);
     // 1. Incoming-message toast banner when the phone is tucked away.
     if (!m_open && m_slide < 0.08f * proportion[one] &&
         m_toast_age < 6.0f * u::s && !m_toast_text.empty ()) {
@@ -1154,11 +1311,20 @@ namespace moppe::game {
     fill_rounded_rect (dl, l.switch_app, 12.f * u::pt, pin_teal, alpha);
     if (font)
       font->draw (text,
-                  points_value (l.screen.x + l.screen.w * .5f),
+                  points_value (l.switch_app.x + l.switch_app.w * .5f),
                   points_value (l.screen.y + 18.f * u::pt),
-                  m_games ? (m_unread ? "Chat •" : "Chat")
-                          : (m_dispatch ? "Games" : "Games [Tab]"),
+                  m_app != App::chat ? (m_unread ? "Chat •" : "Chat")
+                                     : (m_dispatch ? "Games" : "Games [Tab]"),
                   make_style (12.f * u::pt, text_bright, alpha),
+                  render::TextAlign::Center);
+
+    fill_rounded_rect (dl, l.goals, 12.f * u::pt, medal_gold, alpha);
+    if (font)
+      font->draw (text,
+                  points_value (l.goals.x + .5f * l.goals.w),
+                  points_value (l.screen.y + 18.f * u::pt),
+                  m_app == App::goals ? "Games" : "Goals",
+                  make_style (12.f * u::pt, screen_bg, alpha),
                   render::TextAlign::Center);
 
     // Signal bars & battery icon in the top-right status bar.
@@ -1227,7 +1393,12 @@ namespace moppe::game {
         close_st,
         render::TextAlign::Center);
     }
-    if (m_games) {
+    if (m_app == App::goals) {
+      if (font)
+        draw_badges (dl, text, *font, l, m_goals, alpha);
+      return;
+    }
+    if (m_app == App::games) {
       if (font) {
         font->draw (text,
                     points_value (l.header.x + 12.f * u::pt),
