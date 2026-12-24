@@ -57,6 +57,7 @@ namespace moppe::garden {
   }
 
   void Garden::cancel (bool keep_ruler) {
+    m_view.calendar = false;
     m_boarding.reset ();
     m_to_driveway = false;
     finish_edit (false);
@@ -363,6 +364,9 @@ namespace moppe::garden {
     case A::hour:
       m_view.playing = false;
       return clock (arg * si::hour);
+    case A::calendar:
+      m_view.calendar = !m_view.calendar;
+      return;
     case A::sun_card:
       go (Mode::plan);
       colour (Layer::sun);
@@ -633,15 +637,18 @@ namespace moppe::garden {
         std::min (24.f - 1.f / 60, fraction.numerical_value_in (one) * 24.f) *
         si::hour);
       return;
+    case A::step_day:
     case A::date: {
       using namespace std::chrono;
       auto year = year_month_day (m_view.day).year ();
       auto first = sys_days (year / January / 1);
-      auto value =
-        first + days (int (std::round (fraction.numerical_value_in (one) *
-                                       (year.is_leap () ? 365 : 364))));
+      auto value = m_view.day + days (arg);
+      if (action == A::date)
+        value = first + days (std::lround (fraction.numerical_value_in (one) *
+                                           (year.is_leap () ? 365 : 364)));
       if (value != m_view.day) {
         m_view.date (m_site, value);
+        m_reset = true;
         invalidate ();
       }
       return;

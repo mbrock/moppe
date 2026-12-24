@@ -181,6 +181,22 @@ namespace moppe::garden {
       return format ("%02d:%02d", m / 60, m % 60);
     }
 
+    void calendar_sliders (Paper& p, const View& view, float x, float y) {
+      using namespace std::chrono;
+      const auto year = year_month_day (view.day).year ();
+      const auto days = (view.day - sys_days (year / January / 1)).count ();
+      for (auto action : { A::date, A::time }) {
+        const bool annual = action == A::date;
+        const auto fraction =
+          annual ? days / (year.is_leap () ? 365.f : 364.f)
+                 : view.hour.numerical_value_in (si::hour) / 24.f;
+        p.box (x, y - 2, 256, 4, sea);
+        p.dot (x + 256 * fraction, y, 8, annual ? mint : sun);
+        p.hit (x, y - 22, 256, 44, action);
+        y += 45;
+      }
+    }
+
   }
 
   namespace {
@@ -472,7 +488,7 @@ namespace moppe::garden {
                          !menu.visible () && !inspect.tracing &&
                          !digger.mounted () && !inspect.pinned;
     const auto scale =
-      compact || view.sun_card
+      compact || view.sun_card || view.calendar
         ? std::min ({ 1.15f,
                       points_value (frame.width) / 424.f,
                       points_value (frame.height) / 360.f })
@@ -514,6 +530,33 @@ namespace moppe::garden {
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
     const auto alt = altitude (sky.sun), bearing = azimuth (s, sky.sun);
+    if (view.calendar && walking && !view.riding) {
+      const auto month = Season (view.day, s.latitude).month ();
+      const auto quarter = (month + 9) % 12 / 3; // Spring starts in March.
+      const int shift = s.latitude < degrees_t {} ? 6 : 0;
+      const char* names[] = { "Spring", "Summer", "Autumn", "Winter" };
+      const int months[] = { 4, 6, 10, 12 };
+      p.hit (0, 0, w, h, A::calendar);
+      p.panel (18, 18, 388, 210);
+      p.button (30, 28, 46, "<", A::step_day, false, -1, 44);
+      p.label (163, 57, iso (view.day), 21, cream, true, TextAlign::Center);
+      p.button (250, 28, 46, ">", A::step_day, false, 1, 44);
+      p.button (305, 28, 89, "Done", A::calendar, false, 0, 44);
+      for (unsigned i = 0; i < 4; ++i) {
+        p.button (30 + i * 93,
+                  81,
+                  85,
+                  names[i],
+                  A::study_month,
+                  quarter == i,
+                  (months[i] + shift - 1) % 12 + 1,
+                  44);
+      }
+      p.label (32, 157, "Date", 16, mint, true);
+      p.label (32, 202, clock_text (view.hour), 17, sun, true);
+      calendar_sliders (p, view, 122, 151);
+      return finish (r, p);
+    }
     if (view.sun_card) {
       using namespace std::chrono;
       const auto date = year_month_day (view.day);
@@ -543,8 +586,6 @@ namespace moppe::garden {
                  false,
                  TextAlign::Center);
       p.label (left + 16, y + 32, "Timmar", 15, cream, true);
-      const auto days =
-        (view.day - sys_days (date.year () / January / 1)).count ();
       p.label (left + 16,
                y + 70,
                format ("%02u %s",
@@ -554,15 +595,7 @@ namespace moppe::garden {
                cream,
                true);
       p.label (left + 16, y + 115, clock_text (view.hour), 17, sun, true);
-      for (auto action : { A::date, A::time }) {
-        const auto row = y + (action == A::date ? 64 : 109);
-        const auto fraction =
-          action == A::date ? days / (date.year ().is_leap () ? 365.f : 364.f)
-                            : hours (view.hour) / 24.f;
-        p.box (x, row - 2, 256, 4, sea);
-        p.dot (x + 256 * fraction, row, 8, action == A::date ? mint : sun);
-        p.hit (x, row - 22, 256, 44, action);
-      }
+      calendar_sliders (p, view, x, y + 64);
       std::string reading = "Tryck på marken för att mäta";
       if (inspect.at && inspect.pinned) {
         const auto sensor =
@@ -618,9 +651,17 @@ namespace moppe::garden {
         return finish (r, p);
       }
       if (compact) {
-        p.box (16, 18, 130, 50, pine, 25, .78f);
+        p.box (16, 18, 220, 50, pine, 25, .78f);
         p.compass (42, 43, view.heading + s.convergence, bearing);
-        p.button (68, 21, 74, clock_text (view.hour), A::pack, false, 0, 44);
+        p.hit (16, 18, 52, 50, A::pack);
+        p.button (68,
+                  21,
+                  153,
+                  iso (view.day) + "   " + clock_text (view.hour),
+                  A::calendar,
+                  false,
+                  0,
+                  44);
       }
     } else if (walking) {
       p.panel (18, 18, 215, 60);
@@ -628,6 +669,8 @@ namespace moppe::garden {
         site_actions (p, 243, 18, plumbed);
       p.compass (49, 48, view.heading + s.convergence, bearing);
       site_title (p, s.name, 84, 45, 139, 20);
+      if (compact)
+        p.hit (18, 18, 215, 60, A::calendar);
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"

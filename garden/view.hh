@@ -51,6 +51,7 @@ namespace moppe::garden {
     bool christmas = false, outings = false;
     bool cinematic = false;
     bool sun_card = false;
+    bool calendar = false;
     std::optional<Ride> riding;
     Mode mode = Mode::orbit;
     bool editing_site = false;

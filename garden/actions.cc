@@ -168,6 +168,7 @@ namespace moppe::garden {
 
   GardenWheel Garden::pack_choices () const {
     GardenWheel menu;
+    menu.add (Icon::timepiece, "Date and time", A::calendar, 0, "Date");
     if (m_view.outings) {
       if (m_person.indoors () && !m_person.upstairs ()) {
         const auto& doors = m_site.interior.doors;

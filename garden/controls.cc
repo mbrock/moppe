@@ -147,7 +147,9 @@ namespace moppe::garden {
       act (A::avatar, int ((m_view.avatar + 1) % looks.size ()));
       break;
     case Key::Escape:
-      if (m_view.sun_card)
+      if (m_view.calendar)
+        act (A::calendar);
+      else if (m_view.sun_card)
         act (A::garden);
       else if (m_digger.approaching ())
         cancel ();
@@ -173,10 +175,8 @@ namespace moppe::garden {
       break;
     case Key::Up:
     case Key::Down: {
-      auto offset =
-        (k == Key::Up ? 1 : -1) * (m_held.contains (Key::Shift) ? 30 : 1);
-      m_view.date (m_site, m_view.day + std::chrono::days (offset));
-      invalidate ();
+      act (A::step_day,
+           (k == Key::Up ? 1 : -1) * (m_held.contains (Key::Shift) ? 30 : 1));
       break;
     }
     case Key::Space:

@@ -417,7 +417,13 @@ Escape skips the scene. Tap the bottle again for **En gång till!**
 The Christmas controls and subtitles are in Swedish. Marcel occasionally
 comments in Dutch.
 
-Tap the walker or clock for **Gå ut**, **Sol och tid** and the planner.
+Tap the date and clock to change seasons without leaving the scene.
+Pick **Vår**, **Sommar**, **Höst** or **Vinter**, drag **Datum** through
+the year, or step one day with the arrows. The lower slider changes the
+time independently. Tap **Klar** or outside the panel to close it.
+In Kalna, tap the site name or choose **Date and time** on the walker.
+
+Tap the walker or compass for **Gå ut**, **Sol och tid** and the planner.
 Under **Tid**, pick **Soltimmar** to tap a spot and measure direct sun.
 Drag the date and time sliders, then **Tillbaka** to resume on foot or
 **Plan** for the full editor.

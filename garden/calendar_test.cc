@@ -70,6 +70,23 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (changing_seasons_on_foot_keeps_the_clock_and_restores_snow) {
+      PlotForm form;
+      form.latitude = "59.7";
+      const auto site = form.preview ();
+      View view;
+      view.mode = Mode::garden;
+      view.christmas = true;
+      view.hour = 16.f * si::hour;
+      for (const auto month : { 12u, 4u, 6u, 10u, 12u }) {
+        view.date (site, study_date (view.day, month));
+        MOPPE_CHECK (view.hour == 16.f * si::hour);
+        MOPPE_CHECK (view.snow (Season (view.day, site.latitude).month ()) ==
+                     (month == 12));
+        MOPPE_CHECK (view.visibility.foliage == (month == 6 || month == 10));
+      }
+    }
+
     MOPPE_TEST (local_plot_fixed_clock_label) {
       MOPPE_CHECK (clock_label ({}) == "Rīga time");
       MOPPE_CHECK (clock_label ({ 0.f * si::hour }) == "UTC");

@@ -602,6 +602,12 @@ namespace moppe::garden {
         "Kan inte skriva PDF-filer. Kontrollera projektdisken." },
 
       // Calendar and light study.
+      { "Date and time", "Datum och tid" },
+      { "Date", "Datum" },
+      { "Spring", "Vår" },
+      { "Summer", "Sommar" },
+      { "Autumn", "Höst" },
+      { "Winter", "Vinter" },
       { "Season   /   sun #°", "Säsong   /   sol #°" },
       { "Full crops   /   sun #°", "Fullvuxet   /   sol #°" },
       { "Full-grown crops", "Fullvuxna grödor" },

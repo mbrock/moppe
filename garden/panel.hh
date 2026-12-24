@@ -141,6 +141,8 @@ namespace moppe::garden {
     approach_ride,
     driveway,
     hour,
+    calendar,
+    step_day,
     sun_card,
     sow_menu,
     mulch_menu,
