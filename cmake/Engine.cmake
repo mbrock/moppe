@@ -81,7 +81,6 @@ set(MOPPE_WORLD_SOURCES
   moppe/game/forest_plan.cc
   moppe/game/forest_recruitment.cc
   moppe/game/relief_map.cc
-  moppe/terrain/fine_terrain_cache.cc
 )
 
 set(MOPPE_SIMULATION_SOURCES
@@ -90,8 +89,6 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/mov/pogo.cc
   moppe/mov/vehicle.cc
   moppe/mov/rigid_bike.cc
-  moppe/mov/ground_patch.cc
-  moppe/mov/car.cc
   moppe/mov/helicopter.cc
   moppe/mov/hull_water.cc
   moppe/mov/boat.cc
@@ -446,9 +443,11 @@ endif()
 
 moppe_component(moppe-surface moppe/map/surface.cc ${MOPPE_TERRAIN_SOURCES})
 target_link_libraries(moppe-surface PUBLIC moppe-formation)
+moppe_component(moppe-refinement moppe/terrain/fine_terrain_cache.cc)
+target_link_libraries(moppe-refinement PUBLIC moppe-surface)
 moppe_component(moppe-files moppe/file_output.cc)
 moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
-target_link_libraries(moppe-world PUBLIC moppe-surface moppe-files)
+target_link_libraries(moppe-world PUBLIC moppe-refinement moppe-files)
 
 moppe_component(moppe-input moppe/platform/input.cc)
 moppe_component(moppe-carpentry
@@ -464,6 +463,8 @@ moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
 # Independently edited pose, customisation and capsule code.
 set_target_properties(moppe-hiker PROPERTIES UNITY_BUILD OFF)
 target_link_libraries(moppe-hiker PUBLIC moppe-draw PRIVATE moppe-nxt moppe-storage)
+moppe_component(moppe-car moppe/mov/car.cc moppe/mov/ground_patch.cc)
+target_link_libraries(moppe-car PUBLIC moppe-hiker moppe-refinement)
 moppe_component(moppe-render ${MOPPE_RENDER_SOURCES})
 target_link_libraries(moppe-render PUBLIC moppe-draw moppe-surface)
 
@@ -509,7 +510,7 @@ target_compile_definitions(moppe-headless PRIVATE
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES})
 moppe_configure_code_target(moppe-engine PUBLIC)
 target_link_libraries(moppe-engine PUBLIC
-  moppe-evolution moppe-world moppe-yard moppe-carpentry
+  moppe-evolution moppe-world moppe-yard moppe-carpentry moppe-car
   PRIVATE moppe-nxt)
 if(APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Foundation")

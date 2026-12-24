@@ -299,7 +299,20 @@ namespace moppe::garden {
     room.at = room.world (displacement (Vec3 (x, 0, z)));
     if (!floor.area.contains (plan (room.at)))
       return {};
-    return Christmas { .lounge = room };
+    Christmas eve { .lounge = room };
+    std::ifstream rides (site.directory / "rides.txt");
+    if (rides) {
+      for (auto& ride : eve.rides) {
+        float heading;
+        if (!(rides >> x >> z >> heading) ||
+            !site.ground.back ().sample (plan_position (x, z)))
+          throw std::runtime_error ("Invalid parking place in rides.txt");
+        ride.at = plan_position (x, z);
+        ride.heading = heading * u::deg;
+      }
+      eve.outings = true;
+    }
+    return eve;
   }
 
   void Christmas::start () {

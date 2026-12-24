@@ -57,6 +57,8 @@ namespace moppe::garden {
   }
 
   void Garden::cancel (bool keep_ruler) {
+    m_boarding.reset ();
+    m_to_driveway = false;
     finish_edit (false);
     m_digger.cancel_approach ();
     m_trigger.reset ();
@@ -261,6 +263,9 @@ namespace moppe::garden {
         action != A::save_picture)
       cancel ();
     auto go = [&] (Mode mode) {
+      if (m_view.sun_card && mode != Mode::plan)
+        m_view.layer = Layer::terrain;
+      m_view.sun_card = action == A::sun_card;
       bool studying = m_inspect.studying && mode != Mode::scan;
       const auto barrel = m_inspect.collector (m_view, m_plan) &&
                               mode != Mode::district && mode != Mode::scan
@@ -351,6 +356,16 @@ namespace moppe::garden {
         m_change =
           action == A::site_apply ? Change::apply_site : Change::discard_site;
       }
+      return;
+    case A::outing:
+    case A::approach_ride:
+      return approach (Ride (arg), action == A::outing);
+    case A::hour:
+      m_view.playing = false;
+      return clock (arg * si::hour);
+    case A::sun_card:
+      go (Mode::plan);
+      colour (Layer::sun);
       return;
     case A::sabrage:
       if (m_christmas && m_person.indoors () && !m_person.upstairs ()) {
@@ -491,12 +506,15 @@ namespace moppe::garden {
                ? "Set down the hose first"
                : "Choose a clear path to the stairs");
       return;
+    case A::driveway:
     case A::enter:
     case A::toggle_door:
       cancel ();
-      if (!m_person.enter (arg, action == A::enter))
+      if (!m_person.enter (arg, action != A::toggle_door))
         say (m_person.water ().carrying () ? "Set down the hose first"
                                            : "Leave some room for the door");
+      else
+        m_to_driveway = action == A::driveway;
       return;
     case A::use_fixture:
       if (m_person.water ().gesture)

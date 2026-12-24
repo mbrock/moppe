@@ -206,6 +206,31 @@ namespace moppe::garden {
         return shared::outline (shared::Icon::approach);
       case Icon::controls:
         return shared::outline (shared::Icon::controls);
+      case Icon::steering:
+      case Icon::timepiece: {
+        for (float radius : { 11.f, 8.5f }) {
+          Pen rim ({ radius, 0 });
+          rim.arc (0, 0, radius, {}, (radius > 10 ? -360.f : 360.f) * u::deg);
+          outlines.push_back (rim.close ());
+        }
+        if (kind == Icon::steering)
+          add ({ { -9, 2 },
+                 { 9, 2 },
+                 { 9, 0 },
+                 { 3, -2 },
+                 { 1, -9 },
+                 { -1, -9 },
+                 { -3, -2 },
+                 { -9, 0 } });
+        else
+          add ({ { -1, 6 },
+                 { 1, 6 },
+                 { 1, 0 },
+                 { 6, -2 },
+                 { 5, -4 },
+                 { -1, -1 } });
+        break;
+      }
       case Icon::back:
         return shared::outline (shared::Icon::back);
       case Icon::ladder:
@@ -340,12 +365,17 @@ namespace moppe::garden {
       const auto& label = choice.caption.empty () || layout.paired ()
                             ? choice.label
                             : choice.caption;
-      face.wedge (i, m_icons[int (choice.icon)], label, radius * .007f);
+      face.wedge (i,
+                  m_icons[int (choice.icon)],
+                  p.display (p.action_label (label, choice.action)),
+                  radius * .007f);
     }
-    if (!layout.paired ())
-      face.centre (choices[w.index ()].label,
+    if (!layout.paired ()) {
+      const auto& choice = choices[w.index ()];
+      face.centre (p.display (p.action_label (choice.label, choice.action)),
                    std::min (21.f * u::pt, .166f * radius),
                    .795f * radius);
+    }
     r.draw_hud_dial (layout);
     // The renderer batches Slug text until the next overlay pass.
     r.draw_hud_text (m_text);
@@ -373,7 +403,8 @@ namespace moppe::garden {
     m_text.clear ();
     m_buttons.clear ();
     m_ink.scale (scale, scale, 1);
-    return { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
+    return { *m_font, *m_bold, m_ink, m_text,   m_buttons,
+             scale,   mx,      my,    m_swedish };
   }
 
   void Panel::finish (render::Renderer& r, panel::Paper& p) {
@@ -400,12 +431,13 @@ namespace moppe::garden {
     const DisplayColor ink { .035f, .075f, .065f };
     p.box (0, 0, w, bar, ink);
     p.box (0, h - bar, w, bar, ink);
-    const auto caption = t < 3.6f ? "Marcel.  We have a tall-person emergency."
-                         : t < 6.1f  ? "I was born for this."
-                         : t < 7.8f  ? "Marcel, is that a SABRE?"
-                         : t < 9.9f  ? "Voilà!"
-                         : t < 11.6f ? "Skål!"
-                                     : "God jul, Cecilia & Marcel!";
+    const auto line = t < 3.6f    ? "Marcel.  We have a tall-person emergency."
+                      : t < 6.1f  ? "I was born for this."
+                      : t < 7.8f  ? "Marcel, is that a SABRE?"
+                      : t < 9.9f  ? "Voilà!"
+                      : t < 11.6f ? "Skål!"
+                                  : "God jul, Cecilia & Marcel!";
+    const auto caption = p.display (line);
     const auto size = std::min (
       bar * .46f, (w - 32) / p.bold.measure (caption, { .size = 20 }) * 20);
     p.label (w / 2,
@@ -440,7 +472,7 @@ namespace moppe::garden {
                          !menu.visible () && !inspect.tracing &&
                          !digger.mounted () && !inspect.pinned;
     const auto scale =
-      compact
+      compact || view.sun_card
         ? std::min ({ 1.15f,
                       points_value (frame.width) / 424.f,
                       points_value (frame.height) / 360.f })
@@ -482,6 +514,71 @@ namespace moppe::garden {
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
     const auto alt = altitude (sky.sun), bearing = azimuth (s, sky.sun);
+    if (view.sun_card) {
+      using namespace std::chrono;
+      const auto date = year_month_day (view.day);
+      const float left = w / 2 - 193;
+      p.panel (left, 18, 386, 62);
+      p.button (left + 9, 27, 82, "Tillbaka", A::garden, false, 0, 44);
+      p.label (w / 2,
+               55,
+               map ? "Soltimmar" : "Beräknar…",
+               19,
+               cream,
+               true,
+               TextAlign::Center);
+      p.button (left + 295, 27, 82, "Plan", A::plan, false, 0, 44);
+      const auto y = h - 155;
+      p.panel (left, y, 386, 137);
+      const auto x = left + 112;
+      for (int i = 0; i < 128; ++i)
+        p.box (
+          x + 2 * i, y + 14, 2.2f, 10, sun_colour (12.f * i / 127 * si::hour));
+      for (int i = 0; i <= 4; ++i)
+        p.label (x + 64 * i,
+                 y + 41,
+                 format ("%d", 3 * i),
+                 14,
+                 cream,
+                 false,
+                 TextAlign::Center);
+      p.label (left + 16, y + 32, "Timmar", 15, cream, true);
+      const auto days =
+        (view.day - sys_days (date.year () / January / 1)).count ();
+      p.label (left + 16,
+               y + 70,
+               format ("%02u %s",
+                       unsigned (date.day ()),
+                       month_labels[unsigned (date.month ()) - 1]),
+               17,
+               cream,
+               true);
+      p.label (left + 16, y + 115, clock_text (view.hour), 17, sun, true);
+      for (auto action : { A::date, A::time }) {
+        const auto row = y + (action == A::date ? 64 : 109);
+        const auto fraction =
+          action == A::date ? days / (date.year ().is_leap () ? 365.f : 364.f)
+                            : hours (view.hour) / 24.f;
+        p.box (x, row - 2, 256, 4, sea);
+        p.dot (x + 256 * fraction, row, 8, action == A::date ? mint : sun);
+        p.hit (x, row - 22, 256, 44, action);
+      }
+      std::string reading = "Tryck på marken för att mäta";
+      if (inspect.at && inspect.pinned) {
+        const auto sensor =
+          sensor_at (s, world, *inspect.at, view.visibility, &proposals);
+        if (auto q = frame.screen (sensor)) {
+          p.dot (q->x () / scale, q->z () / scale, 8, pine);
+          p.dot (q->x () / scale, q->z () / scale, 5, cream);
+        }
+        reading =
+          format ("%.2f h direkt sol",
+                  hours (day.at (world, sensor, view.visibility, &proposals)));
+      }
+      p.box (w / 2 - 126, y - 49, 252, 40, pine, 20, .93f);
+      p.label (w / 2, y - 24, reading, 15, cream, false, TextAlign::Center);
+      return finish (r, p);
+    }
     auto tag = [&] (float x, float y, std::string_view item) {
       p.label (x, y, item, 11.6f, sage, true, TextAlign::Left, .085f);
     };
@@ -510,7 +607,22 @@ namespace moppe::garden {
         !inspect.preview && !inspect.arrangement && !inspect.selection)
       draw_names (p, m_labels, s, frame, view, plan, inspect, supply, w, h);
 
-    if (walking) {
+    if (walking && view.outings && !view.help && !water && !heat &&
+        !view.editing_site) {
+      if (view.riding) {
+        if (inspect.until > view.elapsed) {
+          p.box (w / 2 - 122, 24, 244, 40, pine, 16, .9f);
+          p.label (
+            w / 2, 50, inspect.message, 16, cream, false, TextAlign::Center);
+        }
+        return finish (r, p);
+      }
+      if (compact) {
+        p.box (16, 18, 130, 50, pine, 25, .78f);
+        p.compass (42, 43, view.heading + s.convergence, bearing);
+        p.button (68, 21, 74, clock_text (view.hour), A::pack, false, 0, 44);
+      }
+    } else if (walking) {
       p.panel (18, 18, 215, 60);
       if (view.editing_site)
         site_actions (p, 243, 18, plumbed);
@@ -933,6 +1045,8 @@ namespace moppe::garden {
     auto note = [&] (std::string value) {
       if (compact)
         value = fit (p, value, w - 56, 15);
+      else if (p.swedish)
+        value = p.display (value);
       float size = m_font->measure (value, TextStyle { .size = 15 }) + 34;
       float left = .5f * (w - size);
       p.box (left, top - 47, size, 34, pine, 12, .94f);
@@ -1013,6 +1127,10 @@ namespace moppe::garden {
     else if (view.mode == Mode::orbit && !inspect.pinned && !photo &&
              view.distance < 15.f * u::m)
       note ("Shift + drag up or down to change viewing height");
+    else if (walking && view.outings && !inspect.pinned && !inspect.moving_to &&
+             view.elapsed < 11.f * u::s)
+      note (person.indoors () ? "Tryck på klockan för att gå ut eller ändra tid"
+                              : "Tryck på bilen för att köra");
     else if (walking && !inspect.pinned && !inspect.moving_to &&
              view.elapsed < 11.f * u::s)
       note (platform::touch_controls ()

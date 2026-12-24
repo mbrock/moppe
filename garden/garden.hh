@@ -2,6 +2,7 @@
 
 #include "christmas.hh"
 #include "digger.hh"
+#include "estate_drive.hh"
 #include "launch.hh"
 #include "layouts.hh"
 #include "panel.hh"
@@ -48,6 +49,12 @@ namespace moppe::garden {
       return m_site.directory;
     }
     void key (Key k, bool down);
+    bool riding () const {
+      return m_view.riding.has_value ();
+    }
+    void controls (const platform::ControlState& state) {
+      m_stick = state;
+    }
     void text_input (const char* utf8);
     platform::Game::TouchMode touch_mode () const {
       using Touch = platform::Game::TouchMode;
@@ -58,8 +65,8 @@ namespace moppe::garden {
       return Touch::editor;
     }
     bool draws_cursor () const {
-      return !toasting () && m_view.on_foot () && m_view.hud &&
-             !m_menu.visible () && !m_digger.mounted ();
+      return !toasting () && !m_view.riding && m_view.on_foot () &&
+             m_view.hud && !m_menu.visible () && !m_digger.mounted ();
     }
     void cursor_position (std::optional<platform::CursorPosition> tip) {
       m_cursor = tip;
@@ -73,6 +80,12 @@ namespace moppe::garden {
       return m_christmas && m_christmas->playing;
     }
     bool bottle_hit () const;
+    std::array<game::SiteFrame, 3> parking () const;
+    std::optional<Ride> ride_hit () const;
+    void approach (Ride, bool mount);
+    void board (Ride);
+    void dismount ();
+    void drive (seconds_t dt, int throttle, int steering);
     game::Soundscape listen (const game::SkyReading& sky,
                              const Frame& view) const;
     Visibility camera_visibility () const;
@@ -150,6 +163,12 @@ namespace moppe::garden {
     Plan m_plan;
     Gardener m_person;
     std::optional<Christmas> m_christmas;
+    std::unique_ptr<EstateDrive> m_car;
+    std::optional<Ride> m_boarding;
+    game::SiteFrame m_driveway;
+    bool m_to_driveway = false;
+    platform::ControlState m_stick;
+    degrees_t m_orbit {};
     Digger m_digger;
     std::optional<degrees_t> m_yaw;
     std::optional<meters_t> m_distance;

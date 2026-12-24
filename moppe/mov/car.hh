@@ -9,6 +9,8 @@
 #include <memory>
 
 namespace moppe::mov {
+  struct SampledGround;
+
   // The shape and temperament of a four-wheeled car: its wheels, its
   // chassis' boxes and weight, its springs, tyres, engine, brakes, and
   // steering. The frame is the world's: x to the driver's left, y up, z
@@ -503,6 +505,11 @@ namespace moppe::mov {
     };
 
     Car (const map::SurfaceGeometry& surface, const CarRig& rig);
+    Car (const SampledGround& ground,
+         const CarRig& rig,
+         const TrunkField& trunks,
+         position_t at,
+         direction_t heading);
     ~Car ();
     Car (const Car&) = delete;
     Car& operator= (const Car&) = delete;

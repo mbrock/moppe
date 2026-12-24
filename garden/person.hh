@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plumbing.hh"
+#include "ride_render.hh"
 
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/irrigation.hh>
@@ -8,6 +9,7 @@
 #include <moppe/shared/walker_pose.hh>
 #include <moppe/shared/yard.hh>
 
+#include <array>
 #include <map>
 
 namespace moppe::garden {
@@ -59,6 +61,10 @@ namespace moppe::garden {
     Gardener (const Gardener&) = delete;
     Gardener& operator= (const Gardener&) = delete;
     void load (plan_position_t at, degrees_t, const Plan&);
+    // Ground midpoints in car, bike, horse order.
+    void parked (const std::array<game::SiteFrame, 3>&,
+                 std::optional<Ride> active = {});
+    bool step_off (plan_position_t, degrees_t);
     void proposals (const Plan&);
     bool walk (plan_position_t);
     bool hurry ();
@@ -172,6 +178,7 @@ namespace moppe::garden {
     mov::TrunkField m_obstacles;
     mov::TrunkField m_spray_obstacles;
     std::vector<spatial::Footprint> m_solids;
+    std::vector<spatial::Footprint> m_parked;
     game::Walker m_body;
     game::Waterworks m_supply;
     game::Irrigation m_water;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "panel.hh"
+#include "swedish.hh"
 
 #include <moppe/render/panels.hh>
 
@@ -36,7 +37,17 @@ namespace moppe::garden::panel {
     std::vector<Button>& buttons;
     float scale;
     points_t mx, my;
+    bool swedish = false;
     ui::Overlay overlay { dl };
+
+    std::string display (std::string_view value) const {
+      return swedish ? swedish_text (value) : std::string (value);
+    }
+
+    // English uses “Water” for both the panel and the verb.
+    std::string_view action_label (std::string_view value, Action a) const {
+      return swedish && a == A::water_bed ? "Vattna" : value;
+    }
 
     void box (float x,
               float y,
@@ -62,7 +73,18 @@ namespace moppe::garden::panel {
                 DisplayColor color = cream,
                 bool strong = false,
                 TextAlign align = TextAlign::Left,
-                float tracking = 0) {
+                float tracking = 0,
+                float button_width = 0) {
+      std::string translated;
+      if (swedish) {
+        translated = swedish_text (value);
+        value = translated;
+        if (button_width > 8) {
+          const auto width = bold.measure (value, { .size = size });
+          if (width > button_width - 8)
+            size *= (button_width - 8) / width;
+        }
+      }
       auto style = ui::make_style (display_points (size * scale), color);
       style.tracking = tracking;
       (strong ? bold : regular)
@@ -94,13 +116,15 @@ namespace moppe::garden::panel {
       box (x, y, w, h, active ? sun : over ? sea : tint, 7);
       label (x + w * .5f,
              y + h * .5f + 4.65f,
-             value,
+             action_label (value, a),
              14,
              active           ? pine
              : a == A::remove ? danger
                               : cream,
              true,
-             TextAlign::Center);
+             TextAlign::Center,
+             0,
+             w);
     }
 
     void dot (float x, float y, float r, DisplayColor color) {
@@ -139,7 +163,8 @@ namespace moppe::garden::panel {
 
   inline std::string
   fit (Paper& p, std::string_view text, float width, float size) {
-    return p.bold.ellipsize (text, TextStyle { .size = size }, width * u::pt);
+    return p.bold.ellipsize (
+      p.display (text), TextStyle { .size = size }, width * u::pt);
   }
 
   void draw_names (Paper& p,

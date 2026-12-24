@@ -450,7 +450,7 @@ namespace moppe::game {
   }
 
   namespace {
-    direction_t right_of (const direction_t& forward) {
+    direction_t truck_direction (const direction_t& forward) {
       const displacement_t raw =
         displacement (cross (direction_value (forward), Vec3 (0, 1, 0)));
       return raw.magnitude () > 1e-3f * u::m ? direction_of (raw)
@@ -493,9 +493,10 @@ namespace moppe::game {
       return line_place (shot, meters_t (shot.follow * travel));
     const direction_t base = forward_from (shot.heading_deg, shot.pitch_deg);
     return moppe::plan (
-      shot.eye + quantity_cast<isq::position_vector> (
-                   along (base, meters_t (shot.push * travel)) +
-                   along (right_of (base), meters_t (shot.truck * travel))));
+      shot.eye +
+      quantity_cast<isq::position_vector> (
+        along (base, meters_t (shot.push * travel)) +
+        along (truck_direction (base), meters_t (shot.truck * travel))));
   }
 
   void OpeningPlayer::pose () {

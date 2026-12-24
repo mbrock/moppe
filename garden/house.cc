@@ -6,33 +6,46 @@
 #include <numbers>
 
 namespace moppe::garden {
+  using u::m;
+  std::optional<meters_t> hit_box (const game::SiteFrame& f,
+                                   position_t eye,
+                                   direction_t ray,
+                                   meters_t half_width,
+                                   meters_t back,
+                                   meters_t front,
+                                   meters_t height) {
+    const auto p = f.local (eye, {});
+    const auto dx = dot (direction_value (ray), direction_value (f.across ()));
+    const auto dz = dot (direction_value (ray), direction_value (f.forward));
+    auto near = .025f * m;
+    auto far = 32.f * m;
+    auto slab = [&] (meters_t a, float step, meters_t lo, meters_t hi) {
+      if (std::abs (step) < 1e-5f)
+        return a >= lo && a <= hi;
+      const auto first = (lo - a) / step, last = (hi - a) / step;
+      near = std::max (near, std::min (first, last));
+      far = std::min (far, std::max (first, last));
+      return near <= far;
+    };
+    if (!slab (x_of (p), dx, -half_width, half_width) ||
+        !slab (z_of (p), dz, back, front) ||
+        !slab (y_of (p), direction_value (ray)[1], {}, height))
+      return {};
+    return near;
+  }
   namespace {
-    using u::m;
-    // Ray against the face of an actual moving leaf. A little forgiveness
-    // around its edges lets a narrow end-on panel be closed again.
+    // Leave room to tap a narrow end-on panel.
     std::optional<meters_t> hit_panel (const game::SiteFrame& f,
                                        const Doorway& door,
                                        position_t eye,
                                        direction_t ray) {
-      const auto p = f.local (eye, {});
-      const auto dx =
-        dot (direction_value (ray), direction_value (f.across ()));
-      const auto dz = dot (direction_value (ray), direction_value (f.forward));
-      auto near = .025f * m;
-      auto far = 32.f * m;
-      auto slab = [&] (meters_t a, float step, meters_t lo, meters_t hi) {
-        if (std::abs (step) < 1e-5f)
-          return a >= lo && a <= hi;
-        const auto first = (lo - a) / step, last = (hi - a) / step;
-        near = std::max (near, std::min (first, last));
-        far = std::min (far, std::max (first, last));
-        return near <= far;
-      };
-      if (!slab (x_of (p), dx, -.121f * m, .121f * m) ||
-          !slab (z_of (p), dz, -.094f * m, door.width () + .094f * m) ||
-          !slab (y_of (p), direction_value (ray)[1], {}, door.height))
-        return {};
-      return near;
+      return hit_box (f,
+                      eye,
+                      ray,
+                      .121f * m,
+                      -.094f * m,
+                      door.width () + .094f * m,
+                      door.height);
     }
   }
 

@@ -2,6 +2,7 @@
 #include "library.hh"
 #include "paper.hh"
 
+#include <moppe/platform/input.hh>
 #include <moppe/shared/soundtrack.hh>
 #include <moppe/shared/video.hh>
 
@@ -46,7 +47,14 @@ namespace moppe::garden {
       }
 
       TouchMode touch_mode () const override {
+        if (m_garden && m_garden->riding ())
+          return TouchMode::direct;
         return m_garden ? m_garden->touch_mode () : TouchMode::editor;
+      }
+
+      void controls (const platform::ControlState& state) override {
+        if (m_garden)
+          m_garden->controls (state);
       }
 
       std::optional<platform::host_time_t> script_seconds () const override {
@@ -67,6 +75,11 @@ namespace moppe::garden {
           switch_session (r);
         else if (m_library)
           open_project (r);
+        if (m_garden && m_garden->riding ())
+          platform::offer_actions (
+            { { Key::Mount, "Kliv av" }, { Key::Space, "Bromsa" } });
+        else
+          platform::offer_actions ({});
         if (m_options.automated ()) {
           const auto elapsed = m_last_press ? float (m_frames - *m_last_press) /
                                                 m_options.fps * u::s

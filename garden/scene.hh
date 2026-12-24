@@ -55,8 +55,8 @@ namespace moppe::garden {
     std::optional<spatial::Footprint> m_registration;
     opacity_t m_ink_level {};
     void draw_reference (render::Renderer&, const Survey&, const Reference&);
-    std::array<render::MeshPtr, 4> m_land;
-    render::MeshPtr m_snow;
+    std::array<render::MeshPtr, 4> m_land, m_snow;
+    render::MeshPtr m_winter;
     std::array<render::MeshPtr, 2> m_levels;
     bool m_levels_ready = false;
     std::array<render::MeshPtr, 3> m_city;

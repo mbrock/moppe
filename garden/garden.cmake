@@ -12,6 +12,8 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/plot_mesh.cc
   garden/scene.cc
   garden/christmas.cc
+  garden/estate_drive.cc
+  garden/ride_render.cc
   garden/study_layer.cc
   garden/tree_mesh.cc
   garden/turf.cc
@@ -43,13 +45,14 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/view.cc
   garden/yard.cc)
 moppe_configure_code_target(garden-core PUBLIC)
-target_link_libraries(garden-core PUBLIC moppe-yard)
+target_link_libraries(garden-core PUBLIC moppe-yard moppe-car)
 set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
   moppe/platform/sdl/picture.cc moppe/platform/sdl/local_file.cc
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
   garden/outline_panel.cc garden/sketch.cc
   garden/garden.cc garden/commands.cc garden/controls.cc garden/actions.cc
+  garden/rides.cc garden/swedish.cc
   garden/panel.cc garden/feature_labels.cc garden/item_panel.cc garden/water_panel.cc
   garden/route_panel.cc
   garden/arrange_controls.cc garden/arrange_panel.cc
@@ -76,6 +79,7 @@ if(EMSCRIPTEN)
     ASSETS ${garden_groups}
       data/models/gardener data/models/hiker data/models/wayside data/models/riga
       data/models/cecilia data/models/marcel
+      data/models/horse data/models/bike data/models/estate
       textures/sawn-boards.tga textures/roof-slate.tga textures/roof-shingle.tga
       textures/aggregate.tga textures/folded-sheet.tga textures/grass3.tga
       garden/examples/cottage/site/plot.txt

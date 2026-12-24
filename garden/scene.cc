@@ -62,11 +62,12 @@ namespace moppe::garden {
         const auto start = 12.f * roll ();
         const auto y =
           10.f - std::fmod (start + t * (.63f + .54f * roll ()), 12.f);
-        const auto size = (.021f + .043f * roll ()) * u::m;
-        const auto p = at_height (plan_position (x, z), floor.top + y * u::m);
+        const auto size = (.012f + .028f * roll ()) * u::m;
+        const auto base = inside ? floor.top : y_of (frame.focus) - 1.1f * u::m;
+        const auto p = at_height (plan_position (x, z), base + y * u::m);
         const auto d =
           dot (position_value (p) - position_value (frame.eye), frame.forward);
-        if (d < (inside ? depth : 1.f) || floor.area.contains (plan (p)))
+        if (d < (inside ? depth : 2.5f) || floor.area.contains (plan (p)))
           continue;
         const auto a = frame.right * meters_value (size);
         const auto b = frame.up * meters_value (size);
@@ -265,6 +266,8 @@ namespace moppe::garden {
                     const Shade& shade,
                     std::span<YardPart> parts) {
     const auto dir = s.assets ();
+    if (!s.directory.empty () && fs::exists (s.directory / "jul.mesh"))
+      m_winter = r.create_indexed_mesh (read_mesh (s.directory / "jul.mesh"));
     std::map<std::string, const Texture*> loaded;
     auto image = [&] (const std::string& name) {
       auto& texture = loaded[name];
@@ -630,7 +633,7 @@ namespace moppe::garden {
     }
     const auto& tracing = inspect.tracing;
     const bool today = !scan && !photo && !(tracing && tracing->on_image ());
-    const bool person = today && view.mode != Mode::district &&
+    const bool person = today && !view.riding && view.mode != Mode::district &&
                         !(christmas && christmas->playing);
     const game::figure::ScopedAvatar selected (&looks[view.avatar].style);
     auto actor = gardener.pose ();
@@ -686,7 +689,7 @@ namespace moppe::garden {
       // Only remove the walls above the cut plane. The sun sees the
       // complete house, and the eye-level camera keeps real ceilings.
       const bool reveal =
-        !(christmas && christmas->playing) &&
+        !view.riding && !(christmas && christmas->playing) &&
         (view.cutaway || (view.mode == Mode::garden && gardener.cutaway ()));
       if (casting || !reveal || (view.on_foot () && gardener.show_loft ())) {
         draw (m_inside);
@@ -806,23 +809,28 @@ namespace moppe::garden {
       draw (m_scan);
     } else {
       const bool snow = christmas && today && (month == 12 || month <= 2);
-      if (snow && !m_snow)
-        m_snow =
-          r.create_indexed_mesh (plot_land (s, nullptr, 0, LandCover::mapped));
-      draw (view.layer == Layer::aerial  ? m_aerial
-            : view.layer == Layer::drone ? m_drone
-            : snow                       ? m_snow
-                                         : m_land[0],
-            snow    ? DisplayColor (.84f, .91f, 1.f)
-            : photo ? unchanged
-                    : palette.ground);
-      draw (m_land[1]);
-      if (!s.source.kalna || wide || view.on_foot () ||
-          view.mode == Mode::orbit || view.distance > 395.f * u::m) {
-        draw (m_land[2]);
-        draw (m_land[3]);
+      if (snow) {
+        for (std::size_t i = 0; i < s.ground.size (); ++i) {
+          if (!m_snow[i])
+            m_snow[i] = r.create_indexed_mesh (
+              plot_land (s, nullptr, i, LandCover::mapped));
+          draw (m_snow[i], { .84f, .91f, 1.f });
+        }
+      } else {
+        draw (view.layer == Layer::aerial  ? m_aerial
+              : view.layer == Layer::drone ? m_drone
+                                           : m_land[0],
+              photo ? unchanged : palette.ground);
+        draw (m_land[1]);
+        if (!s.source.kalna || wide || view.on_foot () ||
+            view.mode == Mode::orbit || view.distance > 395.f * u::m) {
+          draw (m_land[2]);
+          draw (m_land[3]);
+        }
       }
       if (today) {
+        if (snow && m_winter)
+          draw (m_winter);
         if (hours) {
           draw (m_hours.ground);
           draw (m_hours.soil);
@@ -847,6 +855,27 @@ namespace moppe::garden {
             draw (m_blossom);
         }
         solids (false);
+        if (christmas && view.outings)
+          for (int i = 0; i < 3; ++i) {
+            const auto& ride = christmas->rides[i];
+            const auto at = s.on_ground (ride.at);
+            const bool car =
+              Ride (i) == Ride::car && christmas->chassis.has_value ();
+            if ((at - frame.eye).magnitude () < 130.f * u::m)
+              draw_ride (
+                r,
+                m_actor,
+                Ride (i),
+                car ? *christmas->chassis
+                    : game::SiteFrame { at, spatial::bearing (ride.heading) },
+                car ? christmas->roof : unit_direction ({ 0, 1, 0 }),
+                christmas->steer,
+                ride.travel,
+                ride.speed,
+                view.elapsed,
+                view.riding == Ride (i) ? std::optional (view.avatar)
+                                        : std::nullopt);
+          }
         // The seat becomes the pose origin before the walker climbs on.
         // Check the moving head so Eye level starts outside the hat.
         const auto eye =
@@ -875,7 +904,7 @@ namespace moppe::garden {
                     frame,
                     *s.interior.floor,
                     view.elapsed,
-                    gardener.indoors ());
+                    !view.riding && gardener.indoors ());
           r.draw_list (m_actor);
         }
         r.light_opaque_scene ({ .use_terrain = false });

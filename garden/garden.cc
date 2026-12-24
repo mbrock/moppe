@@ -35,6 +35,8 @@ namespace moppe::garden {
     }
     m_view.go (m_site, o.mode);
     m_christmas = Christmas::load (m_site);
+    m_view.swedish = m_christmas.has_value ();
+    m_view.outings = m_christmas && m_christmas->outings;
     const bool eve = m_christmas && m_view.on_foot ();
     m_view.date (m_site,
                  o.date.value_or (eve ? date_from ("2026-12-24") : m_view.day));
@@ -167,6 +169,10 @@ namespace moppe::garden {
     compare_light ();
     auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();
     m_person.load (spawn, m_view.heading, visible_plan ());
+    if (m_view.outings) {
+      m_driveway = parking ()[0];
+      m_person.parked (parking ());
+    }
     sync_supply ();
     if (m_view.on_foot ())
       m_view.target = plan (m_person.feet ());
@@ -209,6 +215,26 @@ namespace moppe::garden {
         (m_person.indoors () ? .86f : .38f) * gain * proportion[one];
       if (audio.cork || audio.arrival)
         audio.carol *= .35f;
+    }
+    if (m_view.riding) {
+      const auto& ride = m_christmas->rides[int (*m_view.riding)];
+      auto pace = abs (ride.speed).numerical_value_in (u::m / u::s);
+      audio.wind = (.25f + .035f * pace) * proportion[one];
+      if (*m_view.riding == Ride::bike) {
+        audio.bike.pipe.gain = .65f * proportion[one];
+        audio.bike.speed = pace / 14.f * proportion[one];
+        audio.bike.throttle = audio.bike.speed;
+      } else if (*m_view.riding == Ride::car) {
+        audio.diesel.gain = .52f * proportion[one];
+        audio.throttle = pace / 17.f * proportion[one];
+      } else {
+        audio.boots.phase =
+          std::fmod (meters_value (abs (ride.travel)) / 2.6f, 1.f) *
+          proportion[one];
+        audio.boots.strength = std::min (1.f, pace) * proportion[one];
+        audio.boots.hardness = .95f * proportion[one];
+      }
+      return audio;
     }
     const auto pose = m_person.pose ();
     const auto& steps = toasting () ? m_christmas->marcel : pose;
@@ -285,6 +311,24 @@ namespace moppe::garden {
     if (m_christmas && m_view.on_foot ()) {
       const bool film = toasting ();
       m_christmas->advance (dt);
+      if (!film && !m_view.riding && !m_wheel.open () &&
+          m_inspect.until <= m_view.elapsed &&
+          (m_view.avatar == 3 || m_person.indoors ())) {
+        const auto now = seconds_value (m_christmas->idle);
+        const auto phase = std::fmod (now, 48.f);
+        auto cue = [&] (float start, const char* line) {
+          if (phase >= start && phase - seconds_value (dt) < start)
+            say (std::string ("Marcel: ") + line);
+        };
+        if (m_person.indoors ()) {
+          cue (5, "Zo, dat zit lekker!");
+          cue (14, "Heel mooi, die sneeuw.");
+          cue (34, "Waar is de afstandsbediening?");
+        } else {
+          cue (10, "Wat een mooie tuin!");
+          cue (36, "Brrr… tijd voor warme chocomel!");
+        }
+      }
       if (film) {
         if (!toasting ())
           m_reset = true;
@@ -324,8 +368,12 @@ namespace moppe::garden {
     if (!m_inspect.editing && !m_wheel.open ()) {
       int f = int (m_held.contains (Key::W)) - int (m_held.contains (Key::S));
       int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
+      if (m_view.riding)
+        return drive (dt, f, r);
       if (m_view.on_foot ()) {
         if (r || f) {
+          m_to_driveway = false;
+          m_boarding.reset ();
           m_digger.cancel_approach ();
           m_inspect.menu.reset ();
           m_inspect.preview.reset ();
@@ -333,9 +381,27 @@ namespace moppe::garden {
         auto step = m_person.advance (
           dt, { m_view.heading, r, f, m_held.contains (Key::Shift) });
         if (step.blocked) {
+          m_to_driveway = false;
+          m_boarding.reset ();
           m_digger.cancel_approach ();
           say ("No clear path. Try a nearby spot.");
         }
+        if (m_to_driveway && !m_person.busy ()) {
+          m_to_driveway = false;
+          const auto at =
+            m_driveway.ground ().world (-2.2f * u::m, 4.6f * u::m);
+          if (!m_person.indoors () && m_person.walk (at)) {
+            const auto centre =
+              m_driveway.world (displacement (.85f * u::m, {}, {}));
+            auto d =
+              direction_value (direction_of (centre - m_site.on_ground (at)));
+            m_view.heading = degrees_t (std::atan2 (d[0], -d[2]) * u::rad);
+            m_view.pitch = -18.f * u::deg;
+            m_view.distance = 7.5f * u::m;
+          }
+        }
+        if (m_boarding && !m_person.busy ())
+          return board (*m_boarding);
         if (step.tended) {
           m_inspect = {};
           say (*step.tended == Care::water ? "Watered · Growing"
@@ -465,6 +531,16 @@ namespace moppe::garden {
                 lamp (displacement (4.3f * m, 2.25f * m, .3f * m),
                       4.5f * m,
                       { .95f, .61f, .32f }) };
+      if (m_car && direction_value (sky.sun)[1] < .08f) {
+        const auto car = m_car->ground ();
+        for (int i = 0; i < 2; ++i)
+          lamps[i] = { .source = car.world (displacement (
+                         (i ? .73f : -.73f) * m, .68f * m, 2.49f * m)),
+                       .axis = car.forward,
+                       .reach = 39.f * m,
+                       .color = { 1.f, .91f, .78f },
+                       .shape = render::LocalLight::Shape::dipped };
+      }
       fp.lights = lamps;
       if (direction_value (sky.sun)[1] < 0)
         fp.ambient = { .31f, .36f, .51f };
@@ -500,6 +576,7 @@ namespace moppe::garden {
                   m_person,
                   m_digger,
                   m_christmas && m_view.on_foot () ? &*m_christmas : nullptr);
+    m_panel.swedish (m_view.swedish);
     if (toasting ())
       m_panel.toast (r, frame, m_christmas->time);
     else if (m_wheel.open ())
@@ -564,6 +641,18 @@ namespace moppe::garden {
   }
 
   Frame Garden::camera () const {
+    if (m_view.riding) {
+      const auto& ride = m_christmas->rides[int (*m_view.riding)];
+      auto view = m_view;
+      view.mode = Mode::garden;
+      view.target = ride.at;
+      view.heading = ride.heading + m_orbit;
+      view.distance = (m_w < m_h ? 10.f : 8.6f) * u::m;
+      auto chase = view.frame (m_site, m_w, m_h);
+      if (m_w < m_h)
+        chase.focal *= .71f;
+      return chase;
+    }
     auto frame = m_view.frame (m_site, m_w, m_h);
     if (toasting ())
       return m_christmas->camera (frame);
@@ -582,7 +671,16 @@ namespace moppe::garden {
           (std::clamp (game::indoor::boom * zoom, 3.2f * u::m, 14.f * u::m) -
            view.distance) *
           lift;
+        // Keep the sofa and the shelf in the same shot on a narrow phone.
+        const auto portrait =
+          m_christmas && m_w < m_h
+            ? lift * std::min (1.f, (1.f - float (m_w) / m_h) * 2)
+            : 0.f;
+        view.target +=
+          plan (along (spatial::left_of (spatial::bearing (view.heading)),
+                       .62f * portrait * u::m));
         frame = view.frame (m_site, m_w, m_h);
+        frame.focal *= 1.f - .32f * portrait;
       }
       if (m_person.upstairs () || m_person.climbing ()) {
         const auto offset =

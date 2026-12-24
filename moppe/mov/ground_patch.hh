@@ -12,6 +12,13 @@
 #include <box3d/box3d.h>
 
 namespace moppe::mov {
+  // A static height source independent of Moppe's toroidal map. The reader
+  // must also handle patch samples beyond the edge of a finite site.
+  struct SampledGround {
+    meters_t spacing;
+    std::function<meters_t (plan_position_t)> height;
+  };
+
   // The ground a Box3D vehicle stands on: a square of the height field
   // around it as a static height-field shape, sampled at half the terrain
   // lattice spacing so that every other sample is a lattice node and the
@@ -41,6 +48,8 @@ namespace moppe::mov {
     };
 
     GroundPatch (const map::SurfaceGeometry& surface, Params params);
+    GroundPatch (const SampledGround& ground, Params params);
+    meters_t height (plan_position_t at) const;
     ~GroundPatch ();
     GroundPatch (const GroundPatch&) = delete;
     GroundPatch& operator= (const GroundPatch&) = delete;
@@ -94,7 +103,8 @@ namespace moppe::mov {
     void add_tunnels (const b3ShapeDef& ground,
                       const std::function<b3BodyId ()>& obstacles);
 
-    const map::SurfaceGeometry* m_surface;
+    const map::SurfaceGeometry* m_surface = nullptr;
+    std::function<meters_t (plan_position_t)> m_height;
     Params m_params;
     // The distance between samples, half the terrain lattice's.
     meters_t m_dx, m_dz;

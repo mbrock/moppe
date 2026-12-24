@@ -192,7 +192,8 @@ namespace moppe::garden {
     target = site.ground.back ().limit (target);
     const auto f = frame (site, w, h);
     const auto scale = panel_scale (f.width, f.height).numerical_value_in (one);
-    const auto side = .5f * f.width - 279.f * u::pt * scale;
+    const auto side =
+      sun_card ? .45f * f.width : .5f * f.width - 279.f * u::pt * scale;
     const auto top = .5f * f.height - 98.f * u::pt * scale;
     const auto bottom = .5f * f.height - 141.f * u::pt * scale;
     // Solve the perspective projection inequalities for the boom length

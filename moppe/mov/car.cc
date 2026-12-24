@@ -40,7 +40,6 @@ namespace moppe::mov {
   }
 
   struct Car::Impl {
-    const map::SurfaceGeometry& surface;
     const CarRig stock;
     CarRig rig;
     scale_factor_t size = 1.f * scale_factor[one];
@@ -58,8 +57,8 @@ namespace moppe::mov {
     // readings.
     State kept;
 
-    Impl (const map::SurfaceGeometry& surface, const CarRig& rig)
-        : surface (surface), stock (rig), rig (rig),
+    Impl (const auto& surface, const CarRig& rig)
+        : stock (rig), rig (rig),
           patch (surface,
                  { .ground_friction = car_rig::ground_friction,
                    .obstacle_friction = 0.3f,
@@ -247,8 +246,8 @@ namespace moppe::mov {
       for (int wheel = 0; wheel < wheel_count; ++wheel) {
         const Vec3 under =
           at + rotated (rotation, car_rig::axle_of (rig, wheel));
-        highest = std::max (highest,
-                            ground_height (surface, under[0], under[2]) * u::m);
+        highest =
+          std::max (highest, patch.height (plan_position (plan (under))));
       }
       centre[1] = meters_value (highest + rig.wheel_radius + 0.04f * u::m);
       State s = kept;
@@ -467,6 +466,16 @@ namespace moppe::mov {
   Car::Car (const map::SurfaceGeometry& surface, const CarRig& rig)
       : m_impl (std::make_unique<Impl> (surface, rig)) {
     m_impl->place (Vec3 (), Vec3 (0, 0, 1));
+  }
+
+  Car::Car (const SampledGround& ground,
+            const CarRig& rig,
+            const TrunkField& trunks,
+            position_t at,
+            direction_t heading)
+      : m_impl (std::make_unique<Impl> (ground, rig)) {
+    m_impl->trunks = &trunks;
+    place (at, heading);
   }
 
   Car::~Car () = default;

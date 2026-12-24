@@ -137,6 +137,11 @@ namespace moppe::garden {
     water_bed,
     harvest,
     sabrage,
+    outing,
+    approach_ride,
+    driveway,
+    hour,
+    sun_card,
     sow_menu,
     mulch_menu,
     mulch_type,
@@ -178,6 +183,8 @@ namespace moppe::garden {
     spade,
     tree,
     drop,
+    steering,
+    timepiece,
     back
   };
   struct WheelChoice {
@@ -192,6 +199,9 @@ namespace moppe::garden {
 
   class Panel {
   public:
+    void swedish (bool enabled) {
+      m_swedish = enabled;
+    }
     void load (render::Renderer&);
     void toast (render::Renderer&, const Frame&, seconds_t);
     void wheel (render::Renderer&,
@@ -233,6 +243,7 @@ namespace moppe::garden {
                const Shade* previous);
 
   private:
+    bool m_swedish = false;
     struct Cursor {
       points_t x, y;
       seconds_t since_press;

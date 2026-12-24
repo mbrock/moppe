@@ -20,7 +20,13 @@
         display: block; outline: none; touch-action: none;
         user-select: none; -webkit-user-select: none;
       }
-      #touch { display: none; }
+@MOPPE_TOUCH_CSS@
+      /* Only mounted rides use the stick and the game's action buttons. */
+      #touch:not([data-mode=direct]), #touch .tools { display: none; }
+      #touch {
+        user-select: none; -webkit-user-select: none;
+        -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+      }
       #opening {
         position: fixed; inset: 0; z-index: 3;
         display: grid; place-items: center;

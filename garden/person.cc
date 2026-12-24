@@ -114,6 +114,7 @@ namespace moppe::garden {
       m_spray_obstacles.append_boxes (objects);
     }
     m_obstacles.set_trunks (std::move (stems), {});
+    m_parked.clear ();
     std::vector<SolidBox> walls;
     auto fence = [&] (plan_position_t a, plan_position_t b) {
       const auto centre = a + (b - a) * .5f;
@@ -191,6 +192,37 @@ namespace moppe::garden {
     m_obstacles.focus (feet ());
   }
 
+  void Gardener::parked (const std::array<game::SiteFrame, 3>& rides,
+                         std::optional<Ride> active) {
+    m_parked.clear ();
+    std::vector<SolidBox> boxes;
+    auto solid = [&] (Ride ride, meters_t w, meters_t depth) {
+      if (active == ride)
+        return;
+      const auto& frame = rides[int (ride)];
+      const spatial::Footprint area { frame.ground (), w, depth };
+      m_parked.push_back (area.expanded (clearance));
+      const auto centre =
+        frame.world (displacement (0.f * m, .9f * m, 0.f * m));
+      boxes.push_back (box (centre, frame.across (), w, 2.4f * m, depth));
+    };
+    solid (Ride::car, 1.86f * m, 4.9f * m);
+    solid (Ride::bike, .78f * m, 2.14f * m);
+    solid (Ride::horse, .86f * m, 2.3f * m);
+    // Replace only parking, independently of proposals and moving doors.
+    m_obstacles.set_tile_boxes (4, boxes);
+  }
+
+  bool Gardener::step_off (plan_position_t at, degrees_t heading) {
+    if (!free_at (at))
+      return false;
+    cancel ();
+    m_body.spawn (at_height (at, m_site.walking_level (at)),
+                  spatial::bearing (heading));
+    m_obstacles.focus (feet ());
+    return true;
+  }
+
   void Gardener::proposals (const Plan& design) {
     // Moving a bed must not put down a held nozzle. Moving its tap must
     // retire the old hose nodes, controls and in-flight drops together.
@@ -252,9 +284,10 @@ namespace moppe::garden {
     }
     // A mover sweep intentionally ignores initial overlaps. A picked
     // destination can be inside a solid, so reject it geometrically.
+    auto occupied = [p] (const auto& b) { return b.contains (p); };
     return m_site.clear (p, clearance + .03f * m) &&
-           std::ranges::none_of (
-             m_solids, [p] (const auto& b) { return b.contains (p); });
+           std::ranges::none_of (m_solids, occupied) &&
+           std::ranges::none_of (m_parked, occupied);
   }
 
   bool Gardener::clear (position_t a, position_t b, meters_t radius) const {

@@ -160,6 +160,9 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       # is assembled on the page's own stack, hence its size.
       set(web ${CMAKE_CURRENT_SOURCE_DIR}/moppe/platform/web)
       set(MOPPE_WEB_PROGRAM ${target})
+      file(READ ${web}/touch.css MOPPE_TOUCH_CSS)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${web}/touch.css)
       if(NOT PAGE_SHELL)
         set(PAGE_SHELL ${web}/shell.html)
       endif()

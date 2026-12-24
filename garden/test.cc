@@ -64,6 +64,7 @@ namespace moppe::garden {
       std::ofstream (files.directory / "jul.txt") << "-1 0";
       auto scene = Christmas::load (site);
       MOPPE_CHECK (scene && !scene->playing && !scene->toasted);
+      MOPPE_CHECK (!scene->outings);
       MOPPE_CHECK (plan (scene->lounge.at) == plan_position (7, 8));
       scene->advance (14.f * u::s);
       scene->start ();
@@ -75,6 +76,24 @@ namespace moppe::garden {
       MOPPE_CHECK (scene->playing && scene->time == seconds_t {});
       scene->finish ();
       MOPPE_CHECK (!scene->playing);
+    }
+
+    MOPPE_TEST (parking_places_use_survey_axes_not_the_lounge_frame) {
+      ScratchLayouts files;
+      auto site = fixture ();
+      site.directory = files.directory;
+      const auto frame =
+        spatial::PlanFrame::rotated (plan_position (7, 9), 90.f * u::deg);
+      site.interior.floor = Platform { { frame, 10.f * m, 8.f * m }, 2.f * m };
+      std::ofstream (files.directory / "jul.txt") << "-1 0";
+      std::ofstream (files.directory / "rides.txt")
+        << "4 7 90\n8 6 180\n-35 28 15\n";
+      const auto scene = Christmas::load (site);
+      MOPPE_CHECK (scene && scene->outings);
+      MOPPE_CHECK (scene->rides[int (Ride::car)].at == plan_position (4, 7));
+      MOPPE_CHECK (scene->rides[int (Ride::bike)].heading == 180.f * u::deg);
+      MOPPE_CHECK (scene->rides[int (Ride::horse)].at ==
+                   plan_position (-35, 28));
     }
 
     MOPPE_TEST (marcel_sits_up_then_takes_alternating_steps_to_the_shelf) {
@@ -180,6 +199,54 @@ namespace moppe::garden {
       return s;
     }
 
+    std::array<game::SiteFrame, 3> parking (const Survey& site) {
+      return { game::SiteFrame { site.on_ground (plan_position (0, 8)) },
+               game::SiteFrame { site.on_ground (plan_position (5, 8)),
+                                 unit_direction (Vec3 (1, 0, 0)) },
+               game::SiteFrame { site.on_ground (plan_position (-5, 8)) } };
+    }
+
+    MOPPE_TEST (gardener_walks_around_parked_rides_to_their_far_sides) {
+      auto site = walking_site ();
+      auto rides = parking (site);
+      Gardener g (site);
+      g.load (plan_position (0, 4), {}, {});
+      g.parked (rides);
+      g.proposals ({});
+      for (auto ride : { Ride::car, Ride::bike, Ride::horse }) {
+        const auto frame = rides[int (ride)].ground ();
+        const auto side = ride == Ride::car ? 1.52f * m : 1.f * m;
+        MOPPE_CHECK (!g.walk (frame.at));
+        MOPPE_CHECK (!g.step_off (frame.world ({}, 1.f * m), {}));
+        MOPPE_CHECK (g.step_off (frame.world (-side, {}), {}));
+        const auto target = frame.world (side, {});
+        MOPPE_CHECK (g.walk (target));
+        MOPPE_CHECK (g.route ().empty ()); // No straight shortcut.
+        MOPPE_CHECK (!finish (g).blocked);
+        MOPPE_CHECK (length (plan (g.feet ()) - target) < .27f * m);
+        g.parked (rides, ride);
+        for (const auto& other : rides)
+          if (plan (other.at) != frame.at)
+            MOPPE_CHECK (!g.walk (plan (other.at)));
+        MOPPE_CHECK (g.walk (frame.at));
+        MOPPE_CHECK (g.route ().size () == 1);
+        g.cancel ();
+        g.parked (rides);
+        MOPPE_CHECK (!g.step_off (frame.at, {}));
+      }
+
+      const auto old = rides[0].ground ();
+      rides[0].at = site.on_ground (plan_position (0, 14));
+      g.parked (rides);
+      MOPPE_CHECK (!g.walk (plan (rides[0].at)));
+      MOPPE_CHECK (g.step_off (old.world (-2.f * m, {}), {}));
+      MOPPE_CHECK (g.walk (old.at));
+      MOPPE_CHECK (g.route ().size () == 1);
+      MOPPE_CHECK (!finish (g).blocked);
+      g.load (plan (rides[0].at), {}, {});
+      MOPPE_CHECK (plan (g.feet ()) == plan (rides[0].at));
+    }
+
     MOPPE_TEST (garden_second_tap_hurries_along_the_original_route) {
       auto plot = walking_site ();
       using u::pt;
@@ -240,6 +307,7 @@ namespace moppe::garden {
       auto ray = unit_direction (Vec3 (0, 0, -1));
       Gardener g (site);
       g.load (plan (eye), {}, {});
+      g.parked (parking (site));
       MOPPE_CHECK (!g.indoors ());
       MOPPE_CHECK (g.door_hit (eye, ray) == 0);
       MOPPE_CHECK (g.enter (0, true));
@@ -269,6 +337,7 @@ namespace moppe::garden {
       MOPPE_CHECK (g.enter (0, false));
       MOPPE_CHECK (!finish (g).blocked && !g.doors ()[0].open);
       MOPPE_CHECK (g.door_hit (eye, ray) == 0);
+      MOPPE_CHECK (!g.walk (plan_position (0, 8)));
     }
 
     MOPPE_TEST (garden_drag_sizes_runs_and_oriented_footprints) {

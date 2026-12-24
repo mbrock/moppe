@@ -50,12 +50,12 @@
       "escapes": 4410
     },
     "Garden planner": {
-      "share": 64.8,
-      "files": 122,
-      "typed": 964,
-      "raw_float": 447,
-      "raw_vector": 77,
-      "escapes": 570
+      "share": 66.2,
+      "files": 129,
+      "typed": 1036,
+      "raw_float": 452,
+      "raw_vector": 78,
+      "escapes": 591
     },
     "HUD & map": {
       "share": 93.2,
@@ -131,19 +131,19 @@
     },
     "Tests": {
       "share": 71.6,
-      "files": 195,
-      "typed": 3099,
+      "files": 196,
+      "typed": 3101,
       "raw_float": 962,
       "raw_vector": 265,
-      "escapes": 2765
+      "escapes": 2770
     },
     "Vehicles & on-foot body": {
       "share": 92.0,
       "files": 66,
-      "typed": 4438,
+      "typed": 4446,
       "raw_float": 87,
       "raw_vector": 298,
-      "escapes": 1620
+      "escapes": 1622
     }
   }
 }

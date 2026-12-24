@@ -6,6 +6,7 @@
 #include "levels.hh"
 #include "rain.hh"
 #include "reference.hh"
+#include "ride_render.hh"
 #include "selection.hh"
 
 #include <moppe/render/renderer.hh>
@@ -47,6 +48,9 @@ namespace moppe::garden {
   };
 
   struct View {
+    bool swedish = false, outings = false;
+    bool sun_card = false;
+    std::optional<Ride> riding;
     Mode mode = Mode::orbit;
     bool editing_site = false;
     Collection collection = Collection::grow;

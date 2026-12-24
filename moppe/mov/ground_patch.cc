@@ -440,8 +440,21 @@ namespace moppe::mov {
         m_dx (patch_step (surface.domain ().spacing_x ())),
         m_dz (patch_step (surface.domain ().spacing_z ())) {}
 
+  GroundPatch::GroundPatch (const SampledGround& ground, Params params)
+      : m_height (ground.height), m_params (params), m_dx (ground.spacing),
+        m_dz (ground.spacing) {}
+
+  meters_t GroundPatch::height (plan_position_t at) const {
+    if (!m_surface)
+      return m_height (at);
+    return ground_height (
+             *m_surface, plan_value (at).x (), plan_value (at).z ()) *
+           u::m;
+  }
+
   void GroundPatch::set_surface (const map::SurfaceGeometry& surface) {
     m_surface = &surface;
+    m_height = {};
     m_samples.clear ();
     m_dx = patch_step (surface.domain ().spacing_x ());
     m_dz = patch_step (surface.domain ().spacing_z ());
@@ -510,7 +523,7 @@ namespace moppe::mov {
     // bodies, but can keep samples when restoring or re-parking a vehicle.
     // Rebinding the surface, changing attachments or refining a tile
     // invalidates them. A distant teleport has no overlap, even at a seam.
-    const auto fine = fine_snapshot (*m_surface);
+    const auto fine = m_surface ? fine_snapshot (*m_surface) : nullptr;
     const auto dc = std::int64_t (column) - m_column;
     const auto dr = std::int64_t (row) - m_row;
     const bool reuse = !m_samples.empty () && std::abs (dc) < n &&
@@ -528,7 +541,7 @@ namespace moppe::mov {
     // every height sample. Keep the same road, pad, floor and ice order.
     const auto half = 0.5f * (n - 1);
     const auto pads =
-      m_surface == earthworks_surface && the_earthworks
+      m_surface && m_surface == earthworks_surface && the_earthworks
         ? the_earthworks->overlapping (centre (), half * m_dx, half * m_dz)
         : terrain::SiteEarthworks {};
     m_samples.resize (n * n);
@@ -547,11 +560,13 @@ namespace moppe::mov {
           h = m_samples[(j + sz) * n + i + sx] * u::m;
         } else {
           const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
-          h = ground_height_with_pads (*m_surface,
-                                       at,
-                                       pads.empty () ? nullptr : &pads,
-                                       fine.get (),
-                                       &bank);
+          h = m_surface
+                ? ground_height_with_pads (*m_surface,
+                                           at,
+                                           pads.empty () ? nullptr : &pads,
+                                           fine.get (),
+                                           &bank)
+                : m_height (at);
         }
         m_samples[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
@@ -563,7 +578,8 @@ namespace moppe::mov {
     // straddle the threshold from open approach road up onto the hillside,
     // while keeping high mountain overburden cells solid and skiable.
     std::vector<std::uint8_t> holes;
-    if (m_surface == roads_surface && the_roads && the_roads->has_tunnels ()) {
+    if (m_surface && m_surface == roads_surface && the_roads &&
+        the_roads->has_tunnels ()) {
       const meters_t patch_reach =
         0.5f * static_cast<float> (n - 1) * std::max (m_dx, m_dz) +
         16.0f * u::m;
@@ -672,8 +688,10 @@ namespace moppe::mov {
       }
       return m_obstacles;
     };
-    add_bridges (shape, obstacles);
-    add_tunnels (shape, obstacles);
+    if (m_surface) {
+      add_bridges (shape, obstacles);
+      add_tunnels (shape, obstacles);
+    }
 
     if (!trunks)
       return;
@@ -1011,7 +1029,8 @@ namespace moppe::mov {
     if (m_height_field && attachment_revision == m_attachment_revision &&
         boxes == m_box_revision && abs (x_of (off)) < limit_x &&
         abs (z_of (off)) < limit_z) {
-      const auto* cache = attached_refinement (*m_surface);
+      const auto* cache =
+        m_surface ? attached_refinement (*m_surface) : nullptr;
       if (!cache || cache->revision () == m_refinement_revision)
         return;
       const auto fine = cache->snapshot ();

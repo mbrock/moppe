@@ -5,6 +5,14 @@
 #include <moppe/shared/indoor_view.hh>
 
 namespace moppe::garden {
+  std::optional<meters_t> hit_box (const game::SiteFrame&,
+                                   position_t eye,
+                                   direction_t ray,
+                                   meters_t half_width,
+                                   meters_t back,
+                                   meters_t front,
+                                   meters_t height);
+
   inline game::IndoorRoom room_for (const Platform& floor) {
     const auto frame = game::SiteFrame::at_height (floor.area.frame, floor.top);
     return { .centre = frame.at,

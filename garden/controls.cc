@@ -8,6 +8,15 @@
 
 namespace moppe::garden {
   void Garden::key (Key k, bool down) {
+    if (m_view.riding) {
+      if (!down)
+        m_held.erase (k);
+      else if (k == Key::Escape || k == Key::Mount)
+        dismount ();
+      else
+        m_held.insert (k);
+      return;
+    }
     if (toasting ()) {
       if (down && k == Key::Escape) {
         m_christmas->finish ();
@@ -89,7 +98,9 @@ namespace moppe::garden {
       break;
     case Key::Mount:
       if (m_view.on_foot ()) {
-        if (m_digger.approaching ())
+        if (ride_hit ())
+          menu ();
+        else if (m_digger.approaching ())
           cancel ();
         else if (auto h = house_action ())
           act (h->action, h->arg);
@@ -136,7 +147,9 @@ namespace moppe::garden {
       act (A::avatar, int ((m_view.avatar + 1) % looks.size ()));
       break;
     case Key::Escape:
-      if (m_digger.approaching ())
+      if (m_view.sun_card)
+        act (A::garden);
+      else if (m_digger.approaching ())
         cancel ();
       else if (m_view.help)
         m_view.help = false;
@@ -402,6 +415,12 @@ namespace moppe::garden {
     if (!clear)
       return;
     if (!m_inspect.placing && !m_inspect.measuring) {
+      if (auto ride = ride_hit ()) {
+        m_inspect.fixture = *ride == Ride::car    ? "Kombi"
+                            : *ride == Ride::bike ? "Cross"
+                                                  : "Häst";
+        return;
+      }
       if (bottle_hit ()) {
         m_inspect.fixture = m_view.avatar == 3 ? "Sparkling wine · Sabre it!"
                                                : "Too high! · Ask Marcel";
@@ -581,12 +600,30 @@ namespace moppe::garden {
   }
 
   void Garden::menu () {
+    if (m_view.sun_card)
+      return;
     cancel ();
     if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
       return;
     if (!m_view.hud)
       m_view.hud = true;
     if (m_view.on_foot ()) {
+      if (auto ride = ride_hit ()) {
+        m_held.clear ();
+        m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
+        m_inspect.pinned = true;
+        const bool horse = *ride == Ride::horse;
+        m_menu_tree.add (horse ? Icon::approach : Icon::steering,
+                         horse                ? "Rid hästen"
+                         : *ride == Ride::car ? "Kör bilen"
+                                              : "Kör crossen",
+                         Action::outing,
+                         int (*ride),
+                         horse ? "Rid" : "Kör");
+        m_menu_tree.add (
+          Icon::approach, "Gå fram", Action::approach_ride, int (*ride));
+        return show ();
+      }
       if (bottle_hit ()) {
         m_held.clear ();
         m_inspect.menu = camera ().screen (m_christmas->bottle ());
@@ -623,6 +660,14 @@ namespace moppe::garden {
   }
 
   void Garden::click () {
+    if (m_view.sun_card) {
+      m_inspect.at = pointer_ground ();
+      m_inspect.pinned = m_inspect.at.has_value ();
+      return;
+    }
+    if (!m_inspect.menu && !m_inspect.placing && !m_inspect.ruling () &&
+        ride_hit ())
+      return menu ();
     if (m_view.mode == Mode::scan)
       return;
     if (m_inspect.menu) {
@@ -710,6 +755,10 @@ namespace moppe::garden {
       return;
     m_x = x;
     m_y = y;
+    if (m_view.riding) {
+      m_down = down;
+      return;
+    }
     if (m_wheel.open ()) {
       if (down) {
         if (b == Mouse::Primary)
@@ -766,6 +815,8 @@ namespace moppe::garden {
              m_button->area.horizontal_fraction (m_x));
         return;
       }
+      if (m_view.sun_card)
+        return;
       if (m_inspect.tracing) {
         if (!m_secondary)
           trace_down ();
@@ -846,6 +897,16 @@ namespace moppe::garden {
     }
     m_x = x;
     m_y = y;
+    if (m_view.riding) {
+      if (m_down || platform::touch_controls ()) {
+        m_orbit += points_value (dx) * .25f * u::deg;
+        m_view.pitch =
+          std::clamp (m_view.pitch - points_value (dy) * .19f * u::deg,
+                      -70.f * u::deg,
+                      -5.f * u::deg);
+      }
+      return;
+    }
     if (m_wheel.open ())
       return point_wheel (false);
     if (m_digger.mounted ()) {
@@ -920,7 +981,7 @@ namespace moppe::garden {
 
   void
   Garden::pointer_scroll (points_t x, points_t y, platform::wheel_travel_t d) {
-    if (toasting ())
+    if (toasting () || m_view.riding)
       return;
     m_x = x;
     m_y = y;

@@ -411,14 +411,31 @@ Hagelstena opens at 16:00 on Christmas Eve. Snow falls outside and a
 music-box waltz fades as you walk away from the house. The snow covers
 the lawn in winter on foot, without changing the survey or the plan.
 
-Start as Cecilia and click the glittering bottle on the
-high shelf. Choose **Ask Marcel**, or **Sabre it!** if playing as Marcel.
-Escape skips the scene. Click the bottle again for **Encore!**
+Start as Cecilia and tap the glittering bottle on the high shelf.
+Choose **Fråga Marcel**, or **Sabrera!** if playing as Marcel.
+Escape skips the scene. Tap the bottle again for **En gång till!**
+The Christmas controls and subtitles are in Swedish. Marcel occasionally
+comments in Dutch.
+
+Tap the walker or clock for **Gå ut**, **Sol och tid** and the planner.
+Under **Tid**, pick **Soltimmar** to tap a spot and measure direct sun.
+Drag the date and time sliders, then **Tillbaka** to resume on foot or
+**Plan** for the full editor.
+Tap the parked estate, bike or horse and choose **Kör** or **Rid**. The
+walker finds a clear side before mounting. **Gå fram** just walks there.
+Steer with the left thumb and look with the right. Brake with **Bromsa**
+before **Kliv av** (keyboard: WASD, Space, F). The estate runs Moppe's
+car simulation on the survey. The horse and bike follow the ground directly.
 
 The private project opts in with `site/jul.txt`: two numbers in metres
 giving the lounge origin in the ground floor's local X,Z frame. The
 furniture positions assume that particular room. Other projects need no
 changes. For a recording, `--toast` starts directly in the 16-second scene.
+An optional `site/rides.txt` gives three parking places, car, bike and
+horse in order. Each row is local X and Z in metres and heading in degrees
+clockwise from −Z. `site/jul.mesh` adds winter scenery over the snow.
+Use the survey's walls for collision. Keep these files, the survey and
+the site's web inventory outside the repository.
 
 ## Try two designs in the same place
 

@@ -168,6 +168,22 @@ namespace moppe::garden {
 
   GardenWheel Garden::pack_choices () const {
     GardenWheel menu;
+    if (m_view.outings) {
+      if (m_person.indoors () && !m_person.upstairs ()) {
+        const auto& doors = m_site.interior.doors;
+        for (int i = 0; i < int (doors.size ()); ++i)
+          if (doors[i].name == "Entré")
+            menu.add (Icon::door, "Till uppfarten", A::driveway, i, "Gå ut");
+      }
+      GardenWheel sun;
+      sun.add (Icon::timepiece, "Morgon", A::hour, 9, "09:00");
+      sun.add (Icon::timepiece, "Mitt på dagen", A::hour, 12, "12:00");
+      sun.add (Icon::timepiece, "Skymning", A::hour, 15, "15:00");
+      sun.add (Icon::timepiece, "Julkväll", A::hour, 16, "16:00");
+      sun.add (Icon::timepiece, "Midnatt", A::hour, 0, "00:00");
+      sun.add (Icon::tree, "Soltimmar", A::sun_card);
+      menu.branch (Icon::timepiece, "Sol och tid", std::move (sun), "Tid");
+    }
     if (m_person.water ().carrying ())
       for (const auto& task : m_person.tasks ())
         if (task.station == Station::nozzle)
