@@ -145,6 +145,10 @@ namespace moppe::game {
                            const WorldGround& ground,
                            const WorldPlaces::TrunkGatherer& gather,
                            terrain::RiverReachId outlet) {
+      // Keep piers at their year-round sites. Seasonal ice closes a
+      // berth without forcing a new search along the whole shoreline.
+      auto permanent = ground;
+      permanent.winter = false;
       const auto& world = ground.generated;
       const auto id = world.rivers ().reaches[outlet].upstream_body;
       const auto& lake = world.water_bodies ()[id];
@@ -224,7 +228,8 @@ namespace moppe::game {
             // The submerged current still identifies the inlet when
             // ice covers it. It does not certify a navigable surface.
             bool ice = ground.frozen_water (plan (*berth));
-            if (run == 60.f * u::m && ice) {
+            if (run == 60.f * u::m && ice &&
+                permanent.frozen_water (plan (*berth))) {
               const auto flow = water.sample<terrain::water_velocity> (*berth);
               const speed_t speed =
                 length (plan (flow.numerical_value_in (u::m / u::s))) * u::m /
