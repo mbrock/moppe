@@ -86,13 +86,15 @@ namespace moppe::garden {
           cancel ();
         else if (auto h = house_action ())
           act (h->action, h->arg);
+        else if (fixture () || (bed_here () && !m_view.editing_site))
+          menu ();
         else if (auto t = m_person.nearby ())
           act (A::use_fixture, t->id ());
         else if (m_digger.available (m_view, m_inspect, m_person) &&
                  m_digger.nearby (m_person))
           act (A::digger);
-        else if (!m_view.water)
-          act (A::water);
+        else
+          say ("Point at a bed, door or fitting and press F");
       }
       break;
     case Key::X:
@@ -340,6 +342,11 @@ namespace moppe::garden {
     m_inspect.preview = std::move (item);
   }
 
+  std::string Garden::bed_label (const Proposal& bed) {
+    return bed.label.empty () ? "Raised bed · " + std::string (name (bed.crop))
+                              : bed.label;
+  }
+
   void Garden::hover () {
     m_inspect.fixture.clear ();
     if (m_inspect.tracing)
@@ -377,7 +384,7 @@ namespace moppe::garden {
       return;
     if (!m_inspect.placing && !m_inspect.measuring) {
       if (actor_hit ()) {
-        m_inspect.fixture = "Garden pack";
+        m_inspect.fixture = "Gardener";
         return;
       }
       if (auto h = house_action ()) {
@@ -385,13 +392,17 @@ namespace moppe::garden {
         return;
       }
       if (auto t = fixture ()) {
-        m_inspect.fixture = std::string (t->label (m_person.supply ().service));
+        m_inspect.fixture = name (t->station, m_person.supply ().service);
         return;
       }
     }
     if (digger_hit ())
       m_inspect.fixture = "Click to ride the digger";
     m_inspect.at = pick ();
+    if (m_view.on_foot () && !m_inspect.placing && !m_inspect.measuring &&
+        !m_view.editing_site && m_inspect.fixture.empty ())
+      if (auto bed = bed_here ())
+        m_inspect.fixture = bed_label (*bed);
     if (m_inspect.placing && m_inspect.at) {
       auto item = m_inspect.placing->placed (*m_inspect.at, m_view.snap);
       if (!m_site.ground.back ().sample (item.at)) {

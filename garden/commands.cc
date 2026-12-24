@@ -442,12 +442,11 @@ namespace moppe::garden {
       return;
     }
     case A::water:
-      if (m_view.on_foot ())
-        return pack (true);
       if (m_person.supply ().installed ()) {
         if (m_view.routes ())
           colour (Layer::terrain);
-        if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
+        if (m_view.on_foot () || m_view.mode == Mode::scan ||
+            m_view.mode == Mode::district)
           go (Mode::plan);
         m_view.hud = true;
         m_view.water = !m_view.water;

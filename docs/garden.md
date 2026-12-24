@@ -284,15 +284,15 @@ street main, outdoor kitchen and digger.
 - Click open ground to walk there. Double-click to run to the same point.
   Drag to look around, scroll to zoom, or take over with WASD and hold
   Shift to run. Press `R` to look ahead.
-- Click **Garden actions**, click the gardener or press `I` for the pack.
-  Choose **Beds**, then a bed, then **Walk**, **Sow** or **Mulch**.
-  **More** shows the next page. Back returns to the same bed. Press
+- Click a bed for **Walk**, **Sow** or **Mulch**. The pin shows which bed
+  you are tending. Click the gardener or press `I` to change avatar or
+  view, or put down the hose you are holding. Press
   `Shift+I` for help. The wheel uses Moppe's controls. Point at an icon
   and click, or select with arrows, the scroll wheel or `R` and confirm
   with Space or Enter. Right-click or Escape goes back.
 - On a survey with working doors, click a closed door to approach, open it
   and step through. Click its open panel to close it. Right-click the panel
-  to choose the action. The pack lists entrances and stairs where available.
+  to choose the action. Click the stairs to change floors.
   **Garden** lifts the roof indoors and **Eye level** keeps the ceiling.
   Leave the hose outside before entering.
 - Right-click a patch of ground to read its daily direct sun, inspect
@@ -595,13 +595,13 @@ The short tick faces the operator. Leave working space in front.
 A local garden can have up to four posts in total. Each assumes a live
 supply. Water comes from the post, independently of any water butts.
 
-On foot, choose **Water** in the pack or press `U`, then choose a fitting
-and a task. In Plan, **Water** or `U` opens the water panel.
+On foot, click the hose rack, a tap or the loose hose to see its actions.
+Press `U` to open the water panel in Plan.
 Dashed circles show straight-line reach.
 The same taps are available in **Routes** and on the water sheet in
 both PDF sizes. Choose an action to walk to a fitting, click it directly,
-or press `F` for the nearest action. Use `J` to see the same fittings
-in the garden and on the map.
+or press `F` for the object under the pointer or the nearest fitting.
+Use `J` to see the same fittings in the garden and on the map.
 
 Choose **Reach** in Water or **Check hose reach** in Routes to see
 where you could carry the end of the hose. Teal cells are within reach,

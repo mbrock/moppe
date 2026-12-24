@@ -273,9 +273,60 @@ namespace moppe::garden {
   void Panel::wheel (Renderer& r,
                      const Frame& f,
                      const shared::ActionWheel& w,
+                     const Inspect& inspect,
                      std::span<const WheelChoice> choices) {
-    paper (1, {}, {});
+    auto p = paper (1, {}, {});
     const auto layout = w.layout (f.width, f.height);
+    if (inspect.pinned) {
+      const auto at = *inspect.menu;
+      // Two choices form a capsule. Aim at its nearest round section.
+      const points_t radius =
+        layout.radius *
+        (layout.paired () ? layout.ratio.numerical_value_in (one) : 1.f);
+      const points_t run = layout.radius - radius;
+      const points_t x = display_points (at.x ()), y = display_points (at.z ());
+      const points_t dx = std::clamp (x, layout.x - run, layout.x + run) - x;
+      const points_t dy = layout.y - y;
+      const points_t distance = hypot (dx, dy);
+      if (distance > radius) {
+        const auto reach = 1.f - scalar_value (radius / distance);
+        const Vec2 edge (points_value (x + dx * reach),
+                         points_value (y + dy * reach));
+        p.line (at, edge, 4, pine, .8f);
+        p.line (at, edge, 2, sun);
+      }
+      p.dot (at.x (), at.z (), 7, pine);
+      p.dot (at.x (), at.z (), 4.5f, sun);
+      if (!inspect.fixture.empty ()) {
+        const auto label = fit (p, inspect.fixture, 190, 15);
+        const points_t width = display_points (
+          m_bold->measure (label, TextStyle { .size = 15 }) + 22);
+        const auto margin = 6.f * u::pt;
+        points_t left = x - width / 2;
+        if (dx > radius)
+          left = std::min (left, layout.x - layout.radius - width - margin);
+        if (dx < -radius)
+          left = std::max (left, layout.x + layout.radius + margin);
+        left = std::clamp (
+          left, margin, std::max (margin, f.width - width - margin));
+        const bool above = y > 50.f * u::pt &&
+                           (dy >= points_t {} || y + 50.f * u::pt > f.height);
+        const points_t top = y + (above ? -44.f : 14.f) * u::pt;
+        p.box (points_value (left),
+               points_value (top),
+               points_value (width),
+               30,
+               pine,
+               10,
+               .95f);
+        p.label (points_value (left) + 11,
+                 points_value (top) + 20,
+                 label,
+                 15,
+                 cream,
+                 true);
+      }
+    }
     const shared::WheelFace face { w, layout, *m_font, m_shapes, m_text, true };
     const auto radius = layout.radius;
     for (int i = 0; i < w.count (); ++i) {
@@ -640,25 +691,15 @@ namespace moppe::garden {
       water_panel (p, person, walking);
     if (routes)
       route_panel (p, view, inspect, person);
-    const float top = h - (walking ? 76 : 106);
+    const float top = h - (walking ? (view.mode == Mode::walk ? 76 : 10) : 106);
     using namespace std::chrono;
     auto date = year_month_day (view.day);
     auto begin = sys_days (date.year () / January / 1);
     const auto date_fraction =
       (view.day - begin).count () / (date.year ().is_leap () ? 365.f : 364.f);
-    if (walking) {
-      const float x = w / 2 - 104;
-      p.panel (x, top, 208, 58);
-      p.button (x + 7,
-                top + 7,
-                194,
-                platform::touch_controls () ? "Garden actions"
-                                            : "Garden actions    I",
-                A::pack,
-                true,
-                0,
-                44);
-    } else {
+    if (view.mode == Mode::walk) {
+      p.button (w / 2 - 60, top, 120, "Gardener", A::pack, false, 0, 44);
+    } else if (!walking) {
       p.panel (18, top, w - 36, 88);
       p.button (30,
                 top + 13,
@@ -943,9 +984,9 @@ namespace moppe::garden {
     else if (walking && !inspect.pinned && !inspect.moving_to &&
              view.elapsed < 11.f * u::s)
       note (platform::touch_controls ()
-              ? "Tap to walk    /    Hold for actions"
-              : "Click to walk    /    Double-click to run    /    Right-click "
-                "for actions    /    I for pack");
+              ? "Tap a bed or hose    /    Hold ground to plant"
+              : "Click a bed or hose rack    /    Right-click ground to plant  "
+                "  /    I for views");
     else if (photo)
       note ("Historical image   /   Shadows are baked into the photograph");
 

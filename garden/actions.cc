@@ -70,7 +70,7 @@ namespace moppe::garden {
            (delta - along (ray, along_ray)).magnitude () < .37f * u::m;
   }
 
-  void Garden::pack (bool water) {
+  void Garden::pack () {
     cancel ();
     m_view.hud = true;
     m_view.help = false;
@@ -81,11 +81,8 @@ namespace moppe::garden {
     m_inspect.menu = frame.screen (backpack (m_person))
                        .value_or (Vec2 (points_value (frame.width) / 2,
                                         points_value (frame.height) / 2));
-    m_menu_tree = water ? water_choices () : pack_choices ();
+    m_menu_tree = pack_choices ();
     show ();
-    if (water && !m_wheel.open ())
-      say (m_person.supply ().installed () ? "No water tasks available"
-                                           : "Place a hose post to add water");
   }
 
   std::optional<Garden::Choice> Garden::house_action () const {
@@ -113,13 +110,13 @@ namespace moppe::garden {
            m_site.interior.doors[c.arg].name;
   }
 
-  GardenWheel Garden::planting_tools (Collection group, Action action) const {
+  GardenWheel Garden::planting_tools (Collection group) const {
     GardenWheel menu;
     for (auto k : tools (group)) {
       if ((m_view.editing_site && !site_feature (k)) ||
           (k == Kind::post && !m_site.accepts_posts ()))
         continue;
-      menu.add (icon_for (k), name (k), action, int (k));
+      menu.add (icon_for (k), name (k), A::place, int (k));
     }
     return menu;
   }
@@ -163,82 +160,12 @@ namespace moppe::garden {
     return menu;
   }
 
-  GardenWheel Garden::water_choices () const {
-    GardenWheel menu;
-    const auto tasks = m_person.tasks ();
-    const auto& supply = m_person.supply ();
-    for (auto station : fixtures (supply, true)) {
-      GardenWheel actions;
-      for (const auto& task : tasks)
-        if (task.station == station) {
-          auto& target = station == Station::nozzle ? menu : actions;
-          target.add (task.door ? Icon::door : Icon::drop,
-                      task.label (supply.service),
-                      A::use_fixture,
-                      task.id (),
-                      panel::water_verb (task, supply.service));
-        }
-      menu.branch (
-        Icon::drop, name (station, supply.service), std::move (actions));
-    }
-    return menu;
-  }
-
   GardenWheel Garden::pack_choices () const {
     GardenWheel menu;
-    const auto& home = m_site.interior;
-    const bool indoors = m_person.indoors ();
-    const bool carrying = m_person.water ().carrying ();
-    if (indoors && home.stairs)
-      menu.add (Icon::ladder, house_label ({ A::stairs, 0 }), A::stairs);
-    if (!indoors) {
-      if (!m_view.editing_site) {
-        GardenWheel beds;
-        int number = 0;
-        auto add_bed = [&] (const Proposal& bed) {
-          const auto title = "Bed " + std::to_string (++number);
-          const auto label =
-            bed.label.empty () ? name (bed.crop) : std::string_view (bed.label);
-          beds.branch (Icon::sprout,
-                       title + " · " + std::string (label),
-                       bed_choices (bed),
-                       title);
-        };
-        if (m_view.visibility.proposed)
-          for (const auto& item : m_plan.items)
-            if (item.kind == Kind::bed && !item.existing)
-              add_bed (item);
-        // A planting on a surveyed bed is an overlay, not a second bed.
-        for (const auto& bed : m_world.beds ()) {
-          auto i = m_plan.find (plan (bed.soil));
-          if (i && m_plan.items[*i].existing)
-            add_bed (m_plan.items[*i]);
-          else
-            add_bed (Proposal::measured (m_site, bed));
-        }
-        menu.branch (Icon::sprout, "Tend beds", std::move (beds), "Beds");
-      }
-      if (!carrying) {
-        GardenWheel tools;
-        tools.branch (Icon::sprout,
-                      "Grow",
-                      planting_tools (Collection::grow, A::choose_tool));
-        tools.branch (Icon::spade,
-                      "Build",
-                      planting_tools (Collection::build, A::choose_tool));
-        menu.branch (Icon::spade, "Plant or build", std::move (tools), "Plant");
-      }
-      menu.branch (Icon::drop, "Water & hose", water_choices (), "Water");
-    }
-    if (!m_person.upstairs () && !carrying) {
-      GardenWheel doors;
-      for (int i = 0; i < int (home.doors.size ()); ++i)
-        doors.add (Icon::door, home.doors[i].name, A::enter, i);
-      menu.branch (Icon::door,
-                   indoors ? "Go outside" : "Go inside",
-                   std::move (doors),
-                   indoors ? "Outside" : "Inside");
-    }
+    if (m_person.water ().carrying ())
+      for (const auto& task : m_person.tasks ())
+        if (task.station == Station::nozzle)
+          menu.add (Icon::drop, "Set down hose", A::use_fixture, task.id ());
     const bool eye = m_view.mode == Mode::walk;
     menu.add (
       Icon::inspect, eye ? "Overhead" : "Eye level", eye ? A::garden : A::walk);
@@ -274,41 +201,42 @@ namespace moppe::garden {
                   h->arg);
       }
     } else if (auto t = fixture ()) {
+      m_inspect.fixture = name (t->station, m_person.supply ().service);
+      m_inspect.menu = camera ().screen (t->target.at);
       fitting (*t);
       for (const auto& other : m_person.tasks ())
-        if (other.id () != t->id () &&
-            (other.target.at - t->target.at).magnitude () < 1.f * u::m)
+        if (other.id () != t->id () && other.station == t->station &&
+            other.door == t->door)
           fitting (other);
-      menu.branch (Icon::drop, "Water & hose", water_choices (), "Water");
     } else if (digger_hit ()) {
       menu.add (Icon::spade, "Ride digger", A::digger);
     } else if (m_person.indoors ()) {
       if (m_inspect.at)
         menu.add (Icon::approach, "Walk here", A::walk_to);
-      if (m_site.interior.stairs)
-        menu.add (Icon::ladder, house_label ({ A::stairs, 0 }), A::stairs);
     } else if (m_inspect.at) {
       const auto p = *m_inspect.at;
+      const auto item =
+        m_view.visibility.proposed ? m_plan.find (p) : std::nullopt;
       if (auto bed = bed_here (); bed && !m_view.editing_site) {
+        m_inspect.fixture = bed_label (*bed);
         menu = bed_choices (*bed);
       } else {
-        if (m_site.parcel.contains (p) && !m_person.water ().carrying ()) {
+        if (item)
+          m_inspect.fixture = name (m_plan.items[*item].kind);
+        if (!item && m_site.parcel.contains (p) &&
+            !m_person.water ().carrying ()) {
+          menu.branch (Icon::sprout, "Grow", planting_tools (Collection::grow));
           menu.branch (
-            Icon::sprout, "Grow", planting_tools (Collection::grow, A::place));
-          menu.branch (
-            Icon::spade, "Build", planting_tools (Collection::build, A::place));
+            Icon::spade, "Build", planting_tools (Collection::build));
         }
-        menu.add (Icon::approach, "Walk here", A::walk_to);
+        if (!item || m_plan.items[*item].walkable ())
+          menu.add (Icon::approach, "Walk here", A::walk_to);
       }
-      menu.branch (Icon::drop, "Water & hose", water_choices (), "Water");
-      if (m_view.visibility.proposed && m_plan.find (p))
+      if (item)
         menu.add (Icon::controls, "Edit in Plan", A::edit, 0, "Edit");
       menu.add (Icon::inspect, "Inspect sun", A::inspect);
-      menu.add (Icon::ladder, "Measure", A::start_ruler);
-      if (m_layouts.history ().can_undo ())
-        menu.add (Icon::back, "Undo", A::back);
-      if (m_layouts.history ().can_redo ())
-        menu.add (Icon::controls, "Redo", A::forward);
+      if (!item && m_inspect.fixture.empty ())
+        menu.add (Icon::ladder, "Measure", A::start_ruler);
     }
     return menu;
   }

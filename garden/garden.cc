@@ -411,7 +411,7 @@ namespace moppe::garden {
     m_scene.draw (
       r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
     if (m_wheel.open ())
-      m_panel.wheel (r, frame, m_wheel, m_choices);
+      m_panel.wheel (r, frame, m_wheel, m_inspect, m_choices);
     else if (m_view.hud)
       m_panel.draw (r,
                     m_site,

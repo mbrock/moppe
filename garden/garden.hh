@@ -116,12 +116,12 @@ namespace moppe::garden {
     struct Choice;
     void menu ();
     bool actor_hit () const;
-    void pack (bool water = false);
+    void pack ();
     void back ();
     void draw_cursor (render::Renderer&);
-    GardenWheel planting_tools (Collection, Action) const;
+    GardenWheel planting_tools (Collection) const;
+    static std::string bed_label (const Proposal&);
     GardenWheel bed_choices (const Proposal&) const;
-    GardenWheel water_choices () const;
     GardenWheel pack_choices () const;
     GardenWheel ground_choices ();
     void show ();

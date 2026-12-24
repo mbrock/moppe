@@ -36,8 +36,9 @@ On foot, [garden actions](../garden/actions.cc) bind each command to its
 label and icon. The [wheel](../moppe/shared/action_wheel.hh) handles focus,
 placement and picking. Its [face](../moppe/shared/wheel_face.hh) draws
 with the host's font and glyphs. Only Moppe knows about `ActionSheet`,
-the vehicle pages and the field guide. Picking
-the actor or pressing I opens the pack. The two programs share the tap
+the vehicle pages and the field guide. Dārzs picks a bed, fitting or
+patch of ground before it builds the wheel. The gardener's own wheel
+controls the avatar, view and carried hose. The two programs share the tap
 window, compass cursor, door motion, swing clearance, sound and indoor
 camera framing. [Surveyed interiors](../garden/house.cc) provide the
 actual thresholds and stair route. The walker and its pose solver

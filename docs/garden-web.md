@@ -9,17 +9,14 @@ No land bake is needed. A WebGPU browser needs HTTPS or localhost.
 
 ## Walk, plan and share
 
-In **Garden**, click to walk, double-click to run and drag to turn. Click
-**Garden actions**, click the gardener or press `I` to open the pack.
-Choose **Beds** to sow or mulch a particular bed, **Plant** to pick a
-tool, or **Water** (`U`) to work with the hose. The gardener walks over
-before changing the layout. Switch to **Plan** to move items or compare
-layouts. Right-click a patch of ground
-to grow, build, measure or check sunlight. Click a bed for sowing and
-mulch, a tap or rack for water, or a working door to pass through.
-Right-click or Escape backs out. On a touchscreen, tap, double-tap, hold
-for the action wheel and pinch for zoom. A wide viewport helps with the
-plan controls.
+In **Garden**, click to walk, double-click to run and drag to turn.
+Click a bed to sow or mulch it. Click the hose on its rack to take it,
+then click a tap to connect it. The wheel stays linked to the object
+while you choose. The gardener walks there before doing the work.
+Right-click open ground to grow, build, measure or check sunlight there.
+Right-click or Escape backs out. On a touchscreen, tap an object, hold
+on open ground or pinch to zoom. Switch to **Plan** to move items,
+compare layouts or see the whole water system (`U`).
 
 Click the gardener and choose **Change avatar** to walk as Cecilia,
 Marcel, the hiker or the gardener. Press `7` to cycle through them.

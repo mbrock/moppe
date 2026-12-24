@@ -193,6 +193,7 @@ namespace moppe::garden {
     void wheel (render::Renderer&,
                 const Frame&,
                 const shared::ActionWheel&,
+                const Inspect&,
                 std::span<const WheelChoice>);
     // Recorded pointer feedback follows the host across session changes.
     void record_pointer (points_t x, points_t y, seconds_t since_press) {
