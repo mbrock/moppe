@@ -116,15 +116,16 @@
                   (max (swizzle relief :y) 1.0))))
     (* 0.18 (smoothstep 0.44 0.68 rise))))
 
-;;; Early-autumn alpine rime and snow dusting strictly at the climatic snowline
-;;; (matching terrain-snow.lisp's 0.63..0.79 snow-reach), catching only the
-;;; upward-facing upper crown boughs of trees actually standing beside snow.
+;;; Alpine rime catches the upper crown. In winter the snow reaches
+;;; lower boughs and piles up on the sloping sides of the branches.
 (define-shader-function crown-frost (winter world normal ao relief)
   (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
                   (max (swizzle relief :y) 1.0)))
          (alt (max winter (smoothstep 0.68 0.86 rise)))
-         (up-face (smoothstep 0.34 0.82 (swizzle normal :y)))
-         (top-catch (smoothstep 0.55 0.92 ao)))
+         (up-face (smoothstep (mix 0.34 0.02 winter) (mix 0.82 0.68 winter)
+                              (swizzle normal :y)))
+         (top-catch (smoothstep (mix 0.55 0.32 winter)
+                                (mix 0.92 0.80 winter) ao)))
     (* alt up-face top-catch (mix 0.45 0.92 winter))))
 
 ;;; Shared foliage optical finish across 3D trees and far canopy: waxy cuticle

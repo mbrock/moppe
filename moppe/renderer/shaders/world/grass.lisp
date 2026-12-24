@@ -282,7 +282,7 @@
          (choice (plant-hash id (uint 29)))
          (rich (plant-hash id (uint 31)))
          (field (value-noise (* warped 0.22)))
-         (colony (smoothstep (mix 0.70 0.36 rich) (mix 0.85 0.54 rich) field))
+         (colony (smoothstep (mix 0.62 0.28 rich) (mix 0.81 0.49 rich) field))
          (open-sky (- 1.0 (smoothstep 0.20 0.68 forest-cover)))
          (damp-band (* (smoothstep 0.06 0.20 moisture)
                        (- 1.0 (smoothstep 0.82 0.99 moisture))))
@@ -1989,7 +1989,7 @@
     (set-output sway-axis axis)
     (set-output tint (mix (grass-medium-blade-tint grass-here)
                           (* (flower-wash (flower-drift-tint drift)) 0.81)
-                          (* 0.145 (flower-drift-presence drift)
+                          (* 0.21 (flower-drift-presence drift)
                              (- 1.0 (smoothstep 0.43 1.19
                                       (feature-pixels
                                        (flower-drift-diameter drift)
@@ -2663,7 +2663,7 @@
                            (or (and (> duff 0.02) (< distance 12.0))
                                (> bed 0.02)
                                (and (> pres 0.08) (> pixels 0.25))))
-                  (let* ((chance (* pres (if use-anem 0.95 1.15)))
+                  (let* ((chance (* pres (if use-anem 0.95 1.34)))
                          ;; A fourth candidate, independent of living plants,
                          ;; grows scarcer away from the birch litter sheet.
                          (leaves (* 0.75 (smoothstep 0.01 0.47
@@ -2681,7 +2681,7 @@
                                (bush (< (plant-hash fid (uint 9)) bed))
                                (vigor (plant-hash fid (uint 4)))
                                (flower-size (if fallen (+ 0.48 (* 1.12 vigor))
-                                                (+ (if bush 0.92 0.78)
+                                                (+ (if bush 0.92 (if use-anem 0.78 0.96))
                                                    (* 0.52 vigor))))
                                (px (* pixels flower-size))
                                (keep (* fade

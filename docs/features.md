@@ -742,8 +742,12 @@ build, test, and change the code; read this when working on a feature.
   east at six and sets due west at eighteen; at night the moon (waxing
   gibbous on the first day, down by half past two) is the key light that
   shades and shadows the world, the stars turn about the pole, and the
-  Milky Way shows in the dark hours. `MOPPE_DAY=<minutes>` is how long a
-  day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the
+  Milky Way shows in the dark hours. In winter, green and violet
+  aurora curtains move behind the clouds. For a clear view, use
+  `MOPPE_SEASON=winter MOPPE_CLOCK=22 MOPPE_WEATHER=clear`.
+  Snow settles lower on tree boughs. In open meadows, larger drifts
+  of buttercups, daisies, harebells and red campion catch the sun.
+  `MOPPE_DAY=<minutes>` is how long a day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the
   hour it starts at (`MOPPE_CLOCK=21.5` for night).
 - **Riga sunlight**. Set `MOPPE_RIGA_DATE=2026-06-21` to use Riga local
   time for the whole map. The date advances at midnight. Without a clock
@@ -1890,8 +1894,11 @@ build, test, and change the code; read this when working on a feature.
   tools by the door, a wheelbarrow, a feed bin, a milking stool and
   pails, a horseshoe over the door, a cat asleep on the sacks); it
   can be walked into, the camera keeping inside; round
-  it the yard's grass is trodden short (`UndergrowthParams::yard_*`). The farmhouse can be walked into:
-  its door stands open over a step, and inside, under a ceiling, are a
+  it the yard's grass is trodden short (`UndergrowthParams::yard_*`).
+  Two lanterns flank the farmhouse porch. A round loft window sits
+  above the balcony. Winter adds thick snow caps, icicles, a lit
+  garland and a star on the potted spruce beside the steps.
+  The door stands open over a step, and inside, under a ceiling, are a
   board floor, a table and bench, a bed, and the chimney stack with a
   fire behind an iron grate in a kept house. The
   following camera keeps inside its walls (`ChaseCamera::confine`), and
@@ -2238,6 +2245,15 @@ build, test, and change the code; read this when working on a feature.
   - **Lights** flips a tile and its four neighbours. Turn them all off.
     **Pairs** hides eight pairs of letters. **Three** pits your X against
     the computer's O.
+- **Trail goals**. Press `C`, then click **Goals** or press the right
+  arrow in chat. Earn **First Spark** by lighting your campfire,
+  **Sweet Dreams** by falling asleep in a hammock, shelter or bed,
+  **Sky Rider** by holding boost in the air for five seconds on the
+  Motocross, **Ice Dancer** by skating, **Reel Deal** by keeping a fish,
+  and **Moon Boots** by walking on the Moon. `Tab` returns to chat.
+  Badges carry across worlds in the local cache (`trail-goals.txt`).
+  Scripted walks, demos and planned recordings have their own temporary
+  badges so making a film leaves the player's progress alone.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
   at the minimap) to pull out your smartphone and chat with your friend. When

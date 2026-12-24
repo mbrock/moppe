@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 166,
+      "typed": 168,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -12,7 +12,7 @@
     "Companion / multiplayer": {
       "share": 98.4,
       "files": 12,
-      "typed": 308,
+      "typed": 311,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 126
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 337,
-      "typed": 10511,
+      "files": 340,
+      "typed": 10541,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4412
+      "escapes": 4422
     },
     "Garden planner": {
       "share": 66.1,
@@ -84,10 +84,10 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1861,
+      "typed": 1872,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 808
+      "escapes": 811
     },
     "Platform game interface": {
       "share": 93.9,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.7,
       "files": 197,
-      "typed": 3105,
+      "typed": 3111,
       "raw_float": 962,
       "raw_vector": 265,
       "escapes": 2778
@@ -143,7 +143,7 @@
       "typed": 4490,
       "raw_float": 87,
       "raw_vector": 299,
-      "escapes": 1636
+      "escapes": 1635
     }
   }
 }

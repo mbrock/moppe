@@ -310,6 +310,38 @@
     (vec2 (* magnitude twinkle (exp (* -1.0 sharpness (dot offset offset))))
           place-y)))
 
+;;; A curtain follows an undulating arc above the horizon. Sample the
+;;; folds in bearing rather than on the screen, keeping each fine ray
+;;; upright and continuous as the camera turns through north.
+(define-shader-function aurora-curtain (bearing rise time phase)
+  (let* ((flow (+ (* time 0.13) phase))
+         (bend (+ (dot bearing (vec2 4.7 -3.4)) flow))
+         (fold (+ (dot bearing (vec2 11.0 8.0)) (* 1.7 (sin bend))
+                  (* -1.3 flow)))
+         (hem (+ 0.23 (* 0.10 (sin bend)) (* 0.045 (sin fold))
+                 (* 0.018 (sin (+ (* 2.8 fold) flow)))))
+         (h (- rise hem))
+         (drift (+ bearing (* (vec2 0.024 0.032) (sin flow))))
+         (rays (value-noise (* drift 170.0)))
+         (pleats (value-noise (* drift 38.0)))
+         (veil (smoothstep 0.10 0.82
+                           (value-noise (+ (* bearing 3.5)
+                                           (vec2 flow phase)))))
+         (shine (* (smoothstep -0.035 0.018 h)
+                   (exp (* -5.8 (max h 0.0)))
+                   (+ 0.12 (* pleats 0.67) (* 0.83 rays rays))))
+         (tint (mix (vec3 0.016 0.25 0.12) (vec3 0.17 0.048 0.28)
+                    (smoothstep 0.04 0.31 h))))
+    (* tint veil shine)))
+
+(define-shader-function northern-lights (ray time)
+  (let* ((rise (swizzle ray :y))
+         (plane (swizzle ray :xz))
+         (bearing (/ plane (max 0.01 (sqrt (dot plane plane))))))
+    (* (smoothstep 0.035 0.16 rise) (- 1.0 (smoothstep 0.72 0.95 rise))
+       (+ (aurora-curtain bearing rise time 0.0)
+          (* 0.56 (aurora-curtain bearing (- rise 0.13) time 2.9))))))
+
 ;;; The night: stars in two layers, the Milky Way's band with its dust
 ;;; lane, and the moon, its face lit from wherever the sun is.  `stars-at`
 ;;; is the view ray carried back to where the stars stood at midnight.
@@ -532,7 +564,13 @@
                            (- 1.0 (* space-frac 0.99
                                      (smoothstep -0.01 0.14 rise)))))
          (stars-boost (+ 1.0 (* space-frac 0.95 (smoothstep 0.02 0.18 rise))))
-         (atmosphere-raw (+ atm-strat
+         (aurora (only-where (and (> (swizzle ambient :w) 0.5)
+                                  (< daylight 0.30) (> rise 0.035))
+                             (vec3 0.0 0.0 0.0)
+                             (* (northern-lights ray time)
+                                (- 1.0 (smoothstep 0.0 0.30 daylight))
+                                (- 1.0 space-frac))))
+         (atmosphere-raw (+ atm-strat aurora
                             (* (night-sky ray stars-at sun moon moonlight
                                           star-daylight time)
                                stars-boost)))
