@@ -11,6 +11,27 @@
 #include <string>
 
 namespace moppe::test {
+  MOPPE_TEST (a_held_cork_cue_pops_once_then_rearms) {
+    game::Atmosphere room;
+    const auto block = [&] (bool cork) {
+      room.listen ({ .cork = cork });
+      std::array<platform::Audio::Stereo, 480> samples {};
+      room.mix (samples);
+      magnitude_t energy {};
+      for (auto [l, r] : samples)
+        energy += (l * l + r * r) * one;
+      return energy;
+    };
+    const auto quiet = block (false);
+    const auto pop = block (true);
+    MOPPE_CHECK (pop > quiet + 1.f * one);
+    for (int i = 0; i < 105; ++i)
+      block (true);
+    MOPPE_CHECK (block (true) < pop / 10);
+    block (false);
+    MOPPE_CHECK (block (true) > pop / 2);
+  }
+
   MOPPE_TEST (a_boot_strikes_once_per_support_change_and_only_under_load) {
     game::Atmosphere shoes, quiet;
     game::Soundscape source;

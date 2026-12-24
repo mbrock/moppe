@@ -136,6 +136,7 @@ namespace moppe::garden {
     sow,
     water_bed,
     harvest,
+    sabrage,
     sow_menu,
     mulch_menu,
     mulch_type,
@@ -192,6 +193,7 @@ namespace moppe::garden {
   class Panel {
   public:
     void load (render::Renderer&);
+    void toast (render::Renderer&, const Frame&, seconds_t);
     void wheel (render::Renderer&,
                 const Frame&,
                 const shared::ActionWheel&,

@@ -392,6 +392,32 @@ namespace moppe::garden {
     r.draw_hud (m_ink);
   }
 
+  void Panel::toast (Renderer& r, const Frame& frame, seconds_t time) {
+    auto p = paper (1, {}, {});
+    const auto w = points_value (frame.width), h = points_value (frame.height);
+    const auto t = seconds_value (time);
+    const auto bar = std::clamp (.083f * h, 27.f, 72.f);
+    const DisplayColor ink { .035f, .075f, .065f };
+    p.box (0, 0, w, bar, ink);
+    p.box (0, h - bar, w, bar, ink);
+    const auto caption = t < 3.6f ? "Marcel.  We have a tall-person emergency."
+                         : t < 6.1f  ? "I was born for this."
+                         : t < 7.8f  ? "Marcel, is that a SABRE?"
+                         : t < 9.9f  ? "Voilà!"
+                         : t < 11.6f ? "Skål!"
+                                     : "God jul, Cecilia & Marcel!";
+    const auto size = std::min (
+      bar * .46f, (w - 32) / p.bold.measure (caption, { .size = 20 }) * 20);
+    p.label (w / 2,
+             h - bar / 2 + size * .34f,
+             caption,
+             size,
+             t >= 11.6f ? sun : cream,
+             true,
+             TextAlign::Center);
+    finish (r, p);
+  }
+
   void Panel::draw (Renderer& r,
                     const Survey& s,
                     const Frame& frame,

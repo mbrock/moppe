@@ -10,6 +10,7 @@
 
 namespace moppe::garden {
   struct YardPart;
+  struct Christmas;
   class Digger;
   class Gardener;
 
@@ -40,7 +41,8 @@ namespace moppe::garden {
                const Plan&,
                const Inspect&,
                const Gardener&,
-               const Digger&);
+               const Digger&,
+               Christmas* = nullptr);
 
   private:
     // Destruction order keeps textures alive through the meshes using them.

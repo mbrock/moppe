@@ -1,5 +1,6 @@
 #include "scene.hh"
 
+#include "christmas.hh"
 #include "digger.hh"
 #include "levels.hh"
 #include "orchard.hh"
@@ -565,7 +566,8 @@ namespace moppe::garden {
                     const Plan& design,
                     const Inspect& inspect,
                     const Gardener& gardener,
-                    const Digger& digger) {
+                    const Digger& digger,
+                    Christmas* christmas) {
     const bool scan = view.mode == Mode::scan;
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
@@ -582,7 +584,8 @@ namespace moppe::garden {
     }
     const auto& tracing = inspect.tracing;
     const bool today = !scan && !photo && !(tracing && tracing->on_image ());
-    const bool person = today && view.mode != Mode::district;
+    const bool person = today && view.mode != Mode::district &&
+                        !(christmas && christmas->playing);
     const game::figure::ScopedAvatar selected (&looks[view.avatar].style);
     auto actor = gardener.pose ();
     const Season season (view.day, s.latitude);
@@ -637,7 +640,8 @@ namespace moppe::garden {
       // Only remove the walls above the cut plane. The sun sees the
       // complete house, and the eye-level camera keeps real ceilings.
       const bool reveal =
-        view.cutaway || (view.mode == Mode::garden && gardener.cutaway ());
+        !(christmas && christmas->playing) &&
+        (view.cutaway || (view.mode == Mode::garden && gardener.cutaway ()));
       if (casting || !reveal || (view.on_foot () && gardener.show_loft ())) {
         draw (m_inside);
         draw (m_loft);
@@ -803,10 +807,16 @@ namespace moppe::garden {
           m_actor.push ();
           m_actor.translate (actor.position);
           game::figure::draw (m_actor, body, game::Outfit::blue_jacket);
+          if (christmas &&
+              looks[view.avatar].style.portrait == game::Portrait::Marcel)
+            christmas->wear_hat (m_actor, body, actor.position, view.elapsed);
           m_actor.pop ();
           if (!m_actor.empty ())
             r.draw_list (m_actor);
         }
+        if (christmas &&
+            (frame.eye - christmas->lounge.at).magnitude () < 25.f * u::m)
+          christmas->draw (r, m_actor, view);
         r.light_opaque_scene ({ .use_terrain = false });
         r.draw_model_glass ();
       }

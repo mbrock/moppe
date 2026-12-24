@@ -531,6 +531,9 @@ namespace moppe::game {
     if (target.arrival && !s.arrival)
       m_chime = 0;
     s.arrival = target.arrival;
+    if (target.cork && !s.cork)
+      m_cork = 0;
+    s.cork = target.cork;
     if (target.wagtail.gain > proportion_t {} &&
         s.wagtail.gain == proportion_t {})
       m_tsi_litt = 0;
@@ -553,6 +556,14 @@ namespace moppe::game {
         };
         chime =
           bell (660.f * u::Hz, age) + bell (990.f * u::Hz, age - .15f * u::s);
+      }
+      if (m_cork < rate) {
+        const auto t = seconds_value (m_cork++ * sample);
+        // A short falling pop followed by the much longer fizz.
+        chime += .37f * std::exp (-31.f * t) *
+                   std::sin (PI2 * (505.f * t - 1350.f * t * t)) +
+                 noise () * (.23f * std::exp (-155.f * t) +
+                             .068f * std::exp (-3.7f * t));
       }
       // Tsi-litt: a thin rising pickup, a gap, then a falling slur.
       Sample pied {};

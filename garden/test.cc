@@ -1,3 +1,4 @@
+#include "christmas.hh"
 #include "layouts.hh"
 #include "levels.hh"
 #include "orchard.hh"
@@ -47,6 +48,32 @@ namespace moppe::garden {
                             std::vector<float> (257 * 257) });
       load_fittings (s);
       return s;
+    }
+
+    MOPPE_TEST (the_toast_requires_a_lounge_and_can_be_replayed) {
+      ScratchLayouts files;
+      Survey site;
+      site.directory = files.directory;
+      const auto frame =
+        spatial::PlanFrame::rotated (plan_position (7, 9), 90.f * u::deg);
+      site.interior.floor = Platform { { frame, 10.f * m, 8.f * m }, 2.f * m };
+      MOPPE_CHECK (!Christmas::load (site));
+      std::ofstream (files.directory / "jul.txt") << "6 0";
+      MOPPE_CHECK (!Christmas::load (site));
+      std::ofstream (files.directory / "jul.txt") << "-1 0";
+      auto scene = Christmas::load (site);
+      MOPPE_CHECK (scene && !scene->playing && !scene->toasted);
+      MOPPE_CHECK (plan (scene->lounge.at) == plan_position (7, 8));
+      scene->advance (14.f * u::s);
+      scene->start ();
+      scene->advance (Christmas::clink);
+      MOPPE_CHECK (scene->playing && !scene->toasted);
+      scene->advance (Christmas::end - Christmas::clink);
+      MOPPE_CHECK (!scene->playing && scene->toasted);
+      scene->start ();
+      MOPPE_CHECK (scene->playing && scene->time == seconds_t {});
+      scene->finish ();
+      MOPPE_CHECK (!scene->playing);
     }
 
     MOPPE_TEST (garden_wheel_returns_to_the_chosen_bed_on_a_short_page) {

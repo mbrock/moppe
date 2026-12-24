@@ -38,7 +38,7 @@ namespace moppe::garden {
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
              "[--frames N] [--fps N] [--audio FILE.wav]\n"
              "  [--avatar gardener|hiker|cecilia|marcel] [--end-time HOURS] "
-             "[--turn DEG]\n"
+             "[--turn DEG] [--toast]\n"
              "  [--audit | --pdf OUTPUT_DIRECTORY]\n";
     }
 
@@ -80,6 +80,8 @@ namespace moppe::garden {
           result.video = text ();
         else if (arg == "--audio")
           result.audio = text ();
+        else if (arg == "--toast")
+          result.toast = true;
         else if (arg == "--frames")
           result.frames = std::stoi (text ());
         else if (arg == "--fps")

@@ -405,6 +405,17 @@ street main, outdoor kitchen and digger.
   Marcel, or start with `--avatar cecilia` or `--avatar marcel`. This
   leaves the game character selection alone.
 
+## A Christmas toast in the lounge
+
+In Hagelstena, start as Cecilia and click the glittering bottle on the
+high shelf. Choose **Ask Marcel**, or **Sabre it!** if playing as Marcel.
+Escape skips the scene. Click the bottle again for **Encore!**
+
+The private project opts in with `site/jul.txt`: two numbers in metres
+giving the lounge origin in the ground floor's local X,Z frame. The
+furniture positions assume that particular room. Other projects need no
+changes. For a recording, `--toast` starts directly in the 16-second scene.
+
 ## Try two designs in the same place
 
 Open **Layouts** or press Shift + L. **My garden** is the original

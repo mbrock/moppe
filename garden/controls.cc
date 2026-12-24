@@ -8,6 +8,13 @@
 
 namespace moppe::garden {
   void Garden::key (Key k, bool down) {
+    if (toasting ()) {
+      if (down && k == Key::Escape) {
+        m_christmas->finish ();
+        m_reset = true;
+      }
+      return;
+    }
     if (m_digger.mounted () && k != Key::Tab && k != Key::F5) {
       m_digger.key (k, down);
       return;
@@ -86,7 +93,8 @@ namespace moppe::garden {
           cancel ();
         else if (auto h = house_action ())
           act (h->action, h->arg);
-        else if (fixture () || (bed_here () && !m_view.editing_site))
+        else if (bottle_hit () || fixture () ||
+                 (bed_here () && !m_view.editing_site))
           menu ();
         else if (auto t = m_person.nearby ())
           act (A::use_fixture, t->id ());
@@ -394,6 +402,11 @@ namespace moppe::garden {
     if (!clear)
       return;
     if (!m_inspect.placing && !m_inspect.measuring) {
+      if (bottle_hit ()) {
+        m_inspect.fixture = m_view.avatar == 3 ? "Sparkling wine · Sabre it!"
+                                               : "Too high! · Ask Marcel";
+        return;
+      }
       if (actor_hit ()) {
         m_inspect.fixture = "Gardener";
         return;
@@ -557,6 +570,16 @@ namespace moppe::garden {
     }
   }
 
+  bool Garden::bottle_hit () const {
+    if (!m_christmas || !m_view.on_foot () || !m_person.indoors () ||
+        m_person.upstairs () || m_person.climbing ())
+      return false;
+    const auto frame = camera ();
+    auto p = frame.screen (m_christmas->bottle ());
+    return p && std::hypot (p->x () - points_value (m_x),
+                            p->z () - points_value (m_y)) < 32.f;
+  }
+
   void Garden::menu () {
     cancel ();
     if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
@@ -564,6 +587,19 @@ namespace moppe::garden {
     if (!m_view.hud)
       m_view.hud = true;
     if (m_view.on_foot ()) {
+      if (bottle_hit ()) {
+        m_held.clear ();
+        m_inspect.menu = camera ().screen (m_christmas->bottle ());
+        m_inspect.pinned = true;
+        const bool marcel = m_view.avatar == 3;
+        m_inspect.fixture = marcel ? "Sparkling wine" : "Too high for me!";
+        m_menu_tree.add (Icon::drop,
+                         m_christmas->toasted ? "Encore!"
+                         : marcel             ? "Sabre it!"
+                                              : "Ask Marcel",
+                         Action::sabrage);
+        return show ();
+      }
       if (actor_hit ())
         return pack ();
       m_held.clear ();
@@ -612,6 +648,8 @@ namespace moppe::garden {
     }
     if (!m_inspect.placing && !m_inspect.measuring &&
         (m_view.on_foot () || m_view.water)) {
+      if (bottle_hit ())
+        return menu ();
       if (actor_hit ())
         return pack ();
       if (auto h = house_action ())
@@ -668,6 +706,8 @@ namespace moppe::garden {
   }
 
   void Garden::pointer_button (Mouse b, bool down, points_t x, points_t y) {
+    if (toasting ())
+      return;
     m_x = x;
     m_y = y;
     if (m_wheel.open ()) {
@@ -798,6 +838,8 @@ namespace moppe::garden {
   }
 
   void Garden::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+    if (toasting ())
+      return;
     if (m_down && dx == points_t {} && dy == points_t {}) {
       dx = x - m_x;
       dy = y - m_y;
@@ -878,6 +920,8 @@ namespace moppe::garden {
 
   void
   Garden::pointer_scroll (points_t x, points_t y, platform::wheel_travel_t d) {
+    if (toasting ())
+      return;
     m_x = x;
     m_y = y;
     if (m_menu.visible ())

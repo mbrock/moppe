@@ -1,5 +1,6 @@
 #pragma once
 
+#include "christmas.hh"
 #include "digger.hh"
 #include "launch.hh"
 #include "layouts.hh"
@@ -57,8 +58,8 @@ namespace moppe::garden {
       return Touch::editor;
     }
     bool draws_cursor () const {
-      return m_view.on_foot () && m_view.hud && !m_menu.visible () &&
-             !m_digger.mounted ();
+      return !toasting () && m_view.on_foot () && m_view.hud &&
+             !m_menu.visible () && !m_digger.mounted ();
     }
     void cursor_position (std::optional<platform::CursorPosition> tip) {
       m_cursor = tip;
@@ -68,6 +69,10 @@ namespace moppe::garden {
     void pointer_scroll (points_t, points_t, platform::wheel_travel_t);
 
   private:
+    bool toasting () const {
+      return m_christmas && m_christmas->playing;
+    }
+    bool bottle_hit () const;
     game::Soundscape listen (const game::SkyReading& sky,
                              const Frame& view) const;
     Visibility camera_visibility () const;
@@ -144,6 +149,7 @@ namespace moppe::garden {
     LayoutMenu m_menu;
     Plan m_plan;
     Gardener m_person;
+    std::optional<Christmas> m_christmas;
     Digger m_digger;
     std::optional<degrees_t> m_yaw;
     std::optional<meters_t> m_distance;

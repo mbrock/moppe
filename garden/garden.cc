@@ -38,7 +38,23 @@ namespace moppe::garden {
     m_view.hour = o.hour;
     m_view.layer = o.layer;
     m_view.labels = o.labels;
-    m_view.avatar = o.avatar;
+    m_christmas = Christmas::load (m_site);
+    m_view.avatar = o.avatar.value_or (m_christmas ? 2 : 0);
+    if (o.toast && (!m_christmas || o.mode != Mode::garden))
+      throw std::invalid_argument (
+        "The toast needs a Christmas lounge in Garden mode");
+    if (o.mode == Mode::garden && m_christmas) {
+      const auto& room = m_christmas->lounge;
+      const auto d = direction_value (room.forward);
+      m_view.target = room.ground ().world (.42f * u::m, .52f * u::m);
+      m_view.heading = degrees_t (std::atan2 (-d[0], d[2]) * u::rad);
+      m_view.pitch = 11.f * u::deg;
+      m_view.distance = 12.3f * u::m;
+      m_inside = 1.f * proportion[one];
+      say ("God jul!  ·  Find the sparkling bottle");
+      if (o.toast)
+        m_christmas->start ();
+    }
     m_view.hide_trees = o.hide;
     m_view.hud = o.hud;
     if (!o.reference.empty ()) {
@@ -175,6 +191,12 @@ namespace moppe::garden {
   game::Soundscape Garden::listen (const game::SkyReading& sky,
                                    const Frame& view) const {
     game::Soundscape audio;
+    if (toasting ()) {
+      const auto t = m_christmas->time;
+      audio.arrival =
+        t >= Christmas::clink && t < Christmas::clink + .3f * u::s;
+      audio.cork = t >= Christmas::pop && t < Christmas::pop + .3f * u::s;
+    }
     if (!m_view.on_foot ())
       return audio;
     auto pose = m_person.pose ();
@@ -248,6 +270,15 @@ namespace moppe::garden {
 
   void Garden::tick (seconds_t dt, int number) {
     m_view.elapsed += dt;
+    if (m_christmas && m_view.on_foot ()) {
+      const bool film = toasting ();
+      m_christmas->advance (dt);
+      if (film) {
+        if (!toasting ())
+          m_reset = true;
+        return;
+      }
+    }
     if (m_wheel.open ())
       m_wheel.tick (dt);
     picture_ready ();
@@ -398,11 +429,25 @@ namespace moppe::garden {
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
     auto fp = frame.params (sky, m_view.elapsed, m_view.haze (m_site));
+    std::array<render::LocalLight, 2> lamps;
+    if (m_christmas && m_view.on_foot () && m_person.indoors ()) {
+      for (int i = 0; i < 2; ++i)
+        lamps[i] = { .source = m_christmas->lounge.world (
+                       displacement (i ? Vec3 (-.58f, 2.36f, -2.95f)
+                                       : Vec3 (.25f, 2.47f, 1.24f))),
+                     .axis = unit_direction ({ 0, -1, 0 }),
+                     .reach = 5.f * u::m,
+                     .color = { 1.f, .71f, .4f },
+                     .shape = render::LocalLight::Shape::spill,
+                     .lens = false };
+      fp.lights = lamps;
+      fp.ambient = { .69f, .59f, .52f };
+    }
     if (m_view.on_foot ()) {
       fp.bloom = true;
       fp.lens_flare = !m_person.indoors ();
       fp.auto_exposure = true;
-      if (m_view.mode == Mode::garden) {
+      if (m_view.mode == Mode::garden && !toasting ()) {
         const auto& home = m_site.interior;
         const auto& floor = m_person.show_loft () ? home.loft : home.floor;
         if (floor && m_inside > .005f * proportion[one]) {
@@ -419,9 +464,19 @@ namespace moppe::garden {
     }
     if (!r.begin_frame (fp))
       return false;
-    m_scene.draw (
-      r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
-    if (m_wheel.open ())
+    m_scene.draw (r,
+                  m_site,
+                  frame,
+                  m_view,
+                  sky,
+                  m_plan,
+                  m_inspect,
+                  m_person,
+                  m_digger,
+                  m_christmas && m_view.on_foot () ? &*m_christmas : nullptr);
+    if (toasting ())
+      m_panel.toast (r, frame, m_christmas->time);
+    else if (m_wheel.open ())
       m_panel.wheel (r, frame, m_wheel, m_inspect, m_choices);
     else if (m_view.hud)
       m_panel.draw (r,
@@ -484,6 +539,8 @@ namespace moppe::garden {
 
   Frame Garden::camera () const {
     auto frame = m_view.frame (m_site, m_w, m_h);
+    if (toasting ())
+      return m_christmas->camera (frame);
     const auto visible = camera_visibility ();
     if (m_view.on_foot () &&
         (m_inside > .005f * proportion[one] || m_person.upstairs ())) {

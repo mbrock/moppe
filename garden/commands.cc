@@ -352,6 +352,15 @@ namespace moppe::garden {
           action == A::site_apply ? Change::apply_site : Change::discard_site;
       }
       return;
+    case A::sabrage:
+      if (m_christmas && m_person.indoors () && !m_person.upstairs ()) {
+        cancel ();
+        m_held.clear ();
+        m_down = false;
+        m_christmas->start ();
+        m_reset = true;
+      }
+      return;
     case A::avatar:
       m_view.avatar = arg;
       m_reset = true;

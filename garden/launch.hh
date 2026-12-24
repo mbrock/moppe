@@ -14,7 +14,8 @@ namespace moppe::garden {
     hours_t hour = 14.5f * si::hour;
     std::optional<hours_t> end;
     bool hud = true, hide = false, labels = true, audit = false;
-    std::size_t avatar = 0;
+    std::optional<std::size_t> avatar;
+    bool toast = false;
     bool resume = false, use_arrival = false;
     std::optional<bool> foliage;
     int frames = 18, fps = 30;

@@ -47,15 +47,15 @@
       "typed": 10496,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4402
+      "escapes": 4403
     },
     "Garden planner": {
-      "share": 64.5,
-      "files": 120,
-      "typed": 919,
-      "raw_float": 444,
-      "raw_vector": 62,
-      "escapes": 525
+      "share": 64.6,
+      "files": 122,
+      "typed": 955,
+      "raw_float": 447,
+      "raw_vector": 76,
+      "escapes": 555
     },
     "HUD & map": {
       "share": 93.2,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.6,
       "files": 195,
-      "typed": 3097,
+      "typed": 3099,
       "raw_float": 962,
       "raw_vector": 265,
       "escapes": 2765
