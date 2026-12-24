@@ -407,6 +407,239 @@ def mill(coll, m, suffix, tier):
                           0.09, sides=8), m["iron"], levels=0)
 
 
+def chalet(coll, b, m, suffix, tier):
+    """The entrance shares its ridge with the loft bay. The two
+    cedar posts carry both that bay and the little balcony in front.
+    Keep the snow separate so the same timbers show all year."""
+    snow = assembly("house_snow" + suffix, coll, V((0, 0, 0)),
+                    mesh="house_snow" + suffix)
+    pine = material("pine_green", (.105, .245, .205))
+    cedar = material("cedar", (.415, .255, .16))
+    honey = material("oak", (.66, .455, .265))
+    chalk = material("ivory", (.93, .853, .68))
+    lamp = material("amber", (1, .725, .345), emit=True)
+    panes = material("lamplit", (.95, .615, .31), emit=True)
+    powder = material("powder", (.935, .963, .995), roughness=.93)
+    ice = material("frost", (.66, .822, .923), coat=.55)
+    for wood in (pine, cedar, honey):
+        wood["moppe_surface"] = "wood"
+
+    def add(name, cages, paint, edge=0., owner=b):
+        if cages:
+            part(owner, name, merge(*cages), paint, levels=0,
+                 bevel=edge if tier == NEAR else 0., smooth=False)
+
+    def box(x, y, z, w, h, d):
+        return slab(V((x, y, z)), (w / 2, h / 2, d / 2))
+
+    # Section through each ridge, swept between the verge boards. Snow
+    # rounds over the tiles, beyond the rake and the exposed rafter tails.
+    def slopes(name, cx, span, low, high, back, front, lateral=False):
+        def skin(extra, lift, thick, z0, z1):
+            a = span + extra
+            y = low + lift - extra * (high - low) / span
+            top = high + lift
+            profile = [(cx - a, y), (cx, top), (cx + a, y),
+                       (cx + a, y + thick), (cx, top + thick),
+                       (cx - a, y + thick)]
+            c = prism(profile, z0, z1)
+            return turned(c) if lateral else c
+
+        add(name, [skin(0, 0, .145, back, front)], m["slate"], .018)
+        add(name + "_snow", [skin(.065, .134, .20, back - .065,
+                                    front + .065)], powder, .074, snow)
+        if tier == FAR:
+            return
+        ends = [(front - .05, front + .03)]
+        if lateral:
+            ends.append((back - .03, back + .05))
+        add(name + "_rake", [skin(.01, -.14, .26, a, z)
+                            for a, z in ends], cedar, .014)
+        add(name + "_edge", [skin(.015, -.025, .09, a - .019, z + .019)
+                            for a, z in ends], chalk, .01)
+        if tier == NEAR:
+            ribs = []
+            n = round((front - back) / .55)
+            for i in range(n):
+                z = back + (front - back) * (i + .5) / n
+                ribs.append(skin(-.04, -.12, .15, z - .048, z + .048))
+            add(name + "_rafters", ribs, honey, .012)
+
+    slopes("roof", 0., 3.17, 2.92, 5.26, -3.98, 3.98, True)
+    ax = -.90
+    slopes("cross", ax, 1.53, 2.98, 5.12, .11, 3.96)
+    add("upper_bay", [prism([(ax - 1.19, 2.90), (ax + 1.19, 2.90),
+                              (ax + 1.19, 3.41), (ax, 5.08),
+                              (ax - 1.19, 3.41)], .24, 3.32)], cedar)
+    # Thick stone plinths, landing treads and door clearance agree with
+    # farmhouse_floor. Balusters stand outside the walker capsule.
+    add("piers", [box(ax + s * .94, .12, 3.12, .44, .74, .66)
+                  for s in (-1, 1)], m["stone_dark"], .032)
+    add("porch", [box(ax, .38, 3., 2.34, .11, .57),
+                  box(ax, .174, 3.445, 1.38, .08, .355)], honey, .014)
+    add("post", [box(ax + s * .94, 1.645, 3.205, .18, 2.55, .18)
+                 for s in (-1, 1)] +
+        [box(ax, 2.845, 3.27, 2.55, .235, .74)], cedar, .017)
+    # Round attic light under its own ridge, with six radial lead bars.
+    centre = V((ax, 3.86, 3.37))
+    add("rose", [tube([centre - .06 * FORWARD, centre], .437,
+                      sides=24 if tier == NEAR else 12)], panes)
+    if tier == FAR:
+        return
+    add("rose_frame", [torus(centre, FORWARD, RIGHT, .445,
+                             (.066, .082), 28, 6)], chalk)
+    add("leads", [tube([centre + FORWARD * .028,
+                        centre + FORWARD * .028 + .417 *
+                        (RIGHT * math.cos(i * math.pi / 4) +
+                         UP * math.sin(i * math.pi / 4))], .022)
+                  for i in range(8)] +
+        [torus(centre + FORWARD * .03, FORWARD, RIGHT,
+               .20, (.024, .023), 20, 5)], m["dark_timber"])
+    # Pegged knee braces. Curve the bottom of the arch in small steps.
+    joinery, caps, rails = [], [], []
+    for s in (-1, 1):
+        x = ax + s * .94
+        joinery.append(prism([(x, 2.12), (x, 2.79), (x - s * .61, 2.79),
+                              (x - s * .50, 2.67), (x - s * .29, 2.56),
+                              (x - s * .16, 2.39)], 3.115, 3.295))
+        for h, w in [(.57, .28), (2.12, .24), (2.68, .30)]:
+            joinery.append(box(x, h, 3.205, w, .195, w))
+            caps.append(box(x, h + .112, 3.205, w + .047, .057, w + .047))
+        for h in (.64, 1.34):
+            rails.append(box(x, h, 2.858, .115, .10, .70))
+        rails += [box(x, .98, z, .065, .70, .065)
+                  for z in (2.635, 2.81, 2.985)]
+    add("corbels", joinery, honey, .012)
+    add("post_caps", caps, chalk, .009)
+    add("rails", rails, cedar, .01)
+    # A shallow gallery in front of the round window.
+    add("gallery", [box(ax, y, 3.62, 2.49, .086, .125)
+                    for y in (3.005, 3.444)] +
+        [box(ax + i * .23, 3.22, 3.62, .078, .41, .072)
+         for i in range(-5, 6)], pine, .009)
+    add("handrail", [box(ax, 3.495, 3.62, 2.53, .063, .154)], honey, .012)
+    add("gallery_snow", [box(ax, 3.564, 3.62, 2.56, .123, .20)],
+        powder, .047, snow)
+    # A cap and a shoe of wrought iron round each frosted lamp.
+    lanterns, iron = [], []
+    for x in (ax - .94, ax + .94):
+        p = V((x, 1.93, 3.45))
+        lanterns.append(loft([(p - .146 * UP, .084, .084),
+                              (p + .11 * UP, .125, .125)], RIGHT, 8))
+        iron.extend([loft([(p + .10 * UP, .174, .174),
+                           (p + .205 * UP, .036, .036)], RIGHT, 8),
+                     tube([p - .18 * UP, p - .145 * UP], .12, sides=8),
+                     tube([p + .203 * UP - .235 * FORWARD,
+                           p + .203 * UP], .035)])
+    add("lanterns", lanterns, lamp)
+    add("iron", iron, m["iron"])
+    if tier != NEAR:
+        return
+    # A potted spruce flanks the doorway. The lower branch tips droop
+    # beneath the snow and each tier has its own ring of candle lights.
+    base = V((-3.05, 0, 3.14))
+    add("tub", [loft([(base - .12 * UP, .26, .26),
+                      (base + .48 * UP, .34, .34)], RIGHT, 12)], cedar)
+    add("hoops", [torus(base + UP * h, UP, RIGHT, r, (.023, .029), 12, 4)
+                  for h, r in ((.09, .29), (.41, .335))], m["iron"])
+    add("stem", [tube([base, base + UP * 1.99], .072)], m["dark_timber"])
+    boughs, dusting, lights = [], [], []
+    for layer in range(5):
+        h, r = .65 + .305 * layer, .635 - .089 * layer
+        p = base + h * UP
+        def bough(tip, radius, height):
+            c = loft([(tip, radius, radius),
+                      (tip + UP * .14, radius * .78, radius * .78),
+                      (tip + UP * height, .025, .025)],
+                     RIGHT, 18, turn=.4 * layer)
+            for i, v in enumerate(c.verts[:18]):
+                if i % 2:
+                    v.y += .08
+                    v.x += (tip.x - v.x) * .17
+                    v.z += (tip.z - v.z) * .17
+            return c
+        boughs.append(bough(p, r, .60))
+        dusting.append(bough(p + UP * .117, r * .93, .548))
+        for i in range(9):
+            angle = i * math.tau / 9 + layer * .4
+            q = p + (RIGHT * math.cos(angle) +
+                     FORWARD * math.sin(angle)) * r + .057 * UP
+            lights.append(blob(q, (.044, .044, .044), 5, 3))
+    add("fir", boughs, pine)
+    add("snowy_tips", dusting, powder, owner=snow)
+    add("fairy_lights", lights, lamp, owner=snow)
+    star = []
+    for i in range(10):
+        a = i * math.pi / 5
+        r = .193 if i % 2 == 0 else .09
+        star.append((base.x + r * math.sin(a), 2.61 + r * math.cos(a)))
+    add("star", [prism(star, base.z - .028, base.z + .028)], lamp,
+        owner=snow)
+
+    # Broad weathered shutters and linen curtains on the lit side of
+    # the house. Leave the existing glazing bars and frame in relief.
+    shutters, straps, sills, glass, drapes = [], [], [], [], []
+    for x in (-2.5, .6, 2.3):
+        glass.append(box(x, 2., 2.553, .808, .961, .008))
+        sills.extend([box(x, 1.425, 2.571, 1.11, .101, .26),
+                      box(x, 2.562, 2.566, 1.10, .096, .18)])
+        for s in (-1, 1):
+            bx = x + s * .636
+            shutters.append(box(bx, 2., 2.575, .278, 1.005, .081))
+            straps.extend([box(bx, h, 2.629, .29, .068, .048)
+                           for h in (1.64, 2.36)])
+            drapes.append(prism([(x + s * .40, 1.52), (x + s * .29, 1.52),
+                                 (x + s * .345, 1.91), (x + s * .20, 2.48),
+                                 (x + s * .40, 2.48)], 2.557, 2.568))
+    add("shutters", shutters, pine, .013)
+    add("straps", straps, cedar, .008)
+    add("sills", sills, chalk, .012)
+    add("lit_glass", glass, panes)
+    add("curtains", drapes, m["leather"])
+    # Alternating bark and pale cut ends under the dry eaves.
+    logs, ends, cores = [], [], []
+    for row in range(4):
+        for i in range(10 - row):
+            p = V((.58 + i * .237 + row * .118, .225 + row * .21,
+                   3.069 + .034 * math.sin(i * 43 + row)))
+            logs.append(tube([p - .54 * FORWARD, p], .117, sides=9))
+            ends.append(tube([p - .03 * FORWARD, p + .012 * FORWARD],
+                             .088 + .012 * math.cos(i * 51), sides=9))
+            if (i + row) % 3:
+                q = p + .014 * RIGHT * math.sin(i * 33.)
+                cores.append(tube([q, q + .018 * FORWARD], .049, sides=8))
+    add("firewood", logs, m["dark_timber"])
+    add("endgrain", ends, honey)
+    add("heartwood", cores, m["floor_b"])
+    add("rack", [box(1.635, .078, 2.807, 2.57, .10, .58)], cedar)
+    add("log_snow", [box(1.643, .999, 2.854, 1.68, .157, .55)],
+        powder, .065, snow)
+
+    # A spruce garland loops low on the balcony, out of the doorway.
+    def swag(t):
+        return V((ax + t * 1.2, 3.379 - .342 * abs(math.sin(t * math.pi)),
+                  3.746))
+    add("spruce", [blob(swag(i / 16), (.123, .124, .091), 6, 4)
+                   for i in range(-16, 17)], pine, owner=snow)
+    add("lights", [blob(swag(i / 8) + .086 * FORWARD,
+                        (.038, .038, .038), 6, 4)
+                   for i in range(-8, 9)], lamp, owner=snow)
+    add("ribbons", [blob(swag(i) + FORWARD * .07, (.116, .121, .079))
+                    for i in (-1, 0, 1)], m["falu"], owner=snow)
+    drips = []
+    for i in range(-30, 31):
+        x = i * .128
+        if abs(x - ax) < 1.58 or i % 5 == 0:
+            continue
+        p = V((x, 3.113, 3.195))
+        d = .19 + .27 * (math.sin(i * 2.514) ** 4)
+        drips.append(loft([(p - UP * d, .003, .003), (p, .058, .053)],
+                          RIGHT, 6))
+    add("icicles", drips, ice, owner=snow)
+    add("sill_snow", [box(x, 1.529, 2.617, 1.09, .118, .18)
+                      for x in (-2.50, .60, 2.30)], powder, .053, snow)
+
+
 def house(coll, m, suffix, tier):
     if tier != MID:
         base = assembly("house_base" + suffix, coll, V((0, 0, 0)),
@@ -483,7 +716,9 @@ def house(coll, m, suffix, tier):
              m["dark_timber"], levels=0, smooth=False)
         part(b, "bedding", slab(V((-2.35, 1.29, -1.5)), (0.85, 0.05, 0.44)),
              m["white"], levels=0, smooth=False)
-    gable(b, "gable", 2.5, 3.5, 3.1, 4.75, m["falu"], along_x=True)
+    gable(b, "gable", 2.5, 3.5, 3.395, 5.26, m["falu"], along_x=True)
+    part(b, "lintel", slab(V((0, 3.247, 0)), (3.5, .15, 2.5)),
+         m["falu"], levels=0, smooth=False)
     if tier == NEAR:
         for face, half, reach in ((FORWARD, (3.5, 1.25), 2.5),
                                          (-FORWARD, (3.5, 1.25), 2.5),
@@ -504,9 +739,7 @@ def house(coll, m, suffix, tier):
         corners.append(slab(V((0, 3.12, -2.52)), (3.55, 0.06, 0.05)))
         part(b, "corners", merge(*corners), m["white"], levels=0, bevel=0.014,
              smooth=False)
-    roof(b, "roof", 3.0, 3.85, 2.95, 4.9, 0.1, m["slate"], along_x=True)
-    part(b, "ridge", slab(V((0, 4.99, 0)), (3.9, 0.09, 0.1)), m["slate"],
-         levels=0, smooth=False)
+    chalet(coll, b, m, suffix, tier)
     # The front: a door between two windows, under a little porch roof.
     # The door stands 10 cm out of the wall and its white surround 7 cm,
     # both clear of the battens' 4 cm; far off they are one block.
@@ -527,24 +760,6 @@ def house(coll, m, suffix, tier):
                                      ("white", 1.1 * 2.16 - 0.9 * 2.0)))
         part(b, "door", slab(V((-0.9, 1.65, 2.54)), (0.55, 1.08, 0.06)),
              m["door_block"], levels=0, smooth=False)
-    part(b, "porch", slab(V((-0.9, 2.85, 2.9)), (0.8, 0.04, 0.45),
-                          axes=(RIGHT, (UP + FORWARD * 0.3).normalized(),
-                                (FORWARD - UP * 0.3).normalized())),
-         m["slate"], levels=0, smooth=False)
-    if tier <= MID:
-        # The canopy bears on a pair of white timber brackets outside
-        # the jambs. Their diagonal struts cast a moving shadow on the siding.
-        brackets = []
-        for x in (-1.59, -0.21):
-            heel, tip = V((x, 2.27, 2.54)), V((x, 2.73, 3.17))
-            brace = (tip - heel).normalized()
-            brackets.extend([
-                slab(V((x, 2.53, 2.55)), (0.055, 0.34, 0.06)),
-                slab((heel + tip)/2, (0.046, 0.05, (tip - heel).length/2),
-                     axes=(RIGHT, brace.cross(RIGHT), brace)),
-            ])
-        part(b, "porch_brackets", merge(*brackets), m["white"], levels=0,
-             bevel=0.012, smooth=False)
     # The step a riser below the threshold, from the ground and into the
     # plinth.
     part(b, "step", merge(slab(V((-0.9, 0.11, 2.95)), (0.6, 0.31, 0.3)),
@@ -1256,6 +1471,9 @@ def build():
     for name in ("falu", "grey_timber", "old_boards", "slate",
                  "shingle", "stone", "stone_dark"):
         m[name]["moppe_named_paint"] = True
+    assembly("house_second_lamp", coll, V((-1.84, 1.93, 3.45)),
+             point="house_second_lamp")
+    assembly("house_lamp", coll, V((.04, 1.93, 3.45)), point="house_lamp")
     for suffix, tier in TIERS:
         mill(coll, m, suffix, tier)
         house(coll, m, suffix, tier)
@@ -1264,7 +1482,8 @@ def build():
     # the game places each.
     for name, x in (("mill", 0.0), ("house", 10.0), ("barn", 25.0)):
         for k, (suffix, _) in enumerate(TIERS):
-            for part_name in (name, name + "_base", name + "_wheel"):
+            for part_name in (name, name + "_base", name + "_wheel",
+                              name + "_snow"):
                 obj = bpy.data.objects.get(part_name + suffix)
                 if obj is not None:
                     obj.location.x += x

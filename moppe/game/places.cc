@@ -2232,6 +2232,16 @@ namespace moppe::game {
                    model_point (3.44f * u::m, y, 2.44f * u::m),
                    wall);
           }
+          lying (model_point (-3.05f * u::m, .14f * u::m, 3.14f * u::m),
+                 model_point (-3.05f * u::m, 1.65f * u::m, 3.14f * u::m),
+                 .34f * u::m);
+          lying (model_point (.56f * u::m, .46f * u::m, 2.82f * u::m),
+                 model_point (2.75f * u::m, .46f * u::m, 2.82f * u::m),
+                 .34f * u::m);
+          for (auto x : { -1.84f * u::m, .04f * u::m })
+            lying (model_point (x, .38f * u::m, 3.205f * u::m),
+                   model_point (x, 2.71f * u::m, 3.205f * u::m),
+                   .12f * u::m);
           constexpr meters_t deck = 0.3f * u::m;
           for (meters_t z = -2.1f * u::m; z <= 2.15f * u::m; z += 0.4f * u::m)
             lying (model_point (-3.1f * u::m, 0.64f * u::m - deck, z),
@@ -2639,7 +2649,12 @@ namespace moppe::game {
       for (const Building& b : farm.buildings) {
         const bool roofless = farm.ruined;
         const Mat4 frame = building_frame (b);
+        const bool house = !roofless && b.kind == Building::Kind::house;
         auto& tiers = buildings[{ b.kind, roofless }];
+        if (house)
+          for (const auto& lamp :
+               { farm_model::house_lamp, farm_model::house_second_lamp })
+            m_pendants.push_back (position (frame.transform_point (lamp)));
         if (!tiers.front ()) {
           const auto& meshes = building_meshes (b.kind);
           const auto& footing = roofless ? meshes.ruin : meshes.footing;
@@ -2649,7 +2664,7 @@ namespace moppe::game {
             m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
             if (!roofless)
               m_materials.record_farm (dl, meshes.walls[t]);
-            if (!roofless && b.kind == Building::Kind::house && t < 2) {
+            if (house && t < 2) {
               // Cast iron set into the front of the stone stack. The
               // flames sit between the black backing and the grate.
               using mesh_primitives::emit_box;

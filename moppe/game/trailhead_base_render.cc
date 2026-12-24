@@ -3936,7 +3936,7 @@ namespace moppe::game {
       }
 
       // Builds the little house's cozy yard fittings (low white garden rail
-      // fence, stacked birch firewood rack, and front porch lamp housing).
+      // fence and stacked birch firewood rack).
       void record_house_yard (render::DrawList& dl) {
         const DisplayColor bark_birch (0.78f, 0.76f, 0.71f);
         const DisplayColor cut_wood (0.89f, 0.78f, 0.56f);
@@ -3979,14 +3979,6 @@ namespace moppe::game {
                   4.28f * u::m,
                   0.91f * u::m,
                   -0.05f * u::m,
-                  dark_steel);
-        emit_box (dl,
-                  -0.18f * u::m,
-                  2.28f * u::m,
-                  2.48f * u::m,
-                  -0.06f * u::m,
-                  2.52f * u::m,
-                  2.68f * u::m,
                   dark_steel);
       }
 
@@ -4100,13 +4092,23 @@ namespace moppe::game {
                                 std::vector<mov::SolidBox>& boxes) {
         const Mat4 frame = building_frame (b);
         add_pitched_roof_boxes (frame,
-                                -3.95f * u::m,
-                                3.95f * u::m,
-                                -2.95f * u::m,
-                                2.95f * u::m,
-                                3.05f * u::m,
-                                4.95f * u::m,
+                                -3.98f * u::m,
+                                3.98f * u::m,
+                                -3.17f * u::m,
+                                3.17f * u::m,
+                                2.92f * u::m,
+                                5.26f * u::m,
                                 false,
+                                0.22f * u::m,
+                                boxes);
+        add_pitched_roof_boxes (frame,
+                                -2.43f * u::m,
+                                .63f * u::m,
+                                .11f * u::m,
+                                3.96f * u::m,
+                                2.98f * u::m,
+                                5.12f * u::m,
+                                true,
                                 0.22f * u::m,
                                 boxes);
         const auto lying = [&] (const displacement_t& a,
@@ -4148,6 +4150,16 @@ namespace moppe::game {
                  local_pt (3.44f * u::m, y, 2.44f * u::m),
                  wall);
         }
+        lying (local_pt (-3.05f * u::m, .14f * u::m, 3.14f * u::m),
+               local_pt (-3.05f * u::m, 1.65f * u::m, 3.14f * u::m),
+               .34f * u::m);
+        lying (local_pt (.56f * u::m, .46f * u::m, 2.82f * u::m),
+               local_pt (2.75f * u::m, .46f * u::m, 2.82f * u::m),
+               .34f * u::m);
+        for (auto x : { -1.84f * u::m, .04f * u::m })
+          lying (local_pt (x, .38f * u::m, 3.205f * u::m),
+                 local_pt (x, 2.71f * u::m, 3.205f * u::m),
+                 .12f * u::m);
         constexpr meters_t deck = 0.3f * u::m;
         for (meters_t z = -2.1f * u::m; z <= 2.15f * u::m; z += 0.4f * u::m)
           lying (local_pt (-3.1f * u::m, 0.64f * u::m - deck, z),
@@ -5341,7 +5353,7 @@ namespace moppe::game {
       if (flat_dist (at, camera) < 400.0f * u::m) {
         const Mat4 frame = structure_frame (at, m_plan.house.building.forward);
         const position_t porch =
-          position (frame.transform_point (Vec3 (-0.12f, 2.34f, 2.66f)));
+          position (frame.transform_point (farm_model::house_lamp));
         const auto d_n = dusk.numerical_value_in (one);
         if (d_n > 0.02f) {
           emit_halo (dl,

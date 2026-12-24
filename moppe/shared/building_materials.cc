@@ -1,6 +1,7 @@
 #include <moppe/shared/building_materials.hh>
 #include <moppe/shared/farm_model.hh>
 #include <moppe/shared/mesh_primitives.hh>
+#include <moppe/shared/play_season.hh>
 #include <moppe/shared/tiled_texture.hh>
 #include <moppe/shared/wayside_model.hh>
 
@@ -53,5 +54,13 @@ namespace moppe::game {
       { paint_shingle, shingle.get () },
     };
     model_mesh::record (dl, mesh, false, nullptr, surfaces);
+    if (play_season () == Season::Winter) {
+      if (mesh == house)
+        model_mesh::record (dl, house_snow);
+      else if (mesh == house_mid)
+        model_mesh::record (dl, house_snow_mid);
+      else if (mesh == house_far)
+        model_mesh::record (dl, house_snow_far);
+    }
   }
 }
