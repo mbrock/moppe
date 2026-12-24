@@ -1,6 +1,7 @@
 #include "garden.hh"
 #include "house.hh"
 
+#include <moppe/game/machine.hh>
 #include <moppe/game/ride_view.hh>
 
 #include <algorithm>
@@ -9,6 +10,17 @@
 namespace moppe::garden {
   using u::m;
   using u::s;
+
+  static game::SeatView ride_view (Ride kind) {
+    if (kind == Ride::horse)
+      return { .pivot_height = 1.65f * m,
+               .distance = 6.f * m,
+               .nearest = 1.8f * m,
+               .elevation = 15.f * u::deg };
+    return game::machine_kind (kind == Ride::car ? game::Machine::police_car
+                                                 : game::Machine::bike)
+      .view;
+  }
 
   std::array<game::SiteFrame, 3> Garden::parking () const {
     std::array<game::SiteFrame, 3> frames;
@@ -84,12 +96,14 @@ namespace moppe::garden {
         2.f * m)
       return;
     m_person.parked (frames, kind);
-    if (kind == Ride::car)
-      m_car = std::make_unique<EstateDrive> (
-        m_site, m_person.obstacles (), frames[0]);
-    if (kind == Ride::bike)
-      m_bike =
-        std::make_unique<BikeDrive> (m_site, m_person.obstacles (), frames[1]);
+    if (kind != Ride::horse) {
+      if (!m_fleet)
+        m_fleet = std::make_unique<SurveyFleet> (
+          m_site, m_person.obstacles (), frames[0], frames[1]);
+      m_fleet->mount (kind);
+      read_fleet ();
+    }
+    m_driver.clear ();
     m_held.clear ();
     m_down = false;
     m_trigger.reset ();
@@ -102,17 +116,22 @@ namespace moppe::garden {
     m_reset = true;
     m_view.riding = kind;
     m_orbit = {};
-    m_view.pitch = -(m_car ? 18.f : 15.f) * u::deg;
+    const auto view = ride_view (kind);
+    m_view.pitch = -view.elevation;
     m_inside = {};
-    m_chase = game::ChaseCamera (-m_view.pitch, 8.5f * m);
+    m_chase = game::ChaseCamera (view.elevation, view.distance);
     m_widening = game::ride_widening ({});
-    drive ({}, 0, 0);
     follow_ride ({});
   }
 
   void Garden::dismount () {
     auto& ride = m_christmas->rides[int (*m_view.riding)];
-    if (abs (ride.speed) > 1.f * m / s)
+    const auto moving = [] (const auto& body) {
+      return !body.grounded () || magnitude (body.velocity ()) > 1.f * m / s;
+    };
+    if (m_view.riding == Ride::car ? moving (m_fleet->car ())
+        : on_bike ()               ? moving (m_fleet->bike ())
+                                   : abs (ride.speed) > 1.f * m / s)
       return say ("Bromsa först!");
     m_person.parked (parking ());
     for (int angle : { 90, -90, 180, 0 }) {
@@ -120,11 +139,9 @@ namespace moppe::garden {
       auto at =
         ride.at + plan (along (dir, abs (angle) == 90 ? 1.8f * m : 3.f * m));
       if (m_person.step_off (at, ride.heading)) {
-        m_car.reset ();
-        m_bike.reset ();
-        m_christmas->chassis.reset ();
-        m_christmas->roof = unit_direction ({ 0, 1, 0 });
-        m_christmas->gear = {};
+        if (m_fleet)
+          m_fleet->mount ({});
+        m_driver.clear ();
         ride.speed = {};
         m_held.clear ();
         m_down = false;
@@ -143,17 +160,20 @@ namespace moppe::garden {
 
   void Garden::follow_ride (seconds_t dt) {
     const auto& ride = m_christmas->rides[int (*m_view.riding)];
-    const auto frame = m_christmas->chassis.value_or (game::SiteFrame {
+    const auto frame = ride.chassis.value_or (game::SiteFrame {
       m_site.on_ground (ride.at), spatial::bearing (ride.heading) });
-    const auto motion =
-      m_car ? m_car->car ().velocity ()
-      : m_bike
-        ? m_bike->velocity ()
-        : velocity (direction_value (frame.forward) * speed_value (ride.speed));
-    const auto height = m_car    ? EstateDrive::wheel_radius + 1.f * m
-                        : m_bike ? BikeDrive::wheel_radius + .8f * m
-                                 : 1.65f * m;
-    const auto base = (m_car ? 18.f : 15.f) * u::deg;
+    const auto view = ride_view (*m_view.riding);
+    auto at = frame.at;
+    auto motion =
+      velocity (direction_value (frame.forward) * speed_value (ride.speed));
+    if (m_view.riding == Ride::car) {
+      at = m_fleet->car ().position ();
+      motion = m_fleet->car ().velocity ();
+    } else if (on_bike ()) {
+      at = m_fleet->bike ().position ();
+      motion = m_fleet->bike ().velocity ();
+    }
+    const auto base = view.elevation;
     m_look_idle = m_down ? seconds_t {} : m_look_idle + dt;
     const auto aside = std::max (abs (m_orbit), abs (m_view.pitch + base));
     const auto speed = magnitude (motion);
@@ -163,14 +183,9 @@ namespace moppe::garden {
     m_view.pitch -= (m_view.pitch + base) * settle;
     m_widening += (game::ride_widening (speed) - m_widening) *
                   smoothing_alpha (4.5f / s, dt).numerical_value_in (one);
-    m_chase.frame (base,
-                   (m_car    ? 8.5f
-                    : m_bike ? 5.f
-                             : 6.f) *
-                     m,
-                   (m_car ? 3.6f : 1.8f) * m);
+    m_chase.frame (base, view.distance, view.nearest);
     m_chase.aim (m_orbit, -m_view.pitch - base);
-    m_chase.update (at_height (plan (frame.at), y_of (frame.at) + height),
+    m_chase.update (at_height (plan (at), y_of (at) + view.pivot_height),
                     frame.forward,
                     motion,
                     dt);
@@ -178,41 +193,51 @@ namespace moppe::garden {
     m_chase.keep_clear (m_person.obstacles ());
   }
 
-  void Garden::drive (seconds_t dt, int throttle, int steering) {
-    const auto kind = *m_view.riding;
-    auto& ride = m_christmas->rides[int (kind)];
-    auto gas =
-      throttle ? float (throttle) * control_signal[one] : m_stick.drive;
-    auto steer =
-      steering ? float (steering) * control_signal[one] : m_stick.steer;
-    const bool brake = m_held.contains (Key::Space);
-    auto& gear = m_christmas->gear;
-    const auto advance = [&] (auto& vehicle) {
-      vehicle.advance (dt, gas, steer, brake);
-      const auto frame = vehicle.ground ();
-      m_christmas->chassis = frame;
-      m_christmas->roof = vehicle.up ();
-      gear.steer = vehicle.steer ();
-      const auto d = direction_value (frame.forward);
+  void Garden::read_fleet () {
+    const auto read =
+      [&] (Ride kind, const auto& body, meters_t radius) -> RunningGear& {
+      auto& ride = m_christmas->rides[int (kind)];
+      ride.chassis =
+        game::SiteFrame { body.point (displacement ({}, -radius, {})),
+                          body.forward () };
+      ride.roof = body.up ();
+      const auto d = direction_value (body.forward ());
       ride.heading = degrees_t (std::atan2 (d[0], -d[2]) * u::rad);
-      ride.at = plan (frame.at);
-      ride.speed = vehicle.speed ();
+      ride.at = plan (ride.chassis->at);
+      ride.speed = dot (velocity_value (body.velocity ()), d) * m / s;
+      ride.gear.spin = body.wheel_spin ();
+      return ride.gear;
     };
-    if (m_car) {
-      advance (*m_car);
-      gear.spin = m_car->car ().wheel_spin ();
-      for (int i = 0; i < 4; ++i)
-        gear.drop[i] = m_car->car ().wheel_drop (i);
-      return;
+    const auto& car = m_fleet->car ();
+    auto& wheels = read (Ride::car, car, car.rig ().wheel_radius);
+    wheels.steer = car.steer ();
+    for (int i = 0; i < 4; ++i)
+      wheels.drop[i] = car.wheel_drop (i);
+    const auto& bike = m_fleet->bike ();
+    auto& fork = read (Ride::bike, bike, mov::RigidBike::ride_height);
+    fork.steer = bike.fork_angle ();
+    fork.drop = { bike.front_wheel_drop (), bike.rear_wheel_drop () };
+  }
+
+  void Garden::drive (seconds_t dt) {
+    const auto input = m_driver.take_frame (dt);
+    if (input.look_yaw != radians_t {} || input.look_pitch != radians_t {}) {
+      m_look_idle = {};
+      m_orbit += degrees_t (input.look_yaw);
+      m_view.pitch = std::clamp (degrees_t (m_view.pitch + input.look_pitch),
+                                 -77.f * u::deg,
+                                 12.f * u::deg);
     }
-    if (m_bike) {
-      advance (*m_bike);
-      gear.spin = m_bike->spin ();
-      gear.drop = { m_bike->front_extension (), m_bike->rear_extension () };
-      return;
+    if (m_view.riding != Ride::horse) {
+      m_fleet->advance (dt, input);
+      return read_fleet ();
     }
+    auto& ride = m_christmas->rides[int (Ride::horse)];
+    const auto steer = input.turn;
     const auto limit = 7.f * m / s;
-    const auto amount = brake ? 0.f : gas.numerical_value_in (one);
+    const auto amount = game::input_value (input.boost) > .1f
+                          ? 0.f
+                          : game::input_value (input.drive);
     const auto target = (amount < 0 ? 3.f * m / s : limit) * amount;
     const auto step = (amount == 0 ? 10.f : 6.f) * m / s / s * dt;
     ride.speed += std::clamp (target - ride.speed, -step, step);

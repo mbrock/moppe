@@ -87,7 +87,6 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/mov/glider.cc
   moppe/mov/parachute.cc
   moppe/mov/pogo.cc
-  moppe/mov/vehicle.cc
   moppe/mov/helicopter.cc
   moppe/mov/hull_water.cc
   moppe/mov/boat.cc
@@ -214,7 +213,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/scan.cc
   moppe/game/affordances.cc
   moppe/game/fleet_render.cc
-  moppe/game/machine.cc
   moppe/game/machine_controls.cc
   moppe/game/companion.cc
   moppe/game/companion_wire.cc
@@ -462,7 +460,8 @@ moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
 set_target_properties(moppe-hiker PROPERTIES UNITY_BUILD OFF)
 target_link_libraries(moppe-hiker PUBLIC moppe-draw PRIVATE moppe-nxt moppe-storage)
 moppe_component(moppe-car moppe/mov/car.cc moppe/mov/ground_patch.cc
-  moppe/mov/rigid_bike.cc moppe/game/chase_camera.cc)
+  moppe/mov/rigid_bike.cc moppe/mov/vehicle.cc moppe/game/chase_camera.cc
+  moppe/game/machine.cc moppe/game/road_controls.cc)
 target_link_libraries(moppe-car PUBLIC moppe-hiker moppe-refinement)
 moppe_component(moppe-render ${MOPPE_RENDER_SOURCES})
 target_link_libraries(moppe-render PUBLIC moppe-draw moppe-surface)

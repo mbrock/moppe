@@ -9,12 +9,10 @@
 namespace moppe::garden {
   void Garden::key (Key k, bool down) {
     if (m_view.riding) {
-      if (!down)
-        m_held.erase (k);
-      else if (k == Key::Escape || k == Key::Mount)
+      if (down && (k == Key::Escape || k == Key::Mount))
         dismount ();
       else
-        m_held.insert (k);
+        m_driver.key (k, down);
       return;
     }
     if (toasting ()) {
@@ -899,12 +897,7 @@ namespace moppe::garden {
     m_y = y;
     if (m_view.riding) {
       if (m_down || platform::touch_controls ()) {
-        m_look_idle = {};
-        m_orbit += points_value (dx) * .25f * u::deg;
-        m_view.pitch =
-          std::clamp (m_view.pitch - points_value (dy) * .19f * u::deg,
-                      -70.f * u::deg,
-                      -5.f * u::deg);
+        m_driver.look (dx, dy);
       }
       return;
     }

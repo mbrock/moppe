@@ -2,6 +2,7 @@
 #include <moppe/game/boarding.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/vehicle_render.hh>
+#include <moppe/game/vehicle_transforms.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/avatar.hh>
@@ -151,24 +152,17 @@ namespace moppe {
                Mat4::scaling (Vec3 (1, 1, 1) *
                               vehicle.scale.numerical_value_in (one));
       }
-
-      Mat4 steering_frame (const Mat4& frame, radians_t fork) {
-        return frame * Mat4::translation (bike_model::steering_head) *
-               bike_steering_rotation (fork);
-      }
     }
 
     Mat4 bike_steering_rotation (radians_t fork) {
-      // Let the inside grip dip as it comes back. A vertical pivot
-      // swings the front axle sideways out of the chassis plane.
-      return Mat4::rotation (-fork,
-                             bike_model::fork_top - bike_model::steering_head);
+      return vehicle_transforms::steering_rotation (fork);
     }
 
     std::array<position_t, 4> bike_lift_points (const VehiclePose& bike) {
       const auto frame = Mat4::translation (position_value (bike.position)) *
                          vehicle_frame (bike);
-      const auto steering = steering_frame (frame, bike.fork);
+      const auto steering =
+        vehicle_transforms::steering_frame (frame, bike.fork);
       const auto& head = bike_model::steering_head;
       return {
         position (steering.transform_point (bike_model::clamp_left - head)),
@@ -176,34 +170,6 @@ namespace moppe {
         position (frame.transform_point (bike_model::grab_left)),
         position (frame.transform_point (bike_model::grab_right))
       };
-    }
-
-    namespace {
-      // The rotation about x carrying offset `from`'s direction to `to`'s,
-      // both in the bike's yz plane.
-      Mat4 turn_about_x (const displacement_t& from, const displacement_t& to) {
-        const radians_t angle = libm::atan2 (z_of (to), y_of (to)) -
-                                libm::atan2 (z_of (from), y_of (from));
-        return Mat4::rotation (angle, Vec3 (1, 0, 0));
-      }
-
-      // The swingarm pivots until the rear axle reaches its simulated
-      // height. The tyre and the garment solve must use the same hub.
-      struct RearSuspension {
-        displacement_t axle;
-        Mat4 rotation;
-      };
-
-      RearSuspension rear_suspension (const VehiclePose& bike) {
-        const auto pivot = displacement (bike_model::swingarm_pivot);
-        const auto arm = displacement (bike_model::rear_axle) - pivot;
-        const auto reach = arm.magnitude ();
-        const auto y = std::clamp (
-          y_of (arm) - bike.rear_wheel_drop, -.95f * reach, .95f * reach);
-        const auto z = -sqrt (reach * reach - y * y);
-        const auto swung = displacement (meters_t {}, y, z);
-        return { pivot + swung, turn_about_x (arm, swung) };
-      }
     }
 
     std::array<ClothCollider, 8> motocross_obstacles (const VehiclePose& bike) {
@@ -225,7 +191,8 @@ namespace moppe {
       const auto seat = displacement (m::saddle) - yz (.113f * u::m);
       const auto rear =
         displacement ((m::grab_left + m::grab_right) * .5f) - yz (.066f * u::m);
-      const auto axle = rear_suspension (bike).axle;
+      const auto axle =
+        vehicle_transforms::rear_suspension (bike.rear_wheel_drop).axle;
       const auto crown = axle + yz (.222f * u::m);
       const auto back = axle + yz (.158f * u::m, -.158f * u::m);
       const auto tank =
@@ -495,7 +462,10 @@ namespace moppe {
 
     AvatarSkeleton motocross_rider (const VehiclePose& bike, seconds_t time) {
       const auto frame = vehicle_frame (bike);
-      return pose_rider (bike, frame, steering_frame (frame, bike.fork), time);
+      return pose_rider (bike,
+                         frame,
+                         vehicle_transforms::steering_frame (frame, bike.fork),
+                         time);
     }
 
     void render_bike_helmet (render::Renderer& r,
@@ -516,9 +486,14 @@ namespace moppe {
                          seconds_t time) {
       const BikeMeshes& bm = bike_meshes (r);
       const Mat4 frame = vehicle_frame (vehicle);
-      const Mat4 steering = steering_frame (frame, vehicle.fork);
+      const auto parts =
+        vehicle_transforms::bike_frames (frame,
+                                         vehicle.fork,
+                                         vehicle.wheel_spin,
+                                         vehicle.front_wheel_drop,
+                                         vehicle.rear_wheel_drop);
       if (ridden) {
-        const auto rider = pose_rider (vehicle, frame, steering, time);
+        const auto rider = pose_rider (vehicle, frame, parts.steering, time);
         const auto obstacles = motocross_obstacles (vehicle);
         const figure::ScopedSeat seat (obstacles);
         dl.push ();
@@ -534,77 +509,23 @@ namespace moppe {
                                   const Mat4& transform) {
         r.draw_mesh_at (mesh, { transform, vehicle.position }, ++motion_part);
       };
-      const auto at = [] (const displacement_t& offset) {
-        return Mat4::translation (displacement_value (offset));
-      };
-
-      const direction_t x_axis = unit_direction (Vec3 (1, 0, 0)),
-                        y_axis = unit_direction (Vec3 (0, 1, 0));
-      const Mat4 spin =
-        Mat4::rotation (vehicle.wheel_spin, direction_value (x_axis));
-
-      // Suspension: the pose places the frame and says how far each wheel
-      // hangs from its rest position, so landings visibly compress the
-      // travel.
-      const meters_t fork_drop = -vehicle.front_wheel_drop;
-
-      // The swingarm carries the wheel and the shock's foot.
-      const displacement_t pivot = displacement (bike_model::swingarm_pivot);
-      const auto [rear_axle, swing] = rear_suspension (vehicle);
-      const Mat4 swingarm = frame * at (pivot) * swing;
-      draw_part (*bm.swingarm, swingarm);
-      draw_part (*bm.rear_wheel, frame * at (rear_axle) * swing * spin);
-
-      // The shock's body hangs from the frame aimed at its foot on the
-      // swingarm; the shaft rises from the foot aimed back at the body.
-      const displacement_t top = displacement (bike_model::shock_top);
-      const displacement_t bottom = displacement (bike_model::shock_bottom);
-      const displacement_t foot =
-        pivot + displacement (
-                  swing.transform_vector (displacement_value (bottom - pivot)));
-      const Mat4 aim = turn_about_x (bottom - top, foot - top);
-      draw_part (*bm.shock_body, frame * at (top) * aim);
-      draw_part (*bm.shock_shaft, frame * at (foot) * aim);
-
-      // The seats of the spring stay on their respective collars. All
-      // travel goes into the pitch of the winding, preserving its radius.
-      const displacement_t start = displacement (bike_model::spring_top);
-      const displacement_t end = displacement (bike_model::spring_bottom);
-      const meters_t rest = (end - start).magnitude ();
-      const meters_t change =
-        (foot - top).magnitude () - (bottom - top).magnitude ();
-      const scale_factor_t pitch =
-        ((rest + change) / rest).numerical_value_in (one) * scale_factor[one];
-      const displacement_t vertical = along (y_axis, 1.0f * u::m);
-      draw_part (*bm.spring,
-                 frame * at (top) * aim * at (start - top) *
-                   turn_about_x (vertical, bottom - top) *
-                   Mat4::scaling (Vec3 (1, pitch.numerical_value_in (one), 1)) *
-                   turn_about_x (bottom - top, vertical));
-
-      // The rigid frame cluster: engine, tank, seat, fenders, exhaust.
+      draw_part (*bm.swingarm, parts.swingarm);
+      draw_part (*bm.rear_wheel, parts.rear_wheel);
+      draw_part (*bm.shock_body, parts.shock_body);
+      draw_part (*bm.shock_shaft, parts.shock_shaft);
+      draw_part (*bm.spring, parts.spring);
       draw_part (*bm.chassis, frame);
-
-      // Steering assembly: the clamp cluster turns about the steering
-      // head, and the sliders and front wheel telescope along the forks.
-      const displacement_t head = displacement (bike_model::steering_head);
-      draw_part (*bm.steering, steering);
-      const direction_t fork = unit_direction (
-        normalized (bike_model::front_axle - bike_model::fork_top));
-      const displacement_t axle =
-        displacement (bike_model::front_axle) - head +
-        along (fork, fork_drop / direction_value (fork)[1]);
-      draw_part (*bm.sliders, steering * at (axle));
-      draw_part (*bm.front_wheel, steering * at (axle) * spin);
+      draw_part (*bm.steering, parts.steering);
+      draw_part (*bm.sliders, parts.sliders);
+      draw_part (*bm.front_wheel, parts.front_wheel);
 
       // Gimballed jump-jet nozzles under the frame.
       for (const displacement_t& nozzle :
            { displacement (bike_model::nozzle_left),
              displacement (bike_model::nozzle_right) })
         draw_part (*bm.nozzle,
-                   frame * at (nozzle) *
-                     Mat4::rotation (boost_nozzle_angle (vehicle),
-                                     direction_value (x_axis)));
+                   vehicle_transforms::nozzle_frame (
+                     frame, nozzle, boost_nozzle_angle (vehicle)));
     }
 
     namespace {
@@ -663,14 +584,11 @@ namespace moppe {
         dl.translate (vehicle.position);
 
         const proportion_t k = vehicle.boost_level;
-        const direction_t x_axis = unit_direction (Vec3 (1, 0, 0));
         for (const displacement_t& nozzle :
              { displacement (bike_model::nozzle_left),
                displacement (bike_model::nozzle_right) }) {
-          const Mat4 jet = frame *
-                           Mat4::translation (displacement_value (nozzle)) *
-                           Mat4::rotation (boost_nozzle_angle (vehicle),
-                                           direction_value (x_axis));
+          const Mat4 jet = vehicle_transforms::nozzle_frame (
+            frame, nozzle, boost_nozzle_angle (vehicle));
           const position_t mouth = position (
             jet.transform_point (Vec3 (0, 0, meters_value (mouth_out))));
           const direction_t axis =
@@ -823,7 +741,7 @@ namespace moppe {
           scale_factor[one];
         const Mat4 muffler =
           frame * Mat4::translation (bike_model::muffler_tip) *
-          turn_about_x (
+          vehicle_transforms::turn_about_x (
             displacement (Vec3 (0, 0, 1)),
             displacement (bike_model::muffler_tip - bike_model::muffler_inlet));
         draw_part (

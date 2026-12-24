@@ -64,7 +64,7 @@ namespace moppe {
                       watts_t power,
                       kilograms_t mass,
                       const BikeRig& rig)
-        : m_map (surface), m_mass (mass) {
+        : m_mass (mass) {
       RigidBike::Params params;
       params.max_drive_force = max_thrust;
       params.power = power;
@@ -84,6 +84,14 @@ namespace moppe {
         Vec3 (sin (orientation), 0.0f, cos (orientation)));
       m_fall_top = y_of (at);
     }
+
+    Vehicle::Vehicle (const SampledGround& ground,
+                      const TrunkField& trunks,
+                      position_t reference,
+                      direction_t forward)
+        : m_mass (RigidBike::Params {}.mass), m_fall_top (y_of (reference)),
+          m_rigid (std::make_unique<RigidBike> (
+            ground, RigidBike::Params {}, trunks, reference, forward)) {}
 
     Vehicle::~Vehicle () = default;
 
@@ -332,8 +340,7 @@ namespace moppe {
 
       if (m_rigid->grounded ()) {
         if (m_airborne_time > vehicle_rig::landing_airtime) {
-          const direction_t n = unit_direction (ground_normal (
-            m_map, meters_value (x_of (at)), meters_value (z_of (at))));
+          const direction_t n = m_rigid->ground_normal_at (plan (at));
           const speed_t approach =
             -dot (velocity_value (m_before_step), direction_value (n)) * u::m /
             u::s;

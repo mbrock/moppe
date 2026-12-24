@@ -430,8 +430,10 @@ Drag the date and time sliders, then **Tillbaka** to resume on foot or
 Tap the parked estate, bike or horse and choose **Kör** or **Rid**. The
 walker finds a clear side before mounting. **Gå fram** just walks there.
 Steer with the left thumb and look with the right. Brake with **Bromsa**
-before **Kliv av** (keyboard: WASD, Space, F). The estate and bike run
-Moppe's car and Trail 90 physics on the survey. The horse follows the
+before **Kliv av** (F). Use WASD to drive. Space brakes the car. On the
+bike, Shift brakes the rear wheel, R leans back and Space fires the jets.
+The estate and Trail 90 share a physics world on the survey, so a parked
+machine can move when the other hits it. The horse follows the
 ground directly. On all three, the chase camera holds a sideways look at
 rest and settles behind you as you pick up speed.
 

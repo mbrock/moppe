@@ -1,4 +1,5 @@
 #include <moppe/game/car_render.hh>
+#include <moppe/game/vehicle_transforms.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/figure.hh>
@@ -10,13 +11,6 @@
 
 namespace moppe::game {
   namespace {
-    Mat4 steering_turn (const CarPose& car, const CarModel& model) {
-      const direction_t column =
-        direction_of (model.steering_column - model.steering_hub);
-      const radians_t turn { model.steering_ratio * car.steer };
-      return Mat4::rotation (turn, direction_value (column));
-    }
-
     // The hiker in a front seat: the driver holding the wheel with feet
     // at the pedals, the passenger with hands on their knees. Solve in
     // cabin space. At 70 km even the width of a finger is only a couple
@@ -218,38 +212,30 @@ namespace moppe::game {
     };
     draw_parts (meshes.body);
     draw_part (*meshes.steering_wheel,
-               frame *
-                 Mat4::translation (displacement_value (model.steering_hub)) *
-                 steering_turn (car, model));
+               vehicle_transforms::steering_wheel (
+                 frame,
+                 model.steering_hub,
+                 model.steering_column,
+                 radians_t (model.steering_ratio * car.steer)));
 
-    const direction_t x_axis = unit_direction (Vec3 (1, 0, 0));
-    const direction_t y_axis = unit_direction (Vec3 (0, 1, 0));
-    const radians_t about = 3.14159265f * u::rad;
     for (int wheel = 0; wheel < 4; ++wheel) {
       if (wheel >= 2 && !meshes.draw_rear_wheels)
         continue;
-      const bool left_side = wheel % 2 == 0;
-      Mat4 turn = Mat4::identity ();
-      if (wheel < 2)
-        turn = Mat4::rotation (-car.steer, direction_value (y_axis));
-      // The model's wheel is a right-hand one; the left-hand ones are
-      // turned about, which turns their roll about with them.
-      if (left_side)
-        turn = turn * Mat4::rotation (about, direction_value (y_axis));
-      const radians_t roll = left_side ? -car.wheel_spin : car.wheel_spin;
-      const displacement_t hub =
-        model.wheels[wheel] -
-        displacement (Vec3 (0, meters_value (car.wheel_drop[wheel]), 0));
       draw_part (wheel >= 2 && meshes.rear_wheel ? *meshes.rear_wheel
                                                  : *meshes.wheel,
-                 frame * Mat4::translation (displacement_value (hub)) * turn *
-                   Mat4::rotation (roll, direction_value (x_axis)));
+                 vehicle_transforms::car_wheel (frame,
+                                                wheel,
+                                                model.wheels[wheel],
+                                                car.wheel_drop[wheel],
+                                                car.steer,
+                                                car.wheel_spin));
     }
     if (meshes.spare) {
+      const radians_t about = std::numbers::pi_v<float> * u::rad;
       draw_part (*meshes.wheel,
                  frame *
                    Mat4::translation (displacement_value (*meshes.spare)) *
-                   Mat4::rotation (-0.5f * about, direction_value (y_axis)));
+                   Mat4::rotation (-0.5f * about, Vec3 (0, 1, 0)));
     }
     const auto turn = [&] (const CarMeshes::Gauge& gauge, radians_t angle) {
       draw_part (*gauge.moving,

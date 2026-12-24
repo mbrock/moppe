@@ -1,18 +1,18 @@
 #pragma once
 
-#include "bike_drive.hh"
 #include "christmas.hh"
 #include "digger.hh"
-#include "estate_drive.hh"
 #include "launch.hh"
 #include "layouts.hh"
 #include "panel.hh"
 #include "person.hh"
 #include "print.hh"
 #include "scene.hh"
+#include "survey_fleet.hh"
 #include "wheel.hh"
 
 #include <moppe/game/chase_camera.hh>
+#include <moppe/game/input_frame_adapter.hh>
 #include <moppe/platform/local_file.hh>
 #include <moppe/platform/threads.hh>
 #include <moppe/shared/atmosphere.hh>
@@ -54,8 +54,12 @@ namespace moppe::garden {
     bool riding () const {
       return m_view.riding.has_value ();
     }
+    bool on_bike () const {
+      return m_view.riding == Ride::bike;
+    }
     void controls (const platform::ControlState& state) {
-      m_stick = state;
+      if (riding ())
+        m_driver.controls (state);
     }
     void text_input (const char* utf8);
     platform::Game::TouchMode touch_mode () const {
@@ -87,7 +91,8 @@ namespace moppe::garden {
     void approach (Ride, bool mount);
     void board (Ride);
     void dismount ();
-    void drive (seconds_t dt, int throttle, int steering);
+    void drive (seconds_t dt);
+    void read_fleet ();
     void follow_ride (seconds_t dt);
     game::Soundscape listen (const game::SkyReading& sky,
                              const Frame& view) const;
@@ -166,13 +171,12 @@ namespace moppe::garden {
     Plan m_plan;
     Gardener m_person;
     std::optional<Christmas> m_christmas;
-    std::unique_ptr<EstateDrive> m_car;
-    std::unique_ptr<BikeDrive> m_bike;
+    std::unique_ptr<SurveyFleet> m_fleet;
     game::ChaseCamera m_chase { 18.f * u::deg, 8.5f * u::m };
     std::optional<Ride> m_boarding;
     game::SiteFrame m_driveway;
     bool m_to_driveway = false;
-    platform::ControlState m_stick;
+    game::InputFrameAdapter m_driver;
     degrees_t m_orbit {};
     seconds_t m_look_idle {};
     blend_weight_t m_widening {};

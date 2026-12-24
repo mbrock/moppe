@@ -14,11 +14,11 @@ namespace moppe::garden {
       degrees_t heading {};
       meters_t travel {};
       speed_t speed {};
+      std::optional<game::SiteFrame> chassis;
+      direction_t roof = unit_direction ({ 0, 1, 0 });
+      RunningGear gear;
     };
     std::array<Mount, 3> rides {};
-    std::optional<game::SiteFrame> chassis;
-    direction_t roof = unit_direction ({ 0, 1, 0 });
-    RunningGear gear;
     bool outings = false;
     game::SiteFrame lounge;
     game::Cloth hat;

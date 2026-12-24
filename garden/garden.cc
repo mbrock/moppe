@@ -224,10 +224,15 @@ namespace moppe::garden {
       if (*m_view.riding == Ride::bike) {
         audio.bike.pipe.gain = .65f * proportion[one];
         audio.bike.speed = pace / 14.f * proportion[one];
-        audio.bike.throttle = audio.bike.speed;
+        audio.bike.throttle =
+          std::abs (game::input_value (m_fleet->bike ().thrust ())) *
+          proportion[one];
+        audio.bike.scrub = m_fleet->bike ().skid ();
       } else if (*m_view.riding == Ride::car) {
         audio.diesel.gain = .52f * proportion[one];
-        audio.throttle = pace / 17.f * proportion[one];
+        audio.throttle =
+          std::abs (game::input_value (m_fleet->car ().throttle ())) *
+          proportion[one];
       } else {
         audio.boots.phase =
           std::fmod (meters_value (abs (ride.travel)) / 2.6f, 1.f) *
@@ -370,7 +375,7 @@ namespace moppe::garden {
       int f = int (m_held.contains (Key::W)) - int (m_held.contains (Key::S));
       int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
       if (m_view.riding) {
-        drive (dt, f, r);
+        drive (dt);
         follow_ride (dt);
         m_view.target = m_christmas->rides[int (*m_view.riding)].at;
         return;
@@ -536,8 +541,8 @@ namespace moppe::garden {
                 lamp (displacement (4.3f * m, 2.25f * m, .3f * m),
                       4.5f * m,
                       { .95f, .61f, .32f }) };
-      if (m_car && direction_value (sky.sun)[1] < .08f) {
-        const auto car = m_car->ground ();
+      if (m_view.riding == Ride::car && direction_value (sky.sun)[1] < .08f) {
+        const auto car = *m_christmas->rides[int (Ride::car)].chassis;
         for (int i = 0; i < 2; ++i)
           lamps[i] = { .source = car.world (displacement (
                          (i ? .73f : -.73f) * m, .68f * m, 2.49f * m)),

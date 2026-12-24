@@ -1,11 +1,12 @@
 #include "ride_render.hh"
 
-#include "estate_drive.hh"
+#include "survey_fleet.hh"
 #include "view.hh"
 
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/estate_model.hh>
 #include <moppe/game/horse_model.hh>
+#include <moppe/game/vehicle_transforms.hh>
 #include <moppe/shared/cloth.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/model_mesh.hh>
@@ -145,70 +146,47 @@ namespace moppe::garden {
         }
       }
     } else {
+      namespace transforms = game::vehicle_transforms;
       const auto radius =
-        ride == Ride::car ? EstateDrive::wheel_radius : .29f * m;
+        ride == Ride::car ? estate_rig ().wheel_radius : .29f * m;
       frame = frame * Mat4::translation (up * meters_value (radius));
-      const auto spin = pitch (gear.spin);
+      const auto local = Mat4::identity ();
       if (ride == Ride::car) {
         wheel_turn = 4.f * gear.steer;
         part (car::body);
         part (car::steering_wheel,
-              Mat4::translation (car::steering_hub) *
-                Mat4::rotation (wheel_turn,
-                                car::steering_column - car::steering_hub));
-        int wheel = 0;
-        for (auto hub :
-             { car::wheel_fl, car::wheel_fr, car::wheel_rl, car::wheel_rr }) {
-          auto axle =
-            Mat4::translation (hub - up * meters_value (gear.drop[wheel++]));
-          if (hub[2] > 0)
-            axle = axle * Mat4::rotation (-gear.steer, up);
-          const auto turn =
-            hub[0] > 0 ? Mat4::rotation (half_turn, up) : Mat4::identity ();
-          part (car::wheel, axle * spin * turn);
-        }
-      } else {
-        part (bike::chassis);
-        const auto head = bike::steering_head;
-        bars = Mat4::translation (head) *
-               Mat4::rotation (-gear.steer, bike::fork_top - head);
-        const auto axis = normalized (bike::front_axle - bike::fork_top);
-        const auto front =
-          bars *
-          Mat4::translation (bike::front_axle - head -
-                             axis * (meters_value (gear.drop[0]) / axis[1]));
-        part (bike::steering, bars);
-        part (bike::fork_sliders, front);
-        part (bike::front_wheel, front * spin);
-
-        const auto pivot = bike::swingarm_pivot;
-        const auto arm = bike::rear_axle - pivot;
-        const auto angle = [] (Vec3 v) {
-          return std::atan2 (v[2], v[1]) * u::rad;
+              transforms::steering_wheel (local,
+                                          displacement (car::steering_hub),
+                                          displacement (car::steering_column),
+                                          wheel_turn));
+        const Vec3 hubs[] {
+          car::wheel_fl, car::wheel_fr, car::wheel_rl, car::wheel_rr
         };
-        const auto y = std::clamp (
-          (arm[1] - meters_value (gear.drop[1])) / length (arm), -.95f, .95f);
-        const auto swing = pitch (-std::acos (y) * u::rad - angle (arm));
-        const auto rear = Mat4::translation (pivot) * swing;
-        part (bike::swingarm, rear);
-        part (bike::rear_wheel, rear * Mat4::translation (arm) * spin);
-        const auto foot = rear.transform_point (bike::shock_bottom - pivot);
-        const auto top = bike::shock_top;
-        const auto rest = bike::shock_bottom - top;
-        const auto aim = pitch (angle (foot - top) - angle (rest));
-        part (bike::shock_body, Mat4::translation (top) * aim);
-        part (bike::shock_shaft, Mat4::translation (foot) * aim);
-        const auto stretch =
-          1.f + (length (foot - top) - length (rest)) /
-                  length (bike::spring_bottom - bike::spring_top);
-        part (bike::spring,
-              Mat4::translation (top) * aim *
-                Mat4::translation (bike::spring_top - top) *
-                pitch (angle (rest)) * Mat4::scaling (Vec3 (1, stretch, 1)) *
-                pitch (-angle (rest)));
+        for (int wheel = 0; wheel < 4; ++wheel)
+          part (car::wheel,
+                transforms::car_wheel (local,
+                                       wheel,
+                                       displacement (hubs[wheel]),
+                                       gear.drop[wheel],
+                                       gear.steer,
+                                       gear.spin));
+      } else {
+        const auto parts = transforms::bike_frames (
+          local, gear.steer, gear.spin, gear.drop[0], gear.drop[1]);
+        bars = parts.steering;
+        part (bike::chassis);
+        part (bike::steering, bars);
+        part (bike::fork_sliders, parts.sliders);
+        part (bike::front_wheel, parts.front_wheel);
+        part (bike::swingarm, parts.swingarm);
+        part (bike::rear_wheel, parts.rear_wheel);
+        part (bike::shock_body, parts.shock_body);
+        part (bike::shock_shaft, parts.shock_shaft);
+        part (bike::spring, parts.spring);
         for (auto nozzle : { bike::nozzle_left, bike::nozzle_right })
           part (bike::nozzle,
-                Mat4::translation (nozzle) * pitch (.5f * half_turn));
+                transforms::nozzle_frame (
+                  local, displacement (nozzle), 90.f * u::deg));
       }
     }
 

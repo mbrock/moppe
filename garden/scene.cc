@@ -877,23 +877,19 @@ namespace moppe::garden {
           for (int i = 0; i < 3; ++i) {
             const auto& ride = christmas->rides[i];
             const auto at = s.on_ground (ride.at);
-            const bool mounted =
-              view.riding == Ride (i) && christmas->chassis.has_value ();
             if ((at - frame.eye).magnitude () < 130.f * u::m)
-              draw_ride (
-                r,
-                m_actor,
-                Ride (i),
-                mounted
-                  ? *christmas->chassis
-                  : game::SiteFrame { at, spatial::bearing (ride.heading) },
-                mounted ? christmas->roof : unit_direction ({ 0, 1, 0 }),
-                mounted ? christmas->gear : RunningGear {},
-                ride.travel,
-                ride.speed,
-                view.elapsed,
-                view.riding == Ride (i) ? std::optional (view.avatar)
-                                        : std::nullopt);
+              draw_ride (r,
+                         m_actor,
+                         Ride (i),
+                         ride.chassis.value_or (game::SiteFrame {
+                           at, spatial::bearing (ride.heading) }),
+                         ride.roof,
+                         ride.gear,
+                         ride.travel,
+                         ride.speed,
+                         view.elapsed,
+                         view.riding == Ride (i) ? std::optional (view.avatar)
+                                                 : std::nullopt);
           }
         // The seat becomes the pose origin before the walker climbs on.
         // Check the moving head so Eye level starts outside the hat.

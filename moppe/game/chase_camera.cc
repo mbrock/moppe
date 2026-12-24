@@ -1,5 +1,6 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/spatial/finite.hh>

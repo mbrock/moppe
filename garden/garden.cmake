@@ -12,8 +12,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/plot_mesh.cc
   garden/scene.cc
   garden/christmas.cc
-  garden/estate_drive.cc
-  garden/bike_drive.cc
+  garden/survey_fleet.cc
   garden/ride_render.cc
   garden/study_layer.cc
   garden/tree_mesh.cc

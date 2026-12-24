@@ -202,6 +202,10 @@ namespace moppe::garden {
       const auto& frame = rides[int (ride)];
       const spatial::Footprint area { frame.ground (), w, depth };
       m_parked.push_back (area.expanded (clearance));
+      // Keep the walking exclusion, but don't put a static box around
+      // a machine that already collides in the driver's physics world.
+      if (active && *active != Ride::horse && ride != Ride::horse)
+        return;
       const auto centre =
         frame.world (displacement (0.f * m, .9f * m, 0.f * m));
       boxes.push_back (box (centre, frame.across (), w, 2.4f * m, depth));

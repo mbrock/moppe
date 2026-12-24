@@ -1068,7 +1068,7 @@ namespace moppe {
           const auto threshold = downhill > .65f * backing_force
                                    ? bike_rig::nearly_still
                                    : bike_rig::reverse_threshold;
-          if (!controls.allow_reverse || vf > threshold) {
+          if (vf > threshold) {
             rear_torque = newton_metres_t (effort * rig.rear_brake_force * r);
             front_torque = newton_metres_t (stoppie_cut * effort *
                                             rig.front_brake_force * r);
@@ -1080,8 +1080,8 @@ namespace moppe {
         // Backing down a hill, gravity can outrun the rider's feet.
         // Use the brakes to hold walking speed instead of asking the
         // reverse drive alone to catch the whole weight of the bike.
-        if (controls.allow_reverse && grounded && vf < -rig.reverse_speed &&
-            controls.skid <= idle && wheelie <= idle) {
+        if (grounded && vf < -rig.reverse_speed && controls.skid <= idle &&
+            wheelie <= idle) {
           front_speed = -rig.reverse_speed / rig.front_radius () * u::rad;
           front_torque = rig.front_brake_force * rig.front_radius ();
           if (throttle <= idle) {
@@ -1520,6 +1520,11 @@ namespace moppe {
 
     bool RigidBike::rear_contact () const {
       return m_impl->rear_contact;
+    }
+
+    direction_t RigidBike::ground_normal_at (plan_position_t at) const {
+      return unit_direction (
+        m_impl->normal_at (meters_value (x_of (at)), meters_value (z_of (at))));
     }
 
     meters_t RigidBike::front_extension () const {

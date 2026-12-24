@@ -50,12 +50,12 @@
       "escapes": 4412
     },
     "Garden planner": {
-      "share": 66.7,
-      "files": 131,
-      "typed": 1073,
+      "share": 66.1,
+      "files": 129,
+      "typed": 1042,
       "raw_float": 454,
       "raw_vector": 81,
-      "escapes": 613
+      "escapes": 604
     },
     "HUD & map": {
       "share": 93.2,
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.5,
       "files": 156,
-      "typed": 5525,
+      "typed": 5495,
       "raw_float": 265,
       "raw_vector": 117,
-      "escapes": 2609
+      "escapes": 2592
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -115,8 +115,8 @@
     },
     "Roads & trails": {
       "share": 96.1,
-      "files": 17,
-      "typed": 2530,
+      "files": 18,
+      "typed": 2534,
       "raw_float": 86,
       "raw_vector": 16,
       "escapes": 528
@@ -138,12 +138,12 @@
       "escapes": 2778
     },
     "Vehicles & on-foot body": {
-      "share": 92.0,
-      "files": 66,
-      "typed": 4454,
+      "share": 92.1,
+      "files": 67,
+      "typed": 4490,
       "raw_float": 87,
-      "raw_vector": 298,
-      "escapes": 1627
+      "raw_vector": 299,
+      "escapes": 1636
     }
   }
 }

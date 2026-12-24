@@ -125,8 +125,6 @@ namespace moppe {
       // Work per metre of deforming the bed, as a fraction of the
       // rear tyre's normal load. Zero on a rigid surface.
       rolling_resistance_t soil {};
-      // A separate brake pedal uses negative throttle without backing up.
-      bool allow_reverse = true;
     };
 
     // The shape and temperament of a bike: where its wheels are, how it is
@@ -485,6 +483,7 @@ namespace moppe {
                              const Vec3& velocity) const;
 
       Vec3 reference_position () const;
+      direction_t ground_normal_at (plan_position_t at) const;
       Vec3 velocity () const;
       Vec3 forward () const;
       Vec3 up () const;

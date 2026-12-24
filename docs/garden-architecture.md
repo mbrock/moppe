@@ -86,9 +86,15 @@ the deck footprint, while planting tests also check the footprint.
 `garden-core` and `moppe-engine` both use `moppe-yard` for buildings,
 irrigation and the digger. It uses `moppe-shared` for the wheel, daylight,
 site frames, water fittings and indoor rooms, and `moppe-hiker` supplies
-the walker and figure. Neither Dārzs nor the shared targets need sources
-or headers from `moppe/game/`. The existing simulation types keep their
-`moppe::game` namespace.
+the walker and figure. Both link `moppe-car` for the road machines,
+their controls and chase camera. Some of that code lives in `moppe/game/`.
+The planner does not link `moppe-engine` or run its `GameSession`.
+
+`SurveyFleet` supplies finite ground and obstacles to the same `Car` and
+`Vehicle` controllers. It keeps both bodies in one Box3D world between
+rides. `Garden` still chooses when to board and how to follow the driver.
+Survey meshes do not supply the road network used by Moppe's steering
+assist, or its water and soil readings.
 
 | Problem | Common implementation | Planner-specific choice |
 | --- | --- | --- |

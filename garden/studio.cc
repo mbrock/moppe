@@ -75,7 +75,12 @@ namespace moppe::garden {
           switch_session (r);
         else if (m_library)
           open_project (r);
-        if (m_garden && m_garden->riding ())
+        if (m_garden && m_garden->on_bike ())
+          platform::offer_actions ({ { Key::Mount, "Kliv av" },
+                                     { Key::R, "Bakhjul" },
+                                     { Key::Shift, "Bromsa" },
+                                     { Key::Space, "Boost" } });
+        else if (m_garden && m_garden->riding ())
           platform::offer_actions (
             { { Key::Mount, "Kliv av" }, { Key::Space, "Bromsa" } });
         else

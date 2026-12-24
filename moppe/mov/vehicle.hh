@@ -65,6 +65,10 @@ namespace moppe {
                watts_t power,
                kilograms_t mass,
                const BikeRig& rig = trail90_rig);
+      Vehicle (const SampledGround&,
+               const TrunkField&,
+               position_t reference,
+               direction_t forward);
       ~Vehicle ();
 
       void update (seconds_t dt);
@@ -316,7 +320,6 @@ namespace moppe {
     private:
       void update_jets (seconds_t dt, bool grounded);
 
-      const SurfaceGeometry& m_map;
       const kilograms_t m_mass;
 
       radians_t m_yaw {};        // smoothed actual steering
