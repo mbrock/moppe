@@ -208,7 +208,9 @@
       const length = Math.hypot(dx, dy);
       const scale = length > travel ? travel / length : 1;
       place(knob, centre.x + dx * scale, centre.y - dy * scale);
-      run(length > runAt);
+      // A dedicated Shift button owns skid, dive or descent. Full stick
+      // must not press it, or release it under the other thumb.
+      run(length > runAt && !offered.has('^'));
     };
     follow(stickZone,
       (event) => {
@@ -271,6 +273,8 @@
           wanted.set(String.fromCharCode(Number(line.slice(0, gap))),
                      line.slice(gap + 1));
       }
+      if (wanted.has('^'))
+        run(false);
       thumb.hidden = !wanted.has(' ');
       if (thumb.hidden)
         thumb.release();
