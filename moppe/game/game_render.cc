@@ -306,8 +306,15 @@ namespace moppe {
       // Paving and reflected light use the eaves in fair weather too.
       if (!on_moon) {
         const auto eye = frame.camera.position;
+        const auto ground = world_ground ();
+        params.snow_melt = ground.snow_melt;
+        for (std::size_t i = 0; i < params.snow_melt.count; ++i) {
+          auto& patch = params.snow_melt.patches[i];
+          patch.center =
+            terrain::nearest_image (patch.center, plan (eye), ground.period ());
+        }
         params.ground_clearance =
-          y_of (eye) - y_of (world_ground ().on_ground (plan (eye)));
+          y_of (eye) - y_of (ground.on_ground (plan (eye)));
         params.standing_water = generated_world ().road_surface ().boggy_near (
           plan (eye), 64.f * u::m);
         params.rain_roofs = weather_roofs (

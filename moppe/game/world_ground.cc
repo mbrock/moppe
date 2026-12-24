@@ -3,6 +3,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/shared/walker.hh>
 #include <moppe/terrain/readings.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <cmath>
 
@@ -178,15 +179,26 @@ namespace moppe::game {
             0.88f * part,
             quantity_cast<proportion> (
               generated.reading<map::trail_influence> (where)));
+    // Use the same soft edge as the terrain so boots and skis stop
+    // throwing powder when they reach the bare patch.
+    auto cover = 1.f - tread.numerical_value_in (one);
+    for (std::size_t i = 0; i < snow_melt.count; ++i) {
+      const auto& patch = snow_melt.patches[i];
+      const auto d =
+        length (terrain::torus_offset (at, patch.center, period ()));
+      cover = std::min (
+        cover,
+        band (.72f * patch.radius, patch.radius, d).numerical_value_in (one));
+    }
     if (winter)
       return band (.55f * part,
                    .83f * part,
                    normal.numerical_value_ref_in (one)[1] * part) *
-             (1.f - tread.numerical_value_in (one));
+             cover;
     return band (
              0.63f * part, 0.79f * part, rise + 0.06f * lee + 0.13f * shelter) *
            band (0.55f * part, 0.78f * part, support).numerical_value_in (one) *
-           (1.0f - tread.numerical_value_in (one));
+           cover;
   }
 
   bool WorldGround::open (const plan_position_t& at,

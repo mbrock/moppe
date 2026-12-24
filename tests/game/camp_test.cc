@@ -398,6 +398,42 @@ MOPPE_TEST (getting_up_midway_preserves_the_load_on_the_hammock) {
   MOPPE_CHECK (hammock_load (camp, play_time (14.)) == proportion_t {});
 }
 
+MOPPE_TEST (snow_thaws_as_a_campfire_catches_and_returns_after_dousing) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  const auto hearth = position (Vec3 (12, 0, 5));
+  auto& now = session.logic ().m_total_time;
+  const auto radius = [&] {
+    return hearth_thaw (session.logic ().m_camp, now);
+  };
+
+  now = play_time (10.);
+  MOPPE_CHECK (radius () == meters_t {});
+  light_fire (session, hearth);
+  const auto small = radius ();
+  MOPPE_CHECK (small > meters_t {});
+  now = play_time (11.);
+  const auto growing = radius ();
+  MOPPE_CHECK (small < growing && growing < fire_thaw_radius);
+  douse_fire (session);
+  MOPPE_CHECK (radius () == growing);
+  now = play_time (12.);
+  light_fire (session, hearth);
+  MOPPE_CHECK (radius () == growing);
+  now = play_time (16.);
+  MOPPE_CHECK (radius () == fire_thaw_radius);
+  douse_fire (session);
+  now = play_time (21.);
+  MOPPE_CHECK (radius () > meters_t {} && radius () < fire_thaw_radius);
+  now = play_time (26.);
+  MOPPE_CHECK (radius () == meters_t {});
+}
+
 MOPPE_TEST (the_fire_catches_burns_and_dies) {
   Camp camp;
   MOPPE_CHECK (fire_burn (camp, play_time (10.0)).numerical_value_in (one) ==

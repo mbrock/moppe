@@ -131,6 +131,8 @@ namespace moppe::game {
     // The hearth on the ground, and when the fire was last lit or put out.
     position_t hearth = position (Vec3 ());
     play_time_t fire_time = play_time (-100.0);
+    // Warm ground retained at the last change of the fire.
+    meters_t thaw_at_change {};
     play_time_t next_spark = play_time (0.0);
     play_time_t next_smoke = play_time (0.0);
     // At a fireside bench, a deliberate pour onto the near stones.

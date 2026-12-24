@@ -21,6 +21,26 @@
 
 namespace moppe {
   namespace game {
+    WorldGround MoppeGame::world_ground () const {
+      WorldGround ground { world (),
+                           generated_world (),
+                           m_trunk_field,
+                           m_land_relief,
+                           play_season () == Season::Winter };
+      // The ground is also queried before the player enters a world.
+      if (!m_session)
+        return ground;
+      auto& melt = ground.snow_melt;
+      static_assert (max_companions + 1 <= SnowMelt {}.patches.size ());
+      const auto& camp = logic ().m_camp;
+      melt.add (camp.hearth, hearth_thaw (camp, logic ().m_total_time));
+      for (const auto& peer : m_company.snapshots ())
+        if (peer.hearth_laid)
+          melt.add (peer.hearth,
+                    fire_thaw_radius * peer.fire_burn.numerical_value_in (one));
+      return ground;
+    }
+
     GroundCover MoppeGame::ground_cover (const position_t& at) const {
       const auto read = [&] (auto quantity) {
         return generated_world ().reading<quantity> (at);

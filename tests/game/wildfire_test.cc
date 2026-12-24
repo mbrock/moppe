@@ -121,6 +121,31 @@ namespace {
   };
 }
 
+MOPPE_TEST (campfires_clear_snow_underfoot_even_across_the_world_seam) {
+  DryForestFixture valley;
+  auto winter = valley.ground ();
+  winter.winter = true;
+  const auto cover = [&] (meters_t x) {
+    return winter.snow_cover (plan_position (x, 128.f * u::m));
+  };
+  const auto base = position (Vec3 (128, 80, 128));
+  GameSession session (valley.params, valley.generated.surface ());
+  session.walker ().spawn (base, unit_direction (Vec3 (0, 0, 1)));
+  const auto can_ski = [&] {
+    return session.walker ().can_ski (winter.surface (), cover (128.f * u::m));
+  };
+  MOPPE_CHECK (can_ski ());
+  winter.snow_melt.add (base, fire_thaw_radius);
+  MOPPE_CHECK (cover (128.f * u::m) == proportion_t {});
+  MOPPE_CHECK (!can_ski ());
+  MOPPE_CHECK (cover (130.7f * u::m) > proportion_t {} &&
+               cover (130.7f * u::m) < 1.f * proportion[one]);
+  MOPPE_CHECK (cover (132.f * u::m) == 1.f * proportion[one]);
+  // The second camp sits one period east of the first one's edge.
+  winter.snow_melt.add (position (Vec3 (452, 80, 128)), fire_thaw_radius);
+  MOPPE_CHECK (cover (130.7f * u::m) == proportion_t {});
+}
+
 MOPPE_TEST (fire_nozzle_coupling_and_stream_share_the_drawn_barrel) {
   const auto grip = position (Vec3 (10, 4, 9));
   const auto carrier = velocity (Vec3 (2, 1, 0));

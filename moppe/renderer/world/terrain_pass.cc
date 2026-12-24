@@ -1536,6 +1536,16 @@ namespace moppe::nhal::world {
                               const TerrainWaterInfo& water) const {
     shaders::terrain::Terrain terrain {};
     terrain.snow_window = m_snow_window;
+    const auto& melt = m_frame.params ().snow_melt;
+    const std::array slots { &terrain.thaw_a, &terrain.thaw_b, &terrain.thaw_c,
+                             &terrain.thaw_d, &terrain.thaw_e, &terrain.thaw_f,
+                             &terrain.thaw_g, &terrain.thaw_h };
+    static_assert (slots.size () == SnowMelt {}.patches.size ());
+    for (std::size_t i = 0; i < melt.count; ++i) {
+      const auto& patch = melt.patches[i];
+      *slots[i] = shaders::terrain::Terrain::pack_thaw_a (patch.center,
+                                                          1.f / patch.radius);
+    }
     // The pasture grid is always the last survey job. Its third
     // slot is the index of the first control node in the buffer.
     if (m_floor_radius > meters_t {})

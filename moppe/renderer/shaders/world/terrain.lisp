@@ -8,7 +8,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *terrain*
-    '((scale :vec4)                ; step x, height scale, step z, inverse flow rows (0 dense, -1 no sheet)
+    ;; Step x, height scale, step z, inverse flow rows (0 dense, -1 absent).
+    `((scale :vec4)
       (fields :vec4)               ; have materials, have stand, 1 / period
       (size :vec4)                 ; terrain samples x,z; surf samples x,z
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
@@ -21,6 +22,11 @@
        :components ((:xy :quantity :plan-position :unit :metre)
                     (:z :quantity :inverse-length :unit ((:metre -1)))
                     (:w :quantity :distance :unit :metre)))
+      ;; Per hearth: centre and reciprocal thaw radius (zero if cold).
+      ,@(loop for name in *thaw-slots* collect
+          `(,name :vec4
+            :components ((:xy :quantity :plan-position :unit :metre)
+                         (:z :quantity :inverse-length :unit ((:metre -1))))))
       (fine-window :vec4)          ; origin tx, tz, tile coarse (64), window (8 or 0)
       (fine-mask :vec4))))         ; four 16-bit row masks for slots (sz*8+sx)
 
@@ -1247,6 +1253,7 @@
                  (xz (+ (* site (vec2 (swizzle scale :x) (swizzle scale :z)))
                         (swizzle origin :zw))))
             (* (settled-powder (swizzle ambient :w) rise normal floor)
+               (snow-remaining xz)
                (swizzle (drift-profile xz) :x)))))))
 
 ;;; A replacement floor inherits the displaced parent nodes exactly.
@@ -1276,7 +1283,8 @@
           (press (only-where (< pitch 0.26) 0.0
                    (* (powder-height ground-xz)
                       (- 1.0 (smoothstep 0.06 0.26 pitch))))))
-     (+ own-y (* (+ mantle press) (- 1.0 road-weight)))))
+     (+ own-y (* (+ mantle press) (- 1.0 road-weight)
+                 (snow-remaining ground-xz)))))
 
 ;;; A subdivided patch replaces these triangles. Sink only the
 ;;; interior of the parent lattice and keep every boundary node.
@@ -3777,9 +3785,19 @@
                                       (/ (- (swizzle eye :y) (swizzle world :y))
                                          (max distance 0.0001))))
                        polish))
-          (wet (max rainfall (* 0.85 damp) (* 0.9 swash)))
-          (powder (dry-ground-powder ,dry))
+          ;; The cache keeps undisturbed snow. Expose damp soil in the
+          ;; live pass so a changing fire never invalidates a ground tile.
+          (cached-powder (dry-ground-powder ,dry))
+          (thaw (only-where (> (swizzle cached-powder :x) 0.0) 0.0
+                  (- 1.0 (snow-remaining xz micro))))
+          (melt (* thaw (swizzle cached-powder :x)))
+          (powder (* cached-powder (- 1.0 thaw)))
           (snow-raw (swizzle powder :x))
+          (wet (max rainfall (* 0.85 damp) (* 0.9 swash)
+                    (* melt (- 1.0 (* 0.55 thaw)))))
+          (earth (only-where (> melt 0.0) raw-albedo
+                   (thawed-soil xz micro)))
+          (raw-albedo (mix raw-albedo earth melt))
           ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
           ;; and ledge-caught snow on steep slopes and high mountain flanks.
           ;; Flat lowlands and roads (normal.y > 0.92) skip this completely.

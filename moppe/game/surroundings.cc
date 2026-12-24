@@ -1398,6 +1398,9 @@ namespace moppe::game {
   void light_fire (GameSession& session, const position_t& hearth) {
     GameLogicState& logic = session.logic ();
     Camp& camp = logic.m_camp;
+    camp.thaw_at_change = plan_distance2 (hearth, camp.hearth) < .09f * u::m2
+                            ? hearth_thaw (camp, logic.m_total_time)
+                            : meters_t {};
     camp.fire = true;
     camp.hearth = hearth;
     camp.fire_time = logic.m_total_time;
@@ -1406,6 +1409,8 @@ namespace moppe::game {
 
   void douse_fire (GameSession& session) {
     GameLogicState& logic = session.logic ();
+    logic.m_camp.thaw_at_change =
+      hearth_thaw (logic.m_camp, logic.m_total_time);
     logic.m_camp.fire = false;
     logic.m_camp.fire_time = logic.m_total_time;
   }

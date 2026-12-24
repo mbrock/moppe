@@ -184,13 +184,7 @@ namespace moppe {
 
       // The active world as what stands on it reads it, and what parking
       // reads and moves.
-      WorldGround world_ground () const {
-        return { world (),
-                 generated_world (),
-                 m_trunk_field,
-                 m_land_relief,
-                 play_season () == Season::Winter };
-      }
+      WorldGround world_ground () const;
 
       // Far travel must see the same resident ground as the first frame.
       WorldGround destination_ground (plan_position_t at);

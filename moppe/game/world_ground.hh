@@ -10,6 +10,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/snow_melt.hh>
 #include <moppe/shared/world.hh>
 
 #include <functional>
@@ -21,6 +22,7 @@ namespace moppe::game {
     const mov::TrunkField& trunks;
     meters_t land_relief = 1.0f * u::m;
     bool winter = false;
+    SnowMelt snow_melt {};
 
     const map::SurfaceGeometry& surface () const noexcept {
       return generated.surface ();

@@ -14,6 +14,7 @@
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/render/types.hh>
 #include <moppe/render/viewport.hh>
+#include <moppe/shared/snow_melt.hh>
 #include <moppe/terrain/domain.hh>
 
 #include <algorithm>
@@ -151,6 +152,7 @@ namespace moppe {
       proportion_t mist = 0.0f * proportion[one];
       scale_factor_t rain = 0.0f * scale_factor[one];
       bool winter = false;
+      SnowMelt snow_melt {};
       // Puddles on the ground, from none to all it can hold.
       proportion_t wetness = 0.0f * proportion[one];
       // Ruts here stand full whatever the weather.

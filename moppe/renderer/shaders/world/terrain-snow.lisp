@@ -2,6 +2,46 @@
 ;;; normals and lighting. WORLD composes it with ground, roads and rain.
 ;;; The terrain vertices and road ribbons use the same snow model.
 
+;;; Compact active fires at the front. Skip the distance tests entirely
+;;; when no camp is warm. Overlapping pools use the warmer one.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *thaw-slots*
+    '(thaw-a thaw-b thaw-c thaw-d thaw-e thaw-f thaw-g thaw-h)))
+
+(define-shader-abstraction thaw-range (point)
+  (labels ((nearest (slots)
+             (if (endp slots) 1.0
+                 (let ((slot (first slots)))
+                   `(only-where (> (representation (swizzle ,slot :z)) 0.0) 1.0
+                      (let* ((d (representation
+                                  (interpret
+                                    (* (- ,point (swizzle ,slot :xy))
+                                       (swizzle ,slot :z))
+                                    :unit :one))))
+                        (min (dot d d) ,(nearest (rest slots)))))))))
+    (nearest *thaw-slots*)))
+
+;;; Powder height and colour retreat together. Break up just the visible
+;;; fringe with world-fixed clumps and the ground's fine grain.
+(define-shader-abstraction snow-remaining (xz &optional micro)
+  `(let* ((p (assume-quantity ,xz :quantity :plan-position :unit :metre))
+          (r2 (thaw-range p)))
+     (only-where (< r2 1.0) 1.0
+       (let* ((r (sqrt r2))
+              (rag ,(if micro
+                        `(+ (* 0.22 (- (value-noise (* ,xz 2.4)) 0.5))
+                            (* 0.14 (- (swizzle ,micro :x) 0.5)))
+                        0.0)))
+         (smoothstep 0.72 1.0 (+ r (* rag (smoothstep 0.55 0.76 r)
+                                      (- 1.0 (smoothstep 0.9 1.0 r)))))))))
+
+(define-shader-function thawed-soil (xz micro)
+  (let* ((peat (value-noise (* xz 1.7)))
+         (grain (- (swizzle micro :x) 0.5))
+         (bed (mix (vec3 0.22 0.16 0.12) (vec3 0.45 0.38 0.25)
+                   (smoothstep 0.15 0.87 (+ peat (* 0.55 grain))))))
+    (* bed (+ 1.0 (* 0.45 grain)))))
+
 ;;; How much snow the broad plane holds; patch noise only breaks its edge.
 ;;; Prevailing maritime westerlies pack extra drift onto cool NNE-E leeward
 ;;; slopes and into wind-sheltered concave basins (cirque bowls and glacial

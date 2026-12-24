@@ -1788,6 +1788,21 @@ namespace moppe::game {
              : 0.0f * proportion[one];
   }
 
+  meters_t hearth_thaw (const Camp& camp, play_time_t now) {
+    const auto age = seconds_between (now, camp.fire_time);
+    if (!hearth_laid (camp) || age < seconds_t {} ||
+        !std::isfinite (seconds_value (age)))
+      return {};
+    if (camp.fire)
+      return std::max (camp.thaw_at_change,
+                       fire_thaw_radius *
+                         fire_burn (camp, now).numerical_value_in (one));
+    // Keep the earth warm until the flames die. Loose snow drifts
+    // inward while the last wood smoulders.
+    return camp.thaw_at_change *
+           (1.f - band (1.5f * u::s, 9.f * u::s, age).numerical_value_in (one));
+  }
+
   position_t fire_light_position (position_t hearth) {
     using namespace camp_parts;
     return hearth + shift (along (world_up, 0.55f * u::m));
