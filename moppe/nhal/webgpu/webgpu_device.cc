@@ -226,9 +226,11 @@ namespace moppe::nhal {
       WGPUComputePipeline compute = nullptr;
       const Layout* layout = nullptr;
       const char* name = "";
-      bool is_compute = false;
-      // What a strip's pipelines are made from.
+      const Program* compute_program = nullptr;
+      // Compile on first draw. WebKit otherwise blocks presentation on
+      // every pipeline in the renderer, even passes this scene never uses.
       bool strip = false;
+      std::string vertex_source, fragment_source, compute_source, label;
       WGPUShaderModule vertex = nullptr, fragment = nullptr;
       RenderPipelineDesc desc {};
     };
@@ -527,22 +529,14 @@ namespace moppe::nhal {
         row.layout = &program_layout (*desc.program);
         row.name = desc.program->name;
         row.strip = desc.topology == Topology::triangle_strip;
-        row.vertex = shader_module (desc.vertex, desc.program, "vertex");
-        if (!desc.fragment.wgsl.empty ())
-          row.fragment =
-            shader_module (desc.fragment, desc.program, "fragment");
+        row.vertex_source = desc.vertex.wgsl;
+        row.fragment_source = desc.fragment.wgsl;
+        row.label = desc.label ? desc.label : row.name;
         row.desc = desc;
         row.desc.vertex = {};
         row.desc.fragment = {};
-        row.desc.label = desc.label ? desc.label : desc.program->name;
-        if (!row.strip) {
-          row.render[0] = render_pipeline (row, WGPUIndexFormat_Undefined);
-          wgpuShaderModuleRelease (row.vertex);
-          if (row.fragment)
-            wgpuShaderModuleRelease (row.fragment);
-          row.vertex = row.fragment = nullptr;
-        }
-        return m_pipelines.insert<Pipeline> (row);
+        row.desc.label = nullptr;
+        return m_pipelines.insert<Pipeline> (std::move (row));
       }
 
       Pipeline
@@ -550,18 +544,24 @@ namespace moppe::nhal {
         PipelineRow row;
         row.layout = &program_layout (*desc.program);
         row.name = desc.program->name;
-        row.is_compute = true;
-        WGPUShaderModule module =
-          shader_module (desc.compute, desc.program, "compute");
+        row.compute_program = desc.program;
+        row.compute_source = desc.compute.wgsl;
+        row.label = desc.label ? desc.label : row.name;
+        return m_pipelines.insert<Pipeline> (std::move (row));
+      }
+
+      void compile_compute (PipelineRow& row) {
+        WGPUShaderModule module = shader_module (
+          { .wgsl = row.compute_source }, row.compute_program, "compute");
         WGPUComputePipelineDescriptor info =
           WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
-        info.label = view (desc.label ? desc.label : desc.program->name);
+        info.label = view (std::string_view (row.label));
         info.layout = row.layout->pipeline;
         info.compute.module = module;
-        info.compute.entryPoint = view (desc.program->compute_entry);
+        info.compute.entryPoint = view (row.compute_program->compute_entry);
         row.compute = wgpuDeviceCreateComputePipeline (m_device, &info);
         wgpuShaderModuleRelease (module);
-        return m_pipelines.insert<Pipeline> (row);
+        row.compute_source = std::string {};
       }
 
       void destroy (Buffer buffer) override {
@@ -1164,12 +1164,21 @@ namespace moppe::nhal {
         return wgpuDeviceCreateShaderModule (m_device, &info);
       }
 
-      WGPURenderPipeline render_pipeline (const PipelineRow& row,
+      WGPURenderPipeline render_pipeline (PipelineRow& row,
                                           WGPUIndexFormat strip_index) {
         const RenderPipelineDesc& desc = row.desc;
+        if (!row.vertex) {
+          row.vertex = shader_module (
+            { .wgsl = row.vertex_source }, desc.program, "vertex");
+          if (!row.fragment_source.empty ())
+            row.fragment = shader_module (
+              { .wgsl = row.fragment_source }, desc.program, "fragment");
+          row.vertex_source = std::string {};
+          row.fragment_source = std::string {};
+        }
         WGPURenderPipelineDescriptor info =
           WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        info.label = view (desc.label);
+        info.label = view (std::string_view (row.label));
         info.layout = row.layout->pipeline;
         info.vertex.module = row.vertex;
         info.vertex.entryPoint = view (desc.program->vertex_entry);
@@ -1234,8 +1243,16 @@ namespace moppe::nhal {
       // The pipeline that draws with `type` indices, or with none.
       WGPURenderPipeline render_variant (PipelineRow& row,
                                          const IndexType* type) {
-        if (!row.strip)
+        if (!row.strip) {
+          if (!row.render[0]) {
+            row.render[0] = render_pipeline (row, WGPUIndexFormat_Undefined);
+            wgpuShaderModuleRelease (row.vertex);
+            if (row.fragment)
+              wgpuShaderModuleRelease (row.fragment);
+            row.vertex = row.fragment = nullptr;
+          }
           return row.render[0];
+        }
         // A draw without indices takes whichever pipeline the strip has.
         const std::size_t which = type            ? std::size_t (*type)
                                   : row.render[0] ? 0
@@ -1339,10 +1356,12 @@ namespace moppe::nhal {
         if (!m_pipeline)
           throw std::runtime_error ("NHAL: draw without a pipeline");
         PipelineRow& row = m_pipelines[m_pipeline];
-        if (row.is_compute != (m_compute != nullptr))
+        if ((row.compute_program != nullptr) != (m_compute != nullptr))
           throw std::runtime_error (std::string ("NHAL: ") + row.name +
                                     " is used in the wrong kind of pass");
-        if (row.is_compute) {
+        if (row.compute_program) {
+          if (!row.compute)
+            compile_compute (row);
           if (m_set_compute != row.compute) {
             wgpuComputePassEncoderSetPipeline (m_compute, row.compute);
             m_set_compute = row.compute;
