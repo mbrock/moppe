@@ -27,30 +27,33 @@ namespace moppe::garden {
       return Mat4::rotation (angle, Vec3 (1, 0, 0));
     }
 
-    game::AvatarSkeleton rider (Ride ride, radians_t wheel_turn) {
+    game::AvatarSkeleton
+    rider (Ride ride, radians_t wheel_turn, scale_factor_t stature) {
+      const auto scale = stature.numerical_value_in (one);
+      const auto contact = [scale] (Vec3 p) { return position (p / scale); };
       game::HoldPose h;
       h.wearing_pack = false;
       if (ride == Ride::car) {
-        h.pelvis = position (car::seat_driver + up * .09f);
+        h.pelvis = contact (car::seat_driver + up * .09f);
         h.lean = -.18f * u::rad;
         h.sole = unit_direction (normalized (Vec3 (0, .48f, 1)));
         h.instep = unit_direction (normalized (Vec3 (0, 1, -.48f)));
         game::hold_steering_wheel (
           h,
-          position (car::steering_hub),
+          contact (car::steering_hub),
           unit_direction (
             normalized (car::steering_column - car::steering_hub)),
-          .5f * length (car::grip_left - car::grip_right) * m,
+          .5f * length (car::grip_left - car::grip_right) * m / scale,
           wheel_turn);
       } else if (ride == Ride::bike) {
-        h.pelvis = position (bike::saddle + up * .10f);
-        const position_t grips[] = { position (bike::grip_left),
-                                     position (bike::grip_right) };
+        h.pelvis = contact (bike::saddle + up * .10f);
+        const position_t grips[] = { contact (bike::grip_left),
+                                     contact (bike::grip_right) };
         game::hold_handlebars (h, grips, .38f * u::rad);
       } else {
         // Bareback, just behind the withers. Spread the knees around
         // the barrel and bring the hands together above the mane.
-        h.pelvis = position (Vec3 (0, 1.59f, -.07f));
+        h.pelvis = contact (Vec3 (0, 1.59f, -.07f));
         h.lean = .16f * u::rad;
       }
       // Limb zero is on -X. The car names that side right, the bike left.
@@ -58,18 +61,18 @@ namespace moppe::garden {
         const int side = i ? 1 : -1;
         if (ride == Ride::car) {
           const auto pedal = i ? car::pedal_left : car::pedal_right;
-          h.ankle[i] = position (pedal + up * .085f);
+          h.ankle[i] = contact (pedal + up * .085f);
           h.knee_pole[i] = Vec3 (.14f * side, 1, .62f);
           h.elbow_pole[i] = Vec3 (side, -.6f, -.2f);
         } else if (ride == Ride::bike) {
           const auto peg = i ? bike::peg_right : bike::peg_left;
-          h.ankle[i] = position (peg + Vec3 (0, .085f, -.03f));
+          h.ankle[i] = contact (peg + Vec3 (0, .085f, -.03f));
           h.knee_pole[i] = Vec3 (.32f * side, 0, 1);
           h.elbow_pole[i] = Vec3 (side, -.14f, -1.86f);
         } else {
-          h.ankle[i] = position (Vec3 (.40f * side, .94f, .03f));
+          h.ankle[i] = contact (Vec3 (.40f * side, .94f, .03f));
           h.knee_pole[i] = Vec3 (side, 0, .68f);
-          h.wrist[i] = position (Vec3 (.12f * side, 1.74f, .40f));
+          h.wrist[i] = contact (Vec3 (.12f * side, 1.74f, .40f));
           h.elbow_pole[i] = Vec3 (.4f * side, -1, -.6f);
         }
       }
@@ -177,10 +180,11 @@ namespace moppe::garden {
       const game::figure::ScopedAvatar selected (&style);
       const game::figure::ScopedStream stream (r, 0, now);
       const game::figure::ScopedSeat seat ({});
-      const auto body = rider (ride, wheel_turn);
+      const auto body = rider (ride, wheel_turn, style.scale ());
       dl.push ();
       dl.translate (ground.at);
       dl.mult (frame);
+      dl.scale (style.scale ());
       game::figure::draw (dl, body, game::Outfit::blue_jacket);
       if (ride != Ride::car && style.portrait == game::Portrait::Marcel)
         game::draw_yule_hat (dl, body, false, {});

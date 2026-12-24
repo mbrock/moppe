@@ -636,6 +636,8 @@ namespace moppe::garden {
     const bool person = today && !view.riding && view.mode != Mode::district &&
                         !(christmas && christmas->playing);
     const game::figure::ScopedAvatar selected (&looks[view.avatar].style);
+    const auto stature = digger.mounted () ? 1.f * scale_factor[one]
+                                           : looks[view.avatar].style.scale ();
     auto actor = gardener.pose ();
     const Season season (view.day, s.latitude);
     const auto month = season.month ();
@@ -652,9 +654,11 @@ namespace moppe::garden {
         false,
         &gardener.ground (),
         actor.position,
-        gardener.climbing () ? nullptr : &gardener.obstacles ());
+        gardener.climbing () ? nullptr : &gardener.obstacles (),
+        {},
+        stature);
       game::irrigation::pose (
-        body, actor, gardener.water (), gardener.supply ());
+        body, actor, gardener.water (), gardener.supply (), {}, stature);
     }
     auto draw = [&] (const MeshPtr& mesh, DisplayColor tint = unchanged) {
       if (mesh)
@@ -784,7 +788,12 @@ namespace moppe::garden {
       draw (m_land[1]);
       solids (true);
       if (person)
-        game::figure::cast_shadow (r, body, actor.position, view.elapsed);
+        game::figure::cast_shadow (
+          r,
+          body,
+          actor.position,
+          view.elapsed,
+          Mat4::scaling (Vec3 (1, 1, 1) * stature.numerical_value_in (one)));
       r.end_shadow_casters ();
       // Keep the side fences in the first cascade across the usable
       // width of the garden. Blending at a wall gives blocky shadows
@@ -888,6 +897,7 @@ namespace moppe::garden {
           const game::figure::ScopedStream stream (r, 0, view.elapsed);
           m_actor.push ();
           m_actor.translate (actor.position);
+          m_actor.scale (stature);
           game::figure::draw (m_actor, body, game::Outfit::blue_jacket);
           if (christmas &&
               looks[view.avatar].style.portrait == game::Portrait::Marcel)

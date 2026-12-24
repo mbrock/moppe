@@ -174,7 +174,11 @@ namespace moppe::garden {
     }
 
     // Drive just the arm from the held pose. Feet keep their walking gait.
-    Vec3 grasp (game::AvatarSkeleton& k, int side, Vec3 target) {
+    Vec3 grasp (game::AvatarSkeleton& k,
+                int side,
+                Vec3 target,
+                scale_factor_t stature) {
+      const auto scale = stature.numerical_value_in (one);
       game::HoldPose hold;
       hold.pelvis = k.pelvis;
       hold.facing = k.forward;
@@ -184,13 +188,13 @@ namespace moppe::garden {
         hold.knee_pole[i] = direction_value (k.forward);
         hold.elbow_pole[i] = direction_value (k.right) * (i ? .7f : -.7f) - up;
       }
-      hold.grasp (side, position (target), { k.forward, k.right });
+      hold.grasp (side, position (target / scale), { k.forward, k.right });
       const auto solved = game::pose_holding (hold);
       k.shoulder[side] = solved.shoulder[side];
       k.elbow[side] = solved.elbow[side];
       k.wrist[side] = solved.wrist[side];
       k.hand[side] = solved.hand[side];
-      return position_value (game::hand_grip (k, side));
+      return position_value (game::hand_grip (k, side)) * scale;
     }
 
     game::AvatarSkeleton walker (seconds_t now, radians_t yaw) {
@@ -263,20 +267,22 @@ namespace moppe::garden {
     h.lean = (.28f * 4 * sit * (1 - sit) + .08f * recline) * u::rad;
     h.sole = h.facing;
     h.instep = h.up;
-    const auto seat = position ({ .37f, .56f, 0 });
+    const auto scale = looks[3].style.scale ().numerical_value_in (one);
+    const auto seat = position (Vec3 (.37f, .56f, 0) / scale);
     h.pelvis = moved (standing.pelvis + (seat - standing.pelvis) * sit,
-                      displacement (.23f * m, .06f * m, {}) * swivel);
+                      displacement (.23f * m, .06f * m, {}) * (swivel / scale));
     for (int i = 0; i < 2; ++i) {
       const auto side = i ? 1.f : -1.f;
       const auto lift = smoothstep (.39f + .10f * i, .84f + .10f * i, load);
       const auto foot =
-        position ({ .60f + .07f * side, .60f + .07f * i, -.84f });
+        position (Vec3 (.60f + .07f * side, .60f + .07f * i, -.84f) / scale);
       h.ankle[i] = moved (standing.ankle[i] + (foot - standing.ankle[i]) * lift,
                           displacement (-.18f * m, .51f * m, {}) *
                             (4 * lift * (1 - lift)));
       h.knee_pole[i] = h.gaze + right * (side * .18f) + up * lift;
-      const auto brace = position ({ .33f, .51f, side * .32f });
-      const auto hand = position ({ .60f + .25f * side, .71f, -.14f });
+      const auto brace = position (Vec3 (.33f, .51f, side * .32f) / scale);
+      const auto hand =
+        position (Vec3 (.60f + .25f * side, .71f, -.14f) / scale);
       h.wrist[i] = standing.wrist[i] + (brace - standing.wrist[i]) * sit +
                    (hand - brace) * swivel;
       h.elbow_pole[i] = right * side - level * .45f;
@@ -381,14 +387,14 @@ namespace moppe::garden {
       span = 1.96f * m;
     } else if (time < 9.9f * u::s) {
       eye = displacement ((-.38f + .15f * (t - 6)) * m, 1.53f * m, 1.74f * m);
-      focus = displacement (-.32f * m, 1.47f * m, -.76f * m);
-      span = 1.84f * m;
+      focus = displacement (-.32f * m, 1.59f * m, -.76f * m);
+      span = 2.03f * m;
     } else {
       const auto ease = smoothstep (10, 16, t);
       eye = displacement (
         .32f * m - .56f * m * ease, 1.61f * m, 1.74f * m - .38f * m * ease);
-      focus = displacement (0.f * m, 1.54f * m, -.54f * m);
-      span = 1.64f * m - .21f * m * ease;
+      focus = displacement (0.f * m, 1.64f * m, -.54f * m);
+      span = 1.88f * m - .16f * m * ease;
     }
     f.eye = lounge.world (eye);
     f.focus = lounge.world (focus);
@@ -434,6 +440,7 @@ namespace moppe::garden {
         const game::figure::ScopedAvatar look (&looks[marcel ? 3 : 2].style);
         dl.push ();
         dl.translate (at);
+        dl.scale (looks[marcel ? 3 : 2].style.scale ());
         game::figure::draw (dl, body);
         if (marcel)
           wear_hat (dl, body, lounge.world (at), now);
@@ -449,7 +456,7 @@ namespace moppe::garden {
         auto reach = shelf + up * .09f - at;
         auto target = Vec3 (-.25f, .92f, .06f) * (1 - raise) +
                       reach * (raise - down) + Vec3 (.29f, 1.24f, .42f) * down;
-        auto grip = at + grasp (man, 1, target);
+        auto grip = at + grasp (man, 1, target, looks[3].style.scale ());
         if (t >= 4.45f) {
           auto axis =
             normalized (up + Vec3 (.92f, 0, .15f) * smoothstep (6, 7, t));
@@ -465,7 +472,8 @@ namespace moppe::garden {
                           0,
                           { -.26f + .26f * sweep - .38f * lower,
                             .88f + .29f * draw + .23f * sweep - .43f * lower,
-                            .48f });
+                            .48f },
+                          looks[3].style.scale ());
             auto aim = normalized (neck - hand);
             aim[1] += -1.f * (1 - draw) + .81f * (sweep - .5f) - 1.46f * lower;
             auto tip = hand + normalized (aim) * (.88f * draw + .01f);
@@ -520,7 +528,8 @@ namespace moppe::garden {
         auto grip =
           grasp (body,
                  marcel ? 1 : 0,
-                 { -side * (.27f + .24f * meet), 1.12f + .25f * meet, .33f });
+                 { -side * (.27f + .24f * meet), 1.12f + .25f * meet, .33f },
+                 looks[marcel ? 3 : 2].style.scale ());
         draw_person (body, marcel, at);
         flute (dl, displacement_value (at) + grip, now);
       }

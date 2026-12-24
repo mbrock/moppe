@@ -116,12 +116,14 @@ namespace moppe::game::irrigation {
              const WalkerPose& actor,
              const Irrigation& p,
              const Waterworks& w,
-             plan_extent_t period) {
+             plan_extent_t period,
+             scale_factor_t stature) {
     if (!p.carrying () && !p.gesture)
       return;
     const auto local = [&] (position_t world) {
       return delta (terrain::nearest_image (world, actor.position, period),
-                    actor.position);
+                    actor.position) /
+             stature.numerical_value_in (one);
     };
     const auto action =
       p.gesture ? p.gesture->control.action : Action::take_coil;

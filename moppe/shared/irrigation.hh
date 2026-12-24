@@ -196,7 +196,8 @@ namespace moppe::game {
                const WalkerPose&,
                const Irrigation&,
                const Waterworks&,
-               plan_extent_t period = {});
+               plan_extent_t period = {},
+               scale_factor_t stature = 1.f * scale_factor[one]);
     void draw (render::DrawList&,
                const Irrigation&,
                const Waterworks&,

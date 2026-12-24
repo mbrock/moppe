@@ -54,8 +54,8 @@ filmed pass on each side.
 walkers on a road and cuts to each portrait when they stop. This is a casting
 study on the usual land, not a map of Knivsta.
 
-For a scene actor, set `AvatarCustomization` to `.gardener = true` and
-`.portrait = Portrait::Cecilia` (1.82 m) or `Portrait::Marcel` (1.92 m).
+For a scene actor, set `AvatarCustomization` to `.kind = AvatarKind::Gardener` and
+`.portrait = Portrait::Cecilia` (1.75 m) or `Portrait::Marcel` (2.00 m).
 Pass that style and the actor's own walker and slot to `draw_player`.
 The walking pose and its shadow use the same scale and foot probes.
 The blue-shirted walker with glasses and a tan pack is a separate

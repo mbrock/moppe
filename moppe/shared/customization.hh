@@ -108,8 +108,9 @@ namespace moppe::game {
 
     scale_factor_t scale () const noexcept {
       if (gardener () && portrait != Portrait::Ieva) {
-        const auto height =
-          portrait == Portrait::Marcel ? 1.92f * u::m : 1.82f * u::m;
+        const auto height = portrait == Portrait::Marcel    ? 2.f * u::m
+                            : portrait == Portrait::Cecilia ? 1.75f * u::m
+                                                            : 1.82f * u::m;
         return scalar_value (height / (1.792f * u::m)) * scale_factor[one];
       }
       switch (size) {
