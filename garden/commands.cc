@@ -228,6 +228,7 @@ namespace moppe::garden {
     }
 
     // Keep the eye and the point under study fixed for a direct comparison.
+    m_person.plantings ({});
     bool studying = m_inspect.studying;
     auto pin = m_inspect.at;
     bool routes = m_view.routes () && m_inspect.pinned;
@@ -706,6 +707,15 @@ namespace moppe::garden {
       m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
       return;
     }
+    case A::water_bed:
+    case A::harvest:
+      if (auto bed = bed_here (); bed && m_view.on_foot ()) {
+        cancel ();
+        auto care = action == A::water_bed ? Care::water : Care::harvest;
+        if (!m_person.tend (*bed, care))
+          say ("Cannot tend this bed now");
+      }
+      return;
     case A::sow:
       tend (crops[arg]);
       return;

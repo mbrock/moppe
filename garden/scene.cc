@@ -475,7 +475,8 @@ namespace moppe::garden {
   void Scene::vegetation (Renderer& r,
                           const Survey& site,
                           const Plan& plan,
-                          const View& view) {
+                          const View& view,
+                          const Gardener* live) {
     if (!site.source.kalna && !m_grass && view.layer == Layer::terrain &&
         (view.on_foot () ||
          (view.mode == Mode::orbit && view.distance < 30.f * u::m)))
@@ -484,13 +485,17 @@ namespace moppe::garden {
     // Per-crop stages use the same local season as the trees.
     const auto month =
       view.mature_crops ? 7u : Season (view.day, site.latitude).month ();
-    if (month == m_crop_month)
+    if (!live && month == m_crop_month)
       return;
     for (auto& item : m_items) {
       const auto& p = item.model;
       if (p.kind != Kind::bed || p.crop == Crop::soil)
         continue;
-      const auto stage = crop_stage (p.crop, month);
+      auto stage = crop_stage (p.crop, month);
+      if (auto bed = live ? live->planting (p.at) : nullptr)
+        stage = bed->care () == Care::harvest       ? Stage::ripe
+                : bed->ripe < .5f * proportion[one] ? Stage::seedling
+                                                    : Stage::flowering;
       if (item.stage != stage) {
         DrawList plants;
         draw_crops (plants, site, p, stage);
@@ -498,7 +503,7 @@ namespace moppe::garden {
         item.stage = stage;
       }
     }
-    m_crop_month = month;
+    m_crop_month = live ? 0 : month;
   }
 
   void

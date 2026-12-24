@@ -19,6 +19,7 @@ namespace moppe::garden {
 
   struct Arrival {
     std::optional<Proposal> placed;
+    std::optional<Care> tended;
     bool blocked = false;
     bool sowing = false;
   };
@@ -80,6 +81,9 @@ namespace moppe::garden {
     std::optional<int> door_hit (position_t eye, direction_t) const;
     bool stair_hit (position_t eye, direction_t) const;
     bool place (Proposal, bool sowing = false);
+    void plantings (const Plan&);
+    const CropBed* planting (plan_position_t) const;
+    bool tend (const Proposal&, Care);
     void cancel ();
     Arrival advance (seconds_t dt, Steering);
     Chores tasks () const;
@@ -181,6 +185,13 @@ namespace moppe::garden {
     std::vector<plan_position_t> m_sides;
     std::optional<position_t> m_goal;
     std::optional<Proposal> m_plant;
+    struct Planting {
+      plan_position_t at;
+      CropBed bed;
+    };
+    std::vector<Planting> m_plantings;
+    std::optional<Care> m_care;
+    game::play_time_t m_time {};
     bool m_sowing = false, m_fast = false;
     seconds_t m_gesture = game::WalkerPose::pick_time;
     seconds_t m_still {};

@@ -134,6 +134,8 @@ namespace moppe::garden {
     start_ruler,
     place,
     sow,
+    water_bed,
+    harvest,
     sow_menu,
     mulch_menu,
     mulch_type,

@@ -342,9 +342,20 @@ namespace moppe::garden {
     m_inspect.preview = std::move (item);
   }
 
-  std::string Garden::bed_label (const Proposal& bed) {
-    return bed.label.empty () ? "Raised bed · " + std::string (name (bed.crop))
-                              : bed.label;
+  std::string Garden::bed_label (const Proposal& bed) const {
+    auto label = bed.label.empty ()
+                   ? "Raised bed · " + std::string (name (bed.crop))
+                   : bed.label;
+    if (auto plant = m_person.planting (bed.at); plant && m_view.on_foot ()) {
+      if (plant->care () == Care::harvest)
+        return "Ripe · " + label;
+      if (plant->care () == Care::water)
+        return "Dry · " + label;
+      return "Growing " +
+             std::to_string (int (plant->ripe.numerical_value_in (one) * 100)) +
+             "% · " + label;
+    }
+    return label;
   }
 
   void Garden::hover () {

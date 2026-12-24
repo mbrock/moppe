@@ -120,7 +120,7 @@ namespace moppe::garden {
     void back ();
     void draw_cursor (render::Renderer&);
     GardenWheel planting_tools (Collection) const;
-    static std::string bed_label (const Proposal&);
+    std::string bed_label (const Proposal&) const;
     GardenWheel bed_choices (const Proposal&) const;
     GardenWheel pack_choices () const;
     GardenWheel ground_choices ();

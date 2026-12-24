@@ -15,7 +15,6 @@ namespace moppe::game::irrigation_play {
     using A = irrigation::Action;
     constexpr auto m = u::m;
     constexpr auto litre = .001f * m * m * m;
-    constexpr auto soak = .14f * litre;
     constexpr unsigned trigger = 0xff;
 
     bool access (const RigaPlay& play) {
@@ -273,15 +272,13 @@ namespace moppe::game::irrigation_play {
     const auto wet = [&] (position_t at, cubic_meters_t water) {
       for (unsigned i = 0; i < play.beds.size (); ++i) {
         auto& crop = play.beds[i];
-        if (crop.watered)
+        if (crop.care () != garden::Care::water)
           continue;
         const auto bed = riga::tomato_bed (k, i);
         if (!in_soil (bed, plan (at), period) ||
             abs (y_of (at) - y_of (bed.at)) > .068f * m)
           continue;
-        play.soil_water[i] += water;
-        if (play.soil_water[i] >= soak)
-          crop.watered = true;
+        crop.wet (water);
       }
     };
     auto held = play.nozzle;

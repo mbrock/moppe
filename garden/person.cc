@@ -69,6 +69,8 @@ namespace moppe::garden {
     m_water = {};
     m_yard = {};
     m_delivery = {};
+    m_plantings.clear ();
+    plantings (design);
     m_stair.reset ();
     m_upstairs = false;
     m_doors.assign (m_site.interior.doors.size (), {});
@@ -278,6 +280,7 @@ namespace moppe::garden {
     m_sides.clear ();
     m_goal.reset ();
     m_plant.reset ();
+    m_care.reset ();
     m_task.reset ();
     m_passage.reset ();
     m_climb = false;
@@ -330,6 +333,34 @@ namespace moppe::garden {
     return true;
   }
 
+  const CropBed* Gardener::planting (plan_position_t at) const {
+    auto it = std::ranges::find (m_plantings, at, &Planting::at);
+    return it == m_plantings.end () ? nullptr : &it->bed;
+  }
+
+  void Gardener::plantings (const Plan& design) {
+    std::vector<Planting> next;
+    for (const auto& p : design.items) {
+      if (p.kind != Kind::bed || p.crop == Crop::soil)
+        continue;
+      CropBed bed { p.crop };
+      if (auto old = planting (p.at); old && old->crop == p.crop)
+        bed = *old;
+      bed.mulch = p.mulch.thickness;
+      next.push_back ({ p.at, bed });
+    }
+    m_plantings = std::move (next);
+  }
+
+  bool Gardener::tend (const Proposal& p, Care care) {
+    auto bed = planting (p.at);
+    if (!bed || bed->crop != p.crop || bed->care () != care ||
+        care == Care::growing || !place (p, true))
+      return false;
+    m_care = care;
+    return true;
+  }
+
   bool Gardener::approach (const Proposal& item) {
     cancel ();
     return !m_upstairs && !m_stair && !m_water.gesture &&
@@ -375,6 +406,9 @@ namespace moppe::garden {
   Arrival Gardener::advance (seconds_t dt, Steering input) {
     Arrival result;
     dt = std::min (dt, .16f * u::s);
+    m_time += dt;
+    for (auto& p : m_plantings)
+      p.bed.grow (dt);
     while (dt > 0.f * u::s) {
       auto slice = std::min (dt, (1.f / 90.f) * u::s);
       step (slice, input, result);
@@ -498,8 +532,18 @@ namespace moppe::garden {
       if (abs (angle) < .07f * u::rad && m_gesture >= WalkerPose::pick_time)
         m_gesture = {};
       if (m_gesture >= .39f * u::s && m_gesture < WalkerPose::pick_time) {
-        result.placed = std::exchange (m_plant, std::nullopt);
-        result.sowing = std::exchange (m_sowing, false);
+        if (m_care) {
+          auto it = std::ranges::find (m_plantings, m_plant->at, &Planting::at);
+          if (it != m_plantings.end () && it->bed.crop == m_plant->crop &&
+              it->bed.tend (*m_care, m_time))
+            result.tended = m_care;
+          m_plant.reset ();
+          m_care.reset ();
+          m_sowing = false;
+        } else {
+          result.placed = std::exchange (m_plant, std::nullopt);
+          result.sowing = std::exchange (m_sowing, false);
+        }
       }
     }
     m_gesture = std::min (WalkerPose::pick_time, m_gesture + dt);

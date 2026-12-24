@@ -27,8 +27,11 @@ namespace moppe::garden {
                  std::optional<meters_t> reach = {});
     void levels (render::Renderer&, const Survey&);
     void update (render::Renderer&, const Survey&, const Plan&);
-    void
-    vegetation (render::Renderer&, const Survey&, const Plan&, const View&);
+    void vegetation (render::Renderer&,
+                     const Survey&,
+                     const Plan&,
+                     const View&,
+                     const Gardener* live = nullptr);
     void draw (render::Renderer&,
                const Survey&,
                const Frame&,

@@ -220,7 +220,15 @@ namespace moppe::garden {
     auto wet = [&] (position_t p, cubic_meters_t volume) {
       const auto at = plan (p);
       auto bed = proposed.bed_at (at);
-      m_delivery.record (at, volume, bed ? bed : world.bed_at (at));
+      if (!bed)
+        bed = world.bed_at (at);
+      m_delivery.record (at, volume, bed);
+      if (bed) {
+        auto it =
+          std::ranges::find (m_plantings, plan (bed->soil), &Planting::at);
+        if (it != m_plantings.end ())
+          it->bed.wet (volume);
+      }
     };
     hose::step (m_water,
                 m_supply,

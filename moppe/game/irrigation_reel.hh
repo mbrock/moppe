@@ -201,7 +201,7 @@ namespace moppe::game::riga::reel {
       }
       if (mark (20.72f * u::s)) {
         require (p.spraying && p.fitting == 0, "first tap");
-        require (play.beds[0].watered, "tomatoes");
+        require (play.beds[0].care () != garden::Care::water, "tomatoes");
         std::cerr << "moppe: kalna-water hit first bed, "
                   << meters_value (p.paid_out) << " m paid out\n";
       }

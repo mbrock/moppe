@@ -285,7 +285,13 @@ street main, outdoor kitchen and digger.
   Drag to look around, scroll to zoom, or take over with WASD and hold
   Shift to run. Press `R` to look ahead.
 - Click a bed for **Walk**, **Sow** or **Mulch**. The pin shows which bed
-  you are tending. Click the gardener or press `I` to change avatar or
+  you are tending. Choose **Water** or spray the soil with the hose.
+  As in Kalna, 0.14 litres starts growth. A fresh planting takes about
+  80 seconds on foot to ripen. Click the ripe bed to **Harvest**, then
+  water again. Each centimetre of mulch retains 10% of the dose after
+  picking. Water and growth last for the visit to this layout. Plan still
+  shows the seasonal preview and saves crops and mulch as before.
+- Click the gardener or press `I` to change avatar or
   view, or put down the hose you are holding. Press
   `Shift+I` for help. The wheel uses Moppe's controls. Point at an icon
   and click, or select with arrows, the scroll wheel or `R` and confirm

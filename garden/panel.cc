@@ -298,7 +298,13 @@ namespace moppe::garden {
       p.dot (at.x (), at.z (), 7, pine);
       p.dot (at.x (), at.z (), 4.5f, sun);
       if (!inspect.fixture.empty ()) {
-        const auto label = fit (p, inspect.fixture, 190, 15);
+        auto room = dx > radius ? layout.x - layout.radius
+                                : f.width - layout.x - layout.radius;
+        const auto label =
+          fit (p,
+               inspect.fixture,
+               std::clamp (points_value (room) - 34, 190.f, 320.f),
+               15);
         const points_t width = display_points (
           m_bold->measure (label, TextStyle { .size = 15 }) + 22);
         const auto margin = 6.f * u::pt;

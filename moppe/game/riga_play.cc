@@ -278,10 +278,10 @@ namespace moppe::game::riga {
         return true;
     }
     const auto crop = [&] (unsigned i) {
-      const auto& plot = play.beds[i];
-      return visit (plot.ripe >= full ? A::harvest
-                    : plot.watered    ? A::growing
-                                      : A::water,
+      const auto care = play.beds[i].care ();
+      return visit (care == garden::Care::harvest   ? A::harvest
+                    : care == garden::Care::growing ? A::growing
+                                                    : A::water,
                     Button::use,
                     i);
     };
@@ -786,13 +786,11 @@ namespace moppe::game::riga {
       break;
     }
     case A::water:
-      play.beds[a.object].watered = true;
-      play.beds[a.object].watering = now;
+      play.beds[a.object].tend (garden::Care::water, now);
       break;
     case A::harvest:
-      play.beds[a.object] = { .ripe = .12f * full, .picked = now };
-      play.soil_water[a.object] = {};
-      logic.m_body.eat (.32f * full);
+      if (play.beds[a.object].tend (garden::Care::harvest, now))
+        logic.m_body.eat (.32f * full);
       break;
     case A::growing:
     default:
@@ -833,14 +831,9 @@ namespace moppe::game::riga {
     }
     if (around.riga->kalna)
       for (auto& bed : play.beds) {
-        if (bed.ripe >= full)
-          continue;
         if (logic.m_weather.rain > .45f * scale_factor[one])
-          bed.watered = true;
-        if (bed.watered) {
-          const auto growth = scalar_value (elapsed / (90.f * u::s));
-          bed.ripe = std::min (full, bed.ripe + growth * full);
-        }
+          bed.wet (garden::CropBed::dose);
+        bed.grow (elapsed);
       }
   }
 

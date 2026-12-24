@@ -146,7 +146,7 @@ namespace moppe::game::riga {
 
     void tomatoes (render::DrawList& dl,
                    const RigaFrame& bed,
-                   const TomatoBed& crop,
+                   const garden::CropBed& crop,
                    play_time_t now,
                    bool detail) {
       const auto picked = seconds_between (now, crop.picked);

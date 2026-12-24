@@ -3,6 +3,7 @@
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/sauna.hh>
 #include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/gardening.hh>
 #include <moppe/shared/irrigation.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/shared/yard.hh>
@@ -99,20 +100,12 @@ namespace moppe::game {
     unsigned roll (unsigned faces);
   };
 
-  struct TomatoBed {
-    proportion_t ripe {};
-    bool watered = false;
-    play_time_t watering = play_time (-100.);
-    play_time_t picked = play_time (-100.);
-  };
-
   // Session state only. The fixtures live with their individual models.
   struct RigaPlay {
     YardPlay yard;
     Irrigation water;
     irrigation::Input nozzle;
     bool trigger_ready = false;
-    std::array<cubic_meters_t, 2> soil_water {};
     Sauna stove;
     // The ranch hosts keep both rooms hot. Slot zero in the pour and
     // refill offers is the wood-fired bathhouse, 1 and 2 are the yurts.
@@ -130,9 +123,11 @@ namespace moppe::game {
     Beacon pit;
     bool playing = false;
     play_time_t downbeat {};
-    std::array<TomatoBed, 2> beds { {
-      { .ripe = .32f * proportion[one] },
-      { .ripe = 1.f * proportion[one], .watered = true },
+    std::array<garden::CropBed, 2> beds { {
+      { .crop = garden::Crop::tomatoes, .ripe = .32f * proportion[one] },
+      { .crop = garden::Crop::tomatoes,
+        .ripe = 1.f * proportion[one],
+        .moisture = garden::CropBed::dose },
     } };
   };
 

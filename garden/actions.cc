@@ -154,6 +154,12 @@ namespace moppe::garden {
         cover.add (Icon::spade, "Remove mulch", A::mulch_apply, 0, "Remove")
           .bed = bed.at;
       menu.branch (Icon::spade, "Mulch", std::move (cover));
+      if (auto plant = m_person.planting (bed.at)) {
+        if (plant->care () == Care::water)
+          menu.add (Icon::drop, "Water", A::water_bed).bed = bed.at;
+        if (plant->care () == Care::harvest)
+          menu.add (Icon::sprout, "Harvest", A::harvest).bed = bed.at;
+      }
     }
     menu.add (Icon::approach, "Walk to bed", A::visit_bed, 0, "Walk").bed =
       bed.at;

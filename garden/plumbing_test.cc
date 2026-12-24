@@ -172,6 +172,7 @@ namespace moppe::garden {
       auto site = PlotForm {}.preview ();
       auto post = Proposal::make (Kind::post, plan_position (10, 16));
       auto bed = Proposal::make (Kind::bed, plan_position (10, 10));
+      bed.crop = Crop::tomatoes;
       Plan plan { { post, bed }, 10.f * m };
       Shade world;
       world.surroundings (site);
@@ -181,6 +182,7 @@ namespace moppe::garden {
       g.load (plan_position (10, 19), {}, {});
       MOPPE_CHECK (g.tasks ().empty ());
       g.proposals (plan);
+      g.plantings (plan);
       MOPPE_CHECK (g.tasks ().size () == 2);
       const auto tick = [&] (flow::Input aim = {}) {
         constexpr auto dt = (1.f / 30) * u::s;
@@ -208,6 +210,7 @@ namespace moppe::garden {
       for (int i = 0; i < 90; ++i)
         MOPPE_CHECK (tick ({ .aim = target->soil, .spray = true }));
       MOPPE_CHECK (g.watering ().on (*target) > .3f * Watering::litre);
+      MOPPE_CHECK (g.planting (bed.at)->care () == Care::growing);
       plan.items[1].height = .42f * m;
       g.proposals (plan);
       MOPPE_CHECK (g.water ().armed ());

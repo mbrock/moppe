@@ -430,7 +430,7 @@ namespace moppe::test {
     v.stand (k.beds, Vec3 (.9f, 0, 0));
     MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::water);
     v.press ();
-    MOPPE_CHECK (v.play.beds[0].watered);
+    MOPPE_CHECK (v.play.beds[0].care () == garden::Care::growing);
     MOPPE_CHECK (v.offered () && v.offered ()->refused);
     v.stand (k.hammock);
     v.press ();
@@ -440,12 +440,12 @@ namespace moppe::test {
     v.stand (k.beds);
     MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::harvest);
     v.press ();
-    MOPPE_CHECK (!v.play.beds[0].watered &&
+    MOPPE_CHECK (v.play.beds[0].care () == garden::Care::water &&
                  v.play.beds[0].ripe < .2f * proportion[one]);
     MOPPE_CHECK (v.play.beds[1].ripe == 1.f * proportion[one]);
     v.logic.m_weather.rain = 1.f * scale_factor[one];
     v.tick (60);
-    MOPPE_CHECK (v.play.beds[0].watered);
+    MOPPE_CHECK (v.play.beds[0].care () == garden::Care::growing);
     v.stand (k.bench, Vec3 (.9f, 0, 0));
     v.press ();
     MOPPE_CHECK (v.camp.resting &&
@@ -1150,7 +1150,8 @@ namespace moppe::test {
       rear |= water.spraying && water.fitting == 1;
     }
     MOPPE_CHECK (crouch && first && rear);
-    MOPPE_CHECK (v.play.beds[0].watered && water.washed);
+    MOPPE_CHECK (v.play.beds[0].care () == garden::Care::growing &&
+                 water.washed);
     MOPPE_CHECK (water.drain_open && water.fitting == 1 && !water.carrying ());
     MOPPE_CHECK (water.water_in_tub > .001f * u::m * u::m * u::m);
   }
@@ -1295,7 +1296,8 @@ namespace moppe::test {
         MOPPE_CHECK (mixed && v.play.playing && v.play.pit.burning ());
       } else {
         MOPPE_CHECK (v.play.beds[0].picked > play_time (17.));
-        MOPPE_CHECK (watered && picked && !v.play.beds[0].watered);
+        MOPPE_CHECK (watered && picked &&
+                     v.play.beds[0].care () == garden::Care::water);
       }
     }
   }

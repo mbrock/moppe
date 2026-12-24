@@ -989,6 +989,40 @@ namespace moppe::garden {
       MOPPE_CHECK (!plan.accepts (s, neighbour));
     }
 
+    MOPPE_TEST (garden_tends_only_the_reached_crop_without_editing_the_plan) {
+      auto s = fixture ();
+      auto p = Proposal::make (Kind::bed, plan_position (0, 0));
+      p.crop = Crop::sisters;
+      auto other = p;
+      other.at = plan_position (-4, 3);
+      Plan plan { { p, other } };
+      Gardener g (s);
+      g.load (plan_position (1, 4), {}, plan);
+      MOPPE_CHECK (g.tend (p, Care::water));
+      g.cancel ();
+      MOPPE_CHECK (g.planting (p.at)->care () == Care::water);
+      MOPPE_CHECK (g.tend (p, Care::water));
+      auto result = finish (g);
+      MOPPE_CHECK (result.tended == Care::water && !result.placed);
+      MOPPE_CHECK (!g.tend (p, Care::harvest));
+      plan.items[0].mulch = { Covering::straw, .05f * m };
+      g.plantings (plan);
+      for (int i = 0; i < 800; ++i)
+        g.advance (.1f * u::s, {});
+      MOPPE_CHECK (g.planting (other.at)->care () == Care::water);
+      MOPPE_CHECK (g.tend (plan.items[0], Care::harvest));
+      MOPPE_CHECK (finish (g).tended == Care::harvest);
+      MOPPE_CHECK (!g.tend (plan.items[0], Care::harvest));
+      MOPPE_CHECK_NEAR (
+        scalar_value (g.planting (p.at)->moisture / Watering::litre),
+        .07f,
+        .0001f);
+      plan.items[0].crop = Crop::greens;
+      g.plantings (plan);
+      MOPPE_CHECK (g.planting (p.at)->moisture == cubic_meters_t {});
+      MOPPE_CHECK (!g.tend (p, Care::water));
+    }
+
     MOPPE_TEST (garden_sow_the_same_bed_without_adding_a_second_box) {
       auto s = fixture ();
       auto p = Proposal::make (Kind::bed, plan_position (0, 0));
