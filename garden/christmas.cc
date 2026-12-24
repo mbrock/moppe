@@ -224,13 +224,13 @@ namespace moppe::garden {
       const auto back = playing ? travel ((t - 5.36f) / 1.46f) : 0.f;
       const auto wander =
         playing ? 0.f : travel ((phase - 9) / 3) - travel ((phase - 17) / 3);
-      const auto yaw = playing ? .5f + .46f * smoothstep (1.18f, 1.72f, t) -
-                                   .96f * smoothstep (4.75f, 5.64f, t)
-                               : .5f + .5f * smoothstep (8.7f, 9.4f, phase) -
-                                   smoothstep (12, 14, phase) +
+      const auto yaw = playing ? -.5f - .43f * smoothstep (1.18f, 1.72f, t) +
+                                   .93f * smoothstep (4.75f, 5.64f, t)
+                               : -.5f - .5f * smoothstep (8.7f, 9.4f, phase) +
+                                   smoothstep (12, 14, phase) -
                                    .5f * smoothstep (20, 21, phase);
       return { displacement (
-                 (-.78f + .46f * out - .13f * back) * m,
+                 (.78f - 1.10f * out - .13f * back) * m,
                  {},
                  (1.77f - 4.75f * out + 2.28f * back - 2.43f * wander) * m),
                pi * yaw * u::rad,
@@ -251,7 +251,7 @@ namespace moppe::garden {
     const auto recline = smoothstep (.48f, 1, load);
     const auto roll = .5f * pi * recline * u::rad;
     const auto turn = .5f * pi * swivel * u::rad;
-    const Vec3 level (libm::cos (turn), 0, -libm::sin (turn));
+    const Vec3 level (-libm::cos (turn), 0, -libm::sin (turn));
     const auto right = cross (up, level);
     game::HoldPose h;
     h.wearing_pack = false;
@@ -263,20 +263,20 @@ namespace moppe::garden {
     h.lean = (.28f * 4 * sit * (1 - sit) + .08f * recline) * u::rad;
     h.sole = h.facing;
     h.instep = h.up;
-    const auto seat = position ({ -.37f, .56f, 0 });
+    const auto seat = position ({ .37f, .56f, 0 });
     h.pelvis = moved (standing.pelvis + (seat - standing.pelvis) * sit,
-                      displacement (-.23f * m, .06f * m, {}) * swivel);
+                      displacement (.23f * m, .06f * m, {}) * swivel);
     for (int i = 0; i < 2; ++i) {
       const auto side = i ? 1.f : -1.f;
       const auto lift = smoothstep (.39f + .10f * i, .84f + .10f * i, load);
       const auto foot =
-        position ({ -.60f + .07f * side, .60f + .07f * i, -.84f });
-      h.ankle[i] =
-        moved (standing.ankle[i] + (foot - standing.ankle[i]) * lift,
-               displacement (.18f * m, .51f * m, {}) * (4 * lift * (1 - lift)));
+        position ({ .60f + .07f * side, .60f + .07f * i, -.84f });
+      h.ankle[i] = moved (standing.ankle[i] + (foot - standing.ankle[i]) * lift,
+                          displacement (-.18f * m, .51f * m, {}) *
+                            (4 * lift * (1 - lift)));
       h.knee_pole[i] = h.gaze + right * (side * .18f) + up * lift;
-      const auto brace = position ({ -.33f, .51f, -side * .32f });
-      const auto hand = position ({ -.60f + .25f * side, .71f, -.14f });
+      const auto brace = position ({ .33f, .51f, side * .32f });
+      const auto hand = position ({ .60f + .25f * side, .71f, -.14f });
       h.wrist[i] = standing.wrist[i] + (brace - standing.wrist[i]) * sit +
                    (hand - brace) * swivel;
       h.elbow_pole[i] = right * side - level * .45f;
@@ -365,14 +365,15 @@ namespace moppe::garden {
     meters_t span;
     if (time < 1.28f * u::s) {
       const auto rise = smoothstep (.42f, 1.24f, t);
-      eye = displacement (.46f * m, 1.64f * m, 3.14f * m);
+      eye = displacement (-.46f * m, 1.64f * m, 3.14f * m);
       focus = displacement (
-        (-1.21f + .32f * rise) * m, (.83f + .26f * rise) * m, 1.77f * m);
+        (1.21f - .32f * rise) * m, (.83f + .26f * rise) * m, 1.77f * m);
       span = (2.21f + .72f * rise) * m;
     } else if (time < 3.5f * u::s) {
       const auto walk = smoothstep (1.28f, 3.5f, t);
-      eye = displacement ((2.14f - 1.68f * walk) * m, 1.94f * m, 3.26f * m);
-      focus = displacement (-.45f * m, 1.05f * m, (1.30f - 3.14f * walk) * m);
+      eye = displacement ((-2.14f + 1.68f * walk) * m, 1.94f * m, 3.26f * m);
+      focus = displacement (
+        (.78f - .86f * walk) * m, 1.05f * m, (1.30f - 3.14f * walk) * m);
       span = 3.56f * m;
     } else if (time < 5.65f * u::s) {
       eye = displacement (-1.67f * m, 1.58f * m, -.59f * m);
