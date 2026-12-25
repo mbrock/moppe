@@ -153,10 +153,6 @@ namespace moppe::game {
       m_now += dt;
     }
 
-    void set_now (link_time_t t) {
-      m_now = t;
-    }
-
     void set_profile (Profile profile);
 
     // Creates a new peer endpoint attached to this hub.

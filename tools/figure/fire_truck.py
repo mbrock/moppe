@@ -228,14 +228,6 @@ def wheel_well_tub(axle_z, arch_r, x_inner, x_outer, steps=12):
                             thickness=0.03, steps=steps)
 
 
-def rounded_box_loft(z0, z1, x_half, y0, y1, r_corner=0.14, n_corner=3):
-    """Extrudes a horizontally rounded-rectangle section along z (used for
-    smooth cab corners or tanks)."""
-    # Build a single-axis loft along y? Even cleaner: build a 2D (x, z)
-    # rounded rectangle and extrude in y!
-    pass
-
-
 def extrude_xz(profile_xz, y0, y1):
     """Sweeps a 2-D (x, z) polygon vertically from y0 to y1."""
     cage = Cage()

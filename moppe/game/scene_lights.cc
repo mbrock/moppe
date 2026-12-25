@@ -5,6 +5,7 @@
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
+#include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/harvester_model.hh>

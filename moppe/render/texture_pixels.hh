@@ -297,25 +297,6 @@ namespace moppe::render {
                     });
     }
 
-    template <typename Bundle, auto QS>
-    void write_xz_channels (const void* source,
-                            PixelFormat format,
-                            std::byte* destination) {
-      const Bundle& bundle = *static_cast<const Bundle*> (source);
-      const auto& column = spatial::get<QS> (bundle);
-      const std::size_t stride = bytes_per_pixel (format);
-      const std::size_t lane = channel_bytes (format);
-      parallel_for (
-        column.size (), 32768, [&] (std::size_t begin, std::size_t end) {
-          for (std::size_t pixel = begin; pixel < end; ++pixel) {
-            const Vec3 value = stored_vector (column[pixel]);
-            write_channel (destination + pixel * stride, format, value[0]);
-            write_channel (
-              destination + pixel * stride + lane, format, value[2]);
-          }
-        });
-    }
-
     template <typename Bundle, auto QS, auto Fourth>
     void write_xzy_channels (const void* source,
                              PixelFormat format,
@@ -355,24 +336,7 @@ namespace moppe::render {
                           &detail::write_scalar_channels<Bundle, QS...>);
   }
 
-  // A planar section: one vector-valued quantity whose horizontal components
-  // become the two channels. The vertical one is left out because every
-  // consumer of these reconstructs it in the shader.
-  template <auto QS, typename Bundle>
-  TexturePixels planar_texture_pixels (const Bundle& bundle,
-                                       PixelFormat format) {
-    if (channels_in (format) != 2)
-      throw std::invalid_argument ("a planar section needs two channels");
-    return TexturePixels (bundle.domain ().width (),
-                          bundle.domain ().height (),
-                          format,
-                          &bundle,
-                          &detail::write_xz_channels<Bundle, QS>);
-  }
-
-  // A whole vector-valued section, for the one consumer that wants the
-  // vertical component too: the horizontal two first, as a planar section
-  // has them, then the vertical, and an optional derived channel.
+  // Pack horizontal components first, then vertical and a derived channel.
   // Fourth(bundle, pixel) can inspect neighbours before filtering.
   template <auto QS, auto Fourth = nullptr, typename Bundle>
   TexturePixels spatial_texture_pixels (const Bundle& bundle,

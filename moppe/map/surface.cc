@@ -6,8 +6,6 @@
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/bundle_operations.hh>
-#include <moppe/spatial/bundle_storage.hh>
-#include <moppe/terrain/domain_storage.hh>
 #include <moppe/terrain/glacial.hh>
 #include <moppe/terrain/lithology.hh>
 #include <moppe/terrain/river.hh>
@@ -15,9 +13,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
 #include <ranges>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -1782,23 +1780,5 @@ namespace moppe::map {
       }
     });
     return values;
-  }
-
-  // ---- Cache ----
-
-  bool try_load_cache (SurfaceGeometry& geometry, const std::string& path) {
-    std::ifstream file (path, std::ios::binary);
-    if (!file)
-      return false;
-    return spatial::load_bundle (file, geometry);
-  }
-
-  void save_cache (const SurfaceGeometry& geometry, const std::string& path) {
-    std::ofstream file (path, std::ios::binary);
-    if (!file)
-      throw std::runtime_error ("can't write surface cache: " + path);
-    spatial::write_bundle (file, geometry);
-    if (!file)
-      throw std::runtime_error ("can't write surface cache: " + path);
   }
 }

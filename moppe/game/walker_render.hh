@@ -40,13 +40,6 @@ namespace moppe::game {
                     const position_t& base,
                     Footing footing);
 
-  // The basket alone, where the walker's hand holds it: what a walker
-  // seeing through their own eyes finds when looking down.
-  void render_basket (render::DrawList& draw,
-                      const WalkerPose& walker,
-                      seconds_t time,
-                      std::span<const MushroomSite> basket);
-
   // World-space right-hand grip position when the walker holds the fire hose.
   position_t walker_hose_grip (const WalkerPose& walker,
                                seconds_t time,

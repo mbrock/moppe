@@ -88,12 +88,6 @@ namespace moppe::terrain {
       return Vec3 (x / distance, 0.0f, z / distance);
     }
 
-    Vec3 direction_vector (DrainageDirection direction) {
-      const float radians =
-        direction.numerical_value_in (mp_units::angular::radian);
-      return Vec3 (cr::cos (radians), 0.0f, cr::sin (radians));
-    }
-
     struct NeighbourGeometry {
       int columns;
       int rows;
@@ -449,145 +443,108 @@ namespace moppe::terrain {
         "fractional flow domain data does not match terrain lattice");
   }
 
-  namespace {
-    FractionalDrainage analyze_fractional_drainage_impl (
-      const FloodField& flood,
-      const LakeCensus& census,
-      std::span<const ChannelTangent> previous_tangent,
-      ChannelPersistence persistence,
-      const FractionalRouteBackend* backend) {
-      MOPPE_PROFILE_ZONE ("analyze_fractional_drainage");
-      const TerrainDomain& grid = flood.domain ();
-      if (census.cell_count () != grid.width () * grid.height ())
-        throw std::invalid_argument (
-          "fractional drainage inputs do not share one terrain lattice");
-      if ((!previous_tangent.empty () &&
-           previous_tangent.size () != grid.width () * grid.height ()) ||
-          !std::isfinite (persistence.numerical_value_in (mp_units::one)) ||
-          persistence < 0.0f * channel_persistence[mp_units::one] ||
-          persistence >= 1.0f * channel_persistence[mp_units::one])
-        throw std::invalid_argument (
-          "fractional drainage channel memory is invalid");
-
-      TerrainCellDomain lattice (grid);
-      RoutingSurface surface (lattice);
-      const std::span<const SurfaceElevation> levels = flood.water_levels ();
-      auto& elevations = spatial::get<routing_surface_elevation> (surface);
-      for (std::size_t offset = 0; offset < lattice.size (); ++offset)
-        elevations[offset] = RoutingSurfaceElevation (
-          surface_elevation_value (levels[offset]) *
-          routing_surface_elevation[mp_units::si::metre]);
-
-      // The wet receiver tree supplies flat lake routes and proven depression
-      // spills, where continuous downhill direction is undefined. All strict
-      // dry-land descent uses D-infinity.
-      const WetDrainageRouting wet = route_wet_drainage (flood, census);
-      std::vector<FractionalFlowRoute> routes (lattice.size ());
-      spatial::LargeVector<DrainageDirection> directions (
-        lattice.size (), 0.0f * drainage_direction[mp_units::angular::radian]);
-      spatial::LargeVector<slope_t> slopes (
-        lattice.size (), 0.0f * terrain_slope[mp_units::one]);
-      spatial::LargeVector<Vec3> unit_directions (lattice.size (), Vec3 ());
-
-      if (backend) {
-        backend->select_dry_routes (grid,
-                                    levels,
-                                    previous_tangent,
-                                    persistence,
-                                    flood.ocean,
-                                    census.membership ().values (),
-                                    routes,
-                                    directions,
-                                    slopes);
-        for (std::size_t offset = 0; offset < lattice.size (); ++offset)
-          unit_directions[offset] = direction_vector (directions[offset]);
-      } else {
-        // Each dry cell's route reads the surface and writes only its own
-        // row, so the cells divide among threads without changing a bit.
-        const DInfinityStencil stencil (grid);
-        parallel_for (
-          lattice.size (), 4096, [&] (std::size_t begin, std::size_t end) {
-            for (std::size_t offset = begin; offset < end; ++offset) {
-              if (flood.ocean[offset] ||
-                  census.body_at (lattice.index (offset)) != LakeCensus::dry)
-                continue;
-              const CellIndex cell = lattice.index (offset);
-              const RouteReading reading = d_infinity_route (
-                surface,
-                cell,
-                previous_tangent.empty ()
-                  ? ChannelTangent (Vec3 () * channel_tangent[mp_units::one])
-                  : previous_tangent[offset],
-                persistence,
-                stencil);
-              routes[offset] = reading.route;
-              directions[offset] = reading.direction;
-              unit_directions[offset] = reading.unit_direction;
-              slopes[offset] = reading.slope;
-            }
-          });
-      }
-
-      for (std::size_t offset = 0; offset < lattice.size (); ++offset) {
-        if (flood.ocean[offset])
-          continue;
-        const CellIndex cell = lattice.index (offset);
-        RouteReading reading { .route = routes[offset],
-                               .direction = directions[offset],
-                               .unit_direction = unit_directions[offset],
-                               .slope = slopes[offset] };
-        if (reading.route.empty () && wet.receiver[offset] != cell) {
-          const CellIndex receiver = wet.receiver[offset];
-          const auto delta = receiver_offset (cell, receiver, lattice);
-          reading.route = single_route (receiver, delta[0], delta[1], grid);
-          reading.direction = direction_for_offset (delta[0], delta[1], grid);
-          reading.unit_direction =
-            offset_unit_vector (delta[0], delta[1], grid);
-          reading.slope = wet.slope[offset];
-        }
-        routes[offset] = reading.route;
-        directions[offset] = reading.direction;
-        unit_directions[offset] = reading.unit_direction;
-        slopes[offset] = reading.slope;
-      }
-
-      spatial::LargeVector<FractionalContributingArea> areas (
-        lattice.size (),
-        quantity_cast<fractional_contributing_area> (grid.cell_area ()));
-      spatial::LargeVector<ChannelTangent> tangents (
-        lattice.size (), Vec3 () * channel_tangent[mp_units::one]);
-      spatial::LargeVector<ChannelAreaFlux> area_fluxes (
-        lattice.size (),
-        Vec3 () * channel_area_flux[mp_units::si::metre * mp_units::si::metre]);
-      std::vector<CellIndex> order = accumulate (
-        lattice, routes, unit_directions, areas, tangents, area_fluxes);
-      return FractionalDrainage (FractionalFlowDomain (std::move (lattice),
-                                                       std::move (routes),
-                                                       std::move (order)),
-                                 std::move (directions),
-                                 std::move (slopes),
-                                 std::move (areas),
-                                 std::move (tangents),
-                                 std::move (area_fluxes));
-    }
-  }
-
   FractionalDrainage
   analyze_fractional_drainage (const FloodField& flood,
                                const LakeCensus& census,
                                std::span<const ChannelTangent> previous_tangent,
                                ChannelPersistence persistence) {
-    return analyze_fractional_drainage_impl (
-      flood, census, previous_tangent, persistence, nullptr);
-  }
+    MOPPE_PROFILE_ZONE ("analyze_fractional_drainage");
+    const TerrainDomain& grid = flood.domain ();
+    if (census.cell_count () != grid.width () * grid.height ())
+      throw std::invalid_argument (
+        "fractional drainage inputs do not share one terrain lattice");
+    if ((!previous_tangent.empty () &&
+         previous_tangent.size () != grid.width () * grid.height ()) ||
+        !std::isfinite (persistence.numerical_value_in (mp_units::one)) ||
+        persistence < 0.0f * channel_persistence[mp_units::one] ||
+        persistence >= 1.0f * channel_persistence[mp_units::one])
+      throw std::invalid_argument (
+        "fractional drainage channel memory is invalid");
 
-  FractionalDrainage
-  analyze_fractional_drainage (const FloodField& flood,
-                               const LakeCensus& census,
-                               std::span<const ChannelTangent> previous_tangent,
-                               ChannelPersistence persistence,
-                               const FractionalRouteBackend& backend) {
-    return analyze_fractional_drainage_impl (
-      flood, census, previous_tangent, persistence, &backend);
+    TerrainCellDomain lattice (grid);
+    RoutingSurface surface (lattice);
+    const std::span<const SurfaceElevation> levels = flood.water_levels ();
+    auto& elevations = spatial::get<routing_surface_elevation> (surface);
+    for (std::size_t offset = 0; offset < lattice.size (); ++offset)
+      elevations[offset] = RoutingSurfaceElevation (
+        surface_elevation_value (levels[offset]) *
+        routing_surface_elevation[mp_units::si::metre]);
+
+    // The wet receiver tree supplies flat lake routes and proven depression
+    // spills, where continuous downhill direction is undefined. All strict
+    // dry-land descent uses D-infinity.
+    const WetDrainageRouting wet = route_wet_drainage (flood, census);
+    std::vector<FractionalFlowRoute> routes (lattice.size ());
+    spatial::LargeVector<DrainageDirection> directions (
+      lattice.size (), 0.0f * drainage_direction[mp_units::angular::radian]);
+    spatial::LargeVector<slope_t> slopes (lattice.size (),
+                                          0.0f * terrain_slope[mp_units::one]);
+    spatial::LargeVector<Vec3> unit_directions (lattice.size (), Vec3 ());
+
+    // Each dry cell's route reads the surface and writes only its own
+    // row, so the cells divide among threads without changing a bit.
+    const DInfinityStencil stencil (grid);
+    parallel_for (
+      lattice.size (), 4096, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t offset = begin; offset < end; ++offset) {
+          if (flood.ocean[offset] ||
+              census.body_at (lattice.index (offset)) != LakeCensus::dry)
+            continue;
+          const CellIndex cell = lattice.index (offset);
+          const RouteReading reading = d_infinity_route (
+            surface,
+            cell,
+            previous_tangent.empty ()
+              ? ChannelTangent (Vec3 () * channel_tangent[mp_units::one])
+              : previous_tangent[offset],
+            persistence,
+            stencil);
+          routes[offset] = reading.route;
+          directions[offset] = reading.direction;
+          unit_directions[offset] = reading.unit_direction;
+          slopes[offset] = reading.slope;
+        }
+      });
+
+    for (std::size_t offset = 0; offset < lattice.size (); ++offset) {
+      if (flood.ocean[offset])
+        continue;
+      const CellIndex cell = lattice.index (offset);
+      RouteReading reading { .route = routes[offset],
+                             .direction = directions[offset],
+                             .unit_direction = unit_directions[offset],
+                             .slope = slopes[offset] };
+      if (reading.route.empty () && wet.receiver[offset] != cell) {
+        const CellIndex receiver = wet.receiver[offset];
+        const auto delta = receiver_offset (cell, receiver, lattice);
+        reading.route = single_route (receiver, delta[0], delta[1], grid);
+        reading.direction = direction_for_offset (delta[0], delta[1], grid);
+        reading.unit_direction = offset_unit_vector (delta[0], delta[1], grid);
+        reading.slope = wet.slope[offset];
+      }
+      routes[offset] = reading.route;
+      directions[offset] = reading.direction;
+      unit_directions[offset] = reading.unit_direction;
+      slopes[offset] = reading.slope;
+    }
+
+    spatial::LargeVector<FractionalContributingArea> areas (
+      lattice.size (),
+      quantity_cast<fractional_contributing_area> (grid.cell_area ()));
+    spatial::LargeVector<ChannelTangent> tangents (
+      lattice.size (), Vec3 () * channel_tangent[mp_units::one]);
+    spatial::LargeVector<ChannelAreaFlux> area_fluxes (
+      lattice.size (),
+      Vec3 () * channel_area_flux[mp_units::si::metre * mp_units::si::metre]);
+    std::vector<CellIndex> order = accumulate (
+      lattice, routes, unit_directions, areas, tangents, area_fluxes);
+    return FractionalDrainage (FractionalFlowDomain (std::move (lattice),
+                                                     std::move (routes),
+                                                     std::move (order)),
+                               std::move (directions),
+                               std::move (slopes),
+                               std::move (areas),
+                               std::move (tangents),
+                               std::move (area_fluxes));
   }
 }

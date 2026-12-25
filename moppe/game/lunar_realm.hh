@@ -81,8 +81,6 @@ namespace moppe::game {
 
     meters_t elevation_at (plan_position_t at) const;
     direction_t normal_at (plan_position_t at) const;
-    // True when `at` stays well inside the playable lunar basin.
-    bool in_bounds (plan_position_t at) const;
     // Gently clamps horizontal positions so the player never leaves the basin.
     plan_position_t clamp_to_basin (plan_position_t at) const;
 

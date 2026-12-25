@@ -490,12 +490,6 @@ namespace moppe::game {
                                : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
   }
 
-  bool LunarRealm::in_bounds (plan_position_t at) const {
-    constexpr meters_t margin = 65.0f * u::m;
-    return x_of (at) >= margin && x_of (at) <= domain_extent - margin &&
-           z_of (at) >= margin && z_of (at) <= domain_extent - margin;
-  }
-
   plan_position_t LunarRealm::clamp_to_basin (plan_position_t at) const {
     constexpr meters_t margin = 65.0f * u::m;
     return plan_position (

@@ -728,30 +728,6 @@ namespace moppe::game {
     draw.end ();
   }
 
-  void render_basket (render::DrawList& draw,
-                      const WalkerPose& walker,
-                      seconds_t time,
-                      std::span<const MushroomSite> basket) {
-    if (walker.swimming)
-      return;
-    const AvatarSkeleton k = pose_avatar (walker, time, !basket.empty ());
-    if (k.skis)
-      draw_poles (draw, k);
-    if (walker.hose) {
-      draw_fire_nozzle (
-        draw, hand_grip (k, 0), walker.hose->aim, walker.hose->spraying);
-      return;
-    }
-    if (!basket.empty () && !(k.canteen && k.canteen->cartridge))
-      draw_basket (draw,
-                   basket_frame (k),
-                   walker.pick_age < WalkerPose::pick_time
-                     ? basket.first (basket.size () - 1)
-                     : basket);
-    if (walker.rod)
-      draw_rod (draw, k, *walker.rod, time);
-  }
-
   position_t
   walker_hose_grip (const WalkerPose& walker, seconds_t time, Footing footing) {
     return hand_grip (pose_avatar (walker, time, false, footing), 0);

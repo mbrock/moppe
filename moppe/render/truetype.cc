@@ -153,7 +153,6 @@ namespace moppe {
 
       m_ascender = i16 (hhea.offset + 4);
       m_descender = i16 (hhea.offset + 6);
-      m_line_gap = i16 (hhea.offset + 8);
       m_horizontal_metrics = u16 (hhea.offset + 34);
 
       const Table os2 = table ("OS/2");
@@ -277,20 +276,6 @@ namespace moppe {
       if (4u * index + 2u > hmtx.length)
         return 0;
       return u16 (hmtx.offset + 4u * index);
-    }
-
-    int TrueTypeFont::left_side_bearing (std::uint16_t glyph) const {
-      if (m_horizontal_metrics == 0)
-        return 0;
-      const Table hmtx = table ("hmtx");
-      const std::size_t rel =
-        glyph < m_horizontal_metrics
-          ? 4u * std::size_t (glyph) + 2u
-          : 4u * std::size_t (m_horizontal_metrics) +
-              2u * std::size_t (glyph - m_horizontal_metrics);
-      if (rel + 2u > hmtx.length)
-        return 0;
-      return i16 (hmtx.offset + rel);
     }
 
     // The kern feature's lookups (any script's: the game sets Latin), their

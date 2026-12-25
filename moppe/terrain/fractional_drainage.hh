@@ -61,37 +61,6 @@ namespace moppe::terrain {
           visitor (*adjacent, 1.0f);
     }
 
-    // D-infinity evaluates eight triangular facets. Each facet is formed by
-    // the center, one cardinal neighbour, and an adjacent diagonal neighbour.
-    template <typename Visitor>
-    void visit_triangular_facets (CellIndex center, Visitor&& visitor) const {
-      struct FacetOffsets {
-        int cardinal_x;
-        int cardinal_y;
-        int diagonal_x;
-        int diagonal_y;
-      };
-      constexpr std::array facets {
-        FacetOffsets { 1, 0, 1, -1 },   FacetOffsets { 0, -1, 1, -1 },
-        FacetOffsets { 0, -1, -1, -1 }, FacetOffsets { -1, 0, -1, -1 },
-        FacetOffsets { -1, 0, -1, 1 },  FacetOffsets { 0, 1, -1, 1 },
-        FacetOffsets { 0, 1, 1, 1 },    FacetOffsets { 1, 0, 1, 1 }
-      };
-      for (const FacetOffsets facet : facets) {
-        const auto cardinal =
-          neighbour (center, facet.cardinal_x, facet.cardinal_y);
-        const auto diagonal =
-          neighbour (center, facet.diagonal_x, facet.diagonal_y);
-        if (cardinal && diagonal)
-          visitor (*cardinal,
-                   *diagonal,
-                   facet.cardinal_x,
-                   facet.cardinal_y,
-                   facet.diagonal_x,
-                   facet.diagonal_y);
-      }
-    }
-
   private:
     TerrainDomain m_domain;
   };
@@ -164,13 +133,6 @@ namespace moppe::terrain {
       return m_topological_order;
     }
 
-    template <typename Visitor>
-    void visit_receivers (CellIndex index, Visitor&& visitor) const {
-      const FractionalFlowRoute& flow = route (index);
-      for (std::uint8_t arc = 0; arc < flow.arc_count; ++arc)
-        visitor (flow.arcs[arc].receiver, flow.arcs[arc].fraction);
-    }
-
   private:
     TerrainCellDomain m_lattice;
     std::vector<FractionalFlowRoute> m_routes;
@@ -184,36 +146,11 @@ namespace moppe::terrain {
                                              ChannelTangent,
                                              ChannelAreaFlux>;
 
-  // Optional accelerator for the independent dry-cell portion of D-infinity
-  // routing. Lake fallback and fractional accumulation remain in the shared
-  // portable implementation so an accelerator has one narrow contract.
-  class FractionalRouteBackend {
-  public:
-    virtual ~FractionalRouteBackend () = default;
-
-    virtual void
-    select_dry_routes (const TerrainDomain& domain,
-                       std::span<const SurfaceElevation> routing_surface_levels,
-                       std::span<const ChannelTangent> previous_tangent,
-                       ChannelPersistence persistence,
-                       std::span<const std::uint8_t> ocean,
-                       std::span<const WaterBodyId> water_body,
-                       std::span<FractionalFlowRoute> routes,
-                       std::span<DrainageDirection> directions,
-                       std::span<slope_t> slopes) const = 0;
-  };
-
   FractionalDrainage analyze_fractional_drainage (
     const FloodField& flood,
     const LakeCensus& census,
     std::span<const ChannelTangent> previous_tangent = {},
     ChannelPersistence persistence = 0.0f * channel_persistence[mp_units::one]);
-  FractionalDrainage
-  analyze_fractional_drainage (const FloodField& flood,
-                               const LakeCensus& census,
-                               std::span<const ChannelTangent> previous_tangent,
-                               ChannelPersistence persistence,
-                               const FractionalRouteBackend& backend);
 
   // River extraction refined by a D-infinity reading of the same terrain.
   // The single-receiver water graph keeps topological authority over reaches

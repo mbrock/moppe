@@ -126,11 +126,6 @@ namespace moppe::game {
       return m_colliders;
     }
 
-    // Collision ownership moves to TrunkField once obstacles are settled.
-    void release_colliders () {
-      std::vector<mov::Trunk> ().swap (m_colliders);
-    }
-
   private:
     static std::uint64_t tile_key (int tx, int tz) noexcept {
       return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx))

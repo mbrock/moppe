@@ -42,10 +42,6 @@ namespace moppe {
         return m_descender;
       }
 
-      int line_gap () const {
-        return m_line_gap;
-      }
-
       // From OS/2 version 2 and later; zero when the font does not say.
       int cap_height () const {
         return m_cap_height;
@@ -63,7 +59,6 @@ namespace moppe {
       std::uint16_t glyph_index (char32_t codepoint) const;
 
       int advance_width (std::uint16_t glyph) const;
-      int left_side_bearing (std::uint16_t glyph) const;
 
       // The horizontal pair adjustment GPOS's kern feature gives, or
       // failing that a format-0 'kern' table's; zero otherwise.
@@ -103,7 +98,6 @@ namespace moppe {
       int m_units_per_em = 0;
       int m_ascender = 0;
       int m_descender = 0;
-      int m_line_gap = 0;
       int m_cap_height = 0;
       int m_x_height = 0;
       int m_glyph_count = 0;

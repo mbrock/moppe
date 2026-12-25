@@ -14,14 +14,12 @@
 #include <cstdint>
 #include <span>
 #include <stop_token>
-#include <string>
 #include <vector>
 
 // The whole life of the world's finite ground surface: the quantities a
 // column carries, the generation passes that give them values, the readings
-// analysed back out of the finished geometry, and the file a previous run
-// left behind. Terrain algorithms themselves live in moppe/terrain/; this is
-// where they meet one concrete surface.
+// analysed back out of the finished geometry. Terrain algorithms themselves
+// live in moppe/terrain/; this is where they meet one concrete surface.
 
 namespace moppe::map {
   // ---- Surface quantities ----
@@ -299,19 +297,6 @@ namespace moppe::map {
                         const VegetationMap& vegetation,
                         std::uint32_t seed,
                         RouteClearing clearing = RouteClearing::felled);
-
-  // ---- Cache ----
-  //
-  // A saved surface is the expensive part of world generation. The geometry
-  // bundle knows how to write and read itself, so this is only the question of
-  // where it lives: every column travels, and a file whose lattice or column
-  // shape no longer matches counts as no file at all.
-
-  // Fills every geometry column from a previous run's file, if one matches
-  // this lattice and this bundle's shape.
-  bool try_load_cache (SurfaceGeometry& geometry, const std::string& path);
-
-  void save_cache (const SurfaceGeometry& geometry, const std::string& path);
 }
 
 #endif
