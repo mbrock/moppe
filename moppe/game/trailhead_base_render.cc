@@ -4156,6 +4156,9 @@ namespace moppe::game {
         lying (local_pt (.56f * u::m, .46f * u::m, 2.82f * u::m),
                local_pt (2.75f * u::m, .46f * u::m, 2.82f * u::m),
                .34f * u::m);
+        lying (local_pt (-3.f * u::m, .95f * u::m, -1.5f * u::m),
+               local_pt (-1.6f * u::m, .95f * u::m, -1.5f * u::m),
+               .39f * u::m);
         for (auto x : { -1.84f * u::m, .04f * u::m })
           lying (local_pt (x, .38f * u::m, 3.205f * u::m),
                  local_pt (x, 2.71f * u::m, 3.205f * u::m),

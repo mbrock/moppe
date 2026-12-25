@@ -9,6 +9,7 @@
 #include <moppe/render/apple.hh>
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/foliage_atlas.hh>
+#include <moppe/render/leaf_growth.hh>
 #include <moppe/render/tree_archetypes.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/forest_pass.hh>
@@ -619,7 +620,8 @@ namespace moppe::nhal::world {
     }
     if (!m_indices) {
       static_assert (forest_species == render::forest_species_count);
-      auto lib = render::build_tree_archetypes (forest_variants, forest_tiers);
+      auto lib = render::build_tree_archetypes (
+        forest_variants, forest_tiers, render::leaf_growth ());
       m_roots = std::move (lib.roots);
       for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
         for (std::uint32_t dt = 0; dt < forest_draw_tiers; ++dt) {

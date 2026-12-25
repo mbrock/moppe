@@ -193,7 +193,8 @@ namespace moppe::game {
           if (shelter)
             list.offer ({ .verb = Verb::rest_shelter,
                           .button = Button::use,
-                          .prompted = !beacon });
+                          .prompted = !beacon,
+                          .object = shelter->cottage ? 1u : 0u });
           if (kiosk)
             list.offer ({ .verb = Verb::read_kiosk,
                           .button = Button::use,
@@ -718,7 +719,8 @@ namespace moppe::game {
     case Verb::rest_shelter:
       if (around)
         if (const std::optional<PlaceRest> spot =
-              shelter_at_hand (session, *around))
+              shelter_at_hand (session, *around);
+            spot && spot->cottage == (a.object != 0))
           rest_shelter (session, *spot);
       return;
     case Verb::read_kiosk:

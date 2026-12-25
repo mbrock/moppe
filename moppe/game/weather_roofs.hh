@@ -8,7 +8,9 @@ namespace moppe::terrain {
 
 namespace moppe::game {
   struct PlacesPlan;
+  struct TrailheadBasePlan;
   render::RainRoofs weather_roofs (const PlacesPlan&,
                                    position_t eye,
-                                   const terrain::RoadSurface* roads = nullptr);
+                                   const terrain::RoadSurface* roads = nullptr,
+                                   const TrailheadBasePlan* base = nullptr);
 }

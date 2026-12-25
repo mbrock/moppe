@@ -196,6 +196,7 @@ namespace moppe::game {
     // After the last placement, index the clearings and farm floors by
     // latitude. Indices preserve plan order and survive copying the plan.
     void index_footprints ();
+    const Building* cottage_at (position_t feet) const;
     std::vector<std::vector<std::size_t>> clearing_rows;
     std::size_t indexed_clearings = 0;
     std::vector<std::vector<std::size_t>> farm_rows;
@@ -299,6 +300,7 @@ namespace moppe::game {
                             const position_t& camera,
                             proportion_t daylight,
                             seconds_t time) const;
+    void light_cottage (const Building& b);
     std::size_t lit_house_count () const noexcept {
       return m_lit_houses.size ();
     }

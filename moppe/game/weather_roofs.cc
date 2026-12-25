@@ -2,6 +2,7 @@
 
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/torus.hh>
@@ -12,7 +13,8 @@
 namespace moppe::game {
   render::RainRoofs weather_roofs (const PlacesPlan& sites,
                                    position_t eye,
-                                   const terrain::RoadSurface* roads) {
+                                   const terrain::RoadSurface* roads,
+                                   const TrailheadBasePlan* base) {
     constexpr auto m = u::m;
     render::RainRoofs roofs;
     std::array<meters_t, roofs.size ()> nearest;
@@ -46,6 +48,51 @@ namespace moppe::game {
                    drop,
                    paving };
     };
+
+    // The main gable runs across the cottage. The porch has its own
+    // narrower roof, facing out over the steps (tools/figure/farm.py).
+    const auto building = [&] (const Building& b) {
+      const SiteFrame site { b.at, b.forward };
+      if (b.kind == Building::Kind::house) {
+        add ({ site.world (displacement ({}, 5.26f * m, {})), site.across () },
+             3.17f * m,
+             3.98f * m,
+             2.34f * m);
+        add ({ site.world (displacement (-.9f * m, 5.12f * m, 2.035f * m)),
+               b.forward },
+             1.53f * m,
+             1.925f * m,
+             2.14f * m);
+      } else if (b.kind == Building::Kind::barn)
+        add ({ site.world (displacement ({}, 7.32f * m, {})), site.across () },
+             4.5f * m,
+             6.4f * m,
+             3.375f * m);
+      else
+        add ({ site.world (displacement ({}, 5.45f * m, {})), b.forward },
+             2.5f * m,
+             2.75f * m,
+             2.05f * m);
+    };
+    for (const auto& farm : sites.farms)
+      if (!farm.ruined)
+        for (const auto& b : farm.buildings)
+          building (b);
+    if (base) {
+      if (base->house.valid)
+        building (base->house.building);
+      const auto garage = [&] (const auto& g, meters_t w, meters_t d) {
+        if (g.valid)
+          add ({ at_height (plan (g.at), y_of (g.at) + 4.8f * m), g.forward },
+               w,
+               d,
+               {});
+      };
+      garage (base->garage, garage_half_width, garage_half_depth);
+      garage (base->vehicle_garage,
+              vehicle_garage_half_width,
+              vehicle_garage_half_depth);
+    }
 
     const auto bay = [&] (SiteFrame site, const carpentry::WorkBay& b) {
       if (b.bents.empty ())

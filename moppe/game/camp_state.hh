@@ -85,6 +85,7 @@ namespace moppe::game {
     }
     // Local offer only. A bus stop or overlook never has sauna stones.
     bool fireside = false;
+    bool cottage = false;
   };
 
   // The camp as it stands; part of the session's copyable state.

@@ -12,6 +12,7 @@
 #include <moppe/game/sprites.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/weather_roofs.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/character.hh>
@@ -1421,6 +1422,39 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
     douse_fire (session);
     logic.m_total_time += 2.0 * si::second;
     tend_by_hand (session, around, idle, .1f * u::s);
+  }
+
+  {
+    PlacesPlan cottages;
+    cottages.period = convivial.period;
+    cottages.farms.push_back (
+      { .buildings = { { .kind = Building::Kind::house,
+                         .at = position (Vec3 (48, 9.36f, 48)),
+                         .forward = north } } });
+    cottages.index_footprints ();
+    auto home = around;
+    home.places = &cottages;
+    const auto porch = position (Vec3 (47.1f, 10, 51.4f));
+    const auto roofs = weather_roofs (cottages, porch);
+    MOPPE_CHECK (roofs[0].half_width == 1.53f * u::m);
+    MOPPE_CHECK (roofs[1].half_width == 3.17f * u::m);
+    home.convivial = nullptr;
+    auto& logic = session.logic ();
+    session.walker ().spawn (position (Vec3 (46, 10, 45.4f)), north);
+    MOPPE_CHECK (!shelter_at_hand (session, home));
+    session.walker ().spawn (position (Vec3 (46, 10, 47.7f)), north);
+    InputFrame use;
+    use.use = true;
+    press_buttons (session, surface, &home, use);
+    MOPPE_CHECK (logic.m_camp.place_rest.cottage);
+    logic.m_total_time += 3.5 * si::second;
+    MOPPE_CHECK (logic.m_camp.asleep (logic.m_total_time));
+    use.use = true;
+    press_buttons (session, surface, &home, use);
+    MOPPE_CHECK (!logic.m_camp.resting);
+    cottages.farms.front ().ruined = true;
+    MOPPE_CHECK (weather_roofs (cottages, porch)[0].half_width == meters_t {});
+    MOPPE_CHECK (!shelter_at_hand (session, home));
   }
 
   // 2. Rest inside a Campsite vindskydd shelter and let hours glide forward.

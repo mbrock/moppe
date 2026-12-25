@@ -18,6 +18,7 @@
 #include <moppe/game/riga_play.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/farm_model.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/spatial/geometry.hh>
@@ -634,10 +635,38 @@ namespace moppe::game {
   std::optional<PlaceRest> shelter_at_hand (const GameSession& session,
                                             const Surroundings& around) {
     const GameLogicState& logic = session.logic ();
-    if (!around.convivial || logic.m_doing != Doing::on_foot () ||
-        logic.m_camp.resting)
+    if (logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return std::nullopt;
     const position_t feet = session.walker ().position ();
+    const auto bed = [&] (const Building& b,
+                          plan_extent_t span) -> std::optional<PlaceRest> {
+      const auto at = terrain::nearest_image (b.at, feet, span);
+      const auto d = feet - at;
+      const auto axis = spatial::left_of (b.forward);
+      if (abs (dot (d, axis)) > 3.32f * u::m ||
+          abs (dot (d, b.forward)) > 2.32f * u::m ||
+          abs (y_of (feet) - y_of (at) - .64f * u::m) > .55f * u::m)
+        return {};
+      const auto seat =
+        position (building_frame (b).transform_point (farm_model::house_bed) +
+                  displacement_value (at - b.at));
+      if (plan_distance2 (feet, seat) > 1.65f * 1.65f * u::m2)
+        return {};
+      return PlaceRest { .kind = PlaceRest::Kind::shelter,
+                         .seat = seat,
+                         .forward = axis,
+                         .return_spot = feet,
+                         .cottage = true };
+    };
+    if (around.base && around.base->house.valid)
+      if (auto rest = bed (around.base->house.building, around.base->period))
+        return rest;
+    if (around.places)
+      if (auto* b = around.places->cottage_at (feet))
+        if (auto rest = bed (*b, around.places->period))
+          return rest;
+    if (!around.convivial)
+      return {};
     const plan_extent_t period = around.convivial->period;
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.85f * 2.85f * u::m2;

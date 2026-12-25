@@ -3704,7 +3704,7 @@
           ;; same sharp eave that stops the drops. Pool a narrow runnel
           ;; just outside the lip. Fade both within the roof survey.
           (storm (representation (swizzle rain :x)))
-          (eave (only-where (and (> storm 0.0) (< distance 22.0)
+          (eave (only-where (and (< distance 22.0)
                                   (> (representation (swizzle span-a :x)) 0.0))
                     1.0
                   (+ (roof-distance local-position)
@@ -3790,11 +3790,16 @@
           (cached-powder (dry-ground-powder ,dry))
           (thaw (only-where (> (swizzle cached-powder :x) 0.0) 0.0
                   (- 1.0 (snow-remaining xz micro))))
-          (melt (* thaw (swizzle cached-powder :x)))
-          (powder (* cached-powder (- 1.0 thaw)))
+          ;; Wind blows a dusting beneath cover, deeper along the lip.
+          ;; Only a hearth adds meltwater.
+          (drift-in (* shelter (- 1.0 (smoothstep -0.55 0.06 eave))
+                       (- 0.96 (* 0.09 (swizzle micro :x)))))
+          (clear (max thaw drift-in))
+          (melt (* clear (swizzle cached-powder :x)))
+          (powder (* cached-powder (- 1.0 clear)))
           (snow-raw (swizzle powder :x))
           (wet (max rainfall (* 0.85 damp) (* 0.9 swash)
-                    (* melt (- 1.0 (* 0.55 thaw)))))
+                    (* thaw (swizzle cached-powder :x) (- 1.0 (* 0.55 thaw)))))
           (earth (only-where (> melt 0.0) raw-albedo
                    (thawed-soil xz micro)))
           (raw-albedo (mix raw-albedo earth melt))

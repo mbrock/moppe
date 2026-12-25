@@ -7,6 +7,7 @@
 #include <moppe/game/places.hh>
 #include <moppe/game/raster_cache.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/render/leaf_growth.hh>
 #include <moppe/render/tree_archetypes.hh>
 #include <moppe/shared/play_season.hh>
 
@@ -2049,11 +2050,15 @@ namespace moppe::game {
     // Change the display copy after the cache read. The same stand can
     // be used in every season without recolouring the stored world.
     const bool turning = play_season () == Season::Autumn;
+    const auto growth = render::leaf_growth ().numerical_value_in (one);
     for (std::size_t i = 0; i < stand.litter.size (); ++i) {
       auto& warmth = stand.closure_rgba[i * 4 + 3];
       auto& leaves = stand.species_rgba[i * 4 + 2];
       const int birch = stand.species_rgba[i * 4];
       const int canopy = stand.closure_rgba[i * 4];
+      if (growth < 1.f)
+        stand.closure_rgba[i * 4] =
+          std::lround (canopy * (1.f - (1.f - growth) * birch / 255.f));
       leaves = turning ? 150 + leaves * 105 / 255 : 0;
       warmth = turning ? (warmth * 105 + birch * 150) / 255 : 0;
       stand.litter[i] =

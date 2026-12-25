@@ -1,3 +1,4 @@
+#include <moppe/render/leaf_growth.hh>
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/correct_math.hh>
@@ -3660,7 +3661,8 @@ namespace moppe::render {
   }
 
   TreeArchetypeLibrary build_tree_archetypes (std::uint32_t variants,
-                                              std::uint32_t tiers) {
+                                              std::uint32_t tiers,
+                                              scale_factor_t growth) {
     TreeArchetypeLibrary lib;
     lib.variants = variants;
     lib.tiers = tiers;
@@ -3671,7 +3673,14 @@ namespace moppe::render {
 
     for (const ForestSpecies species : all_species) {
       for (std::uint32_t v = 0; v < variants; ++v) {
-        const TreeBlueprint blueprint = plan_species (species, v);
+        auto blueprint = plan_species (species, v);
+        if (sheds_leaves (species)) {
+          if (growth == scale_factor_t {})
+            blueprint.puffs.clear ();
+          else
+            for (auto& boost : blueprint.puff_boosts)
+              boost *= growth.numerical_value_in (one);
+        }
         auto& root = lib.roots[std::size_t (species) * variants + v];
         root.radius = blueprint.trunk_radius;
         for (const auto& stem : blueprint.stems)

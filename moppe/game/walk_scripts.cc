@@ -1588,7 +1588,7 @@ namespace moppe::game {
                   sanctuary.centre,
                   along (sanctuary.gate, sanctuary.wall_radius - 1.8f * u::m)),
                 sanctuary.centre };
-    } else if (script == "house" || script == "indoors") {
+    } else if (script == "house" || script == "indoors" || script == "bed") {
       // Before the farmhouse's open door, or inside by the back wall
       // looking out through it.
       for (const Farm& farm : s.places.layout.farms)
@@ -1597,6 +1597,15 @@ namespace moppe::game {
             const direction_t left = left_of (b.forward);
             const position_t door = moved (
               b.at, along (b.forward, 2.5f * u::m) - along (left, 0.9f * u::m));
+            if (script == "bed") {
+              stand = std::pair (moved (b.at,
+                                        along (left, -1.74f * u::m) -
+                                          along (b.forward, .38f * u::m)),
+                                 moved (b.at,
+                                        along (left, -2.25f * u::m) -
+                                          along (b.forward, 1.5f * u::m)));
+              continue;
+            }
             stand =
               script == "house"
                 ? std::pair (moved (door, along (b.forward, 6.0f * u::m)), door)
@@ -2192,8 +2201,8 @@ namespace moppe::game {
     }
     // At a place (stage_place_script), the walker stands and looks.
     if (script == "landing" || script == "sanctuary" || script == "farm" ||
-        script == "indoors" || script == "hens" || script == "byre" ||
-        script.starts_with ("bus-stop"))
+        script == "bed" || script == "indoors" || script == "hens" ||
+        script == "byre" || script.starts_with ("bus-stop"))
       return input;
     // Before the farmhouse's door: in through it, a few steps into the
     // room, and a look round.

@@ -640,6 +640,81 @@ def chalet(coll, b, m, suffix, tier):
                       for x in (-2.50, .60, 2.30)], powder, .053, snow)
 
 
+def fireside(b, m, tier):
+    """Cottage furniture. The bed marker sits on the finished quilt."""
+    wine = material("berry_wool", (.66, .095, .116), sheen=.46)
+    cream = material("flax", (.98, .83, .61), sheen=.35)
+    pine = material("evergreen", (.085, .29, .246))
+    oak = material("oiled_oak", (.57, .327, .159))
+    oak["moppe_surface"] = "wood"
+    flame = material("candle", (1., .76, .35), emit=True)
+    def box(x, y, z, w, h, d):
+        return slab(V((x, y, z)), (w / 2, h / 2, d / 2))
+
+    def put(name, paint, *parts, edge=0):
+        part(b, name, merge(*parts), paint, levels=0, smooth=False,
+             bevel=edge if tier == NEAR else 0)
+
+    put("bedstead", oak, box(-2.31, .978, -1.5, 1.99, .245, 1.06),
+        box(-3.264, 1.19, -1.5, .127, 1.08, 1.103),
+        *[box(x, .92, z, .117, .61, .117)
+          for x in (-3.19, -1.418) for z in (-1.953, -1.047)], edge=.018)
+    put("linen", cream, box(-2.27, 1.155, -1.5, 1.87, .175, 1.02),
+        box(-2.972, 1.314, -1.5, .44, .208, .855), edge=.083)
+    put("quilt", wine, box(-2.014, 1.233, -1.50, 1.45, .154, 1.083),
+        box(-2.014, 1.125, -.989, 1.447, .292, .087), edge=.061)
+    put("hearth", m["stone_dark"], box(.6, .69, -.08, 1.53, .108, 1.22),
+        box(.6, 1.043, .08, .68, .592, .036), edge=.018)
+    put("sandstone", m["stone"],
+        *[box(x, .847 + i * .203, .018, .303, .20, .58)
+          for i in range(3) for x in (.141, 1.059)],
+        box(.6, 1.415, .032, 1.227, .158, .58), edge=.022)
+    put("mantel", oak, box(.6, 1.554, .046, 1.47, .128, .69), edge=.024)
+    put("grate", m["iron"], box(.6, .779, .146, .66, .066, .108),
+        *[box(.33 + i * .09, .864, .154, .021, .19, .035)
+          for i in range(7)])
+    put("rug", pine, box(-1.06, .65, .746, 2.71, .018, 2.22))
+    put("rafters", m["dark_timber"],
+        *[box(x, 2.89, 0, .151, .158, 4.77)
+          for x in (-2.46, -.93, .6, 2.13)], edge=.015)
+    if tier != NEAR:
+        return
+
+    def diamond(x, y, z, r):
+        d = V((1, 0, 1)).normalized()
+        return slab(V((x, y, z)), (r, .004, r), axes=(d, UP, d.cross(UP)))
+    put("woven_border", cream,
+        *[box(-1.06, .663, .746 + s * r, 2.56, .006, .035)
+          for s in (-1, 1) for r in (.909, 1.004)],
+        *[diamond(-1.06 + i * .48, .665, .746, .154)
+          for i in range(-2, 3)])
+    put("rug_centres", wine, *[diamond(-1.06 + i * .48, .672, .746, .095)
+                               for i in range(-2, 3)])
+    put("quilt_stitch", cream,
+        *[box(x, 1.312, -1.5, .044, .008, .999)
+          for x in (-2.625, -2.54, -1.417, -1.511)],
+        *[diamond(-1.98 + .29 * i, 1.313, -1.5 + .308 * j, .079)
+          for i in range(-1, 2) for j in range(-1, 2)])
+    put("nightstand", oak, box(-3., .937, -.476, .576, .60, .579),
+        box(-3., 1.262, -.476, .654, .069, .641),
+        box(-1.88, 2.19, -2.202, 2.59, .081, .304), edge=.012)
+    for i, paint in enumerate((wine, pine, oak, cream)):
+        put("books", paint, *[box(-2.96 + j * .112, 2.384 + .026 * (j % 3),
+                                  -2.212, .103, .32 + .052 * (j % 3), .212)
+                              for j in (i, i + 4, i + 8)], edge=.006)
+    for i, (x, y, z) in enumerate(((-3., 1.30, -.476), (.196, 1.62, .2),
+                                   (.967, 1.62, .20), (1.76, 1.41, .632))):
+        p = V((x, y, z))
+        put("brass", m["brass"], tube([p, p + .042 * UP], .108, sides=12))
+        put("wax", cream, tube([p + .04 * UP, p + .201 * UP], .058, sides=10))
+        put("wick", flame, blob(p + .24 * UP, (.032, .063, .032), 7, 4))
+    put("pendant", m["iron"], tube([V((-2.51, 2.949, 1.21)),
+                                     V((-2.51, 2.52, 1.21))], .017),
+        loft([(V((-2.51, 2.52, 1.21)), .092, .092),
+              (V((-2.51, 2.31, 1.21)), .34, .34)], RIGHT, 16))
+    put("lantern", flame, blob(V((-2.51, 2.33, 1.21)), (.149, .15, .149)))
+
+
 def house(coll, m, suffix, tier):
     if tier != MID:
         base = assembly("house_base" + suffix, coll, V((0, 0, 0)),
@@ -711,11 +786,7 @@ def house(coll, m, suffix, tier):
                                   (0.03, 0.22, 0.13)))
         part(b, "furniture", merge(*furniture), m["grey_timber"], levels=0,
              smooth=False)
-        part(b, "bed", merge(slab(V((-2.4, 0.95, -1.5)), (0.95, 0.3, 0.5)),
-                             slab(V((-3.27, 1.35, -1.5)), (0.08, 0.7, 0.5))),
-             m["dark_timber"], levels=0, smooth=False)
-        part(b, "bedding", slab(V((-2.35, 1.29, -1.5)), (0.85, 0.05, 0.44)),
-             m["white"], levels=0, smooth=False)
+        fireside(b, m, tier)
     gable(b, "gable", 2.5, 3.5, 3.395, 5.26, m["falu"], along_x=True)
     part(b, "lintel", slab(V((0, 3.247, 0)), (3.5, .15, 2.5)),
          m["falu"], levels=0, smooth=False)
@@ -1471,6 +1542,8 @@ def build():
     for name in ("falu", "grey_timber", "old_boards", "slate",
                  "shingle", "stone", "stone_dark"):
         m[name]["moppe_named_paint"] = True
+    assembly("house_bed", coll, V((-2.25, 1.31, -1.5)), point="house_bed")
+    assembly("house_pendant", coll, V((-2.51, 2.22, 1.21)), point="house_pendant")
     assembly("house_second_lamp", coll, V((-1.84, 1.93, 3.45)),
              point="house_second_lamp")
     assembly("house_lamp", coll, V((.04, 1.93, 3.45)), point="house_lamp")

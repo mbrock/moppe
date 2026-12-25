@@ -317,8 +317,10 @@ namespace moppe {
           y_of (eye) - y_of (ground.on_ground (plan (eye)));
         params.standing_water = generated_world ().road_surface ().boggy_near (
           plan (eye), 64.f * u::m);
-        params.rain_roofs = weather_roofs (
-          m_places.layout, eye, &generated_world ().road_surface ());
+        params.rain_roofs = weather_roofs (m_places.layout,
+                                           eye,
+                                           &generated_world ().road_surface (),
+                                           &m_places.base);
       }
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
         const auto& bath = logic ().m_sauna;

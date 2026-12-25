@@ -55,7 +55,7 @@ namespace moppe::game {
       case steam_stones:
         return "Steam the stones";
       case rest_shelter:
-        return "Rest in the shelter";
+        return act.object ? "Sleep in bed" : "Rest in the shelter";
       case light_fire:
         return "Light a fire";
       case douse_fire:

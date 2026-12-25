@@ -174,6 +174,10 @@ build, test, and change the code; read this when working on a feature.
   wears a flower on a cream cap and a green shirt. June to August brings
   a teal cap, sunglasses and a gold shirt. September to November brings
   rust and a pine cloak. December to February starts you as Santa.
+  Birch and oak drop their leaves in winter. The leaf clusters grow
+  daily through spring (the spring override shows mid-April). Spruce
+  and pine keep their needles. Sheltered terrain has a dusting of snow
+  with more at the edges of the roof.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
   All four Hiker looks are available year-round under **Outfit preset**.
   Switching characters keeps the hiker's wardrobe and skin tone.
@@ -1899,8 +1903,9 @@ build, test, and change the code; read this when working on a feature.
   above the balcony. Winter adds thick snow caps, icicles, a lit
   garland and a star on the potted spruce beside the steps.
   The door stands open over a step, and inside, under a ceiling, are a
-  board floor, a table and bench, a bed, and the chimney stack with a
-  fire behind an iron grate in a kept house. The
+  woven rug, books, candles, a quilted bed and a stone fireplace.
+  Press E by the bed to settle in, wait three seconds to fall asleep
+  and press E to get up. Stage this with `MOPPE_WALK=bed`. The
   following camera keeps inside its walls (`ChaseCamera::confine`), and
   no grass grows under the floor of the house nearest the camera
   (`UndergrowthParams::bare_*`). `MOPPE_WALK=house` walks in through

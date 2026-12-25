@@ -1308,15 +1308,18 @@ namespace moppe::game {
         hold.sole = fwd;
         hold.instep = world_up;
       } else {
-        const auto back = -front * .8f + world_up * .6f;
-        hold.facing = front * .6f + world_up * .8f;
+        const auto rise = rest.cottage ? .23f : .6f;
+        const auto run = rest.cottage ? .9732f : .8f;
+        const auto back = -front * run + world_up * rise;
+        hold.facing = front * rise + world_up * run;
         hold.up =
           unit_of (square_off (back + right * (.123f * side), hold.facing));
         hold.pelvis =
           rest.seat + shift (along (world_up, .096f * u::m) -
                              along (fwd, .12f * u::m) + .57f * offset);
         hold.lean = (.18f + .125f * shift_forward - .037f * breath) * u::rad;
-        hold.head_up = direction_value (world_up * .85f - fwd * .52f);
+        hold.head_up =
+          direction_value (rest.cottage ? back : world_up * .85f - fwd * .52f);
         hold.sole = unit_of (fwd * .53f + world_up * .85f);
         hold.instep = unit_of (world_up * .53f - fwd * .85f);
       }
@@ -1473,6 +1476,18 @@ namespace moppe::game {
       load);
     const auto gaze =
       unit_of (level * libm::cos (pitch) + world_up * libm::sin (pitch));
+    if (rest.cottage && !first_person) {
+      const auto end =
+        rest.seat +
+        shift (along (out, 1.19f * u::m) +
+               along (unit_of (cross (out, world_up)), 2.21f * u::m) +
+               along (world_up, .99f * u::m));
+      const auto target =
+        direction_of (rest.seat + shift (along (world_up, .18f * u::m)) - end);
+      const auto t = load.numerical_value_in (one);
+      return { mix (approach.eye, end, load),
+               unit_of (approach.gaze * (1.f - t) + target * t) };
+    }
     if (first_person || !bench) {
       const auto end =
         rest.seat +

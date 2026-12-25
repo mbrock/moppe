@@ -1197,6 +1197,40 @@ namespace moppe::game {
                         direction_value (forward));
   }
 
+  const Building* PlacesPlan::cottage_at (position_t feet) const {
+    using namespace places_parts;
+    const auto find = [&] (const Farm& farm) -> const Building* {
+      if (!farm.ruined)
+        for (const auto& b : farm.buildings)
+          if (b.kind == Building::Kind::house &&
+              squared (terrain::minimum_image (
+                moppe::plan (feet) - moppe::plan (b.at), period)) <
+                floor_reach * floor_reach)
+            return &b;
+      return nullptr;
+    };
+    if (farm_rows.empty () || indexed_farms != farms.size ()) {
+      for (const auto& farm : farms)
+        if (auto* b = find (farm))
+          return b;
+    } else {
+      for (auto i : farm_rows[place_row (z_of (feet), z_of (period))])
+        if (auto* b = find (farms[i]))
+          return b;
+    }
+    return nullptr;
+  }
+
+  void PlacesLandscape::light_cottage (const Building& b) {
+    const auto frame = building_frame (b);
+    m_lit_houses.push_back (
+      { b.at, frame, static_cast<std::uint32_t> (m_lit_houses.size ()) });
+    for (const auto& lamp : { farm_model::house_lamp,
+                              farm_model::house_second_lamp,
+                              farm_model::house_pendant })
+      m_pendants.push_back (position (frame.transform_point (lamp)));
+  }
+
   std::optional<meters_t> farmhouse_floor (meters_t x, meters_t z) {
     if (abs (x) < 3.38f * u::m && abs (z) < 2.38f * u::m)
       return .64f * u::m;
@@ -2238,6 +2272,9 @@ namespace moppe::game {
           lying (model_point (.56f * u::m, .46f * u::m, 2.82f * u::m),
                  model_point (2.75f * u::m, .46f * u::m, 2.82f * u::m),
                  .34f * u::m);
+          lying (model_point (-3.f * u::m, .95f * u::m, -1.5f * u::m),
+                 model_point (-1.6f * u::m, .95f * u::m, -1.5f * u::m),
+                 .39f * u::m);
           for (auto x : { -1.84f * u::m, .04f * u::m })
             lying (model_point (x, .38f * u::m, 3.205f * u::m),
                    model_point (x, 2.71f * u::m, 3.205f * u::m),
@@ -2652,9 +2689,7 @@ namespace moppe::game {
         const bool house = !roofless && b.kind == Building::Kind::house;
         auto& tiers = buildings[{ b.kind, roofless }];
         if (house)
-          for (const auto& lamp :
-               { farm_model::house_lamp, farm_model::house_second_lamp })
-            m_pendants.push_back (position (frame.transform_point (lamp)));
+          light_cottage (b);
         if (!tiers.front ()) {
           const auto& meshes = building_meshes (b.kind);
           const auto& footing = roofless ? meshes.ruin : meshes.footing;
@@ -2664,50 +2699,6 @@ namespace moppe::game {
             m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
             if (!roofless)
               m_materials.record_farm (dl, meshes.walls[t]);
-            if (house && t < 2) {
-              // Cast iron set into the front of the stone stack. The
-              // flames sit between the black backing and the grate.
-              using mesh_primitives::emit_box;
-              constexpr auto mm = .001f * u::m;
-              const DisplayColor iron { .16f, .14f, .12f };
-              dl.plain ();
-              dl.set_texture (nullptr);
-              emit_box (dl,
-                        300 * mm,
-                        760 * mm,
-                        75 * mm,
-                        900 * mm,
-                        1330 * mm,
-                        94 * mm,
-                        { .04f, .025f, .02f });
-              for (int y : { 740, 1290 })
-                emit_box (dl,
-                          255 * mm,
-                          y * mm,
-                          70 * mm,
-                          945 * mm,
-                          (y + 68) * mm,
-                          174 * mm,
-                          iron);
-              for (int x : { 285, 856 })
-                emit_box (dl,
-                          x * mm,
-                          800 * mm,
-                          70 * mm,
-                          (x + 59) * mm,
-                          1300 * mm,
-                          154 * mm,
-                          iron);
-              for (int x = 375; x < 850; x += 86)
-                emit_box (dl,
-                          x * mm,
-                          800 * mm,
-                          134 * mm,
-                          (x + 18) * mm,
-                          945 * mm,
-                          151 * mm,
-                          iron);
-            }
             dl.batch_static_materials ();
             tiers[t] = renderer.create_mesh (dl);
           }
@@ -2720,9 +2711,6 @@ namespace moppe::game {
         piece.origin = b.at;
         piece.reach = 3000.0f * u::m;
         m_pieces.push_back (std::move (piece));
-        if (b.kind == Building::Kind::house && farm.kept && !roofless)
-          m_lit_houses.push_back (
-            { b.at, frame, static_cast<std::uint32_t> (m_lit_houses.size ()) });
         building_colliders (b, roofless, farm.kept, m_colliders);
         if (b.kind == Building::Kind::mill && !roofless) {
           if (!wheels.front ())

@@ -221,6 +221,8 @@ namespace moppe::game {
       case Verb::sit_bench:
         return { "Sit on the bench", "A bench facing the view" };
       case Verb::rest_shelter:
+        if (a.object)
+          return { "Sleep in bed", "Cottage bed" };
         return { "Rest in the shelter", "Timber shelter (vindskydd)" };
       case Verb::read_kiosk:
         return { "Inspect the route map", "Trailhead route map" };

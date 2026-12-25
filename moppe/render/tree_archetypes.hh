@@ -111,8 +111,10 @@ namespace moppe::render {
   // archetypes once at startup for all ForestSpecies, `variants`
   // silhouettes each, across `tiers` coverage-conserving LODs.
   // Single-sided surfaces wind CCW. All indices are 32-bit.
-  TreeArchetypeLibrary build_tree_archetypes (std::uint32_t variants,
-                                              std::uint32_t tiers);
+  TreeArchetypeLibrary
+  build_tree_archetypes (std::uint32_t variants,
+                         std::uint32_t tiers,
+                         scale_factor_t growth = 1.f * scale_factor[one]);
 }
 
 #endif

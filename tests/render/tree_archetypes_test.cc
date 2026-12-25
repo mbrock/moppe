@@ -28,6 +28,29 @@ namespace {
                   ForestSpecies::Apple };
 }
 
+MOPPE_TEST (winter_keeps_needles_and_bare_branches) {
+  const auto winter = render::build_tree_archetypes (1, 3, {});
+  const auto summer = render::build_tree_archetypes (1, 3);
+  for (auto species : { ForestSpecies::Broadleaf,
+                        ForestSpecies::FellBirch,
+                        ForestSpecies::Oak,
+                        ForestSpecies::Conifer,
+                        ForestSpecies::Pine }) {
+    const auto i = std::size_t (species);
+    const auto& bare = winter.slices[i * 3 + 2];
+    const auto& full = summer.slices[i * 3 + 2];
+    MOPPE_CHECK (bare.wood_index_count == full.wood_index_count);
+    MOPPE_CHECK (full.index_count > full.wood_index_count);
+    if (species == ForestSpecies::Conifer || species == ForestSpecies::Pine)
+      MOPPE_CHECK (bare.index_count == full.index_count);
+    else {
+      MOPPE_CHECK (bare.index_count == bare.wood_index_count);
+      MOPPE_CHECK (winter.crowns[i].index_count ==
+                   winter.crowns[i].wood_index_count);
+    }
+  }
+}
+
 MOPPE_TEST (tree_archetypes_are_bit_identical_across_calls) {
   const TreeArchetypeLibrary a = render::build_tree_archetypes (3, 3);
   const TreeArchetypeLibrary b = render::build_tree_archetypes (3, 3);

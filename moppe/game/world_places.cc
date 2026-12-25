@@ -851,6 +851,8 @@ namespace moppe::game {
     co_await std::suspend_always {};
     {
       MOPPE_PROFILE_ZONE ("startup.build_base");
+      if (base.house.valid)
+        landscape.light_cottage (base.house.building);
       base_landscape.rebuild (*renderer, base, fitted, shading);
     }
     if (sauna)
@@ -1249,30 +1251,37 @@ namespace moppe::game {
                       false });
       }
     }
+    const auto light_hearth = [&] (const Building& b, position_t copy) {
+      if (b.kind == Building::Kind::house &&
+          world_places_far2 (copy, eye) < near * near) {
+        // Just outside the grate, with a short reach inside the room.
+        const auto mouth = position (
+          building_frame (b).transform_point (Vec3 (.60f, 1.05f, .29f)) +
+          displacement_value (copy - b.at));
+        lights.add ({ mouth,
+                      b.forward,
+                      3.6f * u::m,
+                      fire_light_color (.52f * proportion[one], time),
+                      render::LocalLight::Shape::fire,
+                      .67f * scale_factor[one],
+                      {},
+                      false });
+      }
+    };
+    if (base.house.valid)
+      light_hearth (
+        base.house.building,
+        terrain::nearest_image (base.house.building.at, eye, layout.period));
     const Building* nearest = nullptr;
     position_t nearest_at {};
     for (const Farm& farm : layout.farms) {
-      if (!farm.kept || farm.ruined)
+      if (farm.ruined)
         continue;
       for (const Building& b : farm.buildings) {
         const position_t copy =
           terrain::nearest_image (b.at, eye, layout.period);
-        if (b.kind == Building::Kind::house &&
-            world_places_far2 (copy, eye) < near * near) {
-          // Just outside the grate, with a short reach inside the room.
-          const auto mouth = position (
-            building_frame (b).transform_point (Vec3 (.60f, 1.05f, .29f)) +
-            displacement_value (copy - b.at));
-          lights.add ({ mouth,
-                        b.forward,
-                        3.6f * u::m,
-                        fire_light_color (.52f * proportion[one], time),
-                        render::LocalLight::Shape::fire,
-                        .67f * scale_factor[one],
-                        {},
-                        false });
-        }
-        if (b.kind != Building::Kind::barn)
+        light_hearth (b, copy);
+        if (!farm.kept || b.kind != Building::Kind::barn)
           continue;
         if (world_places_far2 (copy, eye) < near * near &&
             (!nearest || world_places_far2 (copy, eye) <

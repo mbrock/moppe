@@ -1,3 +1,4 @@
+#include <moppe/render/leaf_growth.hh>
 #include <moppe/renderer/world/near_canopy.hh>
 
 #include <moppe/environment.hh>
@@ -70,7 +71,9 @@ namespace moppe::nhal::world {
     crowns.clear ();
     crowns.reserve (trees.size ());
     for (const auto& tree : trees) {
-      const Habit h = habit (tree.species);
+      Habit h = habit (tree.species);
+      if (render::sheds_leaves (tree.species))
+        h.density *= render::leaf_growth ().numerical_value_in (one);
       // A leaning stem carries its crown off to one side of the root.
       const meters_t rise =
         0.5f * tree.height * (1.f + h.base.numerical_value_in (one));
