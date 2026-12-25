@@ -30,7 +30,7 @@ namespace moppe::game {
           std::max ({ floor, ground.elevation (at), ground.still_water (at) });
       }
     // Take the high bits so neighbouring capture seeds vary the cargo.
-    const auto pick = (3ULL * rng ()) / (1ULL + rng.max ());
+    const auto pick = (2ULL * rng ()) / (1ULL + rng.max ());
     return { terrain::at_elevation (center, floor + 95.0f * u::m),
              course,
              static_cast<Cargo> (pick) };
@@ -84,10 +84,8 @@ namespace moppe::game {
     load.wheel_spin = seconds_value (time) * 4.0f * u::rad;
     const auto lag =
       ease (4.0f * u::s, 1.65f * u::s) - ease (5.65f * u::s, 0.95f * u::s);
-    const Machine machine = cargo == Cargo::Police ? Machine::police_car
-                            : cargo == Cargo::Monster
-                              ? Machine::monster_truck
-                              : Machine::ice_cream_truck;
+    const Machine machine =
+      cargo == Cargo::Police ? Machine::police_car : Machine::ice_cream_truck;
     const auto& kind = machine_kind (machine);
     HelicopterPose helicopter;
     helicopter.forward = course;
@@ -158,9 +156,6 @@ namespace moppe::game {
     case Cargo::Police:
       render_police_car (scene, frame.load, {}, 0xA11000);
       break;
-    case Cargo::Monster:
-      render_monster_truck (scene, frame.load, {}, {}, 0xA11000);
-      break;
     }
   }
 
@@ -172,9 +167,6 @@ namespace moppe::game {
       break;
     case Cargo::Police:
       render_police_car_lights (r, frame.load, { .beacons = true }, eye, time);
-      break;
-    case Cargo::Monster:
-      render_monster_truck_glows (r, frame.load, {}, eye, time);
       break;
     }
   }

@@ -1081,7 +1081,7 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
   }
 }
 
-MOPPE_TEST (garage_starts_with_motocross_and_unlocks_twenty_rides) {
+MOPPE_TEST (garage_starts_with_motocross_and_unlocks_nineteen_rides) {
   RescueBaseFixture fx;
   GameSession session (fx.params, fx.generated.surface ());
   for (int badges = 0; badges <= 4; ++badges) {
@@ -1093,7 +1093,7 @@ MOPPE_TEST (garage_starts_with_motocross_and_unlocks_twenty_rides) {
       if (retired_vehicle (m))
         MOPPE_CHECK (!session.unlocked (m));
     });
-    MOPPE_CHECK (open == (badges == 4 ? 20 : 1 + 5 * badges));
+    MOPPE_CHECK (open == (std::array { 1, 6, 11, 15, 19 }[badges]));
     MOPPE_CHECK (session.unlocked (Machine::bike));
     MOPPE_CHECK (session.unlocked (Machine::pickup) == (badges >= 2));
   }

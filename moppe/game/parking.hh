@@ -84,7 +84,6 @@ namespace moppe::game {
     void park_rally_car (const ParkingLot& lot) const;
     void park_timber_truck (const ParkingLot& lot) const;
     void park_plane (const ParkingLot& lot) const;
-    void park_monster_truck (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
     void park_nasa_shuttle (const ParkingLot& lot) const;
     // Parks every land and air machine in its trailhead bay or thematic world

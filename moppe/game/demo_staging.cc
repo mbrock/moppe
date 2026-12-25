@@ -406,11 +406,6 @@ namespace moppe::game {
       logic.m_equip.plane.lights_on = true;
       logic.m_equip.plane.prop_blur = 0.7f * proportion[one];
       logic.m_cam_mode = CAM_CHASE;
-    } else if (demo == "monster_truck") {
-      session.set_mode (Doing::driving (Machine::monster_truck));
-      logic.m_equip.monster_truck.lights_on = true;
-      logic.m_equip.monster_truck.nitro = true;
-      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "ice_cream_truck") {
       session.set_mode (Doing::driving (Machine::ice_cream_truck));
       logic.m_equip.ice_cream_truck.lights_on = true;

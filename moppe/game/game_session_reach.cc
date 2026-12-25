@@ -712,7 +712,7 @@ namespace moppe::game {
     meters_t best = 1e30f * u::m;
     for (int i = 0; i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
-      if (machine == Machine::helicopter ||
+      if (retired_vehicle (machine) || machine == Machine::helicopter ||
           (m_logic.m_jeep_in_pickup && machine == Machine::jeep))
         continue;
       const position_t ring =

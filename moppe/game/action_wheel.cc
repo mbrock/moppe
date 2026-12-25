@@ -13,9 +13,8 @@ namespace moppe::game {
                                          WheelAction::quit,
                                          WheelAction::new_world };
     // Wheel order is spatial. Fleet order is part of the network protocol.
-    constexpr WheelAction road[] { bike,      jeep,         caddy,
-                                   pickup,    rally_car,    monster_truck,
-                                   long_john, mountain_bike };
+    constexpr WheelAction road[] { bike,      jeep,      caddy,        pickup,
+                                   rally_car, long_john, mountain_bike };
     constexpr WheelAction work[] { tractor,         fire_truck, police_car,
                                    ice_cream_truck, snowmobile, school_bus };
     constexpr WheelAction travel[] { helicopter,   plane,   spaceship,

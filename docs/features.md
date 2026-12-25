@@ -72,7 +72,7 @@ build, test, and change the code; read this when working on a feature.
   hamlets and roads (service vehicles without a safe stop share a row
   outside the trailhead), harvester and timber truck at a forest landing,
   bush plane and helicopter at a remote graded valley **airfield** (runway +
-  helipad), monster truck in an open highland bowl, survey
+  helipad), survey
   shuttle at its remote **launch site**, and a **NASA Space Shuttle
   Orbiter**, Discovery at 0.45 scale (`tools/figure/nasa_shuttle.py`,
   lofted like the police car; its doors, arm, rudder, elevons, and gear
@@ -114,16 +114,9 @@ build, test, and change the code; read this when working on a feature.
   on and off (the two domes on the red roof bar turn half a turn apart)
   and `R` the headlights. `MOPPE_DEMO=police_car` starts at its wheel with
   the blue lights on.
-- A monster truck (`tools/figure/monster_truck.py`, on the fire truck's
-  rig) and a glassbil, an ice cream van (`tools/figure/ice_cream_truck.py`,
-  on the pickup's), are lofted like the police car. The monster truck is
-  candy purple with flames, lifted on cyan coil-overs, with a roof bar of
-  four lamps, a cyan glow beneath it, and nitro (`Space`) roaring out of its
-  stacks. The van, mint and vanilla, serves from a hatch in either flank
-  under a striped awning; its fairy lights twinkle along the eaves, and
-  `Space` spins the soft-serve cone on its roof faster and pops confetti
-  from it. `MOPPE_DEMO=monster_truck` and `MOPPE_DEMO=ice_cream_truck`
-  start at their wheels; `MOPPE_RIDE_CAMERA=front` frames either.
+- The glassbil, an ice cream van on the pickup chassis, serves from
+  a hatch under a striped awning. Space spins the cone faster and
+  pops confetti. Use MOPPE_DEMO=ice_cream_truck to try it.
 - `MOPPE_DEMO=plane` starts at the controls of the bush plane. It flies as
   `mov::Helicopter`. Its Blender model (`tools/figure/plane.py`) has a
   lofted fuselage and a separate propeller.
@@ -1057,7 +1050,7 @@ build, test, and change the code; read this when working on a feature.
   with C and move right to view badges. Existing badges carry over.
   The first badge unlocks the mountain bike, Long John, Jeep, Caddy
   and tractor. Two open the pickup, boat, jet ski, snowmobile and ice
-  cream truck. Three open the rally, police and monster cars, fire
+  cream truck. Three open the rally and police cars, fire
   truck and school bus. Four open every aircraft and spacecraft.
   The vehicle wheel shows required badge counts. At Radar the garage
   displays scale models with amber pips and a teal light for unlocked
@@ -1244,7 +1237,7 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_CUTSCENE=fire`. Space skips the scene.
 - Air Mail (`moppe/game/air_mail.*`): press `6` during play on Earth for a
   twelve-second cutscene. A helicopter drops its cargo and dives to catch it.
-  The heading and cargo (ice cream truck, police car or monster truck)
+  The heading and cargo (ice cream truck or police car)
   vary on each run. Space, Enter or Esc returns to play immediately.
   Capture a repeatable flight with `MOPPE_CUTSCENE=airmail
   MOPPE_AIR_MAIL_SEED=1084 tools/record /tmp/mail.mp4 play --seconds 12`.

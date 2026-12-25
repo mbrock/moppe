@@ -7,7 +7,7 @@ namespace moppe::game {
   // their ordinal numbering.
   constexpr bool retired_vehicle (Machine m) {
     return m == Machine::garbage_truck || m == Machine::harvester ||
-           m == Machine::timber_truck;
+           m == Machine::timber_truck || m == Machine::monster_truck;
   }
 
   constexpr int unlock_badges (Machine m) {
@@ -31,13 +31,13 @@ namespace moppe::game {
     case police_car:
     case school_bus:
     case rally_car:
-    case monster_truck:
       return 3;
     case helicopter:
     case plane:
     case spaceship:
     case nasa_shuttle:
       return 4;
+    case monster_truck:
     case garbage_truck:
     case timber_truck:
     case harvester:

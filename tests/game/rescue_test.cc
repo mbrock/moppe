@@ -724,7 +724,7 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
   auto flight = plan (4);
   MOPPE_CHECK (flight.cargo == plan (4).cargo);
   MOPPE_CHECK (flight.course != plan (5).course);
-  MOPPE_CHECK (flight.cargo != plan (1).cargo);
+  MOPPE_CHECK (flight.cargo != plan (9).cargo);
   const auto initial = flight.shot ();
   flight.time = 5.5f * u::s;
   const auto falling = flight.shot ();

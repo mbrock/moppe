@@ -14,7 +14,7 @@ namespace moppe::game {
   // A helicopter loses its load. Both actors are scenery, so skipping
   // even in mid-drop leaves the player's fleet and physics untouched.
   struct AirMail {
-    enum class Cargo { IceCream, Police, Monster };
+    enum class Cargo { IceCream, Police };
     static constexpr seconds_t duration = 12.0f * u::s;
 
     position_t origin;

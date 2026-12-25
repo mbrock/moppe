@@ -680,10 +680,10 @@ namespace moppe::game {
     heading = level_dir (heading);
     const auto turned = [] (const direction_t& way, radians_t angle) {
       const Vec3& v = direction_value (way);
-      const float a = radians_value (angle);
-      return unit_direction (Vec3 (v[0] * std::cos (a) - v[2] * std::sin (a),
-                                   0.0f,
-                                   v[0] * std::sin (a) + v[2] * std::cos (a)));
+      return unit_direction (
+        Vec3 (v[0] * libm::cos (angle) - v[2] * libm::sin (angle),
+              0.0f,
+              v[0] * libm::sin (angle) + v[2] * libm::cos (angle)));
     };
     // How far open water runs along `way`, as far as it looks.
     const bool river =
@@ -1185,28 +1185,6 @@ namespace moppe::game {
     report_parked (lot, "plane", at, "at the airfield");
   }
 
-  void Parking::park_monster_truck (const ParkingLot& lot) const {
-    lot.session.monster_truck ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_monster_spot) {
-      lot.session.monster_truck ().place (lot.base->monster_spot,
-                                          lot.base->monster_forward);
-      report_parked (lot,
-                     "monster truck",
-                     lot.base->monster_spot,
-                     "in an open highland bowl");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, side, -0.4f);
-    const position_t seed = moved (
-      moved (lot.session.bike ().position (), along (side, 32.0f * u::m)),
-      along (heading, 30.0f * u::m));
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 4.4f * u::m, 0.9f * u::m, 90.0f * u::m);
-    lot.session.monster_truck ().place (at, facing);
-    report_parked (lot, "monster truck", at, "ready to crush");
-  }
-
   void Parking::park_spaceship (const ParkingLot& lot) const {
     auto& shuttle = lot.session.fleet ().spaceship;
     shuttle.set_trunks (&lot.trunks);
@@ -1242,7 +1220,7 @@ namespace moppe::game {
     lot.session.harvester ().set_enabled (false);
     lot.session.timber_truck ().set_enabled (false);
     lot.session.garbage_truck ().set_enabled (false);
-    park_monster_truck (lot);
+    lot.session.monster_truck ().set_enabled (false);
 
     // The service vehicles share a row outside the trailhead when
     // there are too few village stops or safe pull-outs along the roads.

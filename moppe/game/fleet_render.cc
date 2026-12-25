@@ -304,7 +304,7 @@ namespace moppe::game {
     for_each_machine (display, [&] (Machine m, auto& pose) {
       if (retired_vehicle (m))
         return;
-      const int x = (2 * index++ - 19) * 500;
+      const int x = (2 * index++ - 18) * 500;
       {
         render::DrawList::Object shelf (dl);
         dl.mult (frame);
