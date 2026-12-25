@@ -270,5 +270,6 @@ are not current subsystems.
 - [Lake identity and relations](lake-domain.md)
 - [Generated worlds](generated-world.md)
 - [Game state and replay](game-state.md)
+- [WISP in a running Moppe](wisp.md) (experiments and proposals)
 - [Refactoring seams](refactoring-seams.md)
 - [Renderer and platform architecture](renderer-design.md)

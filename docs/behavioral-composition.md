@@ -567,15 +567,18 @@ is again an expression. That remainder is the rule's state: saveable,
 and readable as "what this rule still expects". It is a design note
 today, not a library.
 
-**Wisp.** [Wisp](../nxt/docs/wisp.md) is a Lisp whose control stack and
-continuations live in its own heap, on the same NXT deck as everything
+**WISP.** [The C++ port in NXT](../nxt/docs/wisp.md) keeps its control stack
+and continuations in its own heap, on the same NXT deck as everything
 else. A program stopped at a wait can be written to a tape, restored in
 another process, or forked. Its continuations are multi-shot values.
-That is the paused coroutine problem solved at the root: a Wisp rule
+That is the paused coroutine problem solved at the root: a WISP rule
 waiting at a sync point is data.
 
-What a binding could look like (illustrative; Wisp has no b-thread
-binding today, and a search of its sources for one finds nothing):
+Upstream [Zig WISP](https://github.com/mbrock/wisp/blob/7f068b0/core/lisp/game.wisp)
+already runs its own elections with `sync!` and `present!`. The missing
+piece is a **shared election** with C++ rules. See [WISP in a running
+Moppe](wisp.md) for the signpost experiment and the boundary between
+the two implementations. This sketch is for the NXT binding:
 
 ```lisp
 (defrule tether ()
@@ -587,17 +590,17 @@ binding today, and a search of its sources for one finds nothing):
 
 `sync` would be one more host effect beside `:timer`. The host turns it
 into an NXT sync point and resumes the saved continuation with the
-elected event. C++ rules and Wisp rules would sit in one game. Because
-a Wisp continuation can be resumed more than once, the host could also
+elected event. C++ rules and WISP rules would sit in one game. Because
+a WISP continuation can be resumed more than once, the host could also
 run a rule ahead to see what it would do, which is how BPjs does model
 checking. A C++ rule can only do that by replay.
 
-The work this needs is known. Wisp checkpoints only at timers today,
+The NXT port's `--checkpoint` saves only at timers today,
 so `sync` would become a second place to save. Restoring is forking,
 which is what loading a saved game means. Live resources are not saved,
 and a rule holds none: its only effect is its request. A binding should
 pass event sets as data, so that no Lisp runs per candidate event. The
-RFC's order still holds as an order of work: a table first, then Wisp
+RFC's order still holds as an order of work: a table first, then WISP
 when a second story outgrows the table.
 
 ## The founders already split fast, slow and far apart
@@ -751,7 +754,7 @@ behavior inside one owner.
 
 So Moppe would be early. Much of what it needs is already in NXT:
 deterministic selection, events that carry values, time through `exec`,
-and Wisp on the same deck. Nothing measured for this essay stands in
+and WISP on the same deck. Nothing measured for this essay stands in
 the way.
 
 ## What to try, smallest first
@@ -783,8 +786,8 @@ the way.
    `SaunaCast::offer` for reordered wishes and a lost keeper.
 8. **A table interpreter for the postcard.** Checkpoint the row and
    locals, restore mid-veto, and compare with replay.
-9. **One Wisp rule in an NXT game.** In `nxt/`, not in Moppe: a `sync`
-   effect, a C++ rule and a Wisp rule in one election, saved to a tape
+9. **One WISP rule in an NXT game.** In `nxt/`, not in Moppe: a `sync`
+   effect, a C++ rule and a WISP rule in one election, saved to a tape
    while blocked and restored.
 
 ## What was checked
@@ -793,7 +796,7 @@ the way.
 every non-default priority in Moppe and Flight was listed by search.
 `point_play.cc`, `PointPlay` in `point/point_play.hh`, and the sauna's logic files
 were read from host call to effect; the counts above come from searches
-at `cd589066`. The Wisp claims come from its guide and from a search of
+at `cd589066`. The NXT port claims come from its guide and a search of
 `nxt/src/wisp` and the demos for any game binding. The prior art was
 read from the linked pages, mostly abstracts. The BPjs, CACM and
 multiple time scales texts were read in full.
@@ -805,5 +808,5 @@ are not in the tree. Timings come from a shared virtual machine and
 moved by a tenth or two between runs. No game code changed for the
 essay itself. The later passes on NXT moved the frame pacing, letters,
 interaction, trip planner and camera rules onto data sets. The table
-rules, the constraint selection and the Wisp binding are sketches and
+rules, the constraint selection and the NXT WISP binding are sketches and
 have not been compiled.
