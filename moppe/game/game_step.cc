@@ -245,6 +245,9 @@ namespace moppe::game {
     m_sky.update (logic (), total_time);
 
     step_scene (plan, input, dt, total_time, looking);
+    // Camera cycling and mounting can both change the lens after point
+    // steering runs. Release mouse look before the first frame back.
+    sync_pointer_capture ();
     update_frame_flare ();
   }
 

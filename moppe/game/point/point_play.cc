@@ -2115,10 +2115,8 @@ namespace moppe::game {
         p.from_dial.reset ();
     }
     const bool orbit = point_view ();
-    if (orbit != s.orbit.has_value () || (p.released && can_point ())) {
+    if (orbit != s.orbit.has_value () || (p.released && can_point ()))
       p.released = p.orbiting = false;
-      sync_pointer_capture ();
-    }
     const auto vista = p.vistas.update (
       world_ground (),
       { .at = here,

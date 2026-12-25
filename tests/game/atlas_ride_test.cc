@@ -24,7 +24,10 @@
 namespace moppe::platform {
   void request_quit () {}
   void set_window_title (const std::string&) {}
-  void set_pointer_captured (bool) {}
+  static bool pointer_captured = false;
+  void set_pointer_captured (bool captured) {
+    pointer_captured = captured;
+  }
   void set_text_input (bool) {}
   Insets safe_insets () {
     return {};
@@ -54,6 +57,56 @@ namespace moppe::test {
 #ifndef __APPLE__
   // The synchronous test host above completes generation before returning
   // to the menu. Apple's completion needs a running main dispatch queue.
+  static auto loaded_game (RecordingRenderer& renderer, bool point_controls) {
+    using namespace game;
+    LaunchOptions options;
+    options.point_controls = point_controls;
+    options.world_cache.mode = WorldCacheMode::Disabled;
+    options.screenshot_path = "unused.png"; // Do not persist a player seed.
+    const auto recipe = terrain::make_world_recipe (
+      spatial_extent_in_metres (Vec3 (1024, 256, 1024)),
+      128,
+      terrain::Seed { 91 },
+      10.f * u::m,
+      terrain::TerrainGenerationProfile::Smoke);
+    auto app = std::make_unique<MoppeGame> (options, recipe);
+    app->setup (renderer, 640, 360);
+    app->render_loading (renderer);
+    MOPPE_CHECK (!app->loading ());
+    return app;
+  }
+
+  MOPPE_TEST (the_first_adventure_frame_releases_mouse_look) {
+    using platform::Key;
+    RecordingRenderer renderer;
+    auto app = loaded_game (renderer, true);
+    app->session ().start_on_foot ();
+    const auto tap = [&] (Key key) {
+      app->key (key, true);
+      app->key (key, false);
+      app->tick_simulation (1.f * u::s / 120.f);
+    };
+    MOPPE_CHECK (app->play_plan ().pointing ());
+    tap (Key::Tab);
+    tap (Key::Tab);
+    MOPPE_CHECK (!app->draws_cursor () && platform::pointer_captured);
+    tap (Key::Escape);
+    MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
+    tap (Key::Escape);
+    MOPPE_CHECK (!app->draws_cursor () && platform::pointer_captured);
+    tap (Key::Tab);
+    MOPPE_CHECK (app->play_plan ().pointing ());
+    MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
+
+    // Stepping off restores the on-foot lens without a camera key.
+    app->session ().set_mode (game::Doing::driving (game::Machine::jeep));
+    tap (Key::Tab);
+    MOPPE_CHECK (!app->draws_cursor () && platform::pointer_captured);
+    tap (Key::Mount);
+    MOPPE_CHECK (app->logic ().m_doing == game::Doing::on_foot ());
+    MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
+  }
+
   MOPPE_TEST (new_world_retires_the_previous_walk_before_arrival) {
     using namespace game;
     using platform::Key;
@@ -73,24 +126,12 @@ namespace moppe::test {
         return survey;
       }
     } renderer;
-    LaunchOptions options;
-    options.world_cache.mode = WorldCacheMode::Disabled;
-    options.screenshot_path = "unused.png"; // Do not persist a player seed.
-    const auto recipe = terrain::make_world_recipe (
-      spatial_extent_in_metres (Vec3 (1024, 256, 1024)),
-      128,
-      terrain::Seed { 91 },
-      10.f * u::m,
-      terrain::TerrainGenerationProfile::Smoke);
-    auto app = std::make_unique<MoppeGame> (options, recipe);
-    app->setup (renderer, 640, 360);
-    app->render_loading (renderer);
-    MOPPE_CHECK (!app->loading ());
+    auto app = loaded_game (renderer, false);
     auto checkpoint = app->session ().state ();
     checkpoint.logic.m_customization.avatar.jacket = 7;
     app->session ().restore (checkpoint);
     MOPPE_CHECK (app->hud_world ().customization->avatar.jacket == 7);
-    auto seed = recipe.seed ();
+    auto seed = app->generated_world ().recipe ().seed ();
     for (bool survey : { false, true }) {
       renderer.survey = survey;
       app->session ().start_on_foot ();

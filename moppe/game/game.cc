@@ -157,9 +157,16 @@ namespace moppe {
       if (!m_point.pad && m_cursor && !position) {
         m_point.hovering = false;
         m_point.clock_down = false;
+        m_point.orbiting = false;
       }
-      if (position && !m_cursor)
+      // A dialog can consume the release of a drag begun in the world.
+      if (m_point.orbiting && overlay_open ())
+        m_point.orbiting = false;
+      if (position && !m_cursor && !m_point.pad) {
+        m_point.x = position->x;
+        m_point.y = position->y;
         m_point.mouse_time = m_point.age;
+      }
       m_cursor = position;
     }
 

@@ -822,14 +822,25 @@ namespace moppe::platform {
       }
 
       void sync_cursor () {
+        const bool relative = SDL_GetWindowRelativeMouseMode (m_window);
+        // SDL flushes motion events on unlock, including the restored tip.
+        if (!relative)
+          sample_mouse ();
 #ifdef __EMSCRIPTEN__
         EM_ASM ({ Module['moppeTouchMode']($0); }, int (m_game.touch_mode ()));
+        // The browser can grant a pending lock after SDL has released it.
+        if (!relative) {
+          EM_ASM ({
+            if (document.pointerLockElement == Module['canvas'])
+              document.exitPointerLock ();
+          });
+        }
 #endif
         const sdl::CursorView view {
           .width = display_points (m_renderer->width_pts ()),
           .height = display_points (m_renderer->height_pts ()),
           .draws = m_game.draws_cursor (),
-          .relative = SDL_GetWindowRelativeMouseMode (m_window),
+          .relative = relative,
           .focused = !m_automated && SDL_GetKeyboardFocus () == m_window &&
                      SDL_GetMouseFocus () == m_window,
           .automated = m_automated,
@@ -1173,8 +1184,23 @@ namespace moppe::platform {
     mouse_requested = captured;
     captured = captured && !touch_controls ();
 #endif
-    if (active_window)
-      SDL_SetWindowRelativeMouseMode (active_window, captured);
+    if (!active_window ||
+        SDL_GetWindowRelativeMouseMode (active_window) == captured)
+      return;
+    // Relative motion still accumulates an absolute position, often right
+    // in a corner. Restore the pre-look hotspot before SDL unlocks it.
+    static SDL_FPoint tip {};
+    if (captured) {
+      SDL_GetMouseState (&tip.x, &tip.y);
+    } else if (SDL_GetKeyboardFocus () == active_window &&
+               SDL_GetMouseFocus () == active_window) {
+      int w = 0, h = 0;
+      SDL_GetWindowSize (active_window, &w, &h);
+      if (tip.x < 0 || tip.y < 0 || tip.x >= w || tip.y >= h)
+        tip = { w * .5f, h * .5f };
+      SDL_WarpMouseInWindow (active_window, tip.x, tip.y);
+    }
+    SDL_SetWindowRelativeMouseMode (active_window, captured);
   }
 
   void set_text_input (bool active) {
