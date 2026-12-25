@@ -1,4 +1,5 @@
 #include <moppe/game/hud.hh>
+#include <moppe/game/vehicle_missions.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/wheel_face.hh>
@@ -4041,6 +4042,9 @@ namespace moppe {
           ink = DisplayColor (1.f, .62f, .52f);
         if (item.kind == WheelAction::quilt)
           ink = DisplayColor (.61f, .84f, 1.f);
+        if (item.kind == WheelAction::vehicle &&
+            unlock_badges (item.machine) > wheel.destinations ().badges)
+          ink = DisplayColor (.45f, .48f, .52f);
         const std::string_view label =
           interact ? std::string_view (wheel.sheet ()->options.at (i).label)
                    : std::string_view (item.name ());
@@ -4127,6 +4131,9 @@ namespace moppe {
                     std::min (22.f * u::pt, .128f * r),
                     .71f * r,
                     paper);
+        const bool locked =
+          selected.kind == WheelAction::vehicle &&
+          unlock_badges (selected.machine) > wheel.destinations ().badges;
         if (wheel.can_switch ())
           place_shape (text,
                        m_shape->tab,
@@ -4136,13 +4143,16 @@ namespace moppe {
                        {},
                        wheel.swap () ? sun : paper,
                        opaque);
-        menu_label (text,
-                    cx,
-                    cy + .152f * r,
-                    wheel.mode_label (),
-                    .092f * r,
-                    .57f * r,
-                    wheel.can_switch () ? dark : sun);
+        menu_label (
+          text,
+          cx,
+          cy + .152f * r,
+          locked ? "Locked  " + std::to_string (wheel.destinations ().badges) +
+                     "/" + std::to_string (unlock_badges (selected.machine))
+                 : std::string (wheel.mode_label ()),
+          .092f * r,
+          .57f * r,
+          wheel.can_switch () ? dark : sun);
       } else if (!paired && interact) {
         const auto& verb = wheel.sheet ()->options.at (wheel.index ()).label;
         face.centre (verb, std::min (21.f * u::pt, .166f * r), .795f * r);

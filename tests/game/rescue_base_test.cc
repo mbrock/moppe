@@ -1044,9 +1044,8 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
     parking.park_land_and_air (lot);
     if (player == 0) {
       const auto& van = session.ice_cream_truck ();
-      for (const auto* car : { &session.police_car (),
-                               &session.garbage_truck (),
-                               &session.school_bus () }) {
+      for (const auto* car :
+           { &session.police_car (), &session.school_bus () }) {
         MOPPE_CHECK (apart (van.position (), car->position ()) > 5.0f * u::m);
         const auto gap =
           position_value (car->position ()) - position_value (van.position ());
@@ -1062,7 +1061,7 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
       for (const auto& peer : peers) {
         for (int i = 0; i < machine_count; ++i) {
           const auto m = static_cast<Machine> (i);
-          if (machine_kind (m).medium != Medium::water)
+          if (!retired_vehicle (m) && machine_kind (m).medium != Medium::water)
             MOPPE_CHECK (apart (session.machine_body (m).position, peer.at) >=
                          machine_kind (m).shadow_radius +
                            machine_kind (peer.machine).shadow_radius);
@@ -1071,7 +1070,8 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
     }
     // The senior bikes have left, but the rest of each fleet is still here.
     for_each_machine (session.fleet (), [&] (Machine m, const auto& body) {
-      if (m != Machine::bike && machine_kind (m).medium != Medium::water)
+      if (!retired_vehicle (m) && m != Machine::bike &&
+          machine_kind (m).medium != Medium::water)
         peers.push_back (
           { m,
             position (position_value (body.position ()) + Vec3 (640, 0, 0)),
@@ -1079,6 +1079,28 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
     });
     MOPPE_CHECK (apart (session.bike ().position (), spawn) < 0.1f * u::m);
   }
+}
+
+MOPPE_TEST (garage_starts_with_motocross_and_unlocks_twenty_rides) {
+  RescueBaseFixture fx;
+  GameSession session (fx.params, fx.generated.surface ());
+  for (int badges = 0; badges <= 4; ++badges) {
+    session.set_badges (badges);
+    int open = 0;
+    for_each_machine (session.fleet (), [&] (Machine m, const auto&) {
+      if (session.unlocked (m))
+        ++open;
+      if (retired_vehicle (m))
+        MOPPE_CHECK (!session.unlocked (m));
+    });
+    MOPPE_CHECK (open == (badges == 4 ? 20 : 1 + 5 * badges));
+    MOPPE_CHECK (session.unlocked (Machine::bike));
+    MOPPE_CHECK (session.unlocked (Machine::pickup) == (badges >= 2));
+  }
+  session.set_badges (0);
+  session.start_on_foot ();
+  session.set_mode (Doing::driving (Machine::pickup));
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
 }
 
 MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
@@ -1333,7 +1355,7 @@ MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
   MOPPE_CHECK (!session.logic ().m_equip.harvester.bunk_logs.empty ());
 }
 
-MOPPE_TEST (cast_fleet_forwards_special_vehicle_equipment_into_shadow_pass) {
+MOPPE_TEST (retired_equipment_casts_no_shadows) {
   FleetPoses fleet {};
   FleetEquip parked {};
   parked.timber_truck.log_count = 0;
@@ -1354,8 +1376,8 @@ MOPPE_TEST (cast_fleet_forwards_special_vehicle_equipment_into_shadow_pass) {
   cast_fleet (renderer, dl, fleet, &loaded);
   const std::size_t loaded_draws = renderer.meshes_drawn;
 
-  // Five loaded timber logs plus the active garbage bin must cast shadows.
-  MOPPE_CHECK (loaded_draws == parked_draws + 6u);
+  // Retired machines must leave no shadows, even with old equipment.
+  MOPPE_CHECK (loaded_draws == parked_draws);
 }
 
 MOPPE_TEST (air_machines_never_trigger_ground_stuck_heave) {
@@ -1667,6 +1689,8 @@ MOPPE_TEST (customizer_warms_one_missing_stock_machine_per_pass) {
   cascade.focus = position (Vec3 (1000, 0, 0));
   cascade.focus_light_view_proj = Mat4::ortho (-160, 160, -160, 160, 1, 1280);
   for (int i = 0; i < machine_count; ++i) {
+    if (retired_vehicle (static_cast<Machine> (i)))
+      continue;
     renderer.meshes_drawn = 0;
     cast_fleet (renderer, dl, fleet, nullptr, &cascade, true);
     MOPPE_CHECK (renderer.meshes_drawn > 0);

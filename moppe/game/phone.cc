@@ -186,13 +186,14 @@ namespace moppe::game {
         const auto left = l.header.x + 14.f * u::pt;
         label (left,
                l.header.y + 21.f * u::pt,
-               "Trail goals",
+               "Garage missions",
                17.f * u::pt,
                text_bright);
         label (left,
                l.header.y + 37.f * u::pt,
                std::to_string (goals.total ()) + " of " +
-                 std::to_string (TrailGoals::count) + " badges earned",
+                 std::to_string (TrailGoals::count) +
+                 " badges • 4 open all rides",
                12.f * u::pt,
                medal_gold);
         const auto step =

@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 168,
+      "typed": 172,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 340,
-      "typed": 10535,
+      "files": 342,
+      "typed": 10547,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4422
+      "escapes": 4431
     },
     "Garden planner": {
       "share": 66.1,
@@ -84,7 +84,7 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1876,
+      "typed": 1879,
       "raw_float": 15,
       "raw_vector": 8,
       "escapes": 812
@@ -98,20 +98,20 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 93.5,
+      "share": 93.6,
       "files": 157,
-      "typed": 5506,
+      "typed": 5534,
       "raw_float": 265,
       "raw_vector": 116,
-      "escapes": 2598
+      "escapes": 2608
     },
     "Rivers, water & sediment": {
       "share": 99.1,
-      "files": 35,
-      "typed": 1599,
+      "files": 36,
+      "typed": 1608,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 344
+      "escapes": 347
     },
     "Roads & trails": {
       "share": 96.1,
@@ -132,15 +132,15 @@
     "Tests": {
       "share": 71.7,
       "files": 197,
-      "typed": 3111,
+      "typed": 3113,
       "raw_float": 962,
       "raw_vector": 265,
-      "escapes": 2778
+      "escapes": 2779
     },
     "Vehicles & on-foot body": {
       "share": 92.1,
-      "files": 67,
-      "typed": 4490,
+      "files": 68,
+      "typed": 4491,
       "raw_float": 87,
       "raw_vector": 299,
       "escapes": 1635

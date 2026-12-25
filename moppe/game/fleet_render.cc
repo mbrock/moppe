@@ -13,13 +13,17 @@
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/showroom.hh>
 #include <moppe/game/spaceship_model.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/vehicle_equip.hh>
+#include <moppe/game/vehicle_missions.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/mov/tractor.hh>
+#include <moppe/shared/mesh_primitives.hh>
 #include <moppe/shared/model_mesh.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 
@@ -277,11 +281,181 @@ namespace moppe::game {
 
   using namespace fleet_drawing;
 
+  void draw_collection (const FleetScene& s,
+                        position_t at,
+                        direction_t heading,
+                        int badges) {
+    FleetPoses display {};
+    const auto frame =
+      model_mesh::body_frame (at, heading, mesh_primitives::world_up);
+    auto& dl = s.dl;
+    const auto mm = .001f * u::m;
+    auto box = [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+      mesh_primitives::emit_box (dl,
+                                 (x - w / 2) * mm,
+                                 y * mm,
+                                 (z - d / 2) * mm,
+                                 (x + w / 2) * mm,
+                                 (y + h) * mm,
+                                 (z + d / 2) * mm,
+                                 c);
+    };
+    int index = 0;
+    for_each_machine (display, [&] (Machine m, auto& pose) {
+      if (retired_vehicle (m))
+        return;
+      const int x = (2 * index++ - 19) * 500;
+      {
+        render::DrawList::Object shelf (dl);
+        dl.mult (frame);
+        dl.lit (true);
+        box (x, 1180, -4010, 996, 100, 940, { .08f, .13f, .19f });
+        dl.lit (false);
+        const int n = unlock_badges (m);
+        box (x,
+             1200,
+             -3530,
+             820,
+             38,
+             26,
+             n <= badges ? DisplayColor { .04f, 1.8f, 1.2f }
+                         : DisplayColor { .44f, .14f, .06f });
+        for (int j = 0; j < n; j++)
+          box (x - 150 + 100 * j, 1110, -3540, 60, 55, 26, { 1, .62f, .1f });
+      }
+      const scale_factor_t k =
+        (unlock_badges (m) == 4 ? .023f
+         : m == Machine::school_bus || m == Machine::tractor ||
+             m == Machine::fire_truck
+           ? .073f
+         : m == Machine::bike || m == Machine::mountain_bike ||
+             m == Machine::long_john
+           ? .27f
+           : .14f) *
+        scale_factor[one];
+      pose.position =
+        position (frame.transform_point (Vec3 (x * .001f, 1.30f, -4.f)));
+      const auto sideways = spatial::left_of (heading);
+      if constexpr (requires { pose.render_orientation; }) {
+        pose.render_orientation = sideways;
+        pose.position =
+          pose.position + as_move (along (mesh_primitives::world_up,
+                                          (m == Machine::bike ? .265f : 1.f) *
+                                            k.numerical_value_in (one) * u::m));
+      } else
+        pose.forward = sideways;
+      if constexpr (requires { pose.trailer_position; }) {
+        pose.trailer_position =
+          pose.position - as_move (along (sideways, 4.f * u::m));
+        pose.trailer_forward = sideways;
+      }
+      render::DrawList::Object model (dl);
+      const render::ModelScale small (pose.position, k);
+      small.apply (dl);
+      draw (s, m, pose, Riders {}, 0);
+    });
+  }
+
+  static void tow_rig (const FleetScene& s,
+                       const Mat4& frame,
+                       bool bike,
+                       std::uint64_t id) {
+    auto& dl = s.dl;
+    {
+      render::DrawList::Object trailer (dl);
+      dl.mult (frame);
+      dl.lit (true);
+      const auto mm = .001f * u::m;
+      auto box =
+        [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+          mesh_primitives::emit_box (dl,
+                                     (x - w / 2) * mm,
+                                     y * mm,
+                                     (z - d / 2) * mm,
+                                     (x + w / 2) * mm,
+                                     (y + h) * mm,
+                                     (z + d / 2) * mm,
+                                     c);
+        };
+      constexpr DisplayColor metal { .37f, .48f, .57f },
+        rubber { .03f, .04f, .05f }, blue { .03f, .33f, .71f },
+        gold { 1, .54f, .05f };
+      int z = bike ? -2040 : -5100, y = bike ? -35 : 320, w = bike ? 450 : 860,
+          r = bike ? 235 : 320, len = bike ? 1000 : 2960;
+      int hitch = bike ? -1010 : -2500;
+      if (bike) {
+        // The bike model's origin is midway between the two axles.
+        box (0, 55, -1030, 368, 86, 86, metal);
+        for (int s : { -1, 1 })
+          box (s * 152, 55, -754, 62, 86, 590, metal);
+        box (0, 55, -482, 368, 86, 68, metal);
+      }
+      box (0, y + 90, (hitch + z) / 2, 86, 86, hitch - z, metal);
+      box (0, y + 100, z, w * 2, 88, len, metal);
+      if (bike) {
+        box (0, y + 188, z, 830, 354, 942, blue);
+        box (0, y + 542, z, 880, 58, 980, rubber);
+        box (0, y + 600, z, 670, 178, 560, gold);
+      }
+      for (int a : { -1, 1 }) {
+        box (a * (w - 70), y + 196, z, 64, 76, len, rubber);
+        if (bike)
+          box (a * 218, y + 184, z, 52, 606, 988, metal);
+        box (a * (w + 85), y + r + 28, z, 208, 42, r * 3, metal);
+        dl.push ();
+        dl.rotate (90.f * u::deg, 0, 1, 0);
+        for (int hub : { 0, 1 }) {
+          auto radius = (hub ? r / 2 : r) * mm;
+          mesh_primitives::emit_cyl_z (dl,
+                                       -z * mm,
+                                       y * mm,
+                                       (a * (w + 94) - 85 - hub * 10) * mm,
+                                       (a * (w + 94) + 85 + hub * 10) * mm,
+                                       radius,
+                                       radius,
+                                       18,
+                                       rubber,
+                                       hub ? metal : rubber);
+        }
+        dl.pop ();
+        dl.lit (false);
+        box (
+          a * (w - 90), y + 104, z - len / 2, 125, 68, 44, { 2, .03f, .01f });
+        dl.lit (true);
+      }
+    }
+    if (bike)
+      return;
+    auto cargo =
+      [&] (auto p, Machine m, scale_factor_t k, displacement_t offset) {
+        p.position =
+          position (frame.transform_point (displacement_value (offset)));
+        p.forward = unit_direction (frame.transform_point (Vec3 (0, 0, 1)) -
+                                    frame.transform_point (Vec3 {}));
+        p.up = unit_direction (frame.transform_point (Vec3 (0, 1, 0)) -
+                               frame.transform_point (Vec3 {}));
+        render::DrawList::Object obj (dl);
+        const render::ModelScale small (p.position, k);
+        small.apply (dl);
+        draw (s, m, p, Riders {}, id);
+      };
+    cargo (BoatPose {},
+           Machine::boat,
+           .37f * scale_factor[one],
+           displacement ({}, .96f * u::m, -1.52f * u::m));
+    cargo (JetSkiPose {},
+           Machine::jet_ski,
+           .8f * scale_factor[one],
+           displacement ({}, .61f * u::m, -5.1f * u::m));
+  }
+
   void draw_fleet (const FleetScene& scene,
                    const FleetPoses& fleet,
                    const FleetRiders& riders,
                    std::uint32_t owner_slot) {
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
+      if (retired_vehicle (m))
+        return;
       // Include the rotor, riders and the blob projected up to 30 m below.
       // A detached trailer can be visible independently of the tractor.
       constexpr meters_t reach = 40.0f * u::m;
@@ -325,6 +499,20 @@ namespace moppe::game {
       const model_mesh::ScopedVehicleStyle vehicle_guard (
         scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);
       const auto motion = motion_base_for (owner_slot, i);
+      if constexpr (requires { pose.render_orientation; }) {
+        if (m == Machine::bike && pose.scale == 1.f * scale_factor[one])
+          tow_rig (scene,
+                   model_mesh::body_frame (pose.position,
+                                           pose.render_orientation,
+                                           pose.render_normal),
+                   true,
+                   motion);
+      } else if (m == Machine::pickup &&
+                 fleet.jeep.scale == 1.f * scale_factor[one])
+        tow_rig (scene,
+                 model_mesh::body_frame (pose.position, pose.forward, pose.up),
+                 false,
+                 motion + 128);
       const auto& who = riders[i];
       if (who.boarding && who.driver) {
         // A single, continuous driver, including the frame when
@@ -377,6 +565,8 @@ namespace moppe::game {
              cascade->radius + reach;
     };
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
+      if (retired_vehicle (m))
+        return;
       bool seen = casts (pose.position);
       if constexpr (requires { pose.trailer_position; })
         seen |= casts (pose.trailer_position);

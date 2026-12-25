@@ -417,6 +417,9 @@ namespace moppe::game {
                                 Tab initial_tab) {
     m_open = true;
     m_startup = startup;
+    m_badges = session.badges ();
+    if (!session.unlocked (customization.vehicle.starting_vehicle))
+      customization.vehicle.starting_vehicle = Machine::bike;
     m_tab = initial_tab;
     m_row = initial_tab == Tab::Avatar ? character_row : 0;
     m_look = Look::Outfit;
@@ -777,7 +780,11 @@ namespace moppe::game {
     case 0: {
       const auto starters = customization_palettes::starter_vehicles ();
       const std::size_t cur = starter_index_of (v.starting_vehicle);
-      v.starting_vehicle = starters[wrap_step (cur, delta, starters.size ())];
+      auto next = cur;
+      do {
+        next = wrap_step (next, delta < 0 ? -1 : 1, starters.size ());
+      } while (unlock_badges (starters[next]) > m_badges && next != cur);
+      v.starting_vehicle = starters[next];
       act.vehicle_changed = true;
       break;
     }
@@ -1604,9 +1611,9 @@ namespace moppe::game {
       const VehicleCustomization& v = customization.vehicle;
       const VehiclePaint& vp = v.active ();
       const auto starters = customization_palettes::starter_vehicles ();
-      const std::string idx_badge =
-        std::to_string (starter_index_of (v.starting_vehicle) + 1) + " / " +
-        std::to_string (starters.size ());
+      const auto available = std::ranges::count_if (
+        starters, [&] (Machine m) { return unlock_badges (m) <= m_badges; });
+      const std::string idx_badge = std::to_string (available) + " open";
       draw_stepper (0,
                     "STARTING RIDE",
                     customization_palettes::vehicle_label (v.starting_vehicle),

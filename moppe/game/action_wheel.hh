@@ -192,6 +192,7 @@ namespace moppe::game {
       bool radar = false, fire = false, airfield = false;
       bool rally = false, downhill = false;
       bool driving = false;
+      int badges = 4;
     };
     void vehicles (Machine initial, Destinations available);
     // The hub always explains what confirming a wedge will do.

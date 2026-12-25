@@ -1,4 +1,5 @@
 #include <moppe/game/hola_play.hh>
+#include <moppe/game/water_slide.hh>
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
@@ -413,7 +414,8 @@ namespace moppe::game::hola {
     for (unsigned pool = 0; pool < std::size (pools); ++pool)
       for (unsigned i = 0; i < pool_slots.size (); ++i)
         if (at (pool_seat (site, pool, i))) {
-          list.offer (use (A::splash, pool, Button::fire));
+          if (!water_park::riding (logic))
+            list.offer (use (A::splash, pool, Button::fire));
           return true;
         }
     for (const auto& r : ranges) {
@@ -636,9 +638,9 @@ namespace moppe::game::hola {
     };
     switch (a.activity) {
     case A::dip:
-      return "Slide into the cold plunge";
+      return f == 0 ? "Ride the Coral Comet" : "Ride the Blue Lagoon";
     case A::cannonball:
-      return "Cannonball!";
+      return f == 0 ? "Rocket Rush cannonball" : "Lime Lightning cannonball";
     case A::splash:
       return "Splash  ·  " +
              std::to_string (int (seconds_value (since (now, play.dipped)))) +
@@ -776,7 +778,12 @@ namespace moppe::game::hola {
                  const HolaSite& site,
                  play_time_t now,
                  plan_extent_t period) {
-      const auto t = seconds_value (since (now, play.splashed));
+      const auto delay = play.splashed == play.dipped
+                           ? water_park::landing (play.cannonball)
+                           : seconds_t {};
+      const auto t = seconds_value (since (now, play.splashed) - delay);
+      if (t < 0.f)
+        return;
       const auto x = pools[play.pool];
       const auto water = water_line * .001f + .006f;
       dl.lit (true);

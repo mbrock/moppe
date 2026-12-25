@@ -1,4 +1,5 @@
 #include <moppe/game/riga_landscape.hh>
+#include <moppe/game/water_slide.hh>
 
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/hola_model.hh>
@@ -23,6 +24,159 @@ namespace moppe::game {
   namespace riga_view {
     namespace mp = mesh_primitives;
     constexpr auto mm = .001f * u::m;
+
+    render::MeshPtr pool_hall (render::Renderer& renderer) {
+      render::DrawList dl;
+      dl.lit (true);
+      dl.fogged (true);
+      const auto box =
+        [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+          mp::emit_box (dl,
+                        (x - w / 2) * mm,
+                        y * mm,
+                        (z - d / 2) * mm,
+                        (x + w / 2) * mm,
+                        (y + h) * mm,
+                        (z + d / 2) * mm,
+                        c);
+        };
+      constexpr DisplayColor navy { .045f, .14f, .29f },
+        white { .91f, .98f, 1.f }, teal { .04f, .59f, .69f },
+        coral { 1.f, .23f, .16f }, sun { 1.f, .68f, .08f },
+        aqua { .14f, 1.35f, 1.69f }, warm { 1.8f, 1.02f, .35f };
+      // Enamel panels and a continuous roof. The lower panels follow
+      // the splash deck down past the edges of the graded plot.
+      // Wide upper gallery cantilevers over the two neighbouring yurts.
+      box (-5000, 14400, -5700, 21600, 280, 14000, navy);
+      for (int s : { -1, 1 }) {
+        box (-5000 + s * 8370, 6350, -5700, 4560, 180, 13800, navy);
+
+        box (-5000 + s * 10500, 6500, -5700, 180, 7900, 13800, teal);
+        for (int z = -12000; z < 1000; z += 2200) {
+          box (-5000 + s * 10350, 6500, z, 180, 7900, 180, white);
+          dl.lit (false);
+          box (-5000 + s * 10230, 6680, z, 80, 7330, 80, aqua);
+          dl.lit (true);
+        }
+      }
+      for (int z : { -12500, 1100 })
+        box (-5000, 6500, z, 21000, 7900, 200, navy);
+      for (int i = 0; i < 6; i++) {
+        int z = -12000 + 2480 * i;
+        box (-5000, 14100, z, 21000, 300, 220, white);
+        dl.lit (false);
+        box (-5000, 14030, z, 20800, 70, 130, i % 2 ? warm : aqua);
+        dl.lit (true);
+      }
+      box (-5000, -1500, -12500, 12380, 8000, 200, teal);
+      for (int x : { -8600, -1400 })
+        box (x, -1500, 1100, 5100, 8000, 200, teal);
+      box (-5000, 3300, 1100, 2100, 3200, 200, navy);
+      for (int x : { -11100, 1100 }) {
+        box (x, -1500, -8280, 180, 8000, 8640, teal);
+        box (x, -1500, -450, 180, 8000, 3300, teal);
+        box (x, 3200, -3030, 180, 3300, 1860, navy);
+      }
+      for (int i = 0; i < 6; ++i) {
+        const int z = -12000 + i * 2480;
+
+        for (int x : { -10910, 910 })
+          box (x, -500, z, 220, 6620, 230, white);
+        dl.lit (false);
+        for (int s : { -1, 1 })
+          box (-5000 + s * 6000, 6035, z, 160, 48, 100, i % 2 ? warm : aqua);
+        dl.lit (true);
+      }
+      // A sunset over a mosaic of curling waves behind the flumes.
+      for (int j = -10; j <= 10; ++j) {
+        const int half = int (std::sqrt (110 * 110 - j * j * 100) * 10);
+        box (-5000,
+             4000 + 100 * j,
+             -12362,
+             2 * half,
+             100,
+             60,
+             j < 0 ? coral : sun);
+      }
+      for (int i = 0; i < 60; ++i) {
+        const int h = 2600 + int (390 * std::sin (.31f * i));
+        box (-10900 + 200 * i, 0, -12300, 198, h, 120, navy);
+        box (-10900 + 200 * i, h, -12300, 198, 150, 120, white);
+      }
+      // Each pair shares a final runout into one plunge.
+      for (int lane = 0; lane < 2; ++lane) {
+        const int x = hola::pools[lane];
+
+        box (x, 0, -12010, 1610, 3810, 640, navy);
+        for (int side : { -1, 1 })
+          box (x + side * 710, 3750, -12010, 120, 980, 640, navy);
+        for (bool fast : { false, true }) {
+          const auto paint =
+            fast ? (lane ? DisplayColor { .34f, .91f, .08f } : sun)
+                 : (lane ? DisplayColor { .06f, .34f, .98f } : coral);
+          int start = x + (lane ? 1 : -1) * (fast ? 1000 : 3600);
+          int height = fast ? 9250 : 11950;
+          box (start, height - 250, -600, 1850, 250, 1200, paint);
+          for (int s : { -1, 1 })
+            box (start + s * 805, height, -600, 110, 800, 1200, white);
+          for (int i = 0; i < (fast ? 72 : 100); ++i) {
+            const auto centre = [&] (int j) {
+              return displacement (x * mm, {}, {}) +
+                     water_park::chute (
+                       lane, (j / 100.f) * proportion[one], fast);
+            };
+            const auto a = centre (i), b = centre (i + 1);
+            const auto quad =
+              [&] (int x0, int y0, int x1, int y1, DisplayColor c) {
+                const auto l = displacement (x0 * mm, y0 * mm, {});
+                const auto r = displacement (x1 * mm, y1 * mm, {});
+                dl.color (c);
+                dl.begin (render::Prim::Quads);
+                dl.vertex (a + l);
+                dl.vertex (b + l);
+                dl.vertex (b + r);
+                dl.vertex (a + r);
+                dl.end ();
+              };
+            dl.lit (false);
+            quad (-390, 0, 390, 0, { .05f, .69f, .88f });
+            for (int s : { -1, 1 }) {
+              quad (s * 390, 0, s * 615, 160, paint);
+              quad (s * 615, 160, s * 700, 425, paint);
+              quad (s * 700, 425, s * 780, 425, i % 7 == 0 ? white : sun);
+              quad (s * 780, 425, s * 780, -140, paint);
+              quad (s * 780, -140, 0, -140, navy);
+            }
+            dl.lit (true);
+          }
+        }
+        // Three luminous hoops over the splash zones.
+        for (int n = 0; n < 3; ++n) {
+          dl.lit (false);
+          for (int i = -10; i <= 10; ++i) {
+            dl.push ();
+            dl.translate (
+              displacement (x * mm, 1050 * mm, (-8600 + 690 * n) * mm));
+            dl.rotate (i * 9.f * u::deg, 0, 0, 1);
+            box (0, 1290, 0, 235, 118, 150, n == 1 ? warm : aqua);
+            dl.pop ();
+          }
+          dl.lit (true);
+        }
+      }
+      dl.lit (false);
+      for (int z : { 920, 1250 })
+        for (int i = -5; i <= 5; ++i)
+          box (-5000 + i * 320,
+               3660 + int (180 * std::cos (.91f * i)),
+               z,
+               290,
+               210,
+               80,
+               i % 2 ? aqua : warm);
+      dl.batch_static_materials ();
+      return renderer.create_mesh (dl);
+    }
 
     proportion_t dusk (const FrameView& view) {
       return (1.f -
@@ -473,6 +627,15 @@ namespace moppe::game {
       co_await std::suspend_always {};
       put (reception, { lodge, lodge_far }, yard);
       put (site->plot, { plunge, plunge_far }, yard);
+      Part hall { .frame = site->plot, .reach = yard };
+      hall.shape[0] = riga_view::pool_hall (renderer);
+      m_parts.push_back (std::move (hall));
+      for (int x : hola::pools)
+        for (int z : { -8300, -2400 })
+          m_lamps.push_back ({ site->plot.world (displacement (
+                                 x * hola::mm, 3900 * hola::mm, z * hola::mm)),
+                               { .64f, .9f, 1.f },
+                               6100 * hola::mm });
       put (site->plot, { terrace, terrace_far }, yard);
       const auto lamp = [&] (SiteFrame f, int x, int y, int z) {
         m_lamps.push_back (

@@ -92,11 +92,11 @@ namespace moppe::game {
       { 0.68f, 0.32f, 0.20f },
     } };
 
-    constexpr std::array<Machine, 12> starters {
-      Machine::pickup,     Machine::rally_car,     Machine::harvester,
-      Machine::bike,       Machine::jeep,          Machine::caddy,
-      Machine::fire_truck, Machine::mountain_bike, Machine::long_john,
-      Machine::snowmobile, Machine::tractor,       Machine::helicopter,
+    constexpr std::array<Machine, 11> starters {
+      Machine::pickup,        Machine::rally_car,  Machine::bike,
+      Machine::jeep,          Machine::caddy,      Machine::fire_truck,
+      Machine::mountain_bike, Machine::long_john,  Machine::snowmobile,
+      Machine::tractor,       Machine::helicopter,
     };
 
     constexpr std::array<SwatchOption, 11> vehicle_paint_swatches { {

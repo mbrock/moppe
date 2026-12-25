@@ -4,6 +4,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/cinematic_flight.hh>
 #include <moppe/game/parking.hh>
+#include <moppe/game/school.hh>
 #include <moppe/game/trailhead_start.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/helicopter.hh>
@@ -1238,8 +1239,9 @@ namespace moppe::game {
     park_helicopter (lot);
     park_plane (lot);
     park_snowmobile (lot);
-    park_harvester (lot);
-    park_timber_truck (lot);
+    lot.session.harvester ().set_enabled (false);
+    lot.session.timber_truck ().set_enabled (false);
+    lot.session.garbage_truck ().set_enabled (false);
     park_monster_truck (lot);
 
     // The service vehicles share a row outside the trailhead when
@@ -1269,6 +1271,12 @@ namespace moppe::game {
       };
       const auto village = [&] { return find_hamlet_spot (lot, room, taken); };
       auto spot = patrol ? road () : village ();
+      if (machine == Machine::school_bus)
+        if (const auto* b = school_at (lot.places)) {
+          auto at = lot.ground.on_ground (
+            plan (moved (b->at, along (b->forward, 12.f * u::m))));
+          spot = std::pair { at, spatial::left_of (b->forward) };
+        }
       if (!spot)
         spot = patrol ? village () : road ();
       if (!spot) {
@@ -1282,8 +1290,7 @@ namespace moppe::game {
     };
     park_service (
       lot.session.ice_cream_truck (), Machine::ice_cream_truck, 780.0f * u::m);
-    park_service (
-      lot.session.garbage_truck (), Machine::garbage_truck, 620.0f * u::m);
+
     park_service (
       lot.session.police_car (), Machine::police_car, 480.0f * u::m);
     park_service (lot.session.school_bus (), Machine::school_bus, 920.f * u::m);

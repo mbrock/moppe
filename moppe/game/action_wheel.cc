@@ -1,4 +1,5 @@
 #include <moppe/game/action_wheel.hh>
+#include <moppe/game/vehicle_missions.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -15,8 +16,7 @@ namespace moppe::game {
     constexpr WheelAction road[] { bike,      jeep,         caddy,
                                    pickup,    rally_car,    monster_truck,
                                    long_john, mountain_bike };
-    constexpr WheelAction work[] { tractor,         harvester,  timber_truck,
-                                   garbage_truck,   fire_truck, police_car,
+    constexpr WheelAction work[] { tractor,         fire_truck, police_car,
                                    ice_cream_truck, snowmobile, school_bus };
     constexpr WheelAction travel[] { helicopter,   plane,   spaceship,
                                      nasa_shuttle, jet_ski, boat };
@@ -31,7 +31,10 @@ namespace moppe::game {
           for (auto action : page)
             if (action.kind == WheelAction::vehicle)
               ++present[static_cast<int> (action.machine)];
-        return std::ranges::all_of (present, [] (int n) { return n == 1; });
+        for (int i = 0; i < machine_count; ++i)
+          if (present[i] != int (!retired_vehicle (Machine (i))))
+            return false;
+        return true;
       }(),
       "Place every fleet member exactly once on the wheel");
 

@@ -13,6 +13,7 @@
 #include <moppe/game/market_motion.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/riga_reel.hh>
+#include <moppe/game/school.hh>
 #include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/world_places.hh>
@@ -1875,6 +1876,15 @@ namespace moppe::game {
         stand = { moved (door, along (forward, -1.5f * u::m)),
                   moved (door, along (forward, 2.0f * u::m)) };
       }
+    } else if (script == "school" && school_at (s.places.layout)) {
+      const auto& b = *school_at (s.places.layout);
+      stand = { moved (b.at, along (b.forward, 9.f * u::m)), b.at };
+    } else if ((script == "waterpark" || script == "flume") &&
+               s.places.riga.hola) {
+      const auto& plot = s.places.riga.hola->plot;
+      const auto z = script == "flume" ? -5.84f : -2.52f;
+      stand = { plot.world (displacement (-7.5f * u::m, {}, z * u::m)),
+                plot.world (displacement (-7.5f * u::m, {}, -8.5f * u::m)) };
     } else if (script == "hola" && s.places.riga.hola) {
       const auto& site = *s.places.riga.hola;
       if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
@@ -2209,6 +2219,7 @@ namespace moppe::game {
     }
     // At a place (stage_place_script), the walker stands and looks.
     if (script == "landing" || script == "sanctuary" || script == "farm" ||
+        script == "waterpark" || script == "flume" || script == "school" ||
         script == "bunker" || script == "bed" || script == "indoors" ||
         script == "hens" || script == "byre" || script.starts_with ("bus-stop"))
       return input;

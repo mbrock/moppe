@@ -1,5 +1,6 @@
 #include <moppe/game/action_wheel.hh>
 #include <moppe/game/input_frame_adapter.hh>
+#include <moppe/game/vehicle_missions.hh>
 #include <moppe/gfx/tga.hh>
 #include <moppe/platform/input.hh>
 
@@ -408,6 +409,8 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
   game::ActionWheel wheel;
   for (int i = 0; i < game::machine_count; ++i) {
     const auto machine = static_cast<game::Machine> (i);
+    if (game::retired_vehicle (machine))
+      continue;
     wheel.vehicles (machine, { .ferry = true, .lake = true });
     MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::vehicle);
     MOPPE_CHECK (wheel.selected ().machine == machine);
@@ -445,7 +448,7 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
               layout, layout.tab_x (next), layout.tab_y (), true));
             MOPPE_CHECK (wheel.page () == next);
           }
-          MOPPE_CHECK (machines == game::machine_count);
+          MOPPE_CHECK (machines == game::machine_count - 3);
           MOPPE_CHECK (saunas == int (hut));
           MOPPE_CHECK (stations == 1 && ferries == (ferry ? 1 : 0));
           MOPPE_CHECK (lakes == (lake ? 1 : 0));

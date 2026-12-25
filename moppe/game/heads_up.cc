@@ -376,6 +376,10 @@ namespace moppe::game {
       case Verb::ride_along:
         return { "Ride along in " + name, "A seat is free in " + name };
       case Verb::take:
+        if (a.refused)
+          return same ("Locked • Earn " +
+                       std::to_string (unlock_badges (a.machine)) +
+                       " trail badges");
         return { machine_kind (a.machine).take,
                  machine_kind (a.machine).at_hand };
       case Verb::step_out:
@@ -822,7 +826,16 @@ namespace moppe::game {
       m_prompts.keyed =
         "Mare Tranquillitatis (1/6g)  ·  Space: lunar jump, F: board NASA "
         "Shuttle";
-      m_prompts.unkeyed = "On the Moon (1/6g)";
+      const auto& p = w.session.logic ().m_patrol;
+      if (p.awake) {
+        m_prompts.keyed = p.retry > seconds_t {} ? "Shields down! Recharging..."
+                          : p.remaining == 0
+                            ? "Moon defended!  ·  F to board the shuttle"
+                            : "R / left click  ·  Pulse   |   Aliens " +
+                                std::to_string (p.remaining) +
+                                "   |   Shields " + std::to_string (p.shields);
+      }
+      m_prompts.unkeyed = m_prompts.keyed;
       state.prompt_key = std::nullopt;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();

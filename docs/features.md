@@ -547,6 +547,11 @@ build, test, and change the code; read this when working on a feature.
   game camera. Only the recorded view cuts to the second camera, with
   the HUD hidden, for the exact interval between each pair of marks.
   Gaps return to gameplay. See [Sommarkväll](../film/README.md).
+- **Indoor water park.** At Hola Sauna walk through reception to the two
+  sets of pool steps. Press E on the landing for Coral Comet or Blue
+  Lagoon. T takes the shorter Rocket Rush or Lime Lightning route.
+  Both routes share the final plunge. E gets you back onto the deck.
+  Stage the left landing with MOPPE_WALK=flume and MOPPE_WALK_START_ONLY=1.
 - **[Hola Sauna](https://holasauna.com)**. Open the travel wheel with
   `§` or backtick and press `L`, search the map for `Hola Sauna`, or
   follow the driveway sign where a road fits. Press `E` by either stove
@@ -1046,6 +1051,22 @@ build, test, and change the code; read this when working on a feature.
     the route or centres the result. `Tab` sets the pin without moving the
     map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
     Right-clicking the atlas still teleports the player.
+- **Garage missions.** A new player has the motocross. Open the phone
+  with C and move right to view badges. Existing badges carry over.
+  The first badge unlocks the mountain bike, Long John, Jeep, Caddy
+  and tractor. Two open the pickup, boat, jet ski, snowmobile and ice
+  cream truck. Three open the rally, police and monster cars, fire
+  truck and school bus. Four open every aircraft and spacecraft.
+  The vehicle wheel shows required badge counts. At Radar the garage
+  displays scale models with amber pips and a teal light for unlocked
+  machines. The bike carries a cargo trailer and the pickup displays
+  a boat and towed jet ski when its bed is free. These are visual
+  attachments. Select either watercraft separately to pilot it.
+- **School.** A spare barn becomes a school with a bus stop where
+  available. Stage the entrance with MOPPE_WALK=school.
+- **Moon patrol.** Step off the NASA shuttle on the Moon. Face the
+  scouts and hold the left mouse button or tap R to fire. Two pulses
+  clear a scout. Three contacts restart the wave after three seconds.
 - Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
   Work, Air & sea and Places. Use `W` and `S` or the arrow keys to pick a silhouette.

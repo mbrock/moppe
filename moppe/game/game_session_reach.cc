@@ -283,11 +283,15 @@ namespace moppe::game {
   }
 
   void get_in (GameSession& session, Machine machine) {
+    if (!session.unlocked (machine))
+      return;
     session.set_mode (Doing::driving (machine));
     session_detail::steer (session, session.logic ().m_controls);
   }
 
   void take_over (GameSession& session, Machine machine) {
+    if (!session.unlocked (machine))
+      return;
     GameLogicState& logic = session.logic ();
     if (logic.m_haul.active)
       let_go_rope (session);
@@ -676,6 +680,8 @@ namespace moppe::game {
     std::optional<Machine> nearest;
     square_meters_t best = 1e30f * u::m2;
     for_each_machine (m_fleet, [&] (Machine m, const Drivable auto&) {
+      if (retired_vehicle (m))
+        return;
       if (m_logic.m_on_moon && m != Machine::nasa_shuttle)
         return;
       if (m_logic.m_jeep_in_pickup && m == Machine::jeep)

@@ -11,6 +11,7 @@
 #include <moppe/game/yard_view.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/site_frame.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <iostream>
@@ -70,7 +71,7 @@ namespace moppe::game {
       return;
     for (int i = 0; i < machine_count; ++i) {
       const auto m = static_cast<Machine> (i);
-      if (m == session.logic ().m_doing.machine ||
+      if (retired_vehicle (m) || m == session.logic ().m_doing.machine ||
           (m == Machine::jeep && session.logic ().m_jeep_in_pickup))
         continue;
       auto body = session.machine_body (m);
@@ -305,12 +306,9 @@ namespace moppe::game {
     }
     check_lunar_transfer (input, dt);
     auto& goals = m_phone.goals ();
-    if (!goals.started ()) {
-      const bool live = m_capture.keeping_pace () && walk_script ().empty () &&
-                        !environment ("MOPPE_DEMO");
-      goals.start (live ? platform::cache_path ("trail-goals.txt") : "");
-    }
     goals.step (session (), dt);
+    if (session ().badges () != 99)
+      session ().set_badges (int (goals.total ()));
   }
 
   void MoppeGame::tick_communications (seconds_t dt) {
@@ -395,6 +393,62 @@ namespace moppe::game {
                           {},
                           nullptr);
     step_equipment (input, dt, false);
+    auto& patrol = logic ().m_patrol;
+    if (logic ().m_doing != Doing::on_foot () || !patrol.remaining)
+      return;
+    if (patrol.retry > seconds_t {}) {
+      patrol.retry -= dt;
+      if (patrol.retry <= seconds_t {})
+        patrol = {};
+      return;
+    }
+    const auto player = session ().walker ().position ();
+    const auto front = session ().walker ().heading ();
+    const auto side = spatial::left_of (front);
+    patrol.cooldown -= dt;
+    int selected = -1;
+    auto closest = 30.f * u::m;
+    for (int i = 0; i < 5; i++) {
+      auto& scout = patrol.scouts[i];
+      if (!scout.armour)
+        continue;
+      if (!patrol.awake)
+        scout.at = player +
+                   as_move (along (front, (11.f + 2.f * (i % 2)) * u::m)) +
+                   as_move (along (side, (i - 2) * 3.f * u::m));
+      auto delta = position_value (player) - position_value (scout.at);
+      delta[1] = 0;
+      const auto range = length (delta) * u::m;
+      if (range < 1.6f * u::m) {
+        scout.at = player + as_move (along (front, 13.f * u::m)) +
+                   as_move (along (side, (i - 2) * 3.f * u::m));
+        if (--patrol.shields == 0) {
+          patrol.retry = 3.f * u::s;
+          return;
+        }
+      } else {
+        auto toward = unit_direction (delta / meters_value (range));
+        scout.at =
+          scout.at +
+          as_move (along (toward, (1.1f + .12f * i) * u::m / u::s * dt));
+        if (range < closest &&
+            dot (direction_value (front), direction_value (toward)) < -.77f) {
+          closest = range;
+          selected = i;
+        }
+      }
+      auto site = plan (scout.at);
+      scout.at = at_height (site, m_lunar_realm.elevation_at (site));
+    }
+    patrol.awake = true;
+    if (selected >= 0 && patrol.cooldown <= seconds_t {} &&
+        (input.point_hand[0] || input.hang_hammock)) {
+      auto& target = patrol.scouts[selected];
+      patrol.target = target.at;
+      patrol.cooldown = .32f * u::s;
+      if (--target.armour == 0)
+        --patrol.remaining;
+    }
   }
 
   void MoppeGame::step_field (PlayPlan plan,

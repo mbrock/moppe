@@ -5,6 +5,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/water_slide.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -95,6 +96,22 @@ namespace moppe::game {
       seat_approach.reset ();
     if (logic.m_doing != Doing::on_foot () || session.interior ())
       return;
+    if (water_park::in_pool (logic)) {
+      const auto& seat = camp.place_rest;
+      const auto side = spatial::left_of (seat.forward);
+      const auto target = water_park::rider (logic) - seat.seat;
+      const auto lift =
+        std::clamp ((meters_value (y_of (target)) - 2.f) / 4.f, 0.f, 1.f);
+      const auto eye =
+        target + as_move (along (side,
+                                 (logic.m_riga.hola.pool ? -1.f : 1.f) *
+                                   (1.85f + 1.25f * lift) * u::m) +
+                          along (seat.forward, (2.55f - 2.f * lift) * u::m) +
+                          displacement ({}, 1.95f * u::m, {}));
+      session.camera ().place_about (
+        seat.seat, eye, target + displacement ({}, .5f * u::m, {}));
+      return;
+    }
     if (at_seat) {
       ChaseCamera& camera = session.camera ();
       const auto feet = session.walker ().position ();

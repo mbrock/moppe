@@ -729,6 +729,8 @@ namespace moppe::game {
   }
 
   void GameSession::set_mode (Doing mode) {
+    if (auto m = driven_machine (mode); m && !unlocked (*m))
+      return;
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
     if (mode != m_logic.m_doing)

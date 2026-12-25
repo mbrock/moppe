@@ -123,6 +123,15 @@ namespace moppe::game {
             solid (plot, x, z, 400, 400, 4350);
           solid (plot, 0, -14200, 46000, 1150, 1350);
         }
+        // Enclosed pool hall with a central entrance and two side exits.
+        for (int x : { -11100, 1100 }) {
+          solid (plot, x, -8280, 180, 8640, 6500);
+          solid (plot, x, -450, 180, 3300, 6500);
+        }
+        solid (plot, -5000, -12500, 12380, 200, 6500);
+        for (int x : { -8600, -1400 })
+          solid (plot, x, 1100, 5100, 200, 6500);
+        solid (plot, -5000, -5700, 21600, 14000, 280, 14400);
         solid (plot, -5000, -3890, 1290, 640, 955);
         slab (plot, -5000, -6175, 95, 11700, 9600);
         slab (lodge, -7150, 13875, 100, 11400, 6250);

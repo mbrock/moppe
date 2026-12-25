@@ -768,6 +768,7 @@ namespace moppe {
         state.m_earth_return_fwd = shuttle.forward ();
       }
       state.m_on_moon = true;
+      state.m_patrol = {};
       state.m_moon_transfer_to_moon = true;
       state.m_moon_transfer_age = 0.0f * u::s;
       m_way_back.stop ();
@@ -1059,6 +1060,9 @@ namespace moppe {
       m_live_input.clear ();
       sync_pointer_capture ();
       if (!action)
+        return;
+      if (action->kind == WheelAction::vehicle &&
+          !session ().unlocked (action->machine))
         return;
       if (swap && (action->kind == WheelAction::vehicle ||
                    driven_machine (logic ().m_doing)))
@@ -1783,7 +1787,8 @@ namespace moppe {
               .downhill =
                 std::ranges::any_of (generated_world ().trails ().downhills,
                                      [] (const auto& r) { return !r.rally; }),
-              .driving = way == Doing::Way::driving });
+              .driving = way == Doing::Way::driving,
+              .badges = session ().badges () });
         m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();
@@ -2135,7 +2140,7 @@ namespace moppe {
     }
 
     void MoppeGame::start_rescue_cutscene () {
-      if (!m_ready)
+      if (!m_ready || !session ().unlocked (Machine::fire_truck))
         return;
       m_opening.stop ();
       m_way_back.stop ();

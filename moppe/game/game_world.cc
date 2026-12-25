@@ -234,6 +234,20 @@ namespace moppe {
         else
           logic ().m_customization.avatar =
             AvatarCustomization::for_season (play_season ());
+        auto& goals = m_phone.goals ();
+        const bool live = m_capture.keeping_pace () &&
+                          (!environment ("MOPPE_WALK") ||
+                           environment ("MOPPE_WALK_START_ONLY")) &&
+                          !environment ("MOPPE_DEMO");
+        if (!goals.started ())
+          goals.start (live ? platform::cache_path ("trail-goals.txt") : "");
+        if (live) {
+          session ().set_badges (int (goals.total ()));
+          if (!retired_session ||
+              !session ().unlocked (
+                logic ().m_customization.vehicle.starting_vehicle))
+            logic ().m_customization.vehicle.starting_vehicle = Machine::bike;
+        }
         retired_session.reset ();
         retired_world.reset ();
       }

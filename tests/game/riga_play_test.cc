@@ -10,6 +10,7 @@
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/water_slide.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
@@ -201,11 +202,33 @@ namespace moppe::test {
     MOPPE_CHECK (abs (z_of (seat) - hola::plunge_z * hola::mm) < 1.f * u::m);
     // The hips, .62 m above the seat, sit in the water.
     MOPPE_CHECK (y_of (seat) + .62f * u::m < hola::water_line * hola::mm);
-    v.tick (40);
+    v.tick (100);
     MOPPE_CHECK (v.offered (Button::fire) &&
                  v.offered (Button::fire)->activity == RigaAction::splash);
   }
 
+  MOPPE_TEST (indoor_flumes_land_in_their_own_pools) {
+    for (int lane : { 0, 1 })
+      for (bool fast : { false, true }) {
+        RigaVisit v;
+        auto& plot = v.sites.hola.emplace ().plot;
+        plot.at = position (Vec3 (200, 10, 200));
+        v.stand (
+          plot,
+          Vec3 (meters_value (hola::pools[lane] * hola::mm), 1.01f, -5.84f));
+        v.tick (1);
+        v.press (fast ? Button::fire : Button::use);
+        MOPPE_CHECK (water_park::riding (v.logic));
+        auto start = water_park::rider (v.logic);
+        auto end = v.camp.place_rest.seat;
+        MOPPE_CHECK (y_of (start) - y_of (end) > (fast ? 8.f : 11.f) * u::m);
+        v.tick (fast ? 98 : 155);
+        MOPPE_CHECK (!water_park::riding (v.logic));
+        MOPPE_CHECK ((water_park::rider (v.logic) - end).magnitude () <
+                     .01f * u::m);
+        MOPPE_CHECK (v.play.hola.pool == lane);
+      }
+  }
   MOPPE_TEST (hola_shower_dial_turns_on_the_chosen_shower_only) {
     RigaVisit v;
     auto& site = v.sites.hola.emplace ();

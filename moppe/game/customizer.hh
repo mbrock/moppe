@@ -136,6 +136,7 @@ namespace moppe::game {
     void choose_character (PlayerCustomization&, Action&, int delta);
 
     bool m_open = false;
+    int m_badges = 4;
     bool m_startup = false;
     Tab m_tab = Tab::Avatar;
     int m_row = 0;

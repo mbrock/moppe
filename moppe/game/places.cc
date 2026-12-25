@@ -1,4 +1,6 @@
 #include <moppe/game/places.hh>
+#include <moppe/game/school.hh>
+#include <moppe/shared/mesh_primitives.hh>
 
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/game/basket_render.hh>
@@ -42,6 +44,94 @@ namespace moppe::game {
     // The engine is a unity build: these helpers keep to a namespace of
     // their own.
     namespace places_parts {
+      render::MeshPtr school_mesh (render::Renderer& renderer) {
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        const auto mm = .001f * u::m;
+        auto box =
+          [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+            mesh_primitives::emit_box (dl,
+                                       (x - w / 2) * mm,
+                                       y * mm,
+                                       (z - d / 2) * mm,
+                                       (x + w / 2) * mm,
+                                       (y + h) * mm,
+                                       (z + d / 2) * mm,
+                                       c);
+          };
+        constexpr DisplayColor red { .74f, .16f, .09f },
+          cream { .99f, .87f, .62f }, slate { .08f, .16f, .21f },
+          oak { .71f, .43f, .19f }, glass { .25f, .69f, .82f },
+          gold { 1, .66f, .05f };
+        box (0, -500, 0, 12000, 840, 8000, oak);
+        for (int i = 0; i < 6; i++)
+          box (0, -240, 4160 + i * 320, 3640, 560 - i * 64, 320, oak);
+        box (0, 340, -3900, 12000, 3370, 200, red);
+        for (int s : { -1, 1 }) {
+          box (s * 5900, 340, 0, 200, 3370, 8000, red);
+          box (s * 3850, 340, 3900, 4300, 3370, 200, red);
+          box (s * 1690, 340, 4010, 140, 3020, 260, cream);
+          for (int x : { 2650, 4750 }) {
+            box (s * x, 1100, 3900, 1520, 1820, 240, cream);
+            for (int a : { -1, 1 })
+              for (int b : { -1, 1 })
+                box (
+                  s * x + a * 350, 1610 + b * 417, 3900, 640, 760, 260, glass);
+          }
+          for (int z : { -2000, 0, 2000 }) {
+            box (s * 3000, 1010, z, 2160, 100, 660, oak);
+            for (int k : { -1, 1 }) {
+              box (s * 3000 + k * 860, 340, z, 80, 670, 550, slate);
+              box (s * 3000 + k * 540, 690, z + 540, 480, 100, 420, gold);
+              box (s * 3000 + k * 540, 340, z + 540, 90, 350, 90, slate);
+              box (s * 3000 + k * 540, 1110, z, 240, 46, 300, glass);
+            }
+          }
+        }
+        box (0, 3200, 3900, 3500, 560, 220, red);
+        box (0, 3700, 0, 12700, 240, 8650, cream);
+        box (0, 3940, 0, 12900, 240, 8750, slate);
+        box (0, 4180, 0, 1780, 1580, 1600, red);
+        box (0, 5760, 0, 2080, 180, 1850, slate);
+        mesh_primitives::emit_cyl_z (dl,
+                                     0 * mm,
+                                     4950 * mm,
+                                     800 * mm,
+                                     900 * mm,
+                                     610 * mm,
+                                     610 * mm,
+                                     32,
+                                     slate,
+                                     cream);
+        box (0, 4920, 920, 70, 480, 50, slate);
+        box (145, 4920, 920, 350, 70, 50, slate);
+        box (0, 1040, -3720, 4800, 1930, 140, slate);
+        box (0, 3090, 4260, 3620, 900, 120, slate);
+        box (5260, 0, 6120, 88, 2490, 88, slate);
+        box (5260, 1820, 6120, 960, 760, 120, gold);
+        box (5260, 2010, 6200, 760, 360, 80, slate);
+        for (int x : { 5020, 5260, 5500 })
+          box (x, 2160, 6260, 180, 160, 50, glass);
+        dl.lit (false);
+        auto sign = [&] (
+                      int x, int y, int z, std::initializer_list<int> glyphs) {
+          for (int bits : glyphs) {
+            for (int i = 0; i < 15; i++)
+              if (bits & (1 << (14 - i)))
+                box (x + i % 3 * 132, y - i / 3 * 132, z, 136, 136, 36, cream);
+            x += 528;
+          }
+        };
+        sign (-1452,
+              3720,
+              4340,
+              { 074717, 074447, 055755, 075557, 075557, 044447 });
+        sign (-1188, 2260, -3630, { 026227, 002720, 026227, 007070, 071747 });
+        dl.batch_static_materials ();
+        return renderer.create_mesh (dl);
+      }
+
       constexpr radians_t tau = 6.2831853f * u::rad;
       const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       constexpr proportion_t whole = 1.0f * proportion[one];
@@ -2089,6 +2179,7 @@ namespace moppe::game {
       // tops where the feet go. A barn lived in has a beast in each stall,
       // which stands in the way like one.
       void barn_colliders (const Mat4& frame,
+                           bool school,
                            bool kept,
                            std::vector<mov::Trunk>& colliders) {
         const auto lying = [&] (const position_t& a,
@@ -2152,6 +2243,14 @@ namespace moppe::game {
           lying (model_point (-door - 0.2f * u::m, top - deck, z),
                  model_point (door + 0.2f * u::m, top - deck, z),
                  deck);
+        }
+        if (school) {
+          for (int x : { -3, 3 })
+            for (int z : { -2, 0, 2 })
+              lying (model_point ((x - .8f) * u::m, .91f * u::m, z * u::m),
+                     model_point ((x + .8f) * u::m, .91f * u::m, z * u::m),
+                     .31f * u::m);
+          return;
         }
         // The stalls' partitions and the pen's walls (farm.py's
         // BARN_STALLS and BARN_PEN), and the posts at their fronts.
@@ -2218,6 +2317,7 @@ namespace moppe::game {
       // A building's walls stop bodies: capsules round inside its
       // footprint.
       void building_colliders (const Building& b,
+                               bool school,
                                bool ruined,
                                bool kept,
                                std::vector<mov::Trunk>& colliders) {
@@ -2300,7 +2400,7 @@ namespace moppe::game {
           return;
         }
         if (b.kind == Building::Kind::barn && !ruined) {
-          barn_colliders (frame, kept, colliders);
+          barn_colliders (frame, school, kept, colliders);
           return;
         }
         constexpr meters_t radius = 0.55f * u::m;
@@ -2681,26 +2781,32 @@ namespace moppe::game {
     // occupied farm shares the three LODs, as do the surviving plinths.
     using Tiers = std::array<render::MeshPtr, 3>;
     std::map<std::pair<Building::Kind, bool>, Tiers> buildings;
-    Tiers wheels;
+    Tiers wheels, classroom;
+    const auto* school = school_at (plan);
     for (const Farm& farm : plan.farms)
       for (const Building& b : farm.buildings) {
         const bool roofless = farm.ruined;
         const Mat4 frame = building_frame (b);
         const bool house = !roofless && b.kind == Building::Kind::house;
-        auto& tiers = buildings[{ b.kind, roofless }];
+        auto& tiers =
+          &b == school ? classroom : buildings[{ b.kind, roofless }];
         if (house)
           light_cottage (b);
         if (!tiers.front ()) {
-          const auto& meshes = building_meshes (b.kind);
-          const auto& footing = roofless ? meshes.ruin : meshes.footing;
-          for (int t = 0; t < 3; ++t) {
-            render::DrawList dl;
-            record_lit (dl);
-            m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
-            if (!roofless)
-              m_materials.record_farm (dl, meshes.walls[t]);
-            dl.batch_static_materials ();
-            tiers[t] = renderer.create_mesh (dl);
+          if (&b == school)
+            tiers.fill (school_mesh (renderer));
+          else {
+            const auto& meshes = building_meshes (b.kind);
+            const auto& footing = roofless ? meshes.ruin : meshes.footing;
+            for (int t = 0; t < 3; ++t) {
+              render::DrawList dl;
+              record_lit (dl);
+              m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
+              if (!roofless)
+                m_materials.record_farm (dl, meshes.walls[t]);
+              dl.batch_static_materials ();
+              tiers[t] = renderer.create_mesh (dl);
+            }
           }
         }
         Piece piece;
@@ -2711,7 +2817,7 @@ namespace moppe::game {
         piece.origin = b.at;
         piece.reach = 3000.0f * u::m;
         m_pieces.push_back (std::move (piece));
-        building_colliders (b, roofless, farm.kept, m_colliders);
+        building_colliders (b, &b == school, roofless, farm.kept, m_colliders);
         if (b.kind == Building::Kind::mill && !roofless) {
           if (!wheels.front ())
             for (int t = 0; t < 3; ++t) {

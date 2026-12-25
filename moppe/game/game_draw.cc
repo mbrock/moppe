@@ -20,15 +20,18 @@
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/showroom.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/water_slide.hh>
 #include <moppe/game/waterfowl.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/irrigation.hh>
+#include <moppe/shared/mesh_primitives.hh>
 #include <moppe/shared/sand_play.hh>
 
 namespace moppe {
@@ -98,6 +101,24 @@ namespace moppe {
                               plan_extent_t period) {
         const auto& camp = logic.m_camp;
         const auto now = logic.m_total_time;
+        auto seat = camp.place_rest;
+        const bool sliding = water_park::riding (logic);
+        if (sliding) {
+          seat.seat = water_park::rider (logic);
+          const auto& p = logic.m_riga.hola;
+          const auto t = seconds_value (seconds_between (now, p.dipped));
+          const auto duration =
+            seconds_value (water_park::landing (p.cannonball));
+          const auto f = std::clamp ((t - .23f) / (duration - .49f), 0.f, .99f);
+          const auto a =
+            water_park::chute (p.pool, f * proportion[one], p.cannonball);
+          const auto b = water_park::chute (
+            p.pool, (f + .01f) * proportion[one], p.cannonball);
+          const auto delta = b - a;
+          seat.forward = direction_of (
+            along (spatial::left_of (seat.forward), x_of (delta)) +
+            along (seat.forward, z_of (delta)));
+        }
         return {
           .hung = camp.has_bed (),
           .hammock = camp.active_bed (),
@@ -105,8 +126,9 @@ namespace moppe {
           .swing = camp.swing,
           .gaze_yaw = camp.gaze_yaw,
           .gaze_pitch = camp.gaze_pitch,
-          .place_rest = camp.place_rest,
-          .place_rest_load = place_rest_load (camp, now),
+          .place_rest = seat,
+          .place_rest_load =
+            sliding ? 1.f * proportion[one] : place_rest_load (camp, now),
           .pour_age = bench_pour_age (camp, now),
           .meal = camp.resting && camp.place_rest.fireside
                     ? market::guest_meal (day,
@@ -518,6 +540,67 @@ namespace moppe {
           actors.fleet,
           riders,
           0);
+        const auto& patrol = logic ().m_patrol;
+        if (actors.walker && patrol.awake) {
+          auto& dl = m_world_dl.next ();
+          const auto mm = .001f * u::m;
+          auto box =
+            [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+              mesh_primitives::emit_box (dl,
+                                         (x - w / 2) * mm,
+                                         y * mm,
+                                         (z - d / 2) * mm,
+                                         (x + w / 2) * mm,
+                                         (y + h) * mm,
+                                         (z + d / 2) * mm,
+                                         c);
+            };
+          for (const auto& scout : patrol.scouts)
+            if (scout.armour) {
+              render::DrawList::Object alien (dl);
+              dl.translate (scout.at);
+              const auto d = position_value (session ().walker ().position ()) -
+                             position_value (scout.at);
+              dl.rotate (libm::atan2 (d[0], d[2]), 0, 1, 0);
+              dl.lit (false);
+              constexpr DisplayColor green { .38f, 1.3f, .21f },
+                violet { .46f, .14f, .92f }, ink { .04f, .02f, .13f },
+                cyan { .2f, 2.f, 3.f };
+              box (0, 480, 0, 800, 540, 540, violet);
+              box (0, 980, 0, 1040, 480, 620, green);
+              box (0, 1460, 0, 720, 120, 420, green);
+              box (0,
+                   690,
+                   280,
+                   470,
+                   90,
+                   40,
+                   scout.armour == 2 ? cyan : DisplayColor { 3, .2f, .05f });
+              for (int s : { -1, 1 }) {
+                box (s * 243, 1110, 310, 230, 260, 90, ink);
+                box (s * 225, 1260, 360, 68, 65, 20, cyan);
+                box (s * 385, 1440, 0, 55, 320, 55, green);
+                box (s * 385, 1720, 0, 128, 128, 128, cyan);
+                box (s * 470, 660, 100, 160, 240, 600, green);
+                box (s * 210, 300, 0, 240, 190, 340, ink);
+                box (s * 210, 180, 0, 120, 120, 190, cyan);
+              }
+            }
+          if (patrol.cooldown > .16f * u::s) {
+            const auto from =
+              session ().walker ().position () +
+              as_move (along (mesh_primitives::world_up, 1.22f * u::m));
+            for (int i = 1; i <= 38; i++) {
+              render::DrawList::Object pulse (dl);
+              dl.translate (from + (patrol.target +
+                                    as_move (along (mesh_primitives::world_up,
+                                                    1.f * u::m)) -
+                                    from) *
+                                     (i / 38.f));
+              box (0, 0, 0, 100, 100, 100, { .1f, 3.f, 4.f });
+            }
+          }
+        }
         const bool moon_pointing =
           actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
                             actors.walker->point_hand[1] > proportion_t {});
@@ -762,12 +845,19 @@ namespace moppe {
       if (garage.valid &&
           length (terrain::torus_offset (plan (garage.at),
                                          plan (frame.camera.position),
-                                         m_places.base.period)) < 48.f * u::m)
+                                         m_places.base.period)) < 48.f * u::m) {
+        draw_collection (
+          { .r = r, .dl = m_world_dl.next (), .time = frame.environment.time },
+          terrain::nearest_image (
+            garage.at, frame.camera.position, places_period ()),
+          garage.forward,
+          session ().badges ());
         m_places.base_landscape.instruments.draw (r,
                                                   frame.camera.position,
                                                   m_heads_up.hud.font (),
                                                   m_terminal,
                                                   terminal_context ());
+      }
       m_places.base_landscape.draw_dynamic (
         m_world_dl.next (),
         frame.camera.position,

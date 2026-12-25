@@ -240,6 +240,17 @@ namespace moppe::game {
     std::array<std::optional<direction_t>, 2> m_point_dir {};
     // Lunar mission state: visiting Mare Tranquillitatis in the NASA Shuttle.
     bool m_on_moon = false;
+    struct MoonPatrol {
+      struct Scout {
+        position_t at {};
+        int armour = 2;
+      };
+      std::array<Scout, 5> scouts {};
+      bool awake = false;
+      int shields = 3, remaining = 5;
+      seconds_t cooldown {}, retry {};
+      position_t target {};
+    } m_patrol {};
     seconds_t m_moon_transfer_age = 10.0f * u::s;
     bool m_moon_transfer_to_moon = true;
     position_t m_earth_return_pos = position (Vec3 ());

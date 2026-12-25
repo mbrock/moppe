@@ -1,8 +1,11 @@
 #include <moppe/game/weather_roofs.hh>
 
 #include <moppe/game/boatyard.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/shared/play_season.hh>
+#include <moppe/shared/riga_sites.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/torus.hh>
@@ -14,7 +17,9 @@ namespace moppe::game {
   render::RainRoofs weather_roofs (const PlacesPlan& sites,
                                    position_t eye,
                                    const terrain::RoadSurface* roads,
-                                   const TrailheadBasePlan* base) {
+                                   const TrailheadBasePlan* base,
+                                   const HolaSite* park,
+                                   const ConvivialPlacesPlan* camps) {
     constexpr auto m = u::m;
     render::RainRoofs roofs;
     std::array<meters_t, roofs.size ()> nearest;
@@ -94,6 +99,23 @@ namespace moppe::game {
               vehicle_garage_half_depth);
     }
 
+    if (park)
+      add ({ park->plot.world (displacement (-5.f * m, 14.6f * m, -5.7f * m)),
+             park->plot.forward },
+           10.8f * m,
+           7.f * m,
+           {});
+    if (camps && play_season () == Season::Winter)
+      for (const auto& p : camps->props)
+        if (p.kind == ConvivialPropKind::Campsite) {
+          const SiteFrame site { p.at, p.forward };
+          add ({ site.world (displacement ({}, 2.87f * m, -2.52f * m)),
+                 p.forward },
+               1.94f * m,
+               1.48f * m,
+               {});
+          break;
+        }
     const auto bay = [&] (SiteFrame site, const carpentry::WorkBay& b) {
       if (b.bents.empty ())
         return;

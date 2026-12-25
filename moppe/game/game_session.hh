@@ -6,6 +6,7 @@
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/loose_gear.hh>
+#include <moppe/game/vehicle_missions.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/rig_world.hh>
 #include <moppe/shared/world.hh>
@@ -52,6 +53,18 @@ namespace moppe::game {
   class GameSession {
   public:
     using State = GameState;
+
+    // Live play copies the persistent phone progress into the session.
+    // Isolated simulations and scripted captures have the full test fleet.
+    void set_badges (int n) {
+      m_badges = n;
+    }
+    int badges () const {
+      return m_badges;
+    }
+    bool unlocked (Machine m) const {
+      return m_badges >= unlock_badges (m);
+    }
 
     GameSession (const WorldParams& world, const map::SurfaceGeometry& surface);
     GameSession (const GameSession&) = delete;
@@ -263,6 +276,7 @@ namespace moppe::game {
     }
 
   private:
+    int m_badges = 99;
     std::optional<IndoorRoom> m_interior;
     std::vector<IndoorRoom> m_rooms;
     plan_extent_t m_room_period = plan_extent (0.0f * u::m, 0.0f * u::m);

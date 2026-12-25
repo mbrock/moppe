@@ -32,16 +32,13 @@ namespace moppe::game {
         4.f * isq::acceleration[u::m / pow<2> (u::s)];
       const auto side = cross (Vec3 (0, 1, 0), direction_value (heading));
       const auto ray = [&] (radians_t angle) {
-        return side * libm::sin (angle) + Vec3 (0, libm::cos (angle), 0);
-      };
-      const auto fire = [&] (Vec3 radial, DisplayColor colour) {
         constexpr speed_t speed = 4.65f * u::m / u::s;
-        dust.emit (origin,
-                   drift +
-                     velocity (radial * speed.numerical_value_in (u::m / u::s)),
-                   1,
-                   colour,
-                   spark);
+        return velocity (
+          (side * libm::sin (angle) + Vec3 (0, libm::cos (angle), 0)) *
+          speed.numerical_value_in (u::m / u::s));
+      };
+      const auto fire = [&] (velocity_t radial, DisplayColor colour) {
+        dust.emit (origin, drift + radial, 1, colour, spark);
       };
       constexpr auto turn = 6.2831853f * u::rad;
       for (int i = 0; i < 64; ++i) {

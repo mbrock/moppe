@@ -506,6 +506,7 @@ namespace moppe::game {
                 session.mount_within_reach ())
             list.offer ({ .verb = Verb::take,
                           .button = Button::mount,
+                          .refused = !session.unlocked (*reach),
                           .machine = *reach });
         }
         if (const std::optional<Machine> driven = driven_machine (doing))

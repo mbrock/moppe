@@ -11,6 +11,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/school.hh>
 #include <moppe/game/shore_plan.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
@@ -954,7 +955,7 @@ namespace moppe::game {
     for (const Farm& farm : layout.farms)
       if (farm.kept && !farm.ruined)
         for (const Building& b : farm.buildings)
-          if (b.kind == Building::Kind::barn)
+          if (b.kind == Building::Kind::barn && &b != school_at (layout))
             out.push_back (&b);
     return out;
   }
