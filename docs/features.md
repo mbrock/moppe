@@ -747,8 +747,8 @@ build, test, and change the code; read this when working on a feature.
   gibbous on the first day, down by half past two) is the key light that
   shades and shadows the world, the stars turn about the pole, and the
   Milky Way shows in the dark hours. In winter, green and violet
-  aurora curtains move behind the clouds. For a clear view, use
-  `MOPPE_SEASON=winter MOPPE_CLOCK=22 MOPPE_WEATHER=clear`.
+  aurora curtains move behind the clouds from 19:00 until 20:00.
+  Try `MOPPE_SEASON=winter MOPPE_CLOCK=19.5 MOPPE_WEATHER=clear`.
   Snow settles lower on tree boughs. In open meadows, larger drifts
   of buttercups, daisies, harebells and red campion catch the sun.
   `MOPPE_DAY=<minutes>` is how long a day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the

@@ -564,7 +564,12 @@
                            (- 1.0 (* space-frac 0.99
                                      (smoothstep -0.01 0.14 rise)))))
          (stars-boost (+ 1.0 (* space-frac 0.95 (smoothstep 0.02 0.18 rise))))
+         ;; Play's solar clock turns 15 degrees per hour from noon.
+         ;; 19:00 through 19:59 is the sector [105, 120) in radians.
+         (hour-angle (swizzle sky-sun :w))
          (aurora (only-where (and (> (swizzle ambient :w) 0.5)
+                                  (>= hour-angle 1.8325956)
+                                  (< hour-angle 2.0943951)
                                   (< daylight 0.30) (> rise 0.035))
                              (vec3 0.0 0.0 0.0)
                              (* (northern-lights ray time)
