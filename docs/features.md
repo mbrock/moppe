@@ -1691,7 +1691,8 @@ build, test, and change the code; read this when working on a feature.
   seat, grips, and pedals, the 42 passenger seats, the door, the step,
   the lamps, and the blank destination sign.
 - On the MX 17, tap `Space` to spring off the suspension and hold for
-  jet thrust. Both bikes allow the same late and early jumps as skis.
+  jet thrust. Twin aurora ribbons stream from the bells and leave a
+  trail of mint and violet sparks. Both bikes allow the same late and early jumps as skis.
   Holding the trigger through a landing never requests another hop.
 - To feel the yielding ground, coast from loose trail onto a stretch
   of packed gravel. The rear wheel spends a little more energy making

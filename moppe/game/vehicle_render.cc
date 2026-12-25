@@ -565,6 +565,64 @@ namespace moppe {
         dl.vertex (centre + as_move (u) - as_move (v));
       }
 
+      // Twin curtains of light. The wave travels out from each bell,
+      // with a thin bright seam inside a much softer halo.
+      void aurora_jet (render::DrawList& dl,
+                       position_t camera,
+                       position_t mouth,
+                       direction_t axis,
+                       direction_t side,
+                       proportion_t power,
+                       seconds_t time) {
+        if (power < .04f * proportion[one])
+          return;
+        const auto lift = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (side))));
+        const auto reach = meters_t (6.6f * u::m * power);
+        const auto point = [&] (proportion_t t) {
+          const auto f = t.numerical_value_in (one);
+          const auto phase = 9.f * f * u::rad - time * 5.f * u::rad / u::s;
+          const auto d = reach * f;
+          return mouth +
+                 as_move (along (axis, d) +
+                          along (side, d * (.17f + .092f * libm::sin (phase))) +
+                          along (lift, d * .076f * libm::cos (phase)));
+        };
+        constexpr int count = 36;
+        auto a = mouth;
+        for (int i = 1; i <= count; ++i) {
+          const auto t = i * proportion[one] / float (count);
+          const auto f = t.numerical_value_in (one);
+          const auto b = point (t);
+          const auto centre = a + as_move ((b - a) * .5f);
+          const auto tangent = direction_of (b - a);
+          const auto fade = power * (1.f - f) * std::min (1.f, 5.f * f);
+          const auto violet = std::max (0.f, 2.f * f - 1.f);
+          const DisplayColor colour (
+            .09f + violet, 1.f - .84f * f, .46f + std::min (.54f, f));
+          const auto span = (b - a).magnitude ();
+          if ((camera - centre).magnitude () > .6f * u::m) {
+            jet_sprite (dl,
+                        camera,
+                        centre,
+                        tangent,
+                        1.8f * span,
+                        (.20f + .35f * f) * u::m,
+                        colour,
+                        .36f * fade);
+            jet_sprite (dl,
+                        camera,
+                        centre,
+                        tangent,
+                        1.4f * span,
+                        (.067f + .055f * f) * u::m,
+                        colour,
+                        fade);
+          }
+          a = b;
+        }
+      }
+
       void render_jets (render::Renderer& r,
                         const VehiclePose& vehicle,
                         const Mat4& frame,
@@ -593,6 +651,15 @@ namespace moppe {
             jet.transform_point (Vec3 (0, 0, meters_value (mouth_out))));
           const direction_t axis =
             unit_direction (normalized (jet.transform_vector (Vec3 (0, 0, 1))));
+          const auto outward = displacement_value (nozzle)[0] > 0 ? 1.f : -1.f;
+          aurora_jet (dl,
+                      camera,
+                      mouth,
+                      axis,
+                      unit_direction (normalized (
+                        jet.transform_vector (Vec3 (outward, 0, 0)))),
+                      k,
+                      time);
           // Each jet flickers on its own phase.
           const radians_t phase =
             displacement_value (nozzle)[0] > 0 ? 0.0f * u::rad : 2.1f * u::rad;
@@ -611,7 +678,7 @@ namespace moppe {
                       axis,
                       0.34f * u::m,
                       0.34f * u::m,
-                      DisplayColor (1.0f, 0.55f, 0.20f),
+                      DisplayColor (0.12f, 1.f, .76f),
                       0.35f * k);
           jet_sprite (dl,
                       camera,
@@ -636,11 +703,10 @@ namespace moppe {
               as_move (
                 displacement (cross (direction_value (axis), Vec3 (0, 1, 0)) *
                               meters_value (meters_t (wobble * t))));
-            const DisplayColor colour = t < 0.35f * proportion[one]
-                                          ? DisplayColor (1.0f, 0.86f, 0.52f)
-                                        : t < 0.70f * proportion[one]
-                                          ? DisplayColor (1.0f, 0.52f, 0.16f)
-                                          : DisplayColor (0.95f, 0.26f, 0.08f);
+            const DisplayColor colour =
+              t < 0.35f * proportion[one]   ? DisplayColor (.66f, 1.f, .88f)
+              : t < 0.70f * proportion[one] ? DisplayColor (.08f, .98f, .69f)
+                                            : DisplayColor (.12f, .53f, 1.f);
             const proportion_t fade = quantity_cast<proportion> (
               (1.0f * proportion[one] - t) * (1.0f * proportion[one] - t));
             jet_sprite (dl,

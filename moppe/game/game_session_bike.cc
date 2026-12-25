@@ -565,7 +565,7 @@ namespace moppe::game::session_detail {
       if (happens (per_second_t (90.0f * level / u::s))) {
         Dust::Style ember;
         ember.size = 0.12f * u::m;
-        ember.lifetime = 0.40f * u::s;
+        ember.lifetime = 0.76f * u::s;
         ember.downward_acceleration =
           6.0f * isq::acceleration[u::m / pow<2> (u::s)];
         ember.spread = 0.35f * one;
@@ -576,8 +576,8 @@ namespace moppe::game::session_detail {
           velocity (velocity_value (vehicle.velocity ()) * 0.6f +
                     direction_value (jet_way) * 16.0f),
           2,
-          chance (logic.m_fx_rng) < 0.5f ? DisplayColor (1.0f, 0.62f, 0.20f)
-                                         : DisplayColor (1.0f, 0.86f, 0.50f),
+          chance (logic.m_fx_rng) < 0.5f ? DisplayColor (.16f, 1.f, .75f)
+                                         : DisplayColor (.76f, .48f, 1.f),
           ember);
       }
       if (happens (per_second_t (22.0f * level / u::s))) {
