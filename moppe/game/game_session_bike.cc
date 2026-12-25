@@ -16,6 +16,51 @@
 
 namespace moppe::game {
   namespace {
+    // A hollow firework with a gold five-point star inside. Use the
+    // bike's horizontal heading so the star stays upright through a whip.
+    void starburst (Dust& dust,
+                    position_t origin,
+                    direction_t heading,
+                    velocity_t drift,
+                    bool encore) {
+      Dust::Style spark;
+      spark.additive = true;
+      spark.spread = .009f * one;
+      spark.lifetime = 1.48f * u::s;
+      spark.size = .26f * u::m;
+      spark.downward_acceleration =
+        4.f * isq::acceleration[u::m / pow<2> (u::s)];
+      const auto side = cross (Vec3 (0, 1, 0), direction_value (heading));
+      const auto ray = [&] (radians_t angle) {
+        return side * libm::sin (angle) + Vec3 (0, libm::cos (angle), 0);
+      };
+      const auto fire = [&] (Vec3 radial, DisplayColor colour) {
+        constexpr speed_t speed = 6.8f * u::m / u::s;
+        dust.emit (origin,
+                   drift +
+                     velocity (radial * speed.numerical_value_in (u::m / u::s)),
+                   1,
+                   colour,
+                   spark);
+      };
+      constexpr auto turn = 6.2831853f * u::rad;
+      for (int i = 0; i < 64; ++i) {
+        const auto angle = turn * i / 64.f;
+        fire (ray (angle),
+              encore ? DisplayColor (1.f, .21f, .56f)
+                     : DisplayColor (.12f, .97f, 1.f));
+      }
+      const auto tip = [&] (int i) {
+        return ray (turn * i / 10.f) * (i % 2 ? .32f : .79f);
+      };
+      spark.size = .32f * u::m;
+      for (int i = 0; i < 10; ++i) {
+        const auto a = tip (i), b = tip (i + 1);
+        for (int j = 0; j < 6; ++j)
+          fire (a + (b - a) * (j / 6.f), DisplayColor (1.f, .72f, .12f));
+      }
+    }
+
     constexpr meters_t motocross_half_width = .065f * u::m;
   }
 
@@ -308,6 +353,22 @@ namespace moppe::game::session_detail {
       } else {
         logic.m_jump_spin = 0.0f * u::rad;
         logic.m_jump_peak_spin = 0.0f * u::rad;
+      }
+      // Cross each mark once, regardless of render rate. One burst
+      // per two seconds lets the last sparks die before the next ring.
+      if (!pedalled && !in_water &&
+          vehicle.boost_level () > .5f * proportion[one]) {
+        const auto beat = [] (seconds_t air) {
+          return int (std::floor ((seconds_value (air) + 1.4f) / 2.f));
+        };
+        const auto n = beat (vehicle.airtime ());
+        if (n > beat (logic.m_jump_airtime))
+          starburst (session.dust (),
+                     subject - quantity_cast<isq::position_vector> (
+                                 along (heading, 1.35f * u::m)),
+                     heading,
+                     vehicle.velocity () * .68f,
+                     n % 2 == 0);
       }
       logic.m_jump_last_heading = heading;
       logic.m_jump_airtime = vehicle.airtime ();

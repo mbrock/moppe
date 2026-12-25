@@ -313,6 +313,39 @@ MOPPE_TEST (motocross_boost_holds_full_power_until_released) {
   MOPPE_CHECK (bike.boost_level () == proportion_t {});
 }
 
+MOPPE_TEST (boost_starburst_crosses_each_airtime_mark_once) {
+  using namespace moppe;
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (160, 20, 160));
+  world.water_level = 0 * u::m;
+  world.resolution = 17;
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (17, 17, world.map_size));
+  game::GameSession session (world, surface);
+  session.logic ().m_doing = game::Doing::driving (game::Machine::bike);
+  const auto step = [&] (seconds_t air, bool boost) {
+    auto flight = session.bike ().state ();
+    flight.position = position (Vec3 (50, 18, 50));
+    flight.airborne_time = air;
+    flight.fall_top = 18 * u::m;
+    session.bike ().restore (flight);
+    game::InputFrame input;
+    if (boost)
+      input.boost = 1.f * proportion[one];
+    game::advance_game_session (
+      world, surface, session, input, seconds (1.f / 60.f));
+    return std::ranges::count_if (
+      session.dust ().emissions (), [] (const auto& e) {
+        return e.style.additive && e.style.lifetime == 1.48f * u::s;
+      });
+  };
+  MOPPE_CHECK (step (.55f * u::s, true) == 0);
+  MOPPE_CHECK (step (.61f * u::s, true) == 124);
+  MOPPE_CHECK (step (.68f * u::s, true) == 124);
+  MOPPE_CHECK (step (2.61f * u::s, true) == 248);
+  MOPPE_CHECK (step (4.61f * u::s, false) == 248);
+}
+
 MOPPE_TEST (clean_air_whip_banks_points) {
   using namespace moppe;
   map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
