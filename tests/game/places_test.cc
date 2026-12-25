@@ -18,6 +18,7 @@
 #include <moppe/mov/character.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/farm_model.hh>
+#include <moppe/shared/play_season.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <tests/game/road_fixture.hh>
@@ -1619,7 +1620,9 @@ MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {
     terrain::surface_elevation_point (8.0f * mp_units::si::metre));
   map::rebuild_geometry (surface);
   mov::Character body;
-  body.spawn (position (Vec3 (80.82f, 8.0f, 50.5f)));
+  // In winter walk through the narrower bunker door, off the fire ring.
+  const bool bunker = play_season () == Season::Winter;
+  body.spawn (position (Vec3 (bunker ? 80.32f : 80.82f, 8.0f, 50.5f)));
   const mov::CharacterIntent inward {
     .wish_velocity = quantity_cast<isq::velocity> (
       displacement (Vec3 (0.0f, 0.0f, -1.2f)) / (1.0f * u::s)),
@@ -1629,7 +1632,10 @@ MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {
   const Vec3 feet = position_value (body.position ());
   MOPPE_CHECK (body.grounded ());
   MOPPE_CHECK_NEAR (feet[1], meters_value (raised) - 2.0f, 0.03f);
-  MOPPE_CHECK (feet[2] > 47.5f && feet[2] < 48.56f);
+  if (bunker)
+    MOPPE_CHECK (feet[2] > 46.82f && feet[2] < 47.55f);
+  else
+    MOPPE_CHECK (feet[2] > 47.5f && feet[2] < 48.56f);
   // And the back wall stands at head height on the new ground.
   MOPPE_CHECK (field
                  .collide (position (Vec3 (80.7f, 8.5f, 46.62f)),
