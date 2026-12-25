@@ -826,7 +826,11 @@ build, test, and change the code; read this when working on a feature.
   (`tools/figure/wayside.py`, exported with the vehicles). The overlook
   bench faces its vista. At a campsite the sleeping platform, fireside
   seat, and cooking grate stand on separate footings around a lightable
-  hearth. Garden beds and their flagstones settle individually on the meadow.
+  hearth. In winter one campsite hides an ice bunker. Look for the
+  glowing snowflake above the entrance. Walk inside and use E to rest.
+  Start by the fire with `MOPPE_SEASON=winter MOPPE_WALK=bunker
+  MOPPE_WALK_START_ONLY=1`.
+  Garden beds and their flagstones settle individually on the meadow.
   Village and city fountains use the waterfall pass for their jets and
   translucent pools. Look down over the stone rim to see the ripples
   spreading from each splash and the sky reflected in the water.

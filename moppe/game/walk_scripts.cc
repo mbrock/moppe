@@ -1547,7 +1547,8 @@ namespace moppe::game {
       }
       const auto at = s.ground.on_ground (p);
       stand = { at, terrain::nearest_image (seat, at, period) };
-    } else if (script == "bench" || script == "shelter" || script == "steam") {
+    } else if (script == "bunker" || script == "bench" || script == "shelter" ||
+               script == "steam") {
       // Start turned across the opening, close enough to use the seat.
       // The tripod looks over the fire toward the sleeping platform.
       const bool bench = script == "bench";
@@ -1555,6 +1556,13 @@ namespace moppe::game {
         bench ? ConvivialPropKind::ViewBench : ConvivialPropKind::Campsite;
       for (const auto& prop : s.places.convivial.props)
         if (prop.kind == kind) {
+          if (script == "bunker") {
+            stand = { moved (prop.at,
+                             along (prop.forward, 4.f * u::m) +
+                               along (left_of (prop.forward), 1.6f * u::m)),
+                      prop.at };
+            break;
+          }
           if (script == "steam") {
             s.session.logic ().m_canteen.state = Canteen::State::raw;
             stand = { moved (prop.at, along (prop.forward, 1.17f * u::m)),
@@ -2201,8 +2209,8 @@ namespace moppe::game {
     }
     // At a place (stage_place_script), the walker stands and looks.
     if (script == "landing" || script == "sanctuary" || script == "farm" ||
-        script == "bed" || script == "indoors" || script == "hens" ||
-        script == "byre" || script.starts_with ("bus-stop"))
+        script == "bunker" || script == "bed" || script == "indoors" ||
+        script == "hens" || script == "byre" || script.starts_with ("bus-stop"))
       return input;
     // Before the farmhouse's door: in through it, a few steps into the
     // room, and a look round.

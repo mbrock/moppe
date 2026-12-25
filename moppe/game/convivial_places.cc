@@ -11,6 +11,7 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/shared/building_materials.hh>
+#include <moppe/shared/play_season.hh>
 #include <moppe/shared/random.hh>
 #include <moppe/shared/tiled_texture.hh>
 #include <moppe/shared/wayside_model.hh>
@@ -1670,6 +1671,107 @@ namespace moppe::game {
         return renderer.create_mesh (dl);
       }
 
+      // The winter hideout replaces just the first windbreak. Keep the
+      // sleeping deck and outside fire in their ordinary site coordinates.
+      render::MeshPtr ice_bunker (render::Renderer& renderer) {
+        render::DrawList dl;
+        dl.fogged (true);
+        dl.lit (true);
+        constexpr auto mm = .001f * u::m;
+        const auto box =
+          [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
+            mesh_primitives::emit_box (dl,
+                                       x * mm,
+                                       y * mm,
+                                       z * mm,
+                                       (x + w) * mm,
+                                       (y + h) * mm,
+                                       (z + d) * mm,
+                                       c);
+          };
+        constexpr DisplayColor iron { .075f, .15f, .24f },
+          ice { .46f, .78f, .91f }, frost { .88f, .97f, 1.f },
+          lamp { .11f, 1.66f, 1.96f }, blue { .22f, .44f, .67f };
+        box (-1670, -750, -3690, 3340, 1040, 2250, iron);
+        for (int i = 0; i < 16; ++i)
+          box (-1600 + i * 200, 290, -3660, 195, 10, 2220, blue);
+        for (int row = 0; row < 6; ++row) {
+          const int y = 300 + row * 365;
+          for (int i = 0; i < 6; ++i)
+            box (-1800 + i * 600,
+                 y,
+                 -3850,
+                 596,
+                 362,
+                 330,
+                 (row + i) % 3 ? ice : frost);
+          for (int x : { -1800, 1460 })
+            for (int j = 0; j < 4; ++j)
+              box (x,
+                   y,
+                   -3520 + j * 530,
+                   340,
+                   362,
+                   526,
+                   (row + j) % 3 ? ice : blue);
+          for (int x : { -1800, 740 })
+            box (x, y, -1510, 1060, 362, 260, row % 2 ? ice : frost);
+        }
+        // Snowcap, recessed blast door frame and raised threshold.
+        box (-1880, 2470, -3940, 3760, 210, 2840, iron);
+        box (-1940, 2680, -4000, 3880, 195, 2960, frost);
+        box (-1680, 2875, -3850, 3360, 100, 2660, frost);
+        box (-990, 2260, -1590, 1980, 310, 445, iron);
+        for (int x : { -944, 706 }) {
+          box (x, 230, -1590, 238, 2050, 445, iron);
+          for (int i = 0; i < 5; ++i)
+            box (x, 410 + 375 * i, -1145, 238, 70, 30, blue);
+        }
+        box (-700, 0, -1440, 1400, 150, 310, blue);
+        // A bank of instruments, storage cells and a polar radar screen.
+        box (-1230, 305, -3500, 2460, 548, 288, iron);
+        box (-1260, 853, -3510, 2520, 65, 338, blue);
+        box (-880, 1000, -3520, 1760, 1090, 105, iron);
+        for (int x : { -1370, 980 })
+          box (x, 940, -3520, 390, 1170, 103, blue);
+        dl.lit (false);
+        for (int x : { -720, 690 })
+          box (x, 340, -1138, 30, 1890, 20, lamp);
+        for (int x : { -1410, 1370 })
+          box (x, 2320, -3490, 40, 75, 1930, lamp);
+        for (int i = 0; i < 15; ++i)
+          box (-1130 + i * 154,
+               712,
+               -3209,
+               94,
+               34,
+               14,
+               i % 4 ? lamp : DisplayColor { 1.8f, .55f, .13f });
+        for (int i = 0; i < 3; ++i) {
+          dl.push ();
+          dl.translate (displacement ({}, 2410 * mm, -1130 * mm));
+          dl.rotate (i * 60.f * u::deg, 0, 0, 1);
+          box (-125, -13, -10, 250, 26, 20, lamp);
+          dl.pop ();
+        }
+        for (int r : { 145, 280, 430 })
+          for (int i = 0; i < 48; ++i) {
+            dl.push ();
+            dl.translate (displacement ({}, 1545 * mm, -3398 * mm));
+            dl.rotate (i * 7.5f * u::deg, 0, 0, 1);
+            box (-r / 14, r, -4, r / 7, 10, 8, { .08f, .75f, .8f });
+            dl.pop ();
+          }
+        for (int i = 0; i < 8; ++i) {
+          box (
+            -770 + i * 211, 1160 + ((i * 311) % 771), -3386, 37, 37, 10, lamp);
+          for (int x : { -1300, 1050 })
+            box (x, 1050 + 130 * i, -3400, 244, 32, 12, i % 3 ? lamp : frost);
+        }
+        dl.batch_static_materials ();
+        return renderer.create_mesh (dl);
+      }
+
       render::MeshPtr map_panel (render::Renderer& renderer,
                                  const render::Texture* chart) {
         render::DrawList dl;
@@ -1748,6 +1850,7 @@ namespace moppe::game {
       }
 
       void add_prop_box_colliders (const ConvivialProp& prop,
+                                   bool bunker,
                                    const Mat4& frame,
                                    meters_t seat_lift,
                                    std::vector<mov::SolidBox>& out) {
@@ -1811,23 +1914,65 @@ namespace moppe::game {
                          -1.56f * u::m,
                          false,
                          out);
-          // Pitched cedar-shake roof slab (pitch = 0.29 rise/run along +Z).
-          const direction_t ax = unit_direction (
-            normalized (frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t roof_z = unit_direction (
-            normalized (frame.transform_vector (Vec3 (0.0f, 0.29f, 1.0f))));
-          const direction_t roof_y = unit_direction (
-            normalized (frame.transform_vector (Vec3 (0.0f, 1.0f, -0.29f))));
-          out.push_back ({
-            .center =
-              position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
-            .x_axis = ax,
-            .y_axis = roof_y,
-            .z_axis = roof_z,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (1.92f, 0.12f, 1.58f)),
-            .walkable_floor = false,
-          });
+          if (bunker) {
+            for (int x : { -1800, 706 }) {
+              constexpr auto mm = .001f * u::m;
+              add_local_box (frame,
+                             x * mm,
+                             {},
+                             -1590 * mm,
+                             (x + 1094) * mm,
+                             2470 * mm,
+                             -1145 * mm,
+                             false,
+                             out);
+            }
+            add_local_box (frame,
+                           -1.88f * u::m,
+                           2.47f * u::m,
+                           -3.94f * u::m,
+                           1.88f * u::m,
+                           2.88f * u::m,
+                           -1.1f * u::m,
+                           false,
+                           out);
+            add_local_box (frame,
+                           -1.26f * u::m,
+                           .3f * u::m,
+                           -3.5f * u::m,
+                           1.26f * u::m,
+                           .92f * u::m,
+                           -3.17f * u::m,
+                           false,
+                           out);
+            add_local_box (frame,
+                           -.7f * u::m,
+                           {},
+                           -1.44f * u::m,
+                           .7f * u::m,
+                           .15f * u::m,
+                           -1.13f * u::m,
+                           true,
+                           out);
+          } else {
+            // Pitched cedar-shake roof slab (pitch = 0.29 rise/run along +Z).
+            const direction_t ax = unit_direction (
+              normalized (frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+            const direction_t roof_z = unit_direction (
+              normalized (frame.transform_vector (Vec3 (0.0f, 0.29f, 1.0f))));
+            const direction_t roof_y = unit_direction (
+              normalized (frame.transform_vector (Vec3 (0.0f, 1.0f, -0.29f))));
+            out.push_back ({
+              .center =
+                position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
+              .x_axis = ax,
+              .y_axis = roof_y,
+              .z_axis = roof_z,
+              .half_extents =
+                spatial_extent_in_metres (Vec3 (1.92f, 0.12f, 1.58f)),
+              .walkable_floor = false,
+            });
+          }
           // Fireside log bench on +Z side of the hearth.
           add_local_box (frame,
                          -0.96f * u::m,
@@ -3047,6 +3192,7 @@ namespace moppe::game {
       return;
     m_wood = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     m_stone = load_tiled_tga (renderer, "textures/aggregate.tga");
+    bool hideout = play_season () == Season::Winter;
     m_instances.reserve (places.props.size ());
     for (const ConvivialProp& prop : places.props) {
       const auto ki = static_cast<std::size_t> (prop.kind);
@@ -3072,6 +3218,11 @@ namespace moppe::game {
       Instance inst {};
       inst.prop = prop;
       if (prop.kind == ConvivialPropKind::Campsite) {
+        // Instance-specific geometry, like the kiosk's map panel.
+        if (hideout) {
+          inst.panel = cp::ice_bunker (renderer);
+          hideout = false;
+        }
         if (!m_fireside_seat) {
           m_hearth = bake_wayside (
             renderer, wayside_model::hearth, m_wood.get (), m_stone.get ());
@@ -3455,7 +3606,7 @@ namespace moppe::game {
         const meters_t seat_lift = inst.seat_floor - inst.floor;
         add_prop_colliders (inst.prop, inst.frame, seat_lift, m_colliders);
         add_prop_box_colliders (
-          inst.prop, inst.frame, seat_lift, m_box_colliders);
+          inst.prop, bool (inst.panel), inst.frame, seat_lift, m_box_colliders);
         if (inst.prop.kind == ConvivialPropKind::Fountain) {
           for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
             const auto& lp = cp::k_fountain_lanterns[j];
@@ -3790,7 +3941,11 @@ namespace moppe::game {
       const auto model =
         Mat4::translation (displacement_value (at - origin)) * inst.frame;
       const auto& mesh = m_meshes[static_cast<std::size_t> (prop.kind)];
-      if (mesh) {
+      const bool bunker =
+        prop.kind == ConvivialPropKind::Campsite && inst.panel;
+      if (bunker)
+        renderer.draw_mesh (*inst.panel, model, id);
+      else if (mesh) {
         const Mat4 bench_mat =
           (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck)
             ? Mat4::translation (Vec3 (0.0f, 0.06f, 0.0f)) * model
@@ -4063,7 +4218,7 @@ namespace moppe::game {
           }
         }
       }
-      if (inst.panel && !shadow)
+      if (inst.panel && !bunker && !shadow)
         renderer.draw_mesh (*inst.panel, model, id + 1);
       if (prop.kind == ConvivialPropKind::Campsite && m_fireside_seat) {
         const meters_t hearth_lift = inst.hearth_floor - inst.floor;
@@ -4077,7 +4232,7 @@ namespace moppe::game {
           *m_fireside_seat,
           Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model,
           shadow ? 0 : id + 1);
-        if (m_eave_lantern)
+        if (m_eave_lantern && !bunker)
           renderer.draw_mesh (*m_eave_lantern,
                               model * Mat4::translation (displacement_value (
                                         cp::k_shelter_eave_mount)),
