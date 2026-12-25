@@ -324,6 +324,9 @@ namespace moppe {
     // set_diagnostics (the H key, or MOPPE_HUD=debug).
     class Hud {
     public:
+      void toggle_clock () {
+        m_clock_pinned = !m_clock_pinned;
+      }
       Hud ();
       // The exact display rectangle survives a fade. Its action does
       // not, so a late click cannot reach the ground or the next offer.
@@ -671,6 +674,7 @@ namespace moppe {
       seconds_t m_reserve_hold = 0.0f * u::s;
       opacity_t m_prompt_alpha = 0.0f * opacity[one];
       opacity_t m_basket_alpha = 0.0f * opacity[one];
+      bool m_clock_pinned = false;
       opacity_t m_clock_alpha = 0.0f * opacity[one];
       // The chart's visibility and the radius of ground it shows, which
       // widens with speed;

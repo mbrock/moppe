@@ -1671,6 +1671,12 @@ namespace moppe {
         return;
       }
 
+      if (k == Key::X && down && !m_heads_up.multiplayer_open &&
+          !m_heads_up.map.open ()) {
+        m_heads_up.hud.toggle_clock ();
+        return;
+      }
+
       // Y opens the Avatar & Vehicle Customizer anytime during play.
       if (k == Key::Y && down && !m_heads_up.multiplayer_open &&
           !m_heads_up.wheel.open ()) {

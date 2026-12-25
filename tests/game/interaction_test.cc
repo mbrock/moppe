@@ -624,6 +624,34 @@ MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
   }
 }
 
+MOPPE_TEST (pin_the_clock_without_resting_or_enabling_wait) {
+  using namespace game;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  HudState state;
+  state.frame_time = .1f * u::s;
+  state.clock = 19.5f * u::h;
+  state.on_foot = true;
+  const auto glyphs = [&] {
+    std::size_t count = 0;
+    for (int i = 0; i < 10; ++i) {
+      render::DrawList dl;
+      render::TextList text;
+      hud.draw (dl, text, state, 854.f * u::pt, 480.f * u::pt);
+      count = text.quads ().size ();
+    }
+    return count;
+  };
+  const auto before = glyphs ();
+  hud.toggle_clock ();
+  MOPPE_CHECK (glyphs () >= before + 5);
+  const auto hit = hud.prompt_hit (427.f * u::pt, 384.f * u::pt);
+  MOPPE_CHECK (!hit || !hit->bench_clock);
+  hud.toggle_clock ();
+  MOPPE_CHECK (glyphs () == before);
+}
+
 MOPPE_TEST (a_bench_clock_only_accepts_holds_while_shown) {
   using namespace game;
   test::RecordingRenderer renderer;

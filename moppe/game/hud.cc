@@ -2222,8 +2222,11 @@ namespace moppe {
                           seconds_t dt,
                           points_t width,
                           points_t height) {
-      m_clock_alpha = approach (
-        m_clock_alpha, st.resting ? opaque : transparent, 1.5f / u::s, dt);
+      m_clock_alpha =
+        approach (m_clock_alpha,
+                  st.resting || m_clock_pinned ? opaque : transparent,
+                  4.f / u::s,
+                  dt);
       const opacity_t alpha = ease (m_clock_alpha);
       if (!m_font || alpha <= unseen)
         return;

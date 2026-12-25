@@ -1051,6 +1051,8 @@ build, test, and change the code; read this when working on a feature.
     the route or centres the result. `Tab` sets the pin without moving the
     map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
     Right-clicking the atlas still teleports the player.
+- **Clock.** Press X to pin the in-game time on the HUD. Press X again
+  to unpin it. The clock still appears automatically when resting.
 - **Garage missions.** A new player has the motocross. Open the phone
   with C and move right to view badges. Existing badges carry over.
   The first badge unlocks the mountain bike, Long John, Jeep, Caddy
