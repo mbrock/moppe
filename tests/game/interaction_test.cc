@@ -626,7 +626,7 @@ MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
 
 MOPPE_TEST (pin_the_clock_without_resting_or_enabling_wait) {
   using namespace game;
-  test::RecordingRenderer renderer;
+  test::TextRenderer renderer;
   Hud hud;
   hud.load (renderer);
   HudState state;
