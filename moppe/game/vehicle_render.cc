@@ -476,6 +476,90 @@ namespace moppe {
         *bike_meshes (r).helmet, { helmet, origin }, motion_base + 0x40);
     }
 
+    namespace {
+      // Sew two luminous chevrons around each guard. Work in the same
+      // local frame as the posed limbs so the trim follows every trick.
+      void night_rider (render::DrawList& dl,
+                        const AvatarSkeleton& pose,
+                        proportion_t boost,
+                        seconds_t time,
+                        bool helmet) {
+        const auto burn = boost.numerical_value_in (one);
+        const auto wave = time * 5.f * u::rad / u::s;
+        dl.set_texture (nullptr);
+        dl.state (render::DrawState ());
+        dl.plain ();
+        dl.lit (false);
+        dl.fogged (true);
+        dl.begin (render::Prim::Quads);
+        const auto bands = [&] (position_t centre,
+                                direction_t axis,
+                                direction_t across,
+                                meters_t radius,
+                                meters_t depth,
+                                radians_t delay) {
+          const auto around = unit_direction (
+            cross (direction_value (axis), direction_value (across)));
+          const auto pulse =
+            .9f + burn * (1.3f + .7f * libm::cos (wave - delay));
+          for (int stripe = 0; stripe < 2; ++stripe) {
+            if (stripe)
+              dl.color (.66f * pulse, .18f * pulse, 1.45f * pulse);
+            else
+              dl.color (.06f * pulse, 1.44f * pulse, 1.19f * pulse);
+            const auto vertex = [&] (int i, meters_t offset) {
+              const auto angle = i * 6.2831853f * u::rad / 24.f;
+              const auto x = libm::cos (angle);
+              const auto y = libm::sin (angle);
+              const auto chevron = .024f * u::m * (std::abs (x) - .5f);
+              dl.vertex (
+                centre +
+                as_move (
+                  along (across, radius * x) + along (around, depth * y) +
+                  along (axis, chevron + stripe * .032f * u::m + offset)));
+            };
+            const meters_t width = (stripe ? .010f : .020f) * u::m;
+            for (int i = 0; i < 24; ++i) {
+              vertex (i, {});
+              vertex (i + 1, {});
+              vertex (i + 1, width);
+              vertex (i, width);
+            }
+          }
+        };
+        const auto guard =
+          [&] (position_t a, position_t b, meters_t radius, radians_t phase) {
+            const auto axis = direction_of (b - a);
+            const auto n = direction_value (axis);
+            const auto ref =
+              std::abs (n[1]) < .9f ? Vec3 (0, 1, 0) : Vec3 (0, 0, 1);
+            bands (a + as_move ((b - a) * .53f),
+                   axis,
+                   unit_direction (normalized (cross (n, ref))),
+                   radius,
+                   radius,
+                   phase);
+          };
+        for (int i = 0; i < 2; ++i) {
+          guard (pose.shoulder[i], pose.elbow[i], .073f * u::m, 1.f * u::rad);
+          guard (pose.elbow[i], pose.wrist[i], .055f * u::m, 2.f * u::rad);
+          guard (pose.knee[i], pose.ankle[i], .071f * u::m, 3.f * u::rad);
+        }
+        if (helmet) {
+          // The shell's origin is the neck pivot in tools/figure/bike.py.
+          const auto frame = helmet_on_head (pose);
+          bands (position (frame.transform_point (Vec3 (0, .097f, .016f))),
+                 pose.head_up,
+                 unit_direction (frame.transform_vector (Vec3 (1, 0, 0))),
+                 .128f * u::m,
+                 .143f * u::m,
+                 {});
+        }
+        dl.end ();
+        dl.lit (true);
+      }
+    }
+
     void render_vehicle (render::Renderer& r,
                          render::DrawList& dl,
                          const VehiclePose& vehicle,
@@ -499,6 +583,7 @@ namespace moppe {
         dl.push ();
         dl.translate (vehicle.position);
         figure::draw (dl, rider, outfit);
+        night_rider (dl, rider, vehicle.boost_level, time, !from_the_seat);
         dl.pop ();
         if (!from_the_seat)
           render_bike_helmet (

@@ -1691,7 +1691,8 @@ build, test, and change the code; read this when working on a feature.
   seat, grips, and pedals, the 42 passenger seats, the door, the step,
   the lamps, and the blank destination sign.
 - On the MX 17, tap `Space` to spring off the suspension and hold for
-  jet thrust. Twin aurora ribbons stream from the bells and leave a
+  jet thrust. The Night Rider helmet, sleeves and shin guards light
+  up in mint and violet, pulsing in sequence under boost. Twin aurora ribbons stream from the bells and leave a
   trail of mint and violet sparks. Hold boost through 0.6 seconds of
   airtime to launch a gold star inside a ring of sparks. Keep flying
   for another burst every two seconds, alternating cyan and pink.
