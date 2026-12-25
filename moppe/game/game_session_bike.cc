@@ -27,7 +27,7 @@ namespace moppe::game {
       spark.additive = true;
       spark.spread = .009f * one;
       spark.lifetime = 1.48f * u::s;
-      spark.size = .26f * u::m;
+      spark.size = .15f * u::m;
       spark.downward_acceleration =
         4.f * isq::acceleration[u::m / pow<2> (u::s)];
       const auto side = cross (Vec3 (0, 1, 0), direction_value (heading));
@@ -35,7 +35,7 @@ namespace moppe::game {
         return side * libm::sin (angle) + Vec3 (0, libm::cos (angle), 0);
       };
       const auto fire = [&] (Vec3 radial, DisplayColor colour) {
-        constexpr speed_t speed = 6.8f * u::m / u::s;
+        constexpr speed_t speed = 4.65f * u::m / u::s;
         dust.emit (origin,
                    drift +
                      velocity (radial * speed.numerical_value_in (u::m / u::s)),
@@ -53,7 +53,7 @@ namespace moppe::game {
       const auto tip = [&] (int i) {
         return ray (turn * i / 10.f) * (i % 2 ? .32f : .79f);
       };
-      spark.size = .32f * u::m;
+      spark.size = .17f * u::m;
       for (int i = 0; i < 10; ++i) {
         const auto a = tip (i), b = tip (i + 1);
         for (int j = 0; j < 6; ++j)
@@ -367,7 +367,7 @@ namespace moppe::game::session_detail {
                      subject - quantity_cast<isq::position_vector> (
                                  along (heading, 1.35f * u::m)),
                      heading,
-                     vehicle.velocity () * .68f,
+                     vehicle.velocity () * .85f,
                      n % 2 == 0);
       }
       logic.m_jump_last_heading = heading;
