@@ -5,7 +5,10 @@ struct Output {
   let text: String
 }
 
-func run(_ folder: URL, _ args: [String]) async -> Output {
+typealias LogUpdate = @MainActor @Sendable (String) -> Void
+
+func run(_ folder: URL, _ args: [String],
+         update: LogUpdate? = nil) async -> Output {
   await Task.detached {
     let process = Process()
     process.currentDirectoryURL = folder
@@ -23,11 +26,16 @@ func run(_ folder: URL, _ args: [String]) async -> Output {
     do {
       try process.run()
       var data = Data()
+      var nextUpdate = ContinuousClock.now
       while true {
         let chunk = pipe.fileHandleForReading.availableData
         if chunk.isEmpty { break }
         data.append(chunk)
         if data.count > 65536 { data = Data(data.suffix(32768)) }
+        if let update, ContinuousClock.now >= nextUpdate {
+          await update(String(decoding: data.suffix(8192), as: UTF8.self))
+          nextUpdate = .now + .milliseconds(100)
+        }
       }
       process.waitUntilExit()
       let text = String(decoding: data, as: UTF8.self)
@@ -48,7 +56,9 @@ struct Project: View {
   @State private var history = [String]()
   @State private var busy = ""
   @State private var message = ""
+  @State private var buildLog = ""
   @State private var failed = false
+  @State private var logVisible = false
   @State private var details = false
   @Environment(\.controlActiveState) var active
 
@@ -73,7 +83,16 @@ struct Project: View {
     message = ""
     Task {
       defer { busy = "" }
-      let result = await run(folder, args)
+      let result: Output
+      if title == "Building" {
+        buildLog = "$ " + args.joined(separator: " ")
+        result = await run(folder, args) { output in
+          buildLog = output
+        }
+        buildLog = result.text
+      } else {
+        result = await run(folder, args)
+      }
       failed = !result.ok
       message = result.ok ? (title == "Pulling" ? result.text : "Done")
         : (result.text.isEmpty ? "Command failed" : result.text)
@@ -146,6 +165,34 @@ struct Project: View {
           Text(fields.dropFirst().first ?? "").font(.caption)
             .foregroundStyle(.secondary).fixedSize()
         }
+      }
+      if !buildLog.isEmpty {
+        VStack(alignment: .leading, spacing: 3) {
+          HStack {
+            Text("Build output").font(.caption.bold())
+            Spacer()
+            Button("View log") { logVisible = true }
+              .controlSize(.small)
+              .popover(isPresented: $logVisible) {
+                ScrollView {
+                  Text(buildLog).font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled).padding()
+                }.frame(width: 620, height: 360)
+              }
+            if busy != "Building" {
+              Button { buildLog = "" } label: {
+                Image(systemName: "xmark.circle")
+              }.buttonStyle(.plain).help("Hide build output")
+            }
+          }
+          let lines = buildLog.split(whereSeparator: { $0.isNewline }).suffix(5)
+          ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            Text(String(line)).font(.system(.caption, design: .monospaced))
+              .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+          }
+        }
+        .padding(10)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
       }
       if !busy.isEmpty {
         HStack { ProgressView().controlSize(.small); Text(busy + "…") }
