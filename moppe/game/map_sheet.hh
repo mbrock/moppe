@@ -335,7 +335,8 @@ namespace moppe::game {
                        points_t width,
                        points_t height,
                        const std::optional<Hover>& hover = std::nullopt,
-                       Targets* targets = nullptr) const;
+                       Targets* targets = nullptr,
+                       bool placing = false) const;
 
     void draw (render::DrawList& shapes,
                render::TextList& text,

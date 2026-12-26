@@ -125,6 +125,46 @@ namespace moppe::game {
       return "Controls";
     case quit:
       return "Quit";
+    case customize:
+      return "My world";
+    case weather:
+      return "Weather";
+    case next_hour:
+      return "Next hour";
+    case freeze_time:
+      return "Freeze time";
+    case run_time:
+      return "Run time";
+    case mountains:
+      return "Mountains";
+    case forests:
+      return "Forests";
+    case snow:
+      return "Snow";
+    case lakes:
+      return "Lakes";
+    case coast:
+      return "Coast";
+    case layout_seed:
+      return "Layout";
+    case places:
+      return "Places";
+    case town:
+      return "Town";
+    case grove:
+      return "Grove";
+    case peak:
+      return "Peak";
+    case pond:
+      return "Lake";
+    case crater:
+      return "Crater lake";
+    case undo:
+      return "Undo";
+    case defaults:
+      return "Reset";
+    case create_world:
+      return "Create";
     case new_world:
       return "New world";
     case back:
@@ -149,6 +189,12 @@ namespace moppe::game {
       return "Interact";
     case menu:
       return "Moppe";
+    case world:
+      return "My world";
+    case landscape:
+      return "New world";
+    case sites:
+      return "Places";
     case guide:
       return "Controls";
     case confirm:
@@ -182,8 +228,9 @@ namespace moppe::game {
     m_page = interact;
   }
 
-  void ActionWheel::main_menu (bool pad) {
+  void ActionWheel::main_menu (bool pad, std::optional<WorldSettings> solo) {
     *this = {};
+    settings = solo;
     set_page (menu);
     m_pad = pad;
   }
@@ -194,13 +241,57 @@ namespace moppe::game {
         return false;
       // A shortcut such as N can enter a submenu directly.
       for (int i = 0; i < count (); ++i)
-        if (action (i).kind == choice->kind)
+        if (wheel_detail::main_items[i].kind == choice->kind ||
+            action (i).kind == choice->kind)
           m_parent = i;
-      set_page (choice->kind == WheelAction::controls ? guide : confirm);
+      m_confirm_from_creator = false;
+      set_page (choice->kind == WheelAction::controls    ? guide
+                : choice->kind == WheelAction::customize ? world
+                                                         : confirm);
       // Start on Back, never the destructive action. A held stick
       // must return to the hub before it can move the selection.
       m_index = m_page == guide && m_pad ? gamepad : 0;
-    } else if (m_page == guide || m_page == confirm) {
+    } else if (m_page == world && choice &&
+               choice->kind == WheelAction::new_world) {
+      set_page (landscape);
+      m_index = 0;
+    } else if (m_page == landscape) {
+      if (!choice || choice->kind == WheelAction::back) {
+        set_page (world);
+        m_index = 2;
+      } else if (choice->kind == WheelAction::create_world) {
+        m_confirm_from_creator = true;
+        set_page (confirm);
+        m_index = 0;
+      } else if (choice->kind == WheelAction::layout_seed) {
+        settings->fresh = !settings->fresh;
+      } else if (choice->kind == WheelAction::places) {
+        set_page (sites);
+        m_index = 0;
+      } else {
+        auto& level =
+          settings->landscape.levels.at (choice->kind - WheelAction::mountains);
+        level = static_cast<Landscape::Level> ((level + 1) % 3);
+      }
+    } else if (m_page == sites) {
+      auto& pins = settings->landscape.pins;
+      if (!choice || choice->kind == WheelAction::back) {
+        set_page (landscape);
+        m_index = 7;
+      } else if (choice->kind == WheelAction::undo) {
+        if (!pins.empty ())
+          pins.pop_back ();
+      } else if (choice->kind == WheelAction::defaults) {
+        pins.clear ();
+      } else if (pins.size () < Landscape::capacity) {
+        placing =
+          static_cast<Landscape::Site> (choice->kind - WheelAction::town);
+      }
+    } else if (m_page == confirm && m_confirm_from_creator &&
+               (!choice || choice->kind == WheelAction::back)) {
+      set_page (landscape);
+      m_index = 4;
+    } else if (m_page == guide || m_page == confirm || m_page == world) {
       if (choice && choice->kind != WheelAction::back)
         return false;
       set_page (menu);
@@ -273,22 +364,67 @@ namespace moppe::game {
   }
 
   int ActionWheel::page_size () const {
-    if (m_page == menu)
+    if (m_page == menu || m_page == world)
       return std::size (wheel_detail::main_items);
     if (m_page == guide)
       return chapter_count;
     if (m_page == gear || m_page == confirm)
       return 2;
+    if (m_page == landscape || m_page == sites)
+      return 8;
     if (m_page == places)
       return int (m_places.size ());
     return int (wheel_detail::pages[m_page].size ());
   }
 
+  const char* ActionWheel::landscape_value (WheelAction item) const {
+    if (item.kind == WheelAction::layout_seed)
+      return settings->fresh ? "Fresh" : "Current";
+    if (item.kind == WheelAction::create_world ||
+        item.kind == WheelAction::places)
+      return item.name ();
+    constexpr const char* names[][3] { { "Natural", "Tall", "Rolling" },
+                                       { "Mixed", "Dense", "Sparse" },
+                                       { "Alpine", "Winter", "Peaks" },
+                                       { "Natural", "Deep", "Shallow" },
+                                       { "Natural", "Islands", "Mainland" } };
+    const auto feature = item.kind - WheelAction::mountains;
+    return names[feature][settings->landscape.levels.at (feature)];
+  }
+
   WheelAction ActionWheel::action (int i) const {
     if (m_page == interact)
       return m_sheet ? m_sheet->options.at (i).icon : WheelAction::back;
-    if (m_page == menu)
-      return wheel_detail::main_items[i];
+    if (m_page == menu) {
+      const auto item = wheel_detail::main_items[i];
+      if (settings && item.kind == WheelAction::new_world)
+        return WheelAction::customize;
+      return item;
+    }
+    if (m_page == world) {
+      const WheelAction items[] { WheelAction::weather,
+                                  WheelAction::next_hour,
+                                  WheelAction::new_world,
+                                  settings->frozen ? WheelAction::run_time
+                                                   : WheelAction::freeze_time };
+      return items[i];
+    }
+    if (m_page == landscape) {
+      constexpr WheelAction items[] {
+        WheelAction::mountains,   WheelAction::forests,      WheelAction::snow,
+        WheelAction::lakes,       WheelAction::create_world, WheelAction::coast,
+        WheelAction::layout_seed, WheelAction::places
+      };
+      return items[i];
+    }
+    if (m_page == sites) {
+      constexpr WheelAction items[] {
+        WheelAction::town, WheelAction::grove,   WheelAction::peak,
+        WheelAction::pond, WheelAction::back,    WheelAction::crater,
+        WheelAction::undo, WheelAction::defaults
+      };
+      return items[i];
+    }
     if (m_page == guide)
       return WheelAction::back;
     if (m_page == confirm)

@@ -175,6 +175,79 @@ MOPPE_TEST (radar_lock_dish_aim_and_discovery_on_arrival) {
   MOPPE_CHECK (term.track ().found_banner_age < 1.0f * u::s);
 }
 
+MOPPE_TEST (field_jobs_pin_live_contacts_and_leave_other_locks_alone) {
+  using namespace programming_terminal_test_parts;
+  ProgrammingTerminal term;
+  auto ctx = sample_terminal_context ();
+  term.open_view (ProgrammingTerminal::Tab::shell, ctx);
+  term.lock_contact_by_id ("machine:plane", ctx);
+  term.execute_shell_command ("jobs", ctx);
+  MOPPE_CHECK (term.shell_lines ().back ().text.contains ("job flight"));
+  for (const auto* cmd : { "job bus", "job grove", "job flight" }) {
+    MOPPE_CHECK (!term.execute_shell_command (cmd, ctx).set_map_waypoint);
+    MOPPE_CHECK (term.shell_lines ().back ().text.ends_with ("NO SIGNAL"));
+    MOPPE_CHECK (term.track ().id == "machine:plane");
+  }
+
+  const auto visit = [&] (const char* command, const char* id) {
+    auto& target = ctx.contacts.emplace_back ();
+    target.id = id;
+    target.name = id;
+    target.world_position = position (Vec3 (200, 0, 0));
+    ctx.player_position = position (Vec3 ());
+    term.open_view (ProgrammingTerminal::Tab::shell, ctx);
+    const auto act = term.execute_shell_command (command, ctx);
+    MOPPE_CHECK (act.set_map_waypoint == plan (target.world_position));
+    MOPPE_CHECK (act.trigger_radar_pulse && term.track ().id == id);
+    term.close ();
+    ctx.player_position = target.world_position;
+    target.world_position = position (Vec3 (400, 0, 0));
+    term.tick (.05f * u::s, ctx);
+    MOPPE_CHECK (term.track ().active && !term.is_discovered (id));
+    ctx.player_position = target.world_position;
+    term.tick (.05f * u::s, ctx);
+    MOPPE_CHECK (term.is_discovered (id));
+    MOPPE_CHECK (term.shell_lines ().back ().text.ends_with ("COMPLETE"));
+  };
+  visit ("job bus", "bus:0");
+  visit ("job grove", "mushroom:42");
+  visit ("job flight", "base:airfield");
+}
+
+MOPPE_TEST (field_census_counts_distinct_herds_per_world) {
+  using namespace programming_terminal_test_parts;
+  ProgrammingTerminal term;
+  auto ctx = sample_terminal_context ();
+  auto nearer = ctx.contacts[1];
+  nearer.id = "herd:2";
+  nearer.distance = 100.f * u::m;
+  nearer.world_position = position (Vec3 (100, 0, 0));
+  ctx.contacts.push_back (nearer);
+  term.open_view (ProgrammingTerminal::Tab::shell, ctx);
+  term.execute_shell_command ("job census", ctx);
+  MOPPE_CHECK (term.track ().id == nearer.id);
+  ctx.player_position = nearer.world_position;
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (term.discovered_count () == 0);
+  term.close ();
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (term.shell_lines ().back ().text.ends_with ("1/2"));
+  term.lock_contact_by_id (nearer.id, ctx);
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (term.discovered_count () == 1);
+  term.execute_shell_command ("job census", ctx);
+  MOPPE_CHECK (term.track ().id == "herd:moose");
+  ctx.contacts.pop_back ();
+  ctx.player_position = ctx.contacts[1].world_position;
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (term.shell_lines ().back ().text.ends_with ("COMPLETE"));
+  const auto done = term.execute_shell_command ("job census", ctx);
+  MOPPE_CHECK (!done.set_map_waypoint);
+  term.reset_for_new_world ();
+  const auto fresh = term.execute_shell_command ("job census", ctx);
+  MOPPE_CHECK (fresh.set_map_waypoint.has_value ());
+}
+
 MOPPE_TEST (computer_shell_commands_and_controls) {
   using namespace programming_terminal_test_parts;
   ProgrammingTerminal term;

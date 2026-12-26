@@ -159,7 +159,9 @@ namespace moppe::game {
     if (freeze)
       m_day.pace = day_pace_t {};
     else if (m_day.pace <= day_pace_t {})
-      m_day.pace = (24.0 / (60.0 * 48.0)) * (si::hour / si::second);
+      m_day.pace = m_running_pace > day_pace_t {}
+                     ? m_running_pace
+                     : (24.0 / (60.0 * 48.0)) * (si::hour / si::second);
     read_sky (logic);
   }
 

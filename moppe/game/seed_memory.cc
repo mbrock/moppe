@@ -7,6 +7,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -26,8 +28,17 @@ namespace moppe::game {
                       terrain::TerrainGenerationProfile profile,
                       int seed) {
     std::ofstream output (last_seed_path (world, profile));
-    if (output)
+    if (output) {
       output << seed << '\n';
+      for (const auto level : world.landscape.levels)
+        output << int (level) << ' ';
+      output << '\n';
+      output << std::setprecision (
+        std::numeric_limits<meters_t::rep>::max_digits10);
+      for (const auto& pin : world.landscape.pins)
+        output << int (pin.site) << ' ' << meters_value (x_of (pin.at)) << ' '
+               << meters_value (z_of (pin.at)) << '\n';
+    }
   }
 
   int select_launch_seed (const WorldParams& world,
@@ -49,12 +60,34 @@ namespace moppe::game {
     return platform::has_asset (asset) ? start : fresh;
   }
 
-  int remembered_seed (const WorldParams& world,
+  int remembered_seed (WorldParams& world,
                        terrain::TerrainGenerationProfile profile) {
     std::ifstream input (last_seed_path (world, profile));
     int seed = -1;
     if (!(input >> seed))
       seed = -1;
+    // Older files have only the seed. Ignore partial or invalid settings.
+    Landscape saved;
+    for (auto& level : saved.levels) {
+      int value;
+      if (!(input >> value) || value < 0 || value > Landscape::low) {
+        saved = {};
+        break;
+      }
+      level = static_cast<Landscape::Level> (value);
+    }
+    int site;
+    meters_t x, z;
+    const auto extent = extent_value (world.map_size);
+    while (saved.pins.size () < Landscape::capacity &&
+           input >> site >> x.numerical_value_ref_in (u::m) >>
+             z.numerical_value_ref_in (u::m)) {
+      if (site >= 0 && site <= Landscape::crater && x >= meters_t {} &&
+          z >= meters_t {} && x < extent[0] * u::m && z < extent[2] * u::m)
+        saved.pins.push_back ({ Landscape::Site (site), plan_position (x, z) });
+    }
+    if (seed >= 0)
+      world.landscape = saved;
     return select_launch_seed (
       world, profile, seed, static_cast<int> (::time (0) & 0x7fffffff));
   }

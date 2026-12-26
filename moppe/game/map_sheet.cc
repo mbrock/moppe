@@ -1524,7 +1524,8 @@ namespace moppe::game {
 
       void readout (const std::string& title,
                     const std::optional<MapSheet::Hover>& hover,
-                    terrain::ElevationChange highest) const {
+                    terrain::ElevationChange highest,
+                    bool placing) const {
         const auto room = scale_bar ();
         const auto span = layout.span;
         // The title, search key and key to the linework have separate
@@ -1536,8 +1537,9 @@ namespace moppe::game {
         auto title_width = line_width (strong, title, title_ink);
         const auto hint_ink =
           style ((compact ? 8.6f : 9.7f) * u::pt, compass_north);
-        const auto* hint =
-          room >= 270.f * u::pt ? "Enter   Find destination" : "Enter   Find";
+        const auto* hint = placing                 ? "Esc   Cancel"
+                           : room >= 270.f * u::pt ? "Enter   Find destination"
+                                                   : "Enter   Find";
         const auto hint_width = line_width (strong, hint, hint_ink);
         const bool beside = room >= title_width + 9.f * u::pt + hint_width;
         if (title_width > room)
@@ -1553,7 +1555,14 @@ namespace moppe::game {
         const bool cursor = hover && hover->x >= map_x && hover->x <= right &&
                             hover->y >= map_y && hover->y <= bottom;
         bool show_legend = true;
-        if (cursor && !hover->note.empty ()) {
+        if (placing) {
+          write (
+            strong,
+            map_x,
+            middle_y,
+            fit (strong, "Tap the map or use arrows + Enter", hint_ink, room),
+            hint_ink);
+        } else if (cursor && !hover->note.empty ()) {
           auto readout = style ((compact ? 8.7f : 9.7f) * u::pt, map_ink);
           readout.tabular_figures = true;
           const auto& note = hover->note;
@@ -1706,7 +1715,8 @@ namespace moppe::game {
                                points_t width,
                                points_t height,
                                const std::optional<Hover>& hover,
-                               Targets* targets) const {
+                               Targets* targets,
+                               bool placing) const {
     if (targets)
       targets->visible.clear ();
     const std::optional<terrain::torus_plan_position_t> middle =
@@ -2015,7 +2025,7 @@ namespace moppe::game {
       }
       margin.lookup (*search, match, middle);
     } else
-      margin.readout (title, hover, m_sheet.highest_above_sea);
+      margin.readout (title, hover, m_sheet.highest_above_sea, placing);
   }
 
   void MapSheet::draw (render::DrawList& dl,

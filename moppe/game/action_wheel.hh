@@ -2,7 +2,9 @@
 #define MOPPE_GAME_ACTION_WHEEL_HH
 
 #include <moppe/game/machine.hh>
+#include <moppe/game/weather.hh>
 #include <moppe/shared/action_wheel.hh>
+#include <moppe/shared/world.hh>
 
 #include <array>
 #include <memory>
@@ -35,6 +37,26 @@ namespace moppe::game {
       resume,
       controls,
       quit,
+      customize,
+      weather,
+      next_hour,
+      freeze_time,
+      run_time,
+      mountains,
+      forests,
+      snow,
+      lakes,
+      coast,
+      layout_seed,
+      places,
+      town,
+      grove,
+      peak,
+      pond,
+      crater,
+      undo,
+      defaults,
+      create_world,
       new_world,
       mushroom,
       egg,
@@ -108,7 +130,10 @@ namespace moppe::game {
       menu,
       guide,
       confirm,
-      interact
+      interact,
+      world,
+      landscape,
+      sites
     };
     void offer (Sheet sheet, bool pad = false);
     const Sheet& sheet () const {
@@ -143,10 +168,23 @@ namespace moppe::game {
     };
     static GuideLayout guide_layout (points_t width, points_t height);
     enum Chapter { basics, adventure, outdoors, gamepad, chapter_count };
-    void main_menu (bool pad);
+    struct WorldSettings {
+      hours_t clock;
+      std::optional<SkyKind> weather;
+      bool frozen;
+      Landscape landscape {};
+      bool fresh = true;
+    };
+    std::optional<WorldSettings> settings;
+    std::optional<Landscape::Site> placing;
+    static WheelAction site_action (Landscape::Site site) {
+      return static_cast<WheelAction::Kind> (WheelAction::town + int (site));
+    }
+    void main_menu (bool pad, std::optional<WorldSettings> solo = {});
     bool menu_open () const {
       return open () &&
-             (m_page == menu || m_page == guide || m_page == confirm);
+             (m_page == menu || m_page == guide || m_page == confirm ||
+              m_page == world || m_page == landscape || m_page == sites);
     }
     bool fleet () const {
       return m_page == road || m_page == work || m_page == travel ||
@@ -227,6 +265,7 @@ namespace moppe::game {
       return m_page;
     }
     WheelAction action (int i) const;
+    const char* landscape_value (WheelAction item) const;
     WheelAction selected () const {
       return action (m_index);
     }
@@ -252,6 +291,7 @@ namespace moppe::game {
     bool m_armed = false;
     Page m_page = road;
     int m_parent = 0;
+    bool m_confirm_from_creator = false;
   };
 }
 

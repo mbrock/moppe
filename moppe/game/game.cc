@@ -11,6 +11,7 @@
 #include <moppe/spatial/geometry.hh>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <random>
 
@@ -215,7 +216,10 @@ namespace moppe {
         return;
       }
       if (m_ready && m_heads_up.wheel.open ()) {
-        m_heads_up.wheel.point (wheel_hit (x, y), false);
+        if (m_heads_up.wheel.placing)
+          m_heads_up.map_pointer = std::pair { x, y };
+        else
+          m_heads_up.wheel.point (wheel_hit (x, y), false);
         return;
       }
       if (m_ready && m_heads_up.map.expanded () && m_heads_up.map_dragging &&
@@ -289,7 +293,7 @@ namespace moppe {
           step_multiplayer (delta > platform::wheel_travel_t {} ? -1 : 1);
         return;
       }
-      if (m_ready && m_heads_up.wheel.open ()) {
+      if (m_ready && m_heads_up.wheel.open () && !m_heads_up.wheel.placing) {
         if (delta != platform::wheel_travel_t {}) {
           auto& wheel = m_heads_up.wheel;
           const int step = delta > platform::wheel_travel_t {} ? -1 : 1;
@@ -476,6 +480,11 @@ namespace moppe {
         if (down && button == platform::PointerButton::Secondary)
           finish_wheel ();
         else if (down && button == platform::PointerButton::Primary) {
+          if (m_heads_up.wheel.placing) {
+            m_heads_up.map_pointer = std::pair { x, y };
+            finish_wheel (m_heads_up.wheel.selected ());
+            return;
+          }
           const auto hit = wheel_hit (x, y);
           // A finger has no hover. Preview another road before committing
           // to it; tap the highlighted name again for its details.
@@ -1048,13 +1057,83 @@ namespace moppe {
       m_teleport_cut = true;
     }
 
+    void MoppeGame::open_main_menu (bool pad) {
+      std::optional<ActionWheel::WorldSettings> solo;
+      if (!m_company.link)
+        solo = { m_sky.sky ().clock,
+                 m_sky.held_weather (),
+                 m_sky.day ().pace == day_pace_t {},
+                 world ().landscape };
+      m_heads_up.wheel.main_menu (pad, solo);
+    }
+
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
       if (m_heads_up.wheel.sheet ()) {
         finish_interaction (action.has_value ());
         return;
       }
-      if (m_heads_up.wheel.navigate (action))
+      auto& wheel = m_heads_up.wheel;
+      if (wheel.placing) {
+        if (action && m_renderer && m_heads_up.map_pointer) {
+          const auto safe = platform::safe_insets ();
+          const auto [x, y] = *m_heads_up.map_pointer;
+          const auto at = m_heads_up.map.pick (
+            x - safe.left,
+            y - safe.top,
+            float (m_renderer->width_pts ()) * u::pt - safe.left - safe.right,
+            float (m_renderer->height_pts ()) * u::pt - safe.top - safe.bottom,
+            session ().subject_position ());
+          if (!at)
+            return;
+          wheel.settings->landscape.pins.push_back (
+            { *wheel.placing, terrain::wrap (*at, world_ground ().period ()) });
+          wheel.settings->fresh = false;
+        }
+        wheel.placing.reset ();
+        m_heads_up.map_pointer.reset ();
+        m_heads_up.map.show (MapSheet::View::Closed);
         return;
+      }
+      if (wheel.navigate (action)) {
+        if (wheel.placing && m_renderer) {
+          m_heads_up.map.show (MapSheet::View::Whole);
+          m_heads_up.map_pointer =
+            std::pair { .5f * m_renderer->width_pts () * u::pt,
+                        .5f * m_renderer->height_pts () * u::pt };
+        }
+        return;
+      }
+      if (m_heads_up.wheel.page () == ActionWheel::world && action) {
+        if (m_company.link)
+          return;
+        auto& settings = *m_heads_up.wheel.settings;
+        if (action->kind == WheelAction::weather) {
+          auto& kind = settings.weather;
+          if (!kind)
+            kind = SkyKind::clear;
+          else if (*kind == SkyKind::storm)
+            kind.reset ();
+          else
+            kind = static_cast<SkyKind> (int (*kind) + 1);
+          m_sky.set_weather_override (kind);
+        } else {
+          // Keep the day number, including when rounding up past midnight.
+          auto hour = hours_since_midnight (logic ().m_day_hours);
+          if (action->kind == WheelAction::next_hour)
+            hour = std::floor (hour) + 1;
+          else
+            settings.frozen = action->kind == WheelAction::freeze_time;
+          m_sky.set_clock_hour (
+            logic (), static_cast<float> (hour) * u::h, settings.frozen);
+          settings.clock = m_sky.sky ().clock;
+        }
+        // The solo menu stops simulation ticks, including sky updates.
+        m_sky.update (logic (),
+                      seconds (static_cast<float> (
+                        seconds_into_play (logic ().m_total_time))));
+        return;
+      }
+      const auto settings = m_heads_up.wheel.settings;
       const bool swap = m_heads_up.wheel.swap ();
       m_heads_up.wheel.close ();
       m_live_input.clear ();
@@ -1097,6 +1176,26 @@ namespace moppe {
       case WheelAction::ladle:
       case WheelAction::resume:
       case WheelAction::controls:
+      case WheelAction::customize:
+      case WheelAction::weather:
+      case WheelAction::next_hour:
+      case WheelAction::freeze_time:
+      case WheelAction::run_time:
+      case WheelAction::mountains:
+      case WheelAction::forests:
+      case WheelAction::snow:
+      case WheelAction::lakes:
+      case WheelAction::coast:
+      case WheelAction::layout_seed:
+      case WheelAction::places:
+      case WheelAction::town:
+      case WheelAction::grove:
+      case WheelAction::peak:
+      case WheelAction::pond:
+      case WheelAction::crater:
+      case WheelAction::undo:
+      case WheelAction::defaults:
+      case WheelAction::create_world:
       case WheelAction::back:
         break;
       case WheelAction::quit:
@@ -1104,7 +1203,9 @@ namespace moppe {
         platform::request_quit ();
         break;
       case WheelAction::new_world:
-        regenerate_world ();
+        if (settings)
+          m_params.landscape = settings->landscape;
+        regenerate_world (!settings || settings->fresh);
         break;
       case WheelAction::vehicle:
         m_heads_up.last_machine = action->machine;
@@ -1171,6 +1272,19 @@ namespace moppe {
       using platform::Key;
       auto& wheel = m_heads_up.wheel;
       wheel.controller (pad);
+      if (wheel.placing && m_heads_up.map_pointer) {
+        auto& [x, y] = *m_heads_up.map_pointer;
+        if (k == Key::Left || k == Key::Right)
+          x += (k == Key::Left ? -10.f : 10.f) * u::pt;
+        else if (k == Key::Up || k == Key::Down)
+          y += (k == Key::Up ? -10.f : 10.f) * u::pt;
+        else if (k == Key::Escape || k == Key::Backspace ||
+                 (pad && k == Key::Mount))
+          finish_wheel ();
+        else if (k == Key::Enter || k == Key::Space || k == Key::E)
+          finish_wheel (wheel.selected ());
+        return;
+      }
       const bool gear = wheel.page () == ActionWheel::gear;
       const bool target = wheel.page () == ActionWheel::interact;
       if (target && wheel.reading () &&
@@ -1719,7 +1833,7 @@ namespace moppe {
           step_multiplayer (1);
         } else if (k == Key::Escape || (pad && k == Key::Mount)) {
           if (m_heads_up.multiplayer_from_menu)
-            m_heads_up.wheel.main_menu (pad);
+            open_main_menu (pad);
           close_multiplayer_menu ();
         } else if (m_heads_up.multiplayer_selection.player) {
           if (k == Key::Enter || k == Key::Space || k == Key::Mount ||
@@ -1880,7 +1994,7 @@ namespace moppe {
       if (down && (k == Key::Escape || (k == Key::N && !map.open ()))) {
         auto& wheel = m_heads_up.wheel;
         m_point.cancel_route ();
-        wheel.main_menu (pad);
+        open_main_menu (pad);
         if (k == Key::N)
           wheel.navigate (WheelAction::new_world);
         session ().clear_controls ();
@@ -2268,7 +2382,7 @@ namespace moppe {
         std::cerr << "moppe: way back to " << place->destination << std::endl;
     }
 
-    void MoppeGame::regenerate_world () {
+    void MoppeGame::regenerate_world (bool fresh) {
       m_customizer.abort (session ());
       m_air_mail.reset ();
       m_rescue_cutscene.stop ();
@@ -2304,7 +2418,8 @@ namespace moppe {
       m_snow_origin = {};
       m_snow_revision = 0;
       m_teleport_cut = false;
-      const terrain::Seed next_seed = terrain::next_seed (recipe ().seed ());
+      const terrain::Seed next_seed =
+        fresh ? terrain::next_seed (recipe ().seed ()) : recipe ().seed ();
       terrain::WorldRecipe next_recipe =
         terrain::make_world_recipe (recipe ().extent (),
                                     recipe ().resolution (),

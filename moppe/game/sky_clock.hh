@@ -56,6 +56,9 @@ namespace moppe::game {
     // freeze or resume diurnal turning, and optionally pin weather or direct
     // mist/cloud/rain/wetness values.
     void set_clock_hour (GameLogicState& logic, hours_t hour, bool freeze);
+    std::optional<SkyKind> held_weather () const {
+      return m_held_sky;
+    }
     void set_weather_override (std::optional<SkyKind> kind);
     void set_atmosphere_override (std::optional<proportion_t> mist,
                                   std::optional<cloud_cover_t> clouds,
@@ -72,6 +75,7 @@ namespace moppe::game {
     proportion_t m_sun_height;
     Almanac m_almanac;
     Day m_day;
+    day_pace_t m_running_pace = m_day.pace;
     std::optional<SkyKind> m_held_sky;
     std::optional<proportion_t> m_mist_override;
     std::optional<cloud_cover_t> m_clouds_override;

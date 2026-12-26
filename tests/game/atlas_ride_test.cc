@@ -57,9 +57,12 @@ namespace moppe::test {
 #ifndef __APPLE__
   // The synchronous test host above completes generation before returning
   // to the menu. Apple's completion needs a running main dispatch queue.
-  static auto loaded_game (RecordingRenderer& renderer, bool point_controls) {
+  static auto loaded_game (RecordingRenderer& renderer,
+                           bool point_controls,
+                           game::Landscape design = {}) {
     using namespace game;
     LaunchOptions options;
+    options.world.landscape = design;
     options.point_controls = point_controls;
     options.world_cache.mode = WorldCacheMode::Disabled;
     options.screenshot_path = "unused.png"; // Do not persist a player seed.
@@ -105,6 +108,34 @@ namespace moppe::test {
     tap (Key::Mount);
     MOPPE_CHECK (app->logic ().m_doing == game::Doing::on_foot ());
     MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
+  }
+
+  MOPPE_TEST (custom_places_shape_the_playable_world) {
+    using namespace game;
+    RecordingRenderer renderer;
+    Landscape design;
+    design.pins = { { Landscape::peak, plan_position (0.f, 128.f) },
+                    { Landscape::town, plan_position (512.f, 128.f) },
+                    { Landscape::grove, plan_position (128.f, 640.f) },
+                    { Landscape::crater, plan_position (640.f, 640.f) } };
+    auto app = loaded_game (renderer, false, design);
+    const auto& ground = app->hud_world ().ground;
+    // The peak at x = 0 reaches the last column across the seam.
+    const auto& heights =
+      spatial::get<terrain::surface_elevation> (app->surface ());
+    MOPPE_CHECK (heights[16 * 128 + 127] >
+                 terrain::surface_elevation_point (150.f * u::m));
+    const auto basin = design.pins.back ().at;
+    MOPPE_CHECK (ground.still_water (basin) > ground.elevation (basin));
+    const auto& places = app->hud_world ().places;
+    MOPPE_CHECK (std::ranges::any_of (places.farms, [&] (const auto& farm) {
+      return farm.homestead && farm.buildings.size () > 2 &&
+             length (plan (farm.buildings.front ().at) - design.pins[1].at) <
+               80.f * u::m;
+    }));
+    MOPPE_CHECK (std::ranges::any_of (places.plantings, [&] (const auto& tree) {
+      return length (tree.at - design.pins[2].at) < 55.f * u::m;
+    }));
   }
 
   MOPPE_TEST (new_world_retires_the_previous_walk_before_arrival) {

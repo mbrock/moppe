@@ -526,8 +526,37 @@ namespace moppe::game {
         };
       }
 
+      // The station's discovery log doubles as the field book. Count IDs,
+      // not labels (two herds may have the same species and size), even
+      // when a previously logged contact has gone off the air.
+      struct FieldJob {
+        std::string_view command;
+        std::string_view prefix;
+        const char* goal;
+        int required;
+
+        int progress (const std::set<std::string>& found) const {
+          return static_cast<int> (std::ranges::count_if (
+            found, [&] (const auto& id) { return id.starts_with (prefix); }));
+        }
+
+        std::string report (int count) const {
+          return "job " + std::string (command) + " / " + goal + " / " +
+                 (count >= required
+                    ? "COMPLETE"
+                    : std::to_string (count) + "/" + std::to_string (required));
+        }
+      };
+
+      constexpr FieldJob field_jobs[] = {
+        { "bus", "bus:", "Intercept a line bus", 1 },
+        { "grove", "mushroom:", "Locate an edible patch", 1 },
+        { "census", "herd:", "Visit two different herds", 2 },
+        { "flight", "base:", "Reach an airfield or launch pad", 1 },
+      };
+
       constexpr std::array<const char*, 6> k_shell_chip_cmds {
-        "help", "status", "scan", "forecast", "dispatch", "time",
+        "help", "status", "scan", "forecast", "dispatch", "jobs",
       };
     }
   }
@@ -764,6 +793,15 @@ namespace moppe::game {
             m_track.last_found_name +
             " (total: " + std::to_string (m_track.found_count) + ")",
           radar_green);
+        if (is_new) {
+          for (const auto& job : field_jobs) {
+            if (!m_track.id.starts_with (job.prefix))
+              continue;
+            const int count = job.progress (m_discovered);
+            if (count <= job.required)
+              push_shell (job.report (count), radar_green);
+          }
+        }
       }
     }
 
@@ -830,6 +868,8 @@ namespace moppe::game {
 
     if (verb == "help" || verb == "?") {
       push_shell ("Commands:", radar_cyan);
+      push_shell ("  jobs / job <name> - field missions / track next stop",
+                  text_muted);
       push_shell ("  status           - live world, weather & radar telemetry",
                   text_muted);
       push_shell (
@@ -854,6 +894,44 @@ namespace moppe::game {
 
     if (verb == "clear") {
       m_shell_lines.clear ();
+      return act;
+    }
+
+    if (verb == "jobs" || verb == "job") {
+      const bool list = verb == "jobs" || arg_low.empty ();
+      if (list)
+        push_shell ("FIELD JOBS / Type a job command to pin the next stop.",
+                    radar_cyan);
+      for (const auto& job : field_jobs) {
+        if (!list && arg_low != job.command)
+          continue;
+        const int count = job.progress (m_discovered);
+        const bool done = count >= job.required;
+        const RadarContact* next = nullptr;
+        if (!done) {
+          for (const auto& c : ctx.contacts) {
+            if (c.id.starts_with (job.prefix) && !is_discovered (c.id) &&
+                (!next || c.distance < next->distance))
+              next = &c;
+          }
+        }
+        push_shell (job.report (count) + (!done && !next ? " / NO SIGNAL" : ""),
+                    done   ? radar_green
+                    : next ? text_bright
+                           : accent_amber);
+        if (list)
+          continue;
+        if (!next)
+          return act;
+        push_shell ("Close the terminal and follow the pin to log the stop.",
+                    text_muted);
+        if (count + 1 < job.required)
+          push_shell ("Return here and repeat the command for the next stop.",
+                      text_muted);
+        return lock_contact_by_id (next->id, ctx);
+      }
+      if (!list)
+        push_shell ("Unknown job. Type 'jobs' for the list.", accent_amber);
       return act;
     }
 

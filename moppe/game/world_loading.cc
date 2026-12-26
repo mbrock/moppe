@@ -17,6 +17,7 @@
 
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/local_evolution.hh>
+#include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
 
 #include <algorithm>
@@ -345,8 +346,11 @@ namespace moppe::game {
           : WorldCacheLoadMode::Play;
       const terrain::TerrainDomain domain (
         recipe.resolution (), recipe.resolution (), recipe.extent ());
+      const auto& landscape = job.params.landscape;
+      const auto& levels = landscape.levels;
       if (const std::string bundled = bundled_world_cache ();
-          !bundled.empty () && terrain::uses_default_route_policy (domain)) {
+          !landscape.reshapes_land () && !bundled.empty () &&
+          terrain::uses_default_route_policy (domain)) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
         if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
@@ -368,9 +372,16 @@ namespace moppe::game {
       const std::string bundled_land =
         platform::asset_path ("worlds/" + land_name);
       const std::string canonical_land = platform::cache_path (land_name);
-      const auto world_cache_file =
-        land_override ? std::string {}
-                      : world_cache_name (recipe, state.cache_config);
+      auto world_cache_file = land_override || !landscape.pins.empty ()
+                                ? std::string {}
+                                : world_cache_name (recipe, state.cache_config);
+      // Reuse the pristine land, never another landscape's finished roads.
+      if (landscape.reshapes_land () && !world_cache_file.empty ()) {
+        world_cache_file += ".shape1-";
+        for (auto feature :
+             { Landscape::mountains, Landscape::coast, Landscape::lakes })
+          world_cache_file += char ('0' + levels[feature]);
+      }
       const std::string canonical_world =
         world_cache_file.empty () ? std::string {}
                                   : platform::cache_path (world_cache_file);
@@ -472,6 +483,97 @@ namespace moppe::game {
         }
       }
 
+      if (landscape.reshapes_land ()) {
+        state.report ("Shaping your world", "Moving peaks and shores");
+        const auto sea =
+          terrain::surface_elevation_point (recipe.water_datum ());
+        auto& heights = spatial::get<terrain::surface_elevation> (surface);
+        const auto relief = terrain::measure_climatic_relief (surface, sea);
+        const auto coast = levels[Landscape::coast];
+        const auto shore = sea + (coast == Landscape::high  ? .32f
+                                  : coast == Landscape::low ? -.12f
+                                                            : 0.f) *
+                                   relief;
+        const auto peaks = levels[Landscape::mountains];
+        for (auto& height : heights) {
+          height -= shore - sea;
+          if (height > sea && peaks != Landscape::normal)
+            height =
+              sea + (height - sea) * (peaks == Landscape::high ? 1.55f : .5f);
+        }
+        // On a torus the lowest basin can become the ocean. Keep a new
+        // lake above the outlet or its rim could flood the whole world.
+        const auto lake_floor =
+          std::max (sea, *std::ranges::min_element (heights)) + 2.f * u::m;
+        // Shape peaks and basins first. A town placed in an inland lake
+        // needs a shelf above its spillway, not just above sea level.
+        auto pins = landscape.pins;
+        const auto dry = [] (const Landscape::Pin& pin) {
+          return pin.site == Landscape::town || pin.site == Landscape::grove;
+        };
+        std::stable_partition (pins.begin (),
+                               pins.end (),
+                               [&] (const auto& pin) { return !dry (pin); });
+        std::optional<terrain::FloodField> water;
+        for (const auto& pin : pins) {
+          const auto& [site, at] = pin;
+          if (dry (pin) && !water)
+            water = terrain::analyze_standing_water (surface, sea);
+          const auto cell = [] (meters_t x, meters_t step) {
+            return int (std::round ((x / step).numerical_value_in (one)));
+          };
+          const auto center =
+            domain.shifted ({ 0, 0 },
+                            cell (x_of (at), domain.spacing_x ()),
+                            cell (z_of (at), domain.spacing_z ()));
+          auto base =
+            std::max (sea + 6.f * u::m, heights[domain.offset (center)]);
+          if (water)
+            base = std::max (
+              base, water->water_level (domain.offset (center)) + 4.f * u::m);
+          const auto radius = std::min (
+            (site == Landscape::peak || site == Landscape::crater ? 320.f
+                                                                  : 145.f) *
+              u::m,
+            .45f * std::min (domain.period_x (), domain.period_z ()));
+          const int nx = cell (radius, domain.spacing_x ());
+          const int nz = cell (radius, domain.spacing_z ());
+          for (int j = -nz; j <= nz; ++j)
+            for (int i = -nx; i <= nx; ++i) {
+              const auto d =
+                length (plan_displacement (float (i) * domain.spacing_x (),
+                                           float (j) * domain.spacing_z ()));
+              if (d >= radius)
+                continue;
+              const auto t = (d / radius).numerical_value_in (one);
+              auto& h = heights[domain.offset (domain.shifted (center, i, j))];
+              auto target = base;
+              if (water)
+                target += .025f * (radius - d);
+              if (site == Landscape::peak)
+                target += .52f * radius * (1.f - t);
+              if (site == Landscape::lake || site == Landscape::crater) {
+                const auto rim = site == Landscape::crater ? .24f : .015f;
+                target += radius * rim;
+                const auto bed = std::max (lake_floor, base - radius * .09f);
+                target += (bed - target) * std::max (0.f, 1.f - 4.f * t * t);
+              }
+              const auto fade = std::clamp ((1.f - t) / .45f, 0.f, 1.f);
+              h += (target - h) * (fade * fade * (3.f - 2.f * fade));
+            }
+        }
+        // Move only submerged inland beds, leaving their outlets intact.
+        const auto lakes = levels[Landscape::lakes];
+        if (lakes != Landscape::normal) {
+          const auto flood = terrain::analyze_standing_water (surface, sea);
+          for (std::size_t i = 0; i < heights.size (); ++i)
+            if (!flood.ocean[i] && flood.water_level (i) > heights[i])
+              heights[i] = std::max (
+                std::min (lake_floor, heights[i]),
+                heights[i] + (flood.water_level (i) - heights[i]) *
+                               (lakes == Landscape::high ? -.75f : .65f));
+        }
+      }
       if (state.survey)
         state.publish (state.survey->surface (surface));
       state.report ("Calculating slopes",
@@ -484,7 +586,7 @@ namespace moppe::game {
                     "Following the ridges and dry ground");
       co_await turns.receive ();
       SurfaceBuildCache build_cache;
-      if (found != land_paths.end () &&
+      if (!landscape.reshapes_land () && found != land_paths.end () &&
           terrain::wants_convivial_route_graph (domain)) {
         // Embedded files are unpacked individually. Resolve the matching
         // companion through the same provider as the land that was read.

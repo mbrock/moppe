@@ -562,8 +562,36 @@ MOPPE_TEST (main_menu_protects_the_current_world_and_remembers_focus) {
     MOPPE_CHECK (!wheel.navigate (wheel.selected ()));
     MOPPE_CHECK (wheel.navigate (std::nullopt));
   }
+  wheel.main_menu (false,
+                   ActionWheel::WorldSettings { 17.f * u::h, {}, false });
+  wheel.arrow (ActionWheel::Arrow::left);
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::customize);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.menu_open () && wheel.page () == ActionWheel::world);
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::weather);
+  wheel.arrow (ActionWheel::Arrow::down);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::mountains);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.settings->landscape.levels[Landscape::mountains] ==
+               Landscape::high);
+  wheel.advance (-1);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::town);
+  MOPPE_CHECK (wheel.navigate (std::nullopt));
+  wheel.advance (-3);
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::create_world);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::back);
+  MOPPE_CHECK (wheel.action (1).kind == WheelAction::new_world);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::create_world);
+  MOPPE_CHECK (wheel.navigate (std::nullopt));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::new_world);
+  MOPPE_CHECK (wheel.navigate (std::nullopt));
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::customize);
   // The keyboard shortcut arrives without first aiming at a wedge.
-  wheel.main_menu (false);
+  wheel.main_menu (false, ActionWheel::WorldSettings {});
   MOPPE_CHECK (wheel.navigate (WheelAction::new_world));
   MOPPE_CHECK (wheel.action (1).kind == WheelAction::new_world);
   MOPPE_CHECK (wheel.navigate (std::nullopt));

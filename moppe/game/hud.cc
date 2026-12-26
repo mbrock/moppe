@@ -255,6 +255,7 @@ namespace moppe {
         }
         case WheelAction::controls:
           return shared::outline (shared::Icon::controls);
+        case WheelAction::undo:
         case WheelAction::back:
           return shared::outline (shared::Icon::back);
         case WheelAction::ladder:
@@ -484,6 +485,92 @@ namespace moppe {
           }
           break;
         }
+        case WheelAction::weather: {
+          Pen cloud ({ -7, -5 });
+          cloud.bend ({ -16, -4 }, { -11, 3 });
+          cloud.bend ({ -10, 5 }, { -6, 5 });
+          cloud.bend ({ 0, 15 }, { 6, 4 });
+          cloud.bend ({ 12, 5 }, { 12, -1 });
+          cloud.bend ({ 12, -5 }, { 7, -5 });
+          outlines.push_back (cloud.close ());
+          break;
+        }
+        case WheelAction::next_hour:
+          outlines = { circle (10, false), circle (8, true) };
+          add (
+            { { -1, 6 }, { 1, 6 }, { 1, 1 }, { 5, -2 }, { 4, -4 }, { -1, 0 } });
+          break;
+        case WheelAction::freeze_time:
+          for (const auto x : { -5.f, 5.f })
+            add ({ { x - 2, 8 }, { x + 2, 8 }, { x + 2, -8 }, { x - 2, -8 } });
+          break;
+        case WheelAction::town:
+          add ({ { -11, 1 },
+                 { 0, 11 },
+                 { 11, 1 },
+                 { 9, 1 },
+                 { 9, -9 },
+                 { 2, -9 },
+                 { 2, -1 },
+                 { -2, -1 },
+                 { -2, -9 },
+                 { -9, -9 },
+                 { -9, 1 } });
+          break;
+        case WheelAction::places:
+          outlines = { circle (9, false), circle (5, true) };
+          add ({ { -5, -7 }, { 5, -7 }, { 0, -13 } });
+          break;
+        case WheelAction::grove:
+        case WheelAction::forests:
+          add ({ { 0, 11 },
+                 { 7, 1 },
+                 { 4, 1 },
+                 { 10, -6 },
+                 { 2, -6 },
+                 { 2, -10 },
+                 { -2, -10 },
+                 { -2, -6 },
+                 { -10, -6 },
+                 { -4, 1 },
+                 { -7, 1 } });
+          break;
+        case WheelAction::snow:
+          for (int i = 0; i < 6; ++i) {
+            const auto angle = i * full_turn / 6;
+            Pen ray (polar (2, angle - .52f * u::rad));
+            ray.line (polar (10, angle - .11f * u::rad));
+            ray.line (polar (10, angle + .11f * u::rad));
+            ray.line (polar (2, angle + .52f * u::rad));
+            outlines.push_back (ray.close ());
+          }
+          break;
+        case WheelAction::pond:
+        case WheelAction::lakes: {
+          Pen drop ({ 0, 11 });
+          drop.bend ({ 15, -9 }, { 0, -9 });
+          drop.bend ({ -15, -9 }, { 0, 11 });
+          outlines.push_back (drop.close ());
+          break;
+        }
+        case WheelAction::crater:
+        case WheelAction::coast:
+          add ({ { -10, 0 }, { -4, 6 }, { 0, 3 }, { 4, 8 }, { 10, 0 } });
+          for (const auto y : { -4.f, -9.f })
+            add ({ { -10, y }, { -10, y + 2 }, { 10, y + 2 }, { 10, y } });
+          break;
+        case WheelAction::layout_seed:
+          for (const auto x : { -10.f, 1.f })
+            for (const auto y : { -10.f, 1.f })
+              add ({ { x, y }, { x, y + 9 }, { x + 9, y + 9 }, { x + 9, y } });
+          break;
+        case WheelAction::defaults:
+          outlines.push_back (
+            stroked_arc (8.f, 1.3f, 3.f * u::rad, 8.6f * u::rad));
+          add ({ { -10, 3 }, { -8, 11 }, { -2, 4 } });
+          break;
+        case WheelAction::create_world:
+        case WheelAction::run_time:
         case WheelAction::resume: {
           Pen play ({ -5.8f, -7.5f });
           play.line ({ -5.8f, 7.5f });
@@ -501,6 +588,9 @@ namespace moppe {
           add (
             { { -1.42f, 9.5f }, { 1.42f, 9.5f }, { 1.42f, 0 }, { -1.42f, 0 } });
           break;
+        case WheelAction::peak:
+        case WheelAction::mountains:
+        case WheelAction::customize:
         case WheelAction::new_world: {
           // Two summits, a snow line and a plus in open sky.
           add ({ { -12, -7 },
@@ -515,6 +605,8 @@ namespace moppe {
                  { -2.6f, -4.3f },
                  { -1.2f, -3.4f },
                  { 1, -7 } });
+          if (kind != WheelAction::new_world)
+            break;
           add ({ { 5.3f, 10 },
                  { 7.5f, 10 },
                  { 7.5f, 7.5f },
@@ -4050,7 +4142,9 @@ namespace moppe {
           ink = DisplayColor (.45f, .48f, .52f);
         const std::string_view label =
           interact ? std::string_view (wheel.sheet ()->options.at (i).label)
-                   : std::string_view (item.name ());
+          : wheel.page () == ActionWheel::landscape
+            ? wheel.landscape_value (item)
+            : item.name ();
         face.wedge (i, symbol, label, scale, tilt, ink);
       }
       if (tabs) {
@@ -4101,6 +4195,86 @@ namespace moppe {
                     .074f * r,
                     .75f * r,
                     paper);
+      } else if (wheel.page () == ActionWheel::sites) {
+        const auto count = wheel.settings->landscape.pins.size ();
+        menu_label (text,
+                    cx,
+                    cy - .135f * r,
+                    "PLACES",
+                    .073f * r,
+                    .68f * r,
+                    sun,
+                    .08f * one);
+        menu_label (text,
+                    cx,
+                    cy + .045f * r,
+                    std::to_string (count) + " / " +
+                      std::to_string (Landscape::capacity),
+                    .14f * r,
+                    .75f * r,
+                    paper);
+        menu_label (text,
+                    cx,
+                    cy + .215f * r,
+                    selected.kind == WheelAction::defaults ? "Clear pins"
+                    : selected.kind == WheelAction::undo   ? "Last pin"
+                    : selected.kind == WheelAction::back   ? "Finish"
+                    : count == Landscape::capacity         ? "Map full"
+                                                           : "Pick a spot",
+                    .10f * r,
+                    .65f * r,
+                    sun);
+      } else if (wheel.page () == ActionWheel::landscape) {
+        menu_label (text,
+                    cx,
+                    cy - .135f * r,
+                    "NEW WORLD",
+                    .073f * r,
+                    .68f * r,
+                    sun,
+                    .08f * one);
+        menu_label (text,
+                    cx,
+                    cy + .045f * r,
+                    selected.name (),
+                    .14f * r,
+                    .75f * r,
+                    paper);
+        menu_label (text,
+                    cx,
+                    cy + .215f * r,
+                    selected.kind == WheelAction::create_world ? "Review"
+                    : selected.kind == WheelAction::places
+                      ? "Open map"
+                      : wheel.landscape_value (selected),
+                    .10f * r,
+                    .65f * r,
+                    sun);
+      } else if (wheel.page () == ActionWheel::world) {
+        const auto& settings = *wheel.settings;
+        const int minutes =
+          int (settings.clock.numerical_value_in (u::h) * 60) % (24 * 60);
+        char reading[12];
+        std::snprintf (
+          reading, sizeof reading, "%02d:%02d", minutes / 60, minutes % 60);
+        menu_label (text,
+                    cx,
+                    cy - .14f * r,
+                    settings.frozen ? "FROZEN" : "MY WORLD",
+                    .071f * r,
+                    .64f * r,
+                    sun,
+                    .12f * one);
+        menu_label (
+          text, cx, cy + .062f * r, reading, .17f * r, .72f * r, paper);
+        menu_label (text,
+                    cx,
+                    cy + .23f * r,
+                    settings.weather ? sky_kind_name (*settings.weather)
+                                     : "changing",
+                    .103f * r,
+                    .66f * r,
+                    sun);
       } else if (menu) {
         place_shape (text,
                      m_shape->skyline,

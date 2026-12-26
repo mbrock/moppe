@@ -97,6 +97,11 @@ build, test, and change the code; read this when working on a feature.
   station. When tracking a fire, the crew list also shows each player's
   distance to it. The local map pin follows the lock until you replace it,
   arrive, lose the signal or clear the lock (`Backspace`).
+  In **Shell**, choose `jobs` to see field missions. Run `job bus` to
+  intercept a bus, `job grove` to find edible mushrooms, `job flight` to
+  reach a flight base or `job census` to visit two herds. Follow the pin,
+  then run the census command again for your second herd. Discoveries
+  count for this world, and `NO SIGNAL` means there is no target in range.
   **Send pin** (`Enter`, or `dispatch` in the shell) sends the current
   position of any locked radar contact to the crew's phones. Open the phone
   (`C`) and choose **Respond** (`Tab`) to set a waypoint at the latest pin
@@ -1013,7 +1018,7 @@ build, test, and change the code; read this when working on a feature.
   `add_chart` in heads_up.cc). The sheet is painted while the world
   loads.
 - Press `Esc` in play or the controller's Menu button for the main wheel.
-  Point up to resume, right for Controls, left for a new world or down to
+  Point up to resume, right for Controls, left for My world or down to
   quit. Click a wedge or use the arrow keys, WASD, D-pad or left stick
   and confirm with Enter, Space or controller A. Esc, right-click or
   controller B goes back one level. J or controller X on the main wheel
@@ -1022,6 +1027,19 @@ build, test, and change the code; read this when working on a feature.
   - Controls opens on Basics or Controller according to the last input.
     Click a tab, scroll, or use A/D, the arrows or bumpers to turn pages.
     The Outdoors page covers the camp and vehicle shortcuts.
+  - In solo play, **My world** changes the sky while you watch. Select
+    Weather repeatedly to cycle through clear, fair, overcast, mist,
+    drizzle, rain, storm and back to changing weather. Next hour moves
+    to the next full hour. Freeze time holds the light while you play;
+    Run time starts the clock again. These choices last for this session.
+    Down opens New world. Online, left goes straight to New world instead.
+  - In the solo creator, choose mountains, forest density, snow, lake depth
+    and coastline. Click repeatedly to cycle each setting. Pick **Places**,
+    select a town, grove, peak, lake or crater lake, then tap the atlas or
+    use arrows and Enter. Place up to 32 pins. Undo removes the last pin;
+    Reset clears the pins. Placement selects the current seed so the map
+    matches. Switch Layout to Fresh to carry your design to new land.
+    Choose Back, then Create to review before ending the current trip.
   - New world and Quit both ask first and start on Back. `N` goes
     straight to the new world question. To exercise the menu in a capture,
     use `tools/record /tmp/keys.mp4 play --seconds 4 --control 'tap Escape'

@@ -940,6 +940,14 @@ namespace moppe::game {
         }
       };
       include (spatial::get<terrain::surface_elevation> (m_surface));
+      // Tree spacing and the ice line also change collision geometry.
+      if (m_params.landscape.levels != Landscape {}.levels)
+        include (m_params.landscape.levels);
+      for (const auto& pin : m_params.landscape.pins) {
+        include (std::array { static_cast<std::uint32_t> (pin.site) });
+        include (std::array { meters_value (x_of (pin.at)),
+                              meters_value (z_of (pin.at)) });
+      }
       // Two surveys can have identical elevations yet different trails,
       // fingerposts and cover. Do not mix their multiplayer sessions.
       for (const auto& road : m_roads.roads) {

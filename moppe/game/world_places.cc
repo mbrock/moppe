@@ -428,6 +428,42 @@ namespace moppe::game {
       std::cerr << "moppe: " << stop.name << " at " << meters_value (x_of (p))
                 << ", " << meters_value (z_of (p)) << '\n';
     }
+    // Leave the streets and existing buildings free. The same farm pads,
+    // clearings and retained trees as natural settlements own collisions.
+    for (const auto& [site, center] : ground.world.landscape.pins) {
+      const bool town = site == Landscape::town;
+      if (!town && site != Landscape::grove)
+        continue;
+      Farm village { .homestead = true };
+      const int n = town ? 2 : 6;
+      const auto step = (town ? 23.f : 8.f) * u::m;
+      const auto room = (town ? 10.f : 2.5f) * u::m;
+      for (int j = -n; j <= n; ++j)
+        for (int i = -n; i <= n; ++i) {
+          if (town ? (j == 0 || (i == 0 && abs (j) == 1))
+                   : (i * i + j * j > n * n))
+            continue;
+          const auto at = terrain::wrap (
+            center + plan_displacement ((float (i) + .35f * (j % 2)) * step,
+                                        float (j) * step),
+            ground.period ());
+          const auto foot = ground.on_ground (at);
+          if (cleared (layout, foot) || ground.on_road (at, room, true) ||
+              !ground.open (at, room, 3.f * u::m))
+            continue;
+          layout.clearings.push_back ({ foot, room });
+          if (town)
+            village.buildings.push_back (
+              { i == 0 ? Building::Kind::barn : Building::Kind::house,
+                foot,
+                unit_direction (Vec3 (0, 0, j < 0 ? 1.f : -1.f)) });
+          else
+            layout.plantings.push_back (
+              { at, (13.f + float ((i * i + j * j) % 7)) * u::m, 3.f * u::m });
+        }
+      if (!village.buildings.empty ())
+        layout.farms.push_back (std::move (village));
+    }
     add_farm_pads (earthworks, layout.farms);
     city.plan (ground, rail, layout, earthworks);
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())

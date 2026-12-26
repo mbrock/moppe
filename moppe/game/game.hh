@@ -400,7 +400,7 @@ namespace moppe {
       void take_way_back ();
       void visit_station (const BusLine& line);
 
-      void regenerate_world ();
+      void regenerate_world (bool fresh);
 
       void revive ();
       void sync_pointer_capture () const;
@@ -408,6 +408,7 @@ namespace moppe {
       void handle_key (platform::Key k, bool down, bool pad);
       void sandbox_visit (WheelAction action, bool swap);
       void wheel_key (platform::Key key, bool pad);
+      void open_main_menu (bool pad);
       void finish_wheel (std::optional<WheelAction> action = {});
       bool m_release_stick = false;
 

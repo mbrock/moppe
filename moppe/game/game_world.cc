@@ -154,8 +154,9 @@ namespace moppe {
       std::unique_ptr<GameSession> retired_session = std::move (m_session);
       m_generated_world = std::move (completed);
       m_params = m_generated_world->params ();
-      m_land_relief = terrain::measure_climatic_relief (
-        surface (), terrain::surface_elevation_point (world ().water_level));
+      m_land_relief =
+        world ().landscape.snow_relief (terrain::measure_climatic_relief (
+          surface (), terrain::surface_elevation_point (world ().water_level)));
       m_snow_revision = 0;
       m_recipe = m_generated_world->recipe ();
       // Before the session places anything: its bodies stand on the refined
@@ -492,12 +493,16 @@ namespace moppe {
       // Release any pre-baked global ForestPlan sites (only kept for
       // mushrooms until Stage B3 streams them too).
       (void)m_generated_world->take_forest_plan ();
+      const auto trees = world ().landscape.levels[Landscape::forests];
       const ForestStreamContext ctx {
         .generated = m_generated_world.get (),
         .places = &m_places.layout,
         .fine_terrain = m_fine_terrain.get (),
         .seed = recipe ().seed ().value ^ 0xa34c91e5U,
-        .spacing = 5.0f * u::m,
+        .spacing = (trees == Landscape::high  ? 3.8f
+                    : trees == Landscape::low ? 9.f
+                                              : 5.f) *
+                   u::m,
       };
       // Prime the grove that the script will actually search. Trees,
       // edible caps and camera ground all need the same fine terrain.

@@ -2092,6 +2092,13 @@ namespace moppe::game {
                        .heading = w.session.subject_heading (),
                        .colour = dark,
                        .name = "" });
+    const auto& landscape =
+      wheel.placing ? wheel.settings->landscape : w.ground.world.landscape;
+    for (const auto& pin : landscape.pins)
+      marks.push_back ({ .kind = Mark::Kind::Waypoint,
+                         .position = on_map (at_height (pin.at, meters_t {})),
+                         .colour = DisplayColor (.45f, .10f, .62f),
+                         .name = ActionWheel::site_action (pin.site).name () });
     if (const auto& wp = map.waypoint ()) {
       const auto& name = map.waypoint_name ();
       marks.push_back (
@@ -2781,12 +2788,16 @@ namespace moppe::game {
                         hud.font (),
                         marks,
                         ink.labels,
-                        "MOPPE  \u00b7  SEED " +
-                          std::to_string (w.world.recipe ().seed ().value),
+                        wheel.placing
+                          ? std::string ("Place: ") +
+                              ActionWheel::site_action (*wheel.placing).name ()
+                          : "MOPPE  \u00b7  SEED " +
+                              std::to_string (w.world.recipe ().seed ().value),
                         width,
                         height,
                         hover,
-                        &navigator.targets);
+                        &navigator.targets,
+                        wheel.placing.has_value ());
     }
     if (hud.font ()) {
       // The HUD composites its text after all triangles. Complete the
@@ -2797,6 +2808,16 @@ namespace moppe::game {
       dl.clear ();
       dl.translate (safe_x, safe_y, 0);
       text.clear ();
+      if (wheel.placing) {
+        if (hover)
+          hud.draw_shaded (text,
+                           hover->x,
+                           hover->y + 7.f * u::pt,
+                           "+",
+                           { .size = 28.f },
+                           render::TextAlign::Center);
+        return;
+      }
       navigator.atlas (dl,
                        text,
                        map.names (*hud.font ()),
@@ -3124,7 +3145,10 @@ namespace moppe::game {
       curves.clear ();
       navigator.overlay (dl, text, map.names (*hud.font ()), map, guide, marks);
     };
-    if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
+    if (wheel.placing) {
+      draw_map (r, w, map_marks (w, {}), hud_width, hud_height);
+      hud.offer ("Escape", "Cancel");
+    } else if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
       if (reading) {
         if (navigating)
           draw_navigator (map_marks (w, {}));

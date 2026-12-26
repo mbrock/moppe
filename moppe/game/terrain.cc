@@ -83,8 +83,9 @@ namespace moppe {
 
       // The material bands grade over this world's own massif relief, so narrow
       // towering alpine horn spires never push the snowline off the snowfield.
-      const meters_t land_relief = terrain::measure_climatic_relief (
-        surface, terrain::surface_elevation_point (world.water_level));
+      const meters_t land_relief =
+        world.landscape.snow_relief (terrain::measure_climatic_relief (
+          surface, terrain::surface_elevation_point (world.water_level)));
 
       render::TerrainParams params;
       params.width = static_cast<int> (surface.domain ().width ());

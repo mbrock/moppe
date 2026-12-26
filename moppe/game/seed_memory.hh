@@ -20,7 +20,7 @@ namespace moppe::game {
                           int fresh);
 
   // Called only when the launch has not already selected a seed.
-  int remembered_seed (const WorldParams& world,
+  int remembered_seed (WorldParams& world,
                        terrain::TerrainGenerationProfile profile);
 
   // Drop obsolete build-keyed terrain, seed, and finished-world caches left by

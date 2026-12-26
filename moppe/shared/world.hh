@@ -4,8 +4,36 @@
 #include <moppe/color.hh>
 #include <moppe/gfx/math.hh>
 
+#include <array>
+#include <cstdint>
+#include <vector>
+
 namespace moppe {
   namespace game {
+    struct Landscape {
+      enum Feature { mountains, forests, snow, lakes, coast, count };
+      enum Level : std::uint8_t { normal, high, low };
+      std::array<Level, count> levels {};
+      enum Site { town, grove, peak, lake, crater };
+      struct Pin {
+        Site site;
+        plan_position_t at;
+      };
+      static constexpr unsigned capacity = 32;
+      std::vector<Pin> pins;
+
+      bool reshapes_land () const {
+        return levels[mountains] || levels[coast] || levels[lakes] ||
+               !pins.empty ();
+      }
+
+      meters_t snow_relief (meters_t relief) const {
+        return levels[snow] == high  ? .35f * relief
+               : levels[snow] == low ? 1.6f * relief
+                                     : relief;
+      }
+    };
+
     // World configuration -- the port of main.cc's file-scope mutable
     // globals (map_size, resolution, water_level, fog_scale, mode
     // flags), now passed explicitly.
@@ -14,6 +42,7 @@ namespace moppe {
       int resolution;          // terrain samples per side
       meters_t water_level;    // sea level above the model zero datum
       attenuation_t fog_scale; // atmospheric attenuation per metre
+      Landscape landscape;
       WorldParams ()
           : map_size (spatial_extent_in_metres (Vec3 (10000, 320, 10000))),
             resolution (4096), water_level (50 * u::m),
