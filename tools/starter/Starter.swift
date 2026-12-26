@@ -51,6 +51,7 @@ struct Project: View {
   let name: String
   var moppe: Bool { name == "Moppe" }
   var folder: URL { URL.homeDirectory.appending(path: name.lowercased()) }
+  @AppStorage("moppeSeason") private var season = "summer"
   @State private var branch = ""
   @State private var dirty = false
   @State private var history = [String]()
@@ -137,8 +138,29 @@ struct Project: View {
             Button("Build") {
               perform("Building", ["make", "moppe"])
             }
+            Picker("Season", selection: $season) {
+              Label("Auto", systemImage: "calendar").tag("auto")
+              Label("Spring", systemImage: "leaf").tag("spring")
+              Label("Summer", systemImage: "sun.max").tag("summer")
+              Label("Autumn", systemImage: "leaf.fill").tag("autumn")
+              Label("Winter", systemImage: "snowflake").tag("winter")
+            }
+            .labelsHidden().fixedSize()
+            .help("Season for the next launch. Auto follows the calendar.")
             Button {
-              perform("Opening", ["open", "build/moppe.app"])
+              let running = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "se.brockman.moppe")
+              if let game = running.first {
+                game.activate()
+                failed = false
+                message = "Quit Moppe and start again to change season."
+                return
+              }
+              var args = ["open"]
+              if season != "auto" {
+                args += ["--env", "MOPPE_SEASON=\(season)"]
+              }
+              perform("Opening", args + ["build/moppe.app"])
             } label: { Label("Start", systemImage: "play.fill") }
             .buttonStyle(.borderedProminent).help("Open the current build")
           } else {
