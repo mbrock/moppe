@@ -1421,6 +1421,7 @@ namespace moppe::game {
       for (int i = 0; i < machine_count; ++i) {
         const auto other = static_cast<Machine> (i);
         if (other != m &&
+            !session.logic ().m_equip.water_cargo.carries (other) &&
             !(other == Machine::jeep && session.jeep_in_pickup ()) &&
             overlaps (session.machine_body (other).position,
                       clearance (other, avatar.vehicle_scale (other))))
@@ -1478,7 +1479,8 @@ namespace moppe::game {
     for (int i = 0; i < machine_count; ++i)
       bodies[i] = session.machine_body (static_cast<Machine> (i));
     for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
-      if ((m == Machine::jeep && session.jeep_in_pickup ()) ||
+      if (logic.m_equip.water_cargo.carries (m) ||
+          (m == Machine::jeep && session.jeep_in_pickup ()) ||
           (logic.m_haul.active && logic.m_haul.machine == m) ||
           (logic.m_sling.hooked && logic.m_sling.load == m))
         return;
@@ -1544,7 +1546,7 @@ namespace moppe::game {
               distance (origin, n.at) < room + clearance (n.machine, n.scale))
             return true;
         for (const auto& b : bodies) {
-          if (b.machine == m ||
+          if (b.machine == m || logic.m_equip.water_cargo.carries (b.machine) ||
               (b.machine == Machine::jeep && session.jeep_in_pickup ()))
             continue;
           const auto other = avatar.vehicle_scale (b.machine);

@@ -400,7 +400,7 @@ namespace moppe::game {
       }
       for (int a : { -1, 1 }) {
         box (a * (w - 70), y + 196, z, 64, 76, len, rubber);
-        if (bike)
+        if (bike && !(rack.ski && rack.bike))
           box (a * 218, y + 184, z, 52, 606, 988, metal);
         box (a * (w + 85), y + r + 28, z, 208, 42, r * 3, metal);
         dl.push ();

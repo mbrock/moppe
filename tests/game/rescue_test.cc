@@ -745,7 +745,10 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
 MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
   using namespace moppe::game;
   test::RoadFixture fix (
-    [] (float x, float) { return (x >= 180.0f ? 40.0f : 51.0f) * u::m; },
+    [] (auto x, auto) {
+      const meters_t east = x * u::m;
+      return east >= 180.f * u::m ? 40.f * u::m : 51.f * u::m;
+    },
     400.0f * u::m,
     40,
     50.0f * u::m,
@@ -753,7 +756,7 @@ MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
   const auto g = fix.ground ();
   GameSession s (fix.params, fix.generated.surface ());
   const auto west = unit_direction (Vec3 (-1, 0, 0));
-  const auto bank = position (Vec3 (167, 51, 200));
+  const position_t bank = position (Vec3 (167, 51, 200));
   const auto inland = position (Vec3 (100, 51, 200));
   const auto launch = [&] (Machine m) {
     return water_trailer::toggle (s, g, m);
@@ -795,8 +798,26 @@ MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
   MOPPE_CHECK (launch (Machine::jet_ski) && !rack.ski);
   s.restore (loaded);
   MOPPE_CHECK (rack.boat && rack.ski && !rack.bike);
-  MOPPE_CHECK (launch (Machine::boat));
+  // Step the shared physics world with the hulls disabled, then
+  // verify each restored hull actually responds to the throttle.
+  for (auto craft : { Machine::boat, Machine::jet_ski }) {
+    s.restore (loaded);
+    advance_game_session (
+      fix.params, fix.generated.surface (), s, {}, seconds (1.f / 60));
+    MOPPE_CHECK (launch (craft));
+    s.set_mode (Doing::driving (craft));
+    const auto at = s.machine_body (craft).position;
+    for (int tick = 0; tick < 120; ++tick)
+      advance_game_session (fix.params,
+                            fix.generated.surface (),
+                            s,
+                            { .drive = 1.f * control_signal[one] },
+                            seconds (1.f / 60));
+    MOPPE_CHECK (length (plan (s.machine_body (craft).position) - plan (at)) >
+                 .5f * u::m);
+  }
 }
+
 MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
   // West half is dry land (80 m), east half is a 10 m deep bay (water at 50 m).
   test::RoadFixture fix (

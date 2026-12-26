@@ -1155,7 +1155,8 @@ namespace moppe::game {
     // Anything of one's own nearer wins.
     meters_t nearest = 1e15f * u::m;
     for_each_machine (session.fleet (), [&] (Machine m, const auto& body) {
-      if (session.logic ().m_jeep_in_pickup && m == Machine::jeep)
+      if (session.logic ().m_equip.water_cargo.carries (m) ||
+          (session.logic ().m_jeep_in_pickup && m == Machine::jeep))
         return;
       nearest =
         std::min (nearest,

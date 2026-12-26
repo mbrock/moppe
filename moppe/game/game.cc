@@ -2336,7 +2336,8 @@ namespace moppe {
         if (peer.snapshot)
           for_each_machine (
             peer.snapshot->fleet, [&] (Machine other, const auto& pose) {
-              if (other != Machine::jeep || !peer.snapshot->jeep_in_pickup)
+              if (!peer.snapshot->equip.water_cargo.carries (other) &&
+                  (other != Machine::jeep || !peer.snapshot->jeep_in_pickup))
                 others.push_back ({ other,
                                     pose.position,
                                     true,
@@ -2375,6 +2376,7 @@ namespace moppe {
       std::vector<position_t> avoid;
       for_each_machine (session ().fleet (), [&] (Machine m, const auto& body) {
         if (driven_machine (logic ().m_doing) != m &&
+            !logic ().m_equip.water_cargo.carries (m) &&
             !(m == Machine::jeep && session ().jeep_in_pickup ()))
           avoid.push_back (body.position ());
       });
@@ -2386,8 +2388,9 @@ namespace moppe {
           avoid.push_back (theirs.walker->position);
         if (theirs.pogo)
           avoid.push_back (theirs.pogo->position);
-        for_each_machine (theirs.fleet, [&] (Machine, const auto& pose) {
-          avoid.push_back (pose.position);
+        for_each_machine (theirs.fleet, [&] (Machine m, const auto& pose) {
+          if (!theirs.equip.water_cargo.carries (m))
+            avoid.push_back (pose.position);
         });
       }
       auto place = rescue_place_for (

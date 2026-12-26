@@ -61,7 +61,8 @@ namespace moppe {
         if (they_are_senior)
           ++senior_count;
         for_each_machine (peer.fleet, [&] (Machine m, const auto& pose) {
-          if (m != Machine::jeep || !peer.jeep_in_pickup)
+          if (!peer.equip.water_cargo.carries (m) &&
+              (m != Machine::jeep || !peer.jeep_in_pickup))
             // Someone already at the wheel always keeps the bay.
             neighbours.push_back (
               { m,

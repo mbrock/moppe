@@ -677,7 +677,8 @@ namespace moppe::game {
       std::array<position_t, machine_count> were {};
       for (int i = 0; i < machine_count; ++i) {
         const Machine machine = static_cast<Machine> (i);
-        if (machine == Machine::jeep && theirs.jeep_in_pickup)
+        if (theirs.equip.water_cargo.carries (machine) ||
+            (machine == Machine::jeep && theirs.jeep_in_pickup))
           continue;
         MachineBody body;
         body.machine = machine;
