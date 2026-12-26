@@ -67,6 +67,18 @@ fi
 
 codesign --verify --deep --strict "$archive_app"
 
+# CMake's CONFIGURATION_BUILD_DIR can leave the symbols beside the app
+# instead of in the archive. Never upload symbols from an older build.
+symbols="$archive/dSYMs/Moppe.app.dSYM"
+if [[ ! -d "$symbols" ]]; then
+  ditto "$build_dir/Release-iphoneos/Moppe.app.dSYM" "$symbols"
+fi
+uuid=$(xcrun dwarfdump --uuid "$archive_app/Moppe" | awk '{print $2}')
+if [[ -z "$uuid" || "$uuid" != "$(xcrun dwarfdump --uuid "$symbols" | awk '{print $2}')" ]]; then
+  echo "error: archive and debug symbols do not match" >&2
+  exit 1
+fi
+
 if [[ "$action" == "upload" ]]; then
   echo "Uploading Moppe to App Store Connect..."
   xcodebuild -quiet \
