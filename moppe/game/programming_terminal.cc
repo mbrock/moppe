@@ -4,6 +4,7 @@
 #include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -566,7 +567,7 @@ namespace moppe::game {
                 programming_terminal_parts::radar_cyan);
     push_shell ("3 rooftop radar dishes linked (Waveguide / 4.6m Dish / Mesh).",
                 programming_terminal_parts::radar_green);
-    push_shell ("Type 'help' or click a command below. Use [1]-[5] for apps.",
+    push_shell ("Type 'help' or choose a command below.",
                 programming_terminal_parts::text_muted);
     reset_snake ();
   }
@@ -1615,18 +1616,20 @@ namespace moppe::game {
     }
 
     // 5 app tabs + Close button.
+    const bool touch = platform::touch_controls ();
     static constexpr std::array<const char*, 5> tab_labels {
       "1  RADAR", "2  OPS", "3  TERMINAL", "4  SNAKE", "5  GAMES",
     };
     for (int i = 0; i < 5; ++i) {
       const Rect& r = l.tabs[static_cast<std::size_t> (i)];
+      const std::string_view tab = r.w < 85.f * u::pt && i == 2
+                                     ? "3  SHELL"
+                                     : tab_labels[static_cast<std::size_t> (i)];
       draw_button (dl,
                    text,
                    font,
                    r,
-                   r.w < 85.f * u::pt && i == 2
-                     ? "3  SHELL"
-                     : tab_labels[static_cast<std::size_t> (i)],
+                   touch ? tab.substr (3) : tab,
                    r.contains (m_pointer_x, m_pointer_y),
                    static_cast<int> (m_tab) == i,
                    radar_cyan);
@@ -1635,7 +1638,7 @@ namespace moppe::game {
                  text,
                  font,
                  l.close_btn,
-                 "ESC  X",
+                 touch ? "×" : "ESC  X",
                  l.close_btn.contains (m_pointer_x, m_pointer_y),
                  false,
                  accent_coral);
@@ -2169,7 +2172,9 @@ namespace moppe::game {
                    font, ctx.last_radio, style, radio.w - 24.f * u::pt),
              text_muted,
              12.f * u::pt);
-      button (l.dispatch_btn, "Send pin [Enter]", m_track.active);
+      button (l.dispatch_btn,
+              touch ? "Send pin" : "Send pin [Enter]",
+              m_track.active);
       button (l.release_btn, "Clear");
       button (l.status_btn, "Report");
 
@@ -2314,7 +2319,9 @@ namespace moppe::game {
           text,
           points_value (l.body.x + 8.0f * u::pt),
           points_value (l.body.y + l.body.h - 4.0f * u::pt),
-          "Move: WASD / Arrow Keys   |   Pause / Restart: Space or Enter",
+          touch
+            ? ""
+            : "Move: WASD / Arrow Keys   |   Pause / Restart: Space or Enter",
           make_style (11.5f * u::pt, text_muted, op1));
       }
       draw_button (dl,
@@ -2415,7 +2422,8 @@ namespace moppe::game {
         font->draw (text,
                     points_value (banner.x + 0.5f * banner.w),
                     points_value (banner.y + 52.0f * u::pt),
-                    "Press Space or click RESTART to play again",
+                    touch ? "Tap RESTART to play again"
+                          : "Press Space or click RESTART to play again",
                     make_style (12.0f * u::pt, text_muted, op1),
                     render::TextAlign::Center);
       }

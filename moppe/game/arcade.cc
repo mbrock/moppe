@@ -3,6 +3,7 @@
 #include <moppe/color.hh>
 #include <moppe/environment.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/platform/input.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -886,7 +887,7 @@ namespace moppe::game {
     constexpr const char* hints[] = { "Turn all lights off. Each tap flips a +",
                                       "Find all eight matching pairs",
                                       "You are X. Make a line of three",
-                                      "Choose a tool [B] and tap a tile",
+                                      "Choose a tool and tap a tile",
                                       "Find 4 gems. Numbers count nearby",
                                       "Link the towers with 4 planks",
                                       "Slide to collect every crystal",
@@ -976,12 +977,13 @@ namespace moppe::game {
       }
     }
     const auto reset = l.reset ();
-    button (reset, "New [R]", false);
+    const bool touch = platform::touch_controls ();
+    button (reset, touch ? "New" : "New [R]", false);
     std::string status =
       std::to_string (moves ()) + (moves () == 1 ? " move" : " moves");
     if (m_game == Game::glow)
       status = m_glow.turn < 0
-                 ? "Tap or use arrows"
+                 ? (touch ? "Tap to move" : "Tap or use arrows")
                  : std::to_string (m_glow.remaining) + " sparks left";
     if (m_game == Game::dig)
       status = std::to_string (16 - moves ()) + " digs left";

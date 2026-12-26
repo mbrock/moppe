@@ -194,13 +194,13 @@ namespace moppe::game {
                        ? "No clear span from this trunk. Look for two sturdy "
                          "trees on level ground with high branches."
                        : "Choose another marked trunk. Trace the hammock "
-                         "between them, then click to walk over and hang it.";
+                         "between them, then walk over and hang it.";
         sheet.detail = "2.6 to 6 m between trunks";
       } else if (const auto* pair = std::get_if<HammockSite> (&subject)) {
         sheet.section = "SHELTER";
         sheet.copy = "A pair of trees with room for a hammock. Walk between "
                      "the trunks to hang it, then lie back under the canopy.";
-        sheet.detail = hammock_span_label (*pair) + " span   /   R   Hang";
+        sheet.detail = hammock_span_label (*pair) + " span";
       }
       return sheet;
     }

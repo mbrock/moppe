@@ -5,6 +5,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/shared/random.hh>
 #include <moppe/spatial/geometry.hh>
@@ -1721,7 +1722,8 @@ namespace moppe::game {
         text,
         hint_x,
         hint_y,
-        tailored && customization.avatar.kind == AvatarKind::Santa
+        platform::touch_controls () ? "Drag to rotate"
+        : tailored && customization.avatar.kind == AvatarKind::Santa
           ? "C snow scene   ·   R next view   ·   Enter done"
         : tailored
           ? "Drag to rotate   ·   R next view   ·   G next   ·   Enter done"

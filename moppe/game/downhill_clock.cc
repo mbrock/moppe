@@ -1,5 +1,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/downhill_clock.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/downhill.hh>
 #include <moppe/terrain/torus.hh>
@@ -123,7 +124,9 @@ namespace moppe::game {
     if (run.rally && phase == Phase::Ready) {
       std::snprintf (text,
                      sizeof text,
-                     "%s   ·   %.0f m   ·   Hold W",
+                     platform::touch_controls ()
+                       ? "%s   ·   %.0f m"
+                       : "%s   ·   %.0f m   ·   Hold W",
                      run.name.c_str (),
                      meters_value (run.length));
     } else if (phase == Phase::Ready) {

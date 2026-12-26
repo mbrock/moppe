@@ -797,7 +797,7 @@ namespace moppe::game {
         std::to_string (equip_result.new_wildfires) +
         (equip_result.new_wildfires == 1 ? " new forest fire broke out ("
                                          : " new forest fires broke out (") +
-        std::to_string (active_fires) + " burning now)! Check M for the map.";
+        std::to_string (active_fires) + " burning now)! Check the map.";
       m_phone.receive_peer_message (
         "Freja", DisplayColor (0.24f, 0.74f, 0.44f), alert, m_sky.sky ().clock);
     }

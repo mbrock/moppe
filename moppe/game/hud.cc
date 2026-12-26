@@ -51,8 +51,6 @@ namespace moppe {
       constexpr const char* hammock_key = "LB";
       constexpr const char* fire_key = "RB";
       constexpr const char* pogo_key = "LS";
-      constexpr const char* map_key = "";
-      constexpr const char* phone_key = "";
 #else
       constexpr const char* deploy_key = "E";
       constexpr const char* mount_key = "F";
@@ -62,8 +60,6 @@ namespace moppe {
       constexpr const char* hammock_key = "R";
       constexpr const char* fire_key = "T";
       constexpr const char* pogo_key = "B";
-      constexpr const char* map_key = "M";
-      constexpr const char* phone_key = "C";
 #endif
 
       // The gauge: a hairline arc of radius gauge_radius, open at the
@@ -114,7 +110,6 @@ namespace moppe {
 
       struct ChartPlacement {
         points_t radius, outer, x, y;
-        bool compact;
       };
 
       ChartPlacement chart_placement (points_t width,
@@ -129,12 +124,11 @@ namespace moppe {
         const points_t outer = quantity_cast<display_length> (chart_bezel * r);
         const bool compact = width < 670.f * u::pt;
         const auto margin = compact ? 15.f * u::pt : chart_margin;
-        const auto foot = compact ? 34.f * u::pt : chart_margin;
         return { r,
                  outer,
                  aside && !touch ? width - margin - outer : margin + outer,
-                 aside ? margin + outer + 16.f * u::pt : height - foot - outer,
-                 compact };
+                 aside ? margin + outer + 16.f * u::pt
+                       : height - margin - outer };
       }
 
       // Clamps a dimensionless reading (a proportion, an opacity) to 0..1.
@@ -2888,18 +2882,10 @@ namespace moppe {
         return *m_navigator;
       const bool aside = m_diagnostics || m_host_offers;
       const auto chart = chart_placement (width, height, aside, m_host_offers);
-      const auto half =
-        chart.compact ? std::max (chart.outer, 65.f * u::pt) : chart.outer;
-      const auto legend =
-        chart.compact || m_host_offers ? points_t {} : 76.f * u::pt;
-      return { std::max (points_t {},
-                         chart.x - half - (aside ? legend : points_t {}) -
-                           5.f * u::pt),
+      return { std::max (points_t {}, chart.x - chart.outer - 5.f * u::pt),
                chart.y - chart.outer - 34.f * u::pt,
-               std::min (width,
-                         chart.x + half + (aside ? points_t {} : legend) +
-                           5.f * u::pt),
-               chart.y + chart.outer + (chart.compact ? 29.f : 7.f) * u::pt };
+               std::min (width, chart.x + chart.outer + 5.f * u::pt),
+               chart.y + chart.outer + 7.f * u::pt };
     }
 
     // The chart in the corner: the map sheet's picture turned so that the
@@ -3364,51 +3350,6 @@ namespace moppe {
                    facing,
                    DisplayColor (0.80f, 0.16f, 0.10f),
                    alpha);
-
-      // Across a small display, give the keys their own row below the
-      // glass. They must clear both the rotating cardinal letters and
-      // the prompt the player can press beside the chart.
-      if (*map_key && !m_host_offers) {
-        const auto phone =
-          st.phone_unread > 0
-            ? "Phone (" + std::to_string (st.phone_unread) + ")"
-            : "Phone";
-        TextStyle words = prompt_words (0.8f * alpha);
-        words.size = placement.compact ? 10.f : 10.5f;
-        const auto map = keyed_width (map_key, "Map", words);
-        const auto call =
-          *phone_key ? keyed_width (phone_key, phone, words) : points_t {};
-        const auto gap = *phone_key ? 9.f * u::pt : points_t {};
-        const auto start = std::clamp (
-          cx - .5f * (map + gap + call),
-          6.f * u::pt,
-          std::max (6.f * u::pt, width - map - gap - call - 6.f * u::pt));
-        const auto x = [&] (points_t size) {
-          return aside ? cx - outer - 5.f * u::pt - size
-                       : cx + outer + 5.f * u::pt;
-        };
-        const auto y =
-          placement.compact ? cy + outer + 21.f * u::pt : cy + .72f * outer;
-        draw_keyed (text,
-                    placement.compact ? start + call + gap : x (map),
-                    y,
-                    map_key,
-                    "Map",
-                    words,
-                    .8f * alpha);
-        if (*phone_key) {
-          const auto strength = (st.phone_unread > 0 ? .98f : .8f) * alpha;
-          if (st.phone_unread > 0)
-            tint (words, DisplayColor (.34f, .94f, .58f));
-          draw_keyed (text,
-                      placement.compact ? start : x (call),
-                      placement.compact ? y : y - 20.f * u::pt,
-                      phone_key,
-                      phone,
-                      words,
-                      strength);
-        }
-      }
     }
 
     void Hud::draw_prompts (render::TextList& text,
@@ -3437,7 +3378,10 @@ namespace moppe {
         const char* keyed = st.prompt_key ? button_key (*st.prompt_key) : "";
         key = keyed;
         const char* fallback = st.prompt_unkeyed ? st.prompt_unkeyed : "";
-        action = *keyed ? st.prompt_keyed : fallback;
+        // Direct controls use the short action on their touch button.
+        // An adventure prompt still needs its verb (Ride, not "A bike").
+        action = *keyed && (!m_host_offers || st.prompt_act) ? st.prompt_keyed
+                                                             : fallback;
       } else if (st.swimming && *ride_key) {
         key = st.submerged ? ride_key : dive_key;
         action = st.submerged ? "Swim up" : "Dive";
@@ -4027,6 +3971,36 @@ namespace moppe {
               } } } }
       };
       static_assert (std::size (chapters) == ActionWheel::chapter_count);
+      using W = WheelAction;
+      struct Tip {
+        W::Kind icon;
+        const char* title;
+        const char* gesture;
+      };
+      static constexpr struct {
+        const char* title;
+        Tip tips[4];
+      } touch[] { { "Move",
+                    { { W::approach, "Walk", "Tap the ground" },
+                      { W::boots, "Run", "Tap twice" },
+                      { W::view, "Look around", "Drag one finger" },
+                      { W::inspect, "Zoom", "Pinch or spread" } } },
+                  { "Explore",
+                    { { W::mountains, "Adventure", "Tap the gold mountain" },
+                      { W::scan, "Scan", "Find things nearby" },
+                      { W::chart, "Open the map", "Tap the little map" },
+                      { W::places, "Place a pin", "Tap a spot on the map" } } },
+                  { "Camp",
+                    { { W::pack, "Backpack", "Open Adventure on foot" },
+                      { W::flame, "Light a fire", "Choose Camp in the pack" },
+                      { W::cast_line, "Fish", "Tap open water" },
+                      { W::skillet, "Cook", "Take food to the fire" } } },
+                  { "Ride",
+                    { { W::rides, "Choose a ride", "Open Rides in Adventure" },
+                      { W::vehicle, "Travel", "Tap the road ahead" },
+                      { W::view, "Change view", "Choose View in Adventure" },
+                      { W::leave, "Get off", "Choose the footprints" } } } };
+      static_assert (std::size (touch) == ActionWheel::chapter_count);
       constexpr DisplayColor paper (.96f, .955f, .88f);
       constexpr DisplayColor sun (1.f, .755f, .255f);
       constexpr DisplayColor dark (.045f, .105f, .125f);
@@ -4063,7 +4037,7 @@ namespace moppe {
         menu_label (text,
                     layout.tab_x (i),
                     layout.tab_y (),
-                    chapters[i].title,
+                    m_host_offers ? touch[i].title : chapters[i].title,
                     .92f * em,
                     (tall ? 4.45f : 5.68f) * em,
                     on ? dark : paper);
@@ -4072,6 +4046,43 @@ namespace moppe {
         const auto& col = chapters[wheel.index ()].columns[i];
         const auto x = cx + em * (tall ? -9.76f : i ? .9f : -19.55f);
         const auto y = cy + em * (tall ? 16.9f * i - 14.95f : -5.84f);
+        if (m_host_offers) {
+          for (int j = 0; j < 2; ++j) {
+            const auto& tip = touch[wheel.index ()].tips[2 * i + j];
+            const auto at = y + (3.f + 7.4f * j) * em;
+            const auto mid = x + 9.4f * em;
+            const auto& symbol =
+              tip.icon == W::vehicle ? m_shape->vehicles[int (Machine::bike)]
+              : tip.icon == W::mountains ? m_shape->skyline
+                                         : m_shape->actions[tip.icon];
+            place_shape (text,
+                         symbol,
+                         mid,
+                         at - 1.4f * em,
+                         (tip.icon == W::approach || tip.icon == W::leave
+                            ? .094f
+                            : .119f) *
+                           em,
+                         {},
+                         sun,
+                         opaque);
+            menu_label (text,
+                        mid,
+                        at + .92f * em,
+                        tip.title,
+                        1.34f * em,
+                        18.f * em,
+                        paper);
+            menu_label (text,
+                        mid,
+                        at + 2.45f * em,
+                        tip.gesture,
+                        1.04f * em,
+                        18.f * em,
+                        paper);
+          }
+          continue;
+        }
         menu_label (text,
                     x,
                     y,
@@ -4103,7 +4114,9 @@ namespace moppe {
       menu_label (text,
                   cx - 3.65f * em,
                   y,
-                  pad ? "LB / RB   Page" : "A / D   Page",
+                  m_host_offers ? "Tap a tab"
+                  : pad         ? "LB / RB   Page"
+                                : "A / D   Page",
                   .84f * em,
                   8.f * em,
                   paper);
@@ -4112,7 +4125,9 @@ namespace moppe {
       menu_label (text,
                   layout.back_x (),
                   y,
-                  pad ? "B   Back" : "Esc   Back",
+                  m_host_offers ? "Back"
+                  : pad         ? "B   Back"
+                                : "Esc   Back",
                   .86f * em,
                   5.9f * em,
                   paper);
@@ -4196,7 +4211,7 @@ namespace moppe {
                             : item.kind];
         const auto scale =
           r * (item.kind == WheelAction::approach ? .009f
-               : kit                              ? .0107f
+               : kit                              ? (paired ? .0138f : .0107f)
                : interact ? (item.kind == WheelAction::vehicle   ? .014f
                              : item.kind == WheelAction::inspect ? .0112f
                                                                  : .0125f)
@@ -4370,14 +4385,15 @@ namespace moppe {
                     .66f * r,
                     sun);
       } else if (wheel.page () == ActionWheel::shortcuts || kit) {
-        face.centre (interact
-                       ? wheel.sheet ()->options.at (wheel.index ()).label
-                       : selected.name (),
-                     std::min (22.f * u::pt, .14f * r),
-                     .73f * r);
+        if (!paired)
+          face.centre (interact
+                         ? wheel.sheet ()->options.at (wheel.index ()).label
+                         : selected.name (),
+                       std::min (22.f * u::pt, .14f * r),
+                       .73f * r);
         if (kit && !wheel.sheet ()->copy.empty ()) {
           const auto& sheet = *wheel.sheet ();
-          const auto y = cy + 1.22f * r;
+          const auto y = cy + (paired ? .61f : 1.22f) * r;
           const auto span = std::min (.92f * width, 2.9f * r);
           place_shape (
             text, m_shape->gear_hints, cx, y, span, {}, dark, .9f * opaque);
@@ -4724,6 +4740,8 @@ namespace moppe {
                on ? dark : (i == 3 && !view.active ? faint : paper));
       }
 
+      if (m_host_offers)
+        return;
       using Hint = std::pair<std::string, std::string>;
       std::vector<Hint> hints;
       const bool pad = view.pad;

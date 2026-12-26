@@ -1,6 +1,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/render/label_layout.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
@@ -1374,6 +1375,8 @@ namespace moppe::game {
                fit (strong, name, result, side - d - 7.f * u::pt),
                result);
         write (font, right, middle_y, distance, small_ink, TextAlign::Right);
+        if (platform::touch_controls ())
+          return;
         for (const auto* keys :
              { "Enter  preview    Tab  pin    Up / Down  choose    Esc  cancel",
                "Enter  preview   Tab  pin   Up / Down  choose",
@@ -1537,7 +1540,9 @@ namespace moppe::game {
         auto title_width = line_width (strong, title, title_ink);
         const auto hint_ink =
           style ((compact ? 8.6f : 9.7f) * u::pt, compass_north);
-        const auto* hint = placing                 ? "Esc   Cancel"
+        const bool touch = platform::touch_controls ();
+        const auto* hint = touch                   ? ""
+                           : placing               ? "Esc   Cancel"
                            : room >= 270.f * u::pt ? "Enter   Find destination"
                                                    : "Enter   Find";
         const auto hint_width = line_width (strong, hint, hint_ink);
@@ -1560,7 +1565,10 @@ namespace moppe::game {
             strong,
             map_x,
             middle_y,
-            fit (strong, "Tap the map or use arrows + Enter", hint_ink, room),
+            fit (strong,
+                 touch ? "Tap the map" : "Tap the map or use arrows + Enter",
+                 hint_ink,
+                 room),
             hint_ink);
         } else if (cursor && !hover->note.empty ()) {
           auto readout = style ((compact ? 8.7f : 9.7f) * u::pt, map_ink);
@@ -1589,12 +1597,14 @@ namespace moppe::game {
           const auto elevation =
             MapContourCache::interval_for_span (span, highest);
           const auto metres = std::lround (elevation.numerical_value_in (u::m));
-          std::string details = beside ? "" : "Enter  Find";
+          std::string details = touch || beside ? "" : "Enter  Find";
           for (const auto& addition :
                { "Contours " + std::to_string (metres) + " m",
-                 std::string ("Scroll to zoom"),
+                 std::string (touch ? "Pinch to zoom" : "Scroll to zoom"),
                  std::string ("Drag to pan"),
-                 std::string ("Right-click to teleport") }) {
+                 std::string (touch ? "" : "Right-click to teleport") }) {
+            if (addition.empty ())
+              continue;
             const auto more =
               details.empty () ? addition : details + "   ·   " + addition;
             if (line_width (font, more, small_ink) <= room)

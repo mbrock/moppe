@@ -3,6 +3,7 @@
 
 #include <moppe/game/machine.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/render/panels.hh>
 
 #include <algorithm>
@@ -913,9 +914,9 @@ namespace moppe::game {
       if (in_shuttle && ctx.altitude_agl > 1200.0f * u::m)
         return "Got your pin -- " + format_distance_short (ctx.altitude_agl) +
                " up?! You're practically in low Earth orbit! Open the payload "
-               "bay with R!";
+               "bay!";
       if (in_shuttle)
-        return "Got your pin from LC-39A! Hold E for full RS-25 burn and "
+        return "Got your pin from LC-39A! Fire up those engines and "
                "punch right through the clouds!";
       if (kmh >= 90)
         return "Whoa, got your pin -- you're flying at " +
@@ -944,9 +945,8 @@ namespace moppe::game {
                " above the island at " + std::to_string (kmh) +
                " km/h! Looking down at the cloud sea from up there is unreal.";
       if (in_shuttle)
-        return "Hold E to light all three RS-25 engines and Space to climb "
-               "straight through the cloud deck into space! Press R up top "
-               "for the Hubble bay.";
+        return "Fire all three RS-25 engines and climb through the clouds. "
+               "Look for Hubble in the payload bay!";
       return "The NASA Space Shuttle is waiting on Launch Complex 39A over by "
              "the trailhead! Take it up past 3.5 km to see the stars in "
              "broad daylight.";
@@ -962,8 +962,7 @@ namespace moppe::game {
       if (ctx.altitude_agl > 35.0f * u::m)
         spot +=
           ", " + format_distance_short (ctx.altitude_agl) + " up in the sky";
-      return spot + "! Press M anytime to unfold the full map, or G for a "
-                    "lift back.";
+      return spot + "! Tap the little map to unfold it.";
     }
 
     if (has_any (low,
@@ -972,14 +971,13 @@ namespace moppe::game {
         if (ctx.wildfire_clusters > 1)
           return "There are " + std::to_string (ctx.wildfire_clusters) +
                  " forest fires marked on the map. Grab the fire truck "
-                 "cannon (E), unwind the hose, "
+                 "cannon, unwind the hose, "
                  "or dip the helicopter bucket in a lake.";
         return "There's still an active forest fire burning! Grab the fire "
-               "truck cannon (E), unwind the hose, or dip the helicopter "
+               "truck cannon, unwind the hose, or dip the helicopter "
                "bucket in a lake.";
       }
-      return "All clear on the fire front right now! You can always hit 5 to "
-             "replay the fire rescue alarm.";
+      return "All clear on the fire front right now!";
     }
 
     if (has_any (low,
@@ -991,8 +989,8 @@ namespace moppe::game {
                    "room",
                    "co-op",
                    "coop" })) {
-      return "Want to bring a real-life friend into the same island? Press J "
-             "to open Multiplayer on LAN or create a room -- then this phone "
+      return "Want to bring a friend to the same island? Open Multiplayer "
+             "on LAN or create a room. Then this phone "
              "chats straight with them!";
     }
 
@@ -1017,9 +1015,8 @@ namespace moppe::game {
                "! Hit the open ridge or the shore road -- I bet you can set a "
                "new speed record.";
       }
-      return "You're on foot right now! Head to the trailhead garage (or "
-             "press ` for the vehicle list) to grab the motorbike, rally car, "
-             "or NASA Space Shuttle.";
+      return "You're on foot right now! Try Rides for a motorbike, "
+             "rally car or NASA Space Shuttle.";
     }
 
     if (has_any (low,
@@ -1035,7 +1032,7 @@ namespace moppe::game {
       if (ctx.basket_mushrooms > 0 || ctx.fish_total > 0)
         return "Ooh nice haul -- " + std::to_string (ctx.basket_mushrooms) +
                " mushrooms and " + std::to_string (ctx.fish_total) +
-               " fish! Light a campfire (T) and fry them up in the pan!";
+               " fish! Light a campfire and fry them up in the pan!";
       return "Check under the birches for chanterelles and porcini, or cast "
              "from the boat on the lake! Just skip the red fly agarics.";
     }
@@ -1085,8 +1082,7 @@ namespace moppe::game {
     }
 
     if (has_any (low, { "bye", "see ya", "later", "goodnight", "gtg" })) {
-      return "Catch you on the trail! Press C anytime if you want to chat "
-             "again.";
+      return "Catch you on the trail! Write again anytime.";
     }
 
     if (has_any (low, { "thank", "thx", "cheers" })) {
@@ -1105,9 +1101,7 @@ namespace moppe::game {
 
     if (has_any (low, { "meet", "come", "hang out", "follow", "here" })) {
       if (!ctx.nearest_place.empty ())
-        return "Sounds awesome -- let's meet up near " + ctx.nearest_place +
-               "! (And press J anytime if you want a real friend to join in "
-               "multiplayer!)";
+        return "Let's meet up near " + ctx.nearest_place + "!";
       return "I'm down! Head for the trailhead clearing or drop a Pin so I "
              "can find you.";
     }
@@ -1151,6 +1145,7 @@ namespace moppe::game {
                     points_t height,
                     const PhoneContext& ctx) const {
     using namespace phone_parts;
+    const bool touch = platform::touch_controls ();
     if (!std::isfinite (points_value (width)) ||
         !std::isfinite (points_value (height)) || width <= 0.0f * u::pt ||
         height <= 0.0f * u::pt)
@@ -1221,7 +1216,7 @@ namespace moppe::game {
           font->draw (text,
                       points_value (tx + tw - 12.0f * u::pt),
                       points_value (ty + 24.0f * u::pt),
-                      "C to reply",
+                      touch ? "New message" : "C to reply",
                       hint_st,
                       render::TextAlign::Right);
           const render::TextStyle msg_st =
@@ -1314,8 +1309,9 @@ namespace moppe::game {
       font->draw (text,
                   points_value (l.switch_app.x + l.switch_app.w * .5f),
                   points_value (l.screen.y + 18.f * u::pt),
-                  m_app != App::chat ? (m_unread ? "Chat •" : "Chat")
-                                     : (m_dispatch ? "Games" : "Games [Tab]"),
+                  m_app != App::chat
+                    ? (m_unread ? "Chat •" : "Chat")
+                    : (touch || m_dispatch ? "Games" : "Games [Tab]"),
                   make_style (12.f * u::pt, text_bright, alpha),
                   render::TextAlign::Center);
 
@@ -1409,7 +1405,8 @@ namespace moppe::game {
         font->draw (text,
                     points_value (l.header.x + 12.f * u::pt),
                     points_value (l.header.y + 36.f * u::pt),
-                    "Q/E switch   Arrows move   Enter play",
+                    touch ? "Tap a game to play"
+                          : "Q/E switch   Arrows move   Enter play",
                     make_style (11.f * u::pt, text_muted, alpha));
       }
       m_arcade.draw (dl, text, font, l.games, alpha, m_pointer_x, m_pointer_y);
@@ -1459,7 +1456,7 @@ namespace moppe::game {
     // Quick-reply chips.
     auto replies = quick_replies (ctx);
     if (m_dispatch)
-      replies[0] = "Respond [Tab]";
+      replies[0] = touch ? "Respond" : "Respond [Tab]";
     for (std::size_t i = 0; i < 3; ++i) {
       const bool hov = l.chips[i].contains (m_pointer_x, m_pointer_y);
       fill_rounded_rect (dl,
@@ -1766,6 +1763,8 @@ namespace moppe::game {
     }
 
     // Subtle footer hint above home indicator.
+    if (touch)
+      return;
     const render::TextStyle foot_st =
       make_style (9.5f * u::pt, text_dim, 0.85f * alpha);
     font->draw (text,

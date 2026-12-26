@@ -1270,13 +1270,11 @@ namespace moppe::game {
       else if (f.ride)
         caption = "Following road";
       else if (draft && draft->walk)
-        caption = (f.touch ? "" : "M   ") + draft->name + " on foot";
+        caption = draft->name + " on foot";
       else if (draft && draft->plan.route)
-        caption = (f.touch ? "" : "M   ") + draft->plan.route->ride_label ();
+        caption = draft->plan.route->ride_label ();
       else if (draft && draft->plan.status == DrivePlan::already_here)
         caption = draft->name.empty () ? "At the pin" : "At " + draft->name;
-      else if (f.driving)
-        caption = f.touch ? "Map" : "M   Map";
     }
     if (!caption.empty ()) {
       const auto size = std::max (10.4f * u::pt, 11.8f * pt);

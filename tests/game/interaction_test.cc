@@ -199,11 +199,15 @@ MOPPE_TEST (two_actions_share_a_short_menu_with_two_legible_targets) {
   auto sheet = std::make_shared<ActionSheet> ();
   sheet->options = { { W::ladder, "Climb down" }, { W::back, "Back" } };
   ActionWheel wheel;
-  for (const bool gear : { false, true }) {
-    if (gear)
+  enum { nearby, kit, gear };
+  for (const auto menu : { nearby, kit, gear }) {
+    if (menu == gear)
       wheel.equipment (W::skis);
-    else
+    else {
+      sheet->form =
+        menu == kit ? ActionSheet::Form::kit : ActionSheet::Form::dial;
       wheel.offer (sheet);
+    }
 
     for (const auto& [width, height] : { std::pair { 320, 320 },
                                          { 390, 844 },
@@ -224,7 +228,7 @@ MOPPE_TEST (two_actions_share_a_short_menu_with_two_legible_targets) {
           MOPPE_CHECK (l.x >= r && l.x + r <= w);
           MOPPE_CHECK (l.y >= cap && l.y + cap <= h);
           MOPPE_CHECK (cap >= 23.f * u::pt && 2.f * cap < .23f * h);
-          if (gear)
+          if (menu != nearby)
             MOPPE_CHECK (l.y + cap + .31f * r < .416f * h);
           else
             MOPPE_CHECK (!wheel.hit (l, x, y));

@@ -228,13 +228,12 @@ namespace moppe::game {
   }
 
   ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
-    return shared::ActionWheel::layout (
-      w,
-      h,
-      m_page == interact && m_sheet->form != ActionSheet::Form::kit
-        ? Style::nearby
-      : m_page == gear ? Style::overhead
-                       : Style::centred);
+    auto style = Style::centred;
+    if (m_page == interact && m_sheet->form != ActionSheet::Form::kit)
+      style = Style::nearby;
+    else if (m_page == gear || (m_page == interact && count () == 2))
+      style = Style::overhead;
+    return shared::ActionWheel::layout (w, h, style);
   }
 
   ActionWheel::GuideLayout ActionWheel::guide_layout (points_t w, points_t h) {

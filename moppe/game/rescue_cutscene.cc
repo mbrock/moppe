@@ -4,6 +4,7 @@
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -709,6 +710,8 @@ namespace moppe::game {
                        style,
                        render::TextAlign::Center);
 
+      if (platform::touch_controls ())
+        return;
       render::TextStyle hint;
       hint.size = 11.0f;
       hint.red = 0.86f;

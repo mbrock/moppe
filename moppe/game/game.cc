@@ -1224,7 +1224,9 @@ namespace moppe {
         if (logic ().m_doing != Doing::driving (host))
           take_over (session (), host);
         water_trailer::notice (session (),
-                               boat
+                               platform::touch_controls ()
+                                 ? (boat ? "Boat aboard" : "Jet ski aboard")
+                               : boat
                                  ? "Boat aboard - press U near open water"
                                  : "Jet ski aboard - press Z near open water");
         session ().settle_camera (active_surface ());

@@ -432,9 +432,12 @@ namespace moppe::game {
       for (const auto& other : trees->partners)
         hammock_band (ui, lens, other.site, other.end, ready && &other == &tie);
 
-      std::string label = "Choose a second tree   /   Esc to cancel";
+      const bool touch = platform::touch_controls ();
+      std::string label = touch ? "Choose a second tree"
+                                : "Choose a second tree   /   Esc to cancel";
       if (ready)
-        label = "Click to hang   /   " + hammock_span_label (tie.site);
+        label = (touch ? "Tap to hang   /   " : "Click to hang   /   ") +
+                hammock_span_label (tie.site);
       if (const auto* font = ui.hud.font ()) {
         render::TextStyle style;
         const auto h = std::clamp (std::min (lens.cy * .051f, lens.cx * .079f),
@@ -1150,9 +1153,10 @@ namespace moppe::game {
       caption (p.x,
                p.y,
                2.f * lens.cx,
-               p.gripping ? "Release to put down"
-               : p.pad    ? "Hold A to grab"
-                          : "Left + right to grab",
+               p.gripping                    ? "Release to put down"
+               : platform::touch_controls () ? "Hold to grab"
+               : p.pad                       ? "Hold A to grab"
+                                             : "Left + right to grab",
                amber);
     } else if (hit && hit->ride != RideTap::go) {
       // The stop affordance belongs under the pointer. The camera may

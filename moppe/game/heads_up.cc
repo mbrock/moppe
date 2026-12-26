@@ -136,6 +136,7 @@ namespace moppe::game {
       using Verb = Affordance::Verb;
       using Words = std::pair<std::string, std::string>;
       const GameLogicState& logic = w.session.logic ();
+      const bool touch = platform::touch_controls ();
       const auto same = [] (std::string words) {
         return Words { words, words };
       };
@@ -196,11 +197,13 @@ namespace moppe::game {
       }
       case Verb::get_up:
         if (logic.m_camp.place_rest.kind == PlaceRest::Kind::bench)
-          return same ("Stand up  (W: pass time)");
+          return same (touch ? "Stand up" : "Stand up  (W: pass time)");
         return same ("Get up");
       case Verb::steam_stones:
         return same ("Steam the stones");
       case Verb::visit_riga:
+        if (touch && a.activity == RigaAction::sand && !a.object)
+          return same ("Tap the sand or the digger");
         if (a.activity == RigaAction::sand && !a.object)
           return { "Click sand to scoop   ·   F to ride the digger",
                    "Click the sand or the digger" };
@@ -244,7 +247,7 @@ namespace moppe::game {
       case Verb::cast:
         return { "Cast a line", "Water to fish" };
       case Verb::take_water:
-        if (water_ahead (w.session, w.around))
+        if (!touch && water_ahead (w.session, w.around))
           return { "Take water  (E: fish)", "Water to scoop" };
         return { "Take water", "Water to scoop" };
       case Verb::filter_water:
@@ -260,15 +263,16 @@ namespace moppe::game {
       case Verb::cut_parachute:
         return same ("Cut parachute");
       case Verb::take_hose:
-        return { "Take fire hose  (F: drive)", "Fire hose" };
+        return { touch ? "Take fire hose" : "Take fire hose  (F: drive)",
+                 "Fire hose" };
       case Verb::drop_hose:
         return same ("Put away fire hose");
       case Verb::load_jeep_in_pickup:
-        if (w.session.logic ().m_doing == Doing::on_foot ())
+        if (!touch && w.session.logic ().m_doing == Doing::on_foot ())
           return { "Load jeep into pickup  (F: drive)", "Jeep ready to load" };
         return { "Load jeep into pickup", "Jeep ready to load" };
       case Verb::unload_jeep_from_pickup:
-        if (w.session.logic ().m_doing == Doing::on_foot ())
+        if (!touch && w.session.logic ().m_doing == Doing::on_foot ())
           return { "Unload jeep  (F: drive)", "Jeep in pickup bed" };
         return { "Unload jeep", "Jeep in pickup bed" };
       case Verb::drop_bike:
@@ -432,7 +436,7 @@ namespace moppe::game {
                 day->halls[back ? job.load.hall : job.unload.hall];
               return { std::string (call->next_round ? "Next ride to "
                                                      : "Wait to board for ") +
-                         to.name + " · F to rise",
+                         to.name + (touch ? "" : " · F to rise"),
                        "Pickup in " +
                          std::to_string (int (std::ceil (
                            seconds_value (call->wait + market::Call::boarding) /
@@ -442,7 +446,7 @@ namespace moppe::game {
           }
         return { std::string (call->next_round ? "Next round, wait for "
                                                : "Wait for ") +
-                   work () + " · F to rise",
+                   work () + (touch ? "" : " · F to rise"),
                  "Watch the road" };
       }
       case Verb::take_portion:
@@ -509,7 +513,7 @@ namespace moppe::game {
               "Wait " + time + " min for " +
               (food.goods == market::Goods::herring ? "greens" : "herring"));
           }
-          return { "Wait for the keeper", "Get up with F" };
+          return { "Wait for the keeper", touch ? "Get up" : "Get up with F" };
         }
         const auto* gift =
           w.session.logic ().m_hospitality.last (trip.delivery);
@@ -574,6 +578,8 @@ namespace moppe::game {
         return { "Get off at " + next, "Next stop: " + next };
       }
       case Verb::stuck:
+        if (touch)
+          return same ("Stuck! Step out and haul");
         return { "Stuck! Press G to rescue, or step out and haul",
                  "Stuck! Keep at it, or step out and haul" };
       }
@@ -637,7 +643,8 @@ namespace moppe::game {
       state.prompt_key = std::nullopt;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if ((tow == Machine::pickup || tow == Machine::bike) &&
+    } else if (!platform::touch_controls () &&
+               (tow == Machine::pickup || tow == Machine::bike) &&
                w.session.unlocked (Machine::jet_ski) &&
                w.session.machine_body (*tow).velocity.magnitude () <
                  .8f * u::m / u::s) {
@@ -661,7 +668,7 @@ namespace moppe::game {
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else if (w.fire_truck && w.fire_truck->spraying) {
-        m_prompts.keyed = w.session.orbit
+        m_prompts.keyed = w.session.orbit || platform::touch_controls ()
                             ? "Spraying water cannon (drag to aim)"
                             : "Spraying water cannon (aim with mouse)";
         m_prompts.unkeyed = m_prompts.keyed;
@@ -720,7 +727,7 @@ namespace moppe::game {
                                         Doing::driving (Machine::rally_car)) {
       if (w.rally_car && w.rally_car->turbo) {
         m_prompts.keyed = "Turbo boost!  (R: rally lights)";
-        m_prompts.unkeyed = m_prompts.keyed;
+        m_prompts.unkeyed = "Turbo boost!";
         state.prompt_key = std::nullopt;
       } else {
         m_prompts.keyed = "Hold for turbo boost  (R: rally lights)";
@@ -850,17 +857,21 @@ namespace moppe::game {
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed && w.session.logic ().m_on_moon &&
                w.session.logic ().m_doing == Doing::on_foot ()) {
-      m_prompts.keyed =
-        "Mare Tranquillitatis (1/6g)  ·  Space: lunar jump, F: board NASA "
-        "Shuttle";
+      const bool touch = platform::touch_controls ();
+      m_prompts.keyed = touch ? "Mare Tranquillitatis (1/6g)"
+                              : "Mare Tranquillitatis (1/6g)  ·  Space: lunar "
+                                "jump, F: board NASA Shuttle";
       const auto& p = w.session.logic ().m_patrol;
       if (p.awake) {
-        m_prompts.keyed = p.retry > seconds_t {} ? "Shields down! Recharging..."
-                          : p.remaining == 0
-                            ? "Moon defended!  ·  F to board the shuttle"
-                            : "R / left click  ·  Pulse   |   Aliens " +
-                                std::to_string (p.remaining) +
-                                "   |   Shields " + std::to_string (p.shields);
+        m_prompts.keyed =
+          p.retry > seconds_t {} ? "Shields down! Recharging..."
+          : p.remaining == 0
+            ? (touch ? "Moon defended!"
+                     : "Moon defended!  ·  F to board the shuttle")
+            : std::string (touch ? "Aliens "
+                                 : "R / left click  ·  Pulse   |   Aliens ") +
+                std::to_string (p.remaining) + "   |   Shields " +
+                std::to_string (p.shields);
       }
       m_prompts.unkeyed = m_prompts.keyed;
       state.prompt_key = std::nullopt;
@@ -876,7 +887,7 @@ namespace moppe::game {
         m_prompts.keyed = on_pogo
                             ? "Spraying fire hose on pogo!  (R: drop hose)"
                             : "Spraying fire hose  (R: drop, B: pogo)";
-        m_prompts.unkeyed = m_prompts.keyed;
+        m_prompts.unkeyed = "Spraying fire hose";
         state.prompt_key = std::nullopt;
       } else {
         m_prompts.keyed = on_pogo ? "Hold for fire hose  (R: drop hose)"
@@ -904,7 +915,7 @@ namespace moppe::game {
         state.prompt_key = Button::use;
       } else if (logic.m_heli_bucket_dumping) {
         m_prompts.keyed = "Dropping water!  (E: close valve)";
-        m_prompts.unkeyed = m_prompts.keyed;
+        m_prompts.unkeyed = "Dropping water!";
         state.prompt_key = std::nullopt;
       } else if (logic.m_heli_bucket_scooping) {
         m_prompts.keyed = pct >= 100
@@ -919,7 +930,7 @@ namespace moppe::game {
         state.prompt_key = Button::use;
       } else {
         m_prompts.keyed = "Dip bucket in water to fill  (R: stow)";
-        m_prompts.unkeyed = m_prompts.keyed;
+        m_prompts.unkeyed = "Dip bucket in water to fill";
         state.prompt_key = std::nullopt;
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
@@ -3213,12 +3224,15 @@ namespace moppe::game {
             height * 0.88f,
             "AIR MAIL",
             { .size = 32.0f, .alpha = alpha, .tracking = 0.22f });
-        hud.draw_shaded (text,
-                         width * 0.95f,
-                         height * 0.94f,
-                         "SPACE  SKIP",
-                         { .size = 11.0f, .alpha = 0.72f, .tracking = 0.08f },
-                         render::TextAlign::Right);
+        if (platform::touch_controls ())
+          hud.offer ("Space", "Skip");
+        else
+          hud.draw_shaded (text,
+                           width * 0.95f,
+                           height * 0.94f,
+                           "SPACE  SKIP",
+                           { .size = 11.0f, .alpha = 0.72f, .tracking = 0.08f },
+                           render::TextAlign::Right);
       }
       opening.draw_titles (hud, dl, text, hud_width, hud_height);
       // Only the opening is begun from; the way back (way_back.hh) ends
@@ -3232,6 +3246,7 @@ namespace moppe::game {
           height);
     } else if (w.rescue_cutscene && w.rescue_cutscene->active ()) {
       w.rescue_cutscene->draw_overlay (hud, dl, text, width, height);
+      hud.offer ("Space", "Skip");
     } else if (w.customizer && w.customizer->open () && w.customization &&
                (visibility.game_hud || w.customizer->snow_scene ())) {
       w.customizer->draw (hud, dl, text, width, height, *w.customization);
@@ -3296,7 +3311,6 @@ namespace moppe::game {
         !w.session.logic ().m_sand.active;
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
-        hud_state.phone_unread = w.phone->unread_count ();
         if (!map.open () && !hud_state.adventure)
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }

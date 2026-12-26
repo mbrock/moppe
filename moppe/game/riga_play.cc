@@ -8,6 +8,7 @@
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/hola.hh>
 #include <moppe/shared/riga_sites.hh>
@@ -865,11 +866,13 @@ namespace moppe::game::riga {
     case A::lift:
       return "Take the wheelbarrow";
     case A::park:
-      return "Park the wheelbarrow  ·  W/S roll, A/D steer";
+      return platform::touch_controls ()
+               ? "Park the wheelbarrow"
+               : "Park the wheelbarrow  ·  W/S roll, A/D steer";
     case A::irrigate:
       return irrigation_play::label (play, a);
     case A::sand:
-      return a.object ? "Ride the digger" : "Click to scoop sand";
+      return a.object ? "Ride the digger" : "Scoop sand";
     case A::light:
       return "Light the sauna";
     case A::feed:
@@ -884,7 +887,8 @@ namespace moppe::game::riga {
       return (play.stove.stones <= sauna_celsius (100.f)
                 ? "Pour on cold stones"
                 : "Throw water on stones") +
-             temperature () + "  (W to wait, E to stand)";
+             temperature () +
+             (platform::touch_controls () ? "" : "  (W to wait, E to stand)");
     case A::refill:
       return "Refill the sauna bucket";
     case A::start_record:

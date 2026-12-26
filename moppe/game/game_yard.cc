@@ -226,11 +226,16 @@ namespace moppe::game {
                           style,
                           render::TextAlign::Center);
     };
-    label (
-      controls.exit_at, controls.top, riding ? "Leave  F" : "Leave  ×", exit);
+    const bool touch = platform::touch_controls ();
+    label (controls.exit_at,
+           controls.top,
+           riding && !touch ? "Leave  F" : "Leave  ×",
+           exit);
     label (controls.change_at,
            controls.top,
-           riding ? "Hand tools" : "Ride digger  F",
+           riding  ? "Hand tools"
+           : touch ? "Ride digger"
+                   : "Ride digger  F",
            change);
     auto hint = std::string (sand::hint (play));
     if (!riding) {
@@ -250,7 +255,7 @@ namespace moppe::game {
         label (controls.middle, controls.top + 45.f * u::pt, hint, false);
       const bool narrow = controls.pitch < 105.f * u::pt;
       const std::array names =
-        narrow
+        narrow || touch
           ? std::array { "Left", "Right", "Up", "Down", loaded ? "Tip" : "Dig",
                          "Drop" }
           : std::array { "Left  A",
