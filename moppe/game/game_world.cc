@@ -131,6 +131,40 @@ namespace moppe {
       }
     }
 
+    void MoppeGame::refresh_ice () {
+      const GeneratedWorld* gen = m_generated_world.get ();
+      const map::SurfaceGeometry* surf = &surface ();
+      const auto ground = world_ground ();
+      const auto freeze_y = ground.freeze_line ();
+      const terrain::SurfaceElevation no_ice =
+        terrain::surface_elevation_point (-1e30f * u::m);
+      mov::attach_ice (
+        *surf,
+        [gen, surf, freeze_y, no_ice, winter = ground.winter] (
+          plan_position_t pt) -> terrain::SurfaceElevation {
+          const position_t where = at_height (pt, 0.0f * u::m);
+          const terrain::SurfaceElevation field =
+            spatial::sample<terrain::surface_elevation> (*surf, where);
+          if (!winter && field < freeze_y - 30.0f * u::m)
+            return no_ice;
+          const terrain::WaterView water = gen->water_view ();
+          if (!water)
+            return no_ice;
+          const terrain::SurfaceElevation level =
+            water.sample<terrain::surface_elevation> (where);
+          // The ground patch checks ice against the local
+          // bed. A fine bank can recede past the coarse one.
+          if (level < freeze_y ||
+              (level <= field &&
+               !water.wet_support (
+                 spatial::get<terrain::surface_elevation> (*surf), where)))
+            return no_ice;
+          if (!water.holds_ice (pt))
+            return no_ice;
+          return level;
+        });
+    }
+
     void MoppeGame::activate_completed_world (
       std::unique_ptr<GeneratedWorld> completed) {
       MOPPE_PROFILE_ZONE ("MoppeGame::activate_completed_world");
@@ -192,39 +226,7 @@ namespace moppe {
           m_fine_terrain.reset ();
       }
       mov::attach_roads (surface (), &m_generated_world->road_surface ());
-      {
-        const GeneratedWorld* gen = m_generated_world.get ();
-        const map::SurfaceGeometry* surf = &surface ();
-        const auto ground = world_ground ();
-        const auto freeze_y = ground.freeze_line ();
-        const terrain::SurfaceElevation no_ice =
-          terrain::surface_elevation_point (-1e30f * u::m);
-        mov::attach_ice (
-          *surf,
-          [gen, surf, freeze_y, no_ice, winter = ground.winter] (
-            plan_position_t pt) -> terrain::SurfaceElevation {
-            const position_t where = at_height (pt, 0.0f * u::m);
-            const terrain::SurfaceElevation field =
-              spatial::sample<terrain::surface_elevation> (*surf, where);
-            if (!winter && field < freeze_y - 30.0f * u::m)
-              return no_ice;
-            const terrain::WaterView water = gen->water_view ();
-            if (!water)
-              return no_ice;
-            const terrain::SurfaceElevation level =
-              water.sample<terrain::surface_elevation> (where);
-            // The ground patch checks ice against the local
-            // bed. A fine bank can recede past the coarse one.
-            if (level < freeze_y ||
-                (level <= field &&
-                 !water.wet_support (
-                   spatial::get<terrain::surface_elevation> (*surf), where)))
-              return no_ice;
-            if (!water.holds_ice (pt))
-              return no_ice;
-            return level;
-          });
-      }
+      refresh_ice ();
       m_letters.reset ();
       m_walk = {};
       {

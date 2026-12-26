@@ -1035,6 +1035,8 @@ build, test, and change the code; read this when working on a feature.
     Click a tab, scroll, or use A/D, the arrows or bumpers to turn pages.
     The Outdoors page covers the camp and vehicle shortcuts.
   - In solo play, **My world** changes the sky while you watch. Select
+    **Season** to cycle through spring, summer, autumn and winter. The
+    trees, snow and lake ice change without starting a new trip. Select
     Weather repeatedly to cycle through clear, fair, overcast, mist,
     drizzle, rain, storm and back to changing weather. Next hour moves
     to the next full hour. Freeze time holds the light while you play;
@@ -1461,7 +1463,7 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_APPLE_SEASON` at launch to `spring` (pink buds and blossom),
   `summer` (small green fruit), `autumn` (ripening fruit and turning leaves)
   or `winter` (bare spurs). This override affects only apple trees.
-  The season stays fixed during play.
+  With no apple override the orchard follows the **My world** season.
 - The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
   cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
   rolled sleeves, a split hem and an open collar. Press `Y` to add a

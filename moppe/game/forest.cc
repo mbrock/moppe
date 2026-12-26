@@ -2044,9 +2044,37 @@ namespace moppe::game {
       Vec3 (meters_value (width), 0.0f, meters_value (depth)));
     m_tiles_x = forest_tile_count (width);
     m_tiles_z = forest_tile_count (depth);
+    m_stand_files = files;
+    m_season.reset ();
+    m_tiles.reset ({
+      .columns = m_tiles_x,
+      .rows = m_tiles_z,
+      .width = width,
+      .depth = depth,
+      .visual_load = visual_load_radius,
+      .visual_evict = visual_evict_radius,
+      .collision_load = physics_load_radius,
+      .collision_evict = physics_evict_radius,
+      .spawn_collision = spawn_physics_prime_radius,
+      .cut_visual = teleport_prime_radius,
+      .keep_hosts = true,
+      .camera_jump = 288.0f * u::m,
+      // A detached camera may have no physics tiles anywhere nearby.
+      // Keep its roots even on lighting paths without trunk casters.
+      .camera_trunks =
+        renderer.needs_trunk_casters () || contacts != render::ContactView::off,
+    });
+    update_streaming (renderer, focus, focus, trunk_field, true);
+    std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()
+              << " tiles (" << m_tree_count << " trees, "
+              << m_tiles.collidable () << " physics tiles)\n";
+  }
 
-    GlobalStandRasters stand =
-      synthesize_global_stand (*ctx.generated, ctx.seed, ctx.places, files);
+  void ForestLandscape::refresh_stand (render::Renderer& renderer) {
+    m_season = play_season ();
+    m_tiles.discard_visuals ();
+    GlobalStandRasters stand = synthesize_global_stand (
+      *m_ctx.generated, m_ctx.seed, m_ctx.places, m_stand_files);
     // Change the display copy after the cache read. The same stand can
     // be used in every season without recolouring the stored world.
     const bool turning = play_season () == Season::Autumn;
@@ -2078,28 +2106,6 @@ namespace moppe::game {
       .litter_size = m_litter_size,
     });
     renderer.begin_forest_tiles (m_period, m_tiles_x, m_tiles_z);
-    m_tiles.reset ({
-      .columns = m_tiles_x,
-      .rows = m_tiles_z,
-      .width = width,
-      .depth = depth,
-      .visual_load = visual_load_radius,
-      .visual_evict = visual_evict_radius,
-      .collision_load = physics_load_radius,
-      .collision_evict = physics_evict_radius,
-      .spawn_collision = spawn_physics_prime_radius,
-      .cut_visual = teleport_prime_radius,
-      .keep_hosts = true,
-      .camera_jump = 288.0f * u::m,
-      // A detached camera may have no physics tiles anywhere nearby.
-      // Keep its roots even on lighting paths without trunk casters.
-      .camera_trunks =
-        renderer.needs_trunk_casters () || contacts != render::ContactView::off,
-    });
-    update_streaming (renderer, focus, focus, trunk_field, true);
-    std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()
-              << " tiles (" << m_tree_count << " trees, "
-              << m_tiles.collidable () << " physics tiles)\n";
   }
 
   void ForestLandscape::update_streaming (render::Renderer& renderer,
@@ -2110,6 +2116,8 @@ namespace moppe::game {
                                           FrameWorkers::Batch* batch) {
     if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
       return;
+    if (m_season != play_season ())
+      refresh_stand (renderer);
     const auto fine =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
     m_tiles.update (

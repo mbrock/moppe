@@ -11,6 +11,7 @@
 #include <moppe/renderer/world/near_canopy.hh>
 #include <moppe/renderer/world/root_field.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
+#include <moppe/shared/play_season.hh>
 
 #include <tree_steps.hh>
 
@@ -179,6 +180,7 @@ namespace moppe::nhal::world {
     core::ShadowPass& m_shadow;
     const bool m_all_tiles;
 
+    game::Season m_season = game::play_season ();
     std::vector<render::TreeRoots> m_roots;
     std::vector<RootField> m_root_fields;
     detail::ForestGrid m_grid;

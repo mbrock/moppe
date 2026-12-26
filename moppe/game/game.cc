@@ -1117,6 +1117,20 @@ namespace moppe {
           else
             kind = static_cast<SkyKind> (int (*kind) + 1);
           m_sky.set_weather_override (kind);
+        } else if (action->kind == WheelAction::season) {
+          const auto before = play_season ();
+          const auto next = before == Season::Winter
+                              ? Season::Spring
+                              : Season (int (before) + 1);
+          active_season () = next;
+          if (before == Season::Winter || next == Season::Winter) {
+            refresh_ice ();
+            build_home_base_marker ();
+            m_heads_up.skating_lake = world_ground ().skating_lake ();
+            m_heads_up.ski_run =
+              world_ground ().ski_run (session ().snowmobile ().position ());
+          }
+          m_teleport_cut = true;
         } else {
           // Keep the day number, including when rounding up past midnight.
           auto hour = hours_since_midnight (logic ().m_day_hours);
@@ -1194,6 +1208,7 @@ namespace moppe {
       case WheelAction::controls:
       case WheelAction::customize:
       case WheelAction::weather:
+      case WheelAction::season:
       case WheelAction::next_hour:
       case WheelAction::freeze_time:
       case WheelAction::run_time:

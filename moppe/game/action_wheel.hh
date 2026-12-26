@@ -39,6 +39,7 @@ namespace moppe::game {
       quit,
       customize,
       weather,
+      season,
       next_hour,
       freeze_time,
       run_time,

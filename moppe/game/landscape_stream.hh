@@ -83,6 +83,14 @@ namespace moppe::game {
       m_prepared.clear ();
     }
 
+    // The renderer discarded its tiles, but collision cells remain resident.
+    void discard_visuals () {
+      discard_plans ();
+      m_focus.reset ();
+      m_visual.clear ();
+      m_count = 0;
+    }
+
     std::size_t count () const noexcept {
       return m_count;
     }

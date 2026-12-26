@@ -6,10 +6,12 @@
 #include <moppe/game/raster_files.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/season.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -165,6 +167,9 @@ namespace moppe::game {
                          auto visit) const;
 
     bool m_streaming = false;
+    std::optional<Season> m_season;
+    RasterFiles m_stand_files;
+    void refresh_stand (render::Renderer& renderer);
     ForestStreamContext m_ctx {};
     AutumnBand m_autumn {};
     int m_tiles_x = 0;

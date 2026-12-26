@@ -129,6 +129,8 @@ namespace moppe::game {
       return "My world";
     case weather:
       return "Weather";
+    case season:
+      return "Season";
     case next_hour:
       return "Next hour";
     case freeze_time:
@@ -364,7 +366,9 @@ namespace moppe::game {
   }
 
   int ActionWheel::page_size () const {
-    if (m_page == menu || m_page == world)
+    if (m_page == world)
+      return 5;
+    if (m_page == menu)
       return std::size (wheel_detail::main_items);
     if (m_page == guide)
       return chapter_count;
@@ -406,7 +410,8 @@ namespace moppe::game {
                                   WheelAction::next_hour,
                                   WheelAction::new_world,
                                   settings->frozen ? WheelAction::run_time
-                                                   : WheelAction::freeze_time };
+                                                   : WheelAction::freeze_time,
+                                  WheelAction::season };
       return items[i];
     }
     if (m_page == landscape) {
@@ -445,6 +450,8 @@ namespace moppe::game {
       return;
     if (reading () || m_page == guide || fleet ())
       advance (direction == left || direction == up ? -1 : 1);
+    else if (m_page == world && direction == down && m_index == 0)
+      focus (2); // Keep Down from Weather as the New world shortcut.
     else
       shared::ActionWheel::arrow (direction);
   }

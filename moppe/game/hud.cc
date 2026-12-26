@@ -6,6 +6,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/play_season.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -493,6 +494,14 @@ namespace moppe {
           cloud.bend ({ 12, 5 }, { 12, -1 });
           cloud.bend ({ 12, -5 }, { 7, -5 });
           outlines.push_back (cloud.close ());
+          break;
+        }
+        case WheelAction::season: {
+          Pen leaf ({ -8, -6 });
+          leaf.bend ({ -13, 6 }, { 10, 11 });
+          leaf.bend ({ 12, -10 }, { -5, -8 });
+          leaf.line ({ 5, 5 });
+          outlines.push_back (leaf.close ());
           break;
         }
         case WheelAction::next_hour:
@@ -4252,6 +4261,9 @@ namespace moppe {
                     sun);
       } else if (wheel.page () == ActionWheel::world) {
         const auto& settings = *wheel.settings;
+        constexpr const char* seasons[] {
+          "SPRING", "SUMMER", "AUTUMN", "WINTER"
+        };
         const int minutes =
           int (settings.clock.numerical_value_in (u::h) * 60) % (24 * 60);
         char reading[12];
@@ -4260,11 +4272,11 @@ namespace moppe {
         menu_label (text,
                     cx,
                     cy - .14f * r,
-                    settings.frozen ? "FROZEN" : "MY WORLD",
-                    .071f * r,
+                    seasons[int (play_season ())],
+                    .103f * r,
                     .64f * r,
                     sun,
-                    .12f * one);
+                    .06f * one);
         menu_label (
           text, cx, cy + .062f * r, reading, .17f * r, .72f * r, paper);
         menu_label (text,

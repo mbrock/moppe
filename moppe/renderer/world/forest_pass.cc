@@ -597,6 +597,21 @@ namespace moppe::nhal::world {
 
   void ForestPass::ensure_draw_resources () {
     Device& device = m_frame.device ();
+    if (m_season != game::play_season ()) {
+      m_season = game::play_season ();
+      for (auto* b : { &m_indices, &m_vertices })
+        if (*b)
+          device.destroy (*b), *b = {};
+      for (auto* t : { &m_crown_profiles,
+                       &m_foliage_atlas,
+                       &m_foliage_normal,
+                       &m_shoot_atlas,
+                       &m_shoot_normal })
+        if (*t)
+          device.destroy (*t), *t = {};
+      m_root_fields.clear ();
+      ensure_foliage_atlas ();
+    }
     if (!m_candidates)
       m_candidates = device.create_buffer ({ .size = 4 * forest_classes,
                                              .usage = buffer_storage_write,

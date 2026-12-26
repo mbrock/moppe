@@ -158,6 +158,7 @@ namespace moppe {
       // The trailhead is marked by a cairn at the path's edge, built once
       // per world.
       void build_home_base_marker ();
+      void refresh_ice ();
 
       void draw_home_base_marker (render::DrawList& dl) const;
 

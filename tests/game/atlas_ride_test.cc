@@ -110,6 +110,34 @@ namespace moppe::test {
     MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
   }
 
+  MOPPE_TEST (my_world_cycles_seasons_without_restarting_the_trip) {
+    using namespace game;
+    using platform::Key;
+    RecordingRenderer renderer;
+    auto app = loaded_game (renderer, true);
+    app->session ().start_on_foot ();
+    app->logic ().m_coins = 7;
+    const auto tap = [&] (Key key) {
+      app->key (key, true);
+      app->key (key, false);
+      app->tick_simulation (1.f * u::s / 120.f);
+    };
+    tap (Key::Escape);
+    tap (Key::Left);
+    tap (Key::Enter);
+    tap (Key::Left);
+    const auto initial = play_season ();
+    const auto time = app->logic ().m_day_hours;
+    for (int step = 1; step <= 4; ++step) {
+      tap (Key::Enter);
+      const auto expected = Season ((int (initial) + step) % 4);
+      MOPPE_CHECK (play_season () == expected);
+      MOPPE_CHECK (app->world_ground ().winter == (expected == Season::Winter));
+      MOPPE_CHECK (app->logic ().m_day_hours == time);
+      MOPPE_CHECK (app->logic ().m_coins == 7);
+    }
+  }
+
   MOPPE_TEST (plan_pays_only_for_items_sold) {
     using platform::Key;
     RecordingRenderer renderer;
