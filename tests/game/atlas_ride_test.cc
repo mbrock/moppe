@@ -467,6 +467,8 @@ namespace moppe::test {
       RoadFixture::level_world (height, 512.f * u::m, 128, std::move (net));
     LaunchOptions options;
     options.point_controls = true;
+    // Use the scripted fleet, independent of the player's garage badges.
+    options.screenshot_path = "unused.png";
     options.world = world->params ();
     auto app = std::make_unique<MoppeGame> (options, world->recipe ());
     app->activate_completed_world (std::move (world));
