@@ -552,7 +552,11 @@ namespace moppe {
                                                    const Affordance&,
                                                    position_t part) const;
       bool interaction_present () const;
-      void open_pack (bool pad, bool plan = false);
+      void open_pack (bool pad,
+                      bool plan = false,
+                      std::optional<WheelAction::Kind> page = {});
+      void pick_fruit (const Pack::Harvest& harvest);
+      void equip (WheelAction::Kind kind);
       void dismiss_wheel ();
       bool keep_sheet (Interaction::Observation fact);
       void finish_interaction (bool accept, bool depart = false);

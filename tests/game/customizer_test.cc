@@ -548,6 +548,62 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (session.pickup ().position () == parked);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
   MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
+
+  // Previewing skis on grass must not equip them, even if the same
+  // pocket would work on snow. A cast belongs to the original bank.
+  Pack pack;
+  pack.actions.push_back ({ .verb = Affordance::Verb::cast });
+  const auto press = [&] (bool down, points_t x, points_t y) {
+    return screen.handle_pointer_button (platform::PointerButton::Primary,
+                                         down,
+                                         x,
+                                         y,
+                                         912.f * u::pt,
+                                         420.f * u::pt,
+                                         clothes);
+  };
+  const auto click = [&] (points_t x, points_t y) {
+    press (true, x, y);
+    return press (false, x, y);
+  };
+  for (const auto* where : { &ground, &winter }) {
+    screen.begin (session,
+                  *where,
+                  sun,
+                  clothes,
+                  false,
+                  CustomizerScreen::Tab::Backpack,
+                  pack);
+    click (220.f * u::pt, 374.f * u::pt);
+    frame.actors.walker = walker_pose (session.walker ());
+    screen.stage_preview (frame, clothes.avatar, *where);
+    MOPPE_CHECK (frame.actors.walker->runners.skiing ());
+    MOPPE_CHECK (!session.walker ().skiing ());
+    const auto use = click (210.f * u::pt, 237.f * u::pt);
+    MOPPE_CHECK (use.finished == where->winter);
+    MOPPE_CHECK ((use.use == WheelAction::skis) == where->winter);
+    if (!where->winter) {
+      click (300.f * u::pt, 110.f * u::pt);
+      const auto cast = tap (Key::E);
+      MOPPE_CHECK (cast.finished && cast.offer &&
+                   cast.offer->same_offer (pack.actions.front ()));
+    }
+    screen.finish (session, *where, clothes);
+    MOPPE_CHECK (session.walker ().position () == base);
+  }
+
+  screen.begin (session, ground, sun, clothes, false);
+  click (72.f * u::pt, 50.f * u::pt);
+  const auto original_shirt = clothes.avatar.jacket;
+  press (true, 295.f * u::pt, 200.f * u::pt);
+  screen.handle_pointer_move (
+    668.f * u::pt, 185.f * u::pt, 373.f * u::pt, -15.f * u::pt);
+  MOPPE_CHECK (clothes.avatar.jacket == original_shirt);
+  MOPPE_CHECK (press (false, 668.f * u::pt, 185.f * u::pt).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.jacket == 3);
+  click (465.f * u::pt, 380.f * u::pt);
+  MOPPE_CHECK (clothes.avatar.jacket == original_shirt);
+  screen.finish (session, ground, clothes);
 }
 
 MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {

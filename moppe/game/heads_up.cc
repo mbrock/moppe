@@ -245,7 +245,7 @@ namespace moppe::game {
       case Verb::douse_fire:
         return same ("Put out the fire");
       case Verb::cast:
-        return { "Cast a line", "Water to fish" };
+        return same ("Cast");
       case Verb::take_water:
         if (!touch && water_ahead (w.session, w.around))
           return { "Take water  (E: fish)", "Water to scoop" };
@@ -3249,7 +3249,7 @@ namespace moppe::game {
       hud.offer ("Space", "Skip");
     } else if (w.customizer && w.customizer->open () && w.customization &&
                (visibility.game_hud || w.customizer->snow_scene ())) {
-      w.customizer->draw (hud, dl, text, width, height, *w.customization);
+      w.customizer->draw (r, hud, dl, text, width, height, *w.customization);
     } else if (visibility.game_hud && w.terminal && w.terminal->open ()) {
       w.terminal->draw (
         dl, text, hud.font (), width, height, w.terminal_context);

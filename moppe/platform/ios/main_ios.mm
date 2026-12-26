@@ -189,7 +189,8 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
       continue;
     UIButton* button = (UIButton*)child;
     const Key key = Key (button.tag);
-    button.hidden = (m_mode == TouchMode::chart && key != Key::Escape) ||
+    button.hidden = m_mode == TouchMode::editor ||
+                    (m_mode == TouchMode::chart && key != Key::Escape) ||
                     (m_mode == TouchMode::dialog && key != Key::Escape &&
                      key != Key::Tab && key != Key::C);
     if (button.hidden) {
@@ -367,7 +368,9 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
         scroll (std::log (span / m_span) / .13);
       m_span = span;
     } else if (!m_held) {
-      [self pressPointer:PointerButton::Secondary];
+      [self pressPointer:m_mode == TouchMode::editor
+                           ? PointerButton::Primary
+                           : PointerButton::Secondary];
     }
     if (m_held) {
       const auto gain =

@@ -1076,7 +1076,21 @@ namespace moppe::game {
     return true;
   }
 
-  void MoppeGame::open_pack (bool pad, bool plan) {
+  void MoppeGame::pick_fruit (const Pack::Harvest& harvest) {
+    if (pack_for (session (), world_ground (), surroundings ()).harvest !=
+        harvest)
+      return;
+    auto& basket = logic ().m_basket;
+    basket.harvested_trees.push_back (harvest.tree);
+    if (harvest.goods == Pack::apple)
+      ++basket.apples;
+    else
+      ++basket.blueberries;
+  }
+
+  void MoppeGame::open_pack (bool pad,
+                             bool plan,
+                             std::optional<WheelAction::Kind> page) {
     auto& p = m_point;
     p.cancel_route ();
     p.target.reset ();
@@ -1084,9 +1098,24 @@ namespace moppe::game {
     m_live_input.clear ();
     p.hovering = false;
     m_letters.dismiss ();
+    // Keep the stick-driven dial for controllers and for activities
+    // that already own the pose (sleeping, fishing, carrying a load).
+    if (!pad && !plan && !page && !logic ().m_camp.resting &&
+        !line_out (logic ().m_fishing.line) && !logic ().m_haul.active &&
+        session ().carry.load == Load::none && !logic ().m_on_moon) {
+      open_customizer (false, CustomizerScreen::Tab::Backpack);
+      return;
+    }
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
     m_interaction.show (Backpack { plan }, std::move (pack));
+    if (page) {
+      const auto root = m_interaction.current ();
+      const auto option = std::ranges::find_if (
+        root->options, [&] (auto& o) { return o.icon.kind == *page; });
+      if (option != root->options.end ())
+        m_interaction.answer (root, int (option - root->options.begin ()));
+    }
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -1201,19 +1230,10 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
-    case Decision::pick_fruit: {
-      const auto offer =
-        pack_for (session (), world_ground (), surroundings ()).harvest;
-      if (offer && offer == choice.harvest) {
-        auto& basket = logic ().m_basket;
-        basket.harvested_trees.push_back (offer->tree);
-        if (offer->goods == Pack::apple)
-          ++basket.apples;
-        else
-          ++basket.blueberries;
-      }
+    case Decision::pick_fruit:
+      if (choice.harvest)
+        pick_fruit (*choice.harvest);
       return open_pack (pad, true);
-    }
     case Decision::sell: {
       auto& basket = logic ().m_basket;
       auto& creel = logic ().m_fishing.creel;

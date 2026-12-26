@@ -52,7 +52,7 @@ namespace moppe::game {
     case hammock:
       return "Hang";
     case cast_line:
-      return "Cast here";
+      return "Cast";
     case canteen:
       return "Fill canteen";
     case skillet:

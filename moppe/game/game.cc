@@ -107,12 +107,20 @@ namespace moppe {
       m_opening.stop ();
       m_live_input.clear ();
       const direction_t sun = sun_direction_for (m_sky.sky ().sun_height);
+      // Read the real campsite before the preview borrows the walker.
+      std::optional<Pack> pack;
+      if (!startup && logic ().m_doing == Doing::on_foot () &&
+          !logic ().m_on_moon) {
+        pack = pack_for (session (), world_ground (), surroundings ());
+        pack->letters = m_letters.read ();
+      }
       m_customizer.begin (session (),
                           world_ground (),
                           sun,
                           logic ().m_customization,
                           startup,
-                          tab);
+                          tab,
+                          std::move (pack));
       m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
       sync_pointer_capture ();
       m_teleport_cut = true;
@@ -135,6 +143,24 @@ namespace moppe {
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
+        if (action.offer)
+          take_offer (*action.offer);
+        if (action.harvest) {
+          pick_fruit (*action.harvest);
+          open_pack (false);
+        }
+        if (action.use) {
+          const auto use = *action.use;
+          if (use == WheelAction::scan)
+            start_scan (duration_t {});
+          else if (use == WheelAction::sell)
+            open_pack (false, true);
+          else if (use == WheelAction::mail || use == WheelAction::basket ||
+                   use == WheelAction::flame)
+            open_pack (false, false, use);
+          else
+            equip (use);
+        }
       }
     }
 
@@ -146,6 +172,8 @@ namespace moppe {
     MoppeGame::TouchMode MoppeGame::touch_mode () const {
       if (!draws_cursor ())
         return TouchMode::direct;
+      if (m_customizer.open ())
+        return TouchMode::editor;
       if (dialog_open () || logic ().m_sand.active)
         return TouchMode::dialog;
       if (m_heads_up.map.open () || m_heads_up.map.expanded ())
@@ -1348,23 +1376,27 @@ namespace moppe {
         }
         break;
       case WheelAction::skis:
-        if (session ().can_mount_pogo ()) {
-          auto& skier = session ().walker ();
-          skier.put_on_skis (
-            active_surface (),
-            world_ground ().snow_cover (plan (skier.position ())));
-        }
-        break;
       case WheelAction::skates:
-        if (session ().can_mount_pogo ())
-          session ().walker ().put_on_skates (active_surface ());
-        break;
       case WheelAction::boots:
-        session ().walker ().stow_runners ();
-        break;
       case WheelAction::pogo:
-        mount_pogo (session ());
+        equip (action->kind);
         break;
+      }
+    }
+
+    void MoppeGame::equip (WheelAction::Kind kind) {
+      auto& walker = session ().walker ();
+      if (kind == WheelAction::boots)
+        walker.stow_runners ();
+      else if (kind == WheelAction::pogo)
+        mount_pogo (session ());
+      else if (winter_gear (session (), world_ground ()) == kind) {
+        if (kind == WheelAction::skates)
+          walker.put_on_skates (active_surface ());
+        else
+          walker.put_on_skis (
+            active_surface (),
+            world_ground ().snow_cover (plan (walker.position ())));
       }
     }
 

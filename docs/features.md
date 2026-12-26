@@ -159,8 +159,8 @@ build, test, and change the code; read this when working on a feature.
   step with the D-pad. The bumpers change groups, `A` confirms and `B`
   backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
   and compatible MFi controllers use this layout.
-- Press `Y` in play to open **Avatar & Ride**. Select **Character** with
-  the arrow buttons or press `G` to cycle through Hiker, Gardener,
+- Press `Y` in play to open **Looks**. Select a portrait or press
+  `G` to cycle through Hiker, Gardener,
   Santa Claus and Elf. Press Enter to play as the selected character.
   With Santa selected, press `C` to watch him summon a snowstorm
   with tumbling presents and carrot-nosed snowmen.
@@ -177,9 +177,9 @@ build, test, and change the code; read this when working on a feature.
   and pine keep their needles. Sheltered terrain has a dusting of snow
   with more at the edges of the roof.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
-  All four Hiker looks are available year-round under **Outfit preset**.
+  All four Hiker looks are available year-round under **Outfits**.
   Switching characters keeps the hiker's wardrobe and skin tone.
-  Just below Character, **Size** steps through Tiny (1/8), Small (1/2),
+  Under **Looks**, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
   camera, figure and personal fleet change together. Shared transport
   and the school bus stay full size. Steps, jumps, stride and collision
@@ -193,7 +193,11 @@ build, test, and change the code; read this when working on a feature.
   and the hiker's clothing choices. For captures set
   `MOPPE_AVATAR=gardener` or `MOPPE_AVATAR=hiker`.
   The separate [Dārzs garden planner](garden.md) opens with Gardener.
-- For the hiker, use up and down to pick a row, left and right to
+- **Dress** opens the hiker's clothes. Tap a garment or drag it onto
+  the figure. Drag the figure to turn, tap the die to shuffle, or use
+  the curved arrow to undo. The heart keeps up to eight favourites in
+  **Looks** for this session. **Ride** opens the vehicle and paint choices.
+  For the hiker, use up and down to pick a row, left and right to
   change it and `R` for a random look. Skin, hair, cap, facial hair and
   eyewear bring the camera close. The backpack turns the hiker round.
   Choose Long hair or a Pine, Rust or Saffron cloak to see the wind
@@ -226,9 +230,12 @@ build, test, and change the code; read this when working on a feature.
   and pull it, even if it still floats. Press `F` to let go.
   A poisonous mushroom only offers inspection and a
   walk. Right-click backs out. WASD takes over on the move.
-  Click the hiker or press `I` on foot to open the pack. Check the
-  basket, creel, canteen and gear, scan or choose an action at hand.
-  Click open water for **Cast here** or **Fill canteen**. The hiker
+  Click the hiker or press `I` on foot to open the pack. Tap an item or
+  use arrows to preview it. The gold action (`E`) uses it where you were
+  standing. A snowy hill or frozen lake shows where other gear works.
+  The green triangle goes back to play without equipping a preview.
+  A controller, a line in the water or a load in hand keeps the dial.
+  Click open water for **Cast** or **Fill canteen**. The hiker
   walks to a bank if needed. Shallows can still fill an empty bottle.
   Click the float when it dives or click **Strike!** at the bottom.
   Choose **Camp** in the pack to light a fire. Bring fish, eggs or
@@ -692,11 +699,11 @@ build, test, and change the code; read this when working on a feature.
   and the change in breathing begin when water reaches the stones.
   The canteen empties. Allow nine seconds between pours. Film the
   whole sequence with `tools/record /tmp/steam.mp4 steam --sound full`.
-- On foot, press `Enter` to open **Plan**, or choose **Plan** in the
+- On foot, press `Enter` to open the market, or choose **Market** in the
   backpack (`I`). You start each trip with zero coins. Choose a buyer to
   see their request. Liv pays 2 coins for an egg, Otto 3 for a mushroom,
   Finn 5 for a fish, Alva 4 for blueberries and Nils 3 for an apple.
-  Open Plan within five metres of an apple tree to pick an apple, or a
+  Open the pack within five metres of an apple tree to pick an apple, or a
   pine or spruce to gather blueberries. Each spot yields once per trip.
   With the map enlarged, `Enter` still opens the atlas.
 - Picking a mushroom bends the hiker down and carries the cap into

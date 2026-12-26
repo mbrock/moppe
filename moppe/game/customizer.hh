@@ -2,6 +2,7 @@
 #define MOPPE_GAME_CUSTOMIZER_HH
 
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/interaction.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/helicopter.hh>
@@ -17,6 +18,7 @@
 #include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace moppe::game {
   class GameSession;
@@ -26,7 +28,7 @@ namespace moppe::game {
   // straight to the showcase with MOPPE_CUSTOMIZER=1.
   class CustomizerScreen {
   public:
-    enum class Tab { Avatar, Vehicle };
+    enum class Tab { Avatar, Vehicle, Backpack };
 
     struct Action {
       bool consumed = false;
@@ -34,6 +36,9 @@ namespace moppe::game {
       bool vehicle_changed = false;
       bool avatar_changed = false;
       bool tab_changed = false;
+      std::optional<WheelAction::Kind> use;
+      std::optional<Affordance> offer;
+      std::optional<Pack::Harvest> harvest;
     };
 
     bool open () const noexcept {
@@ -51,7 +56,8 @@ namespace moppe::game {
                 const direction_t& sun_dir,
                 PlayerCustomization& customization,
                 bool startup,
-                Tab initial_tab = Tab::Avatar);
+                Tab initial_tab = Tab::Avatar,
+                std::optional<Pack> pack = {});
 
     // Finishes customization and leaves the chosen vehicle staged beside the
     // player (or returns the player to their previous driving seat when
@@ -104,16 +110,16 @@ namespace moppe::game {
 
     void handle_pointer_move (points_t x, points_t y, points_t dx, points_t dy);
 
-    // Live 3D showcase camera: frames the hiker (Avatar tab) or vehicle
-    // (Vehicle tab) in the open right side of the frame, clear of the panel.
+    // The subject stays in the clear part of the screen, beside or above
+    // the pockets depending on the shape of the window.
     FrameCameraReading camera (const GameSession& session,
                                const WorldGround& ground,
                                const PlayerCustomization& customization,
                                points_t width,
                                points_t height) const;
 
-    // Draws the frosted-glass customizer panel and interactive swatches.
-    void draw (const Hud& hud,
+    void draw (render::Renderer& renderer,
+               const Hud& hud,
                render::DrawList& dl,
                render::TextList& text,
                points_t width,
@@ -134,6 +140,14 @@ namespace moppe::game {
                                  Machine machine);
     void step_row (int delta, PlayerCustomization& customization, Action& act);
     void choose_character (PlayerCustomization&, Action&, int delta);
+    struct Pocket {
+      int picture;
+      const char* word;
+      Action action { .consumed = true };
+    };
+    Pocket pocket () const;
+    struct Panel;
+    void remember (const AvatarCustomization& before);
 
     bool m_open = false;
     int m_badges = 4;
@@ -142,6 +156,11 @@ namespace moppe::game {
     int m_row = 0;
     enum class Look { Outfit, Portrait, Back };
     Look m_look = Look::Outfit;
+    std::optional<Pack> m_pack;
+    std::optional<WheelAction::Kind> m_winter;
+    bool m_can_bounce = false;
+    std::vector<AvatarCustomization> m_favourites;
+    std::vector<AvatarCustomization> m_undo;
 
     // Smooth camera framing blend (0 = Avatar focus, 1 = Vehicle focus).
     proportion_t m_tab_blend = 0.0f * proportion[one];
@@ -151,6 +170,8 @@ namespace moppe::game {
     std::optional<seconds_t> m_snow_time;
     radians_t m_orbit_yaw = 0.0f * u::rad;
     radians_t m_orbit_pitch = 0.14f * u::rad;
+    std::optional<platform::CursorPosition> m_press;
+    bool m_orbiting = false;
     bool m_dragging = false;
     std::optional<std::pair<points_t, points_t>> m_hover;
     std::uint32_t m_rng = 0x51a7c0deu;

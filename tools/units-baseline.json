@@ -44,16 +44,16 @@
     "Game logic": {
       "share": 98.8,
       "files": 342,
-      "typed": 10553,
+      "typed": 10555,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4431
+      "escapes": 4430
     },
     "Garden planner": {
       "share": 66.1,
       "files": 129,
       "typed": 1042,
-      "raw_float": 454,
+      "raw_float": 453,
       "raw_vector": 81,
       "escapes": 604
     },
@@ -75,7 +75,7 @@
     },
     "Other game code": {
       "share": 100.0,
-      "files": 14,
+      "files": 15,
       "typed": 4,
       "raw_float": 0,
       "raw_vector": 0,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.8,
       "files": 197,
-      "typed": 3117,
+      "typed": 3122,
       "raw_float": 962,
       "raw_vector": 265,
       "escapes": 2781

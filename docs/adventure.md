@@ -100,7 +100,7 @@ pack even when another pair happens to be closer.
 
 ## A place to stand and a place to cast
 
-Click a patch of open water, then **Cast here**. The pick ray meets
+Click a patch of open water, then **Cast**. The pick ray meets
 the still water surface. The float belongs at that point, while the
 walker's destination is the nearest suitable patch of bank along the
 approach. If already in range, turn and cast from here. If there is no
@@ -128,9 +128,9 @@ the steering wheel for rides, the folded map for places, or the backpack
 for things you carry and things you can do here. While driving, footprints
 replace the backpack so you can get off. **Menu** opens the pause wheel.
 
-Press **I** or click the hiker, then **Camp**, for such things as
-lighting a fire, filtering water or packing the hammock. Commands on
-this page use the same check. Keyboard and pad shortcuts stay live
+Press **I** or click the hiker, then choose the matches, canteen or
+hammock. The pack checks what you can use at your original spot before
+opening the 3D preview and again when you act. Keyboard and pad shortcuts stay live
 during play. Choose a companion's fire or a burning beacon to cook there.
 If you walk away while the food fries, click the pan to check what is in
 it and walk back. If the time to turn it passes on the way, the hiker

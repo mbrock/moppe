@@ -79,9 +79,9 @@ namespace moppe::game {
       case drink_water:
         return "Drink from the canteen";
       case cast:
-        return "Cast a line";
+        return "Cast";
       case mount_pogo:
-        return "Take out the pogo stick";
+        return "Pogo stick";
       default:
         return nullptr;
       }
@@ -117,13 +117,9 @@ namespace moppe::game {
                         : kind.medium == Medium::water ? "WATERCRAFT"
                         : kind.pedalled                ? "BICYCLES"
                                                        : "MOTOR VEHICLES";
-        sheet.copy = kind.medium == Medium::land
-                       ? "Choose a road to follow it. Hold and drag over open "
-                         "ground to steer."
-                     : kind.medium == Medium::water
-                       ? "Choose a spot on the water to sail there."
-                       : "Take the controls and look around as you fly.";
-        sheet.detail = std::string (kind.take) + " when close";
+        sheet.detail = kind.medium == Medium::land    ? "Drag to steer"
+                       : kind.medium == Medium::water ? "Tap to sail"
+                                                      : "Manual flight";
       } else if (const auto* cap = std::get_if<Specimen> (&subject)) {
         sheet.section = "WOODLAND FUNGI";
         sheet.plate = FieldGuide::plate (cap->kind);
@@ -133,22 +129,14 @@ namespace moppe::game {
                          : "POISONOUS";
       } else if (const auto* nest = std::get_if<NestBox> (&subject)) {
         sheet.section = "FARMYARD";
-        sheet.copy = "Check the straw in the henhouse. A fresh egg can go "
-                     "straight into the pan with your mushrooms.";
-        sheet.detail = nest->eggs == 1
-                         ? "One egg in the nest"
-                         : std::to_string (nest->eggs) + " eggs in the nest";
-      } else if (const auto* spot = std::get_if<FishingSpot> (&subject)) {
-        sheet.section = "AT THE WATER";
-        sheet.copy = "Leave the bait out until the red float ducks under. "
-                     "Tap the float while the fish is biting to strike.";
         sheet.detail =
-          spot->fill ? "Or fill the canteen at the bank" : "Strike or reel in";
+          nest->eggs == 1 ? "1 egg" : std::to_string (nest->eggs) + " eggs";
+      } else if (std::holds_alternative<FishingSpot> (subject)) {
+        sheet.section = "AT THE WATER";
+        sheet.detail = "Float dips   /   Strike";
       } else if (std::holds_alternative<Scoop> (subject)) {
         sheet.section = "AT THE WATER";
-        sheet.copy = "Walk to the water's edge with an empty canteen. "
-                     "Filter the water in your pack before drinking.";
-        sheet.detail = "Backpack   /   Camp";
+        sheet.detail = "Fill   /   Filter   /   Drink";
       } else if (const auto* meal = std::get_if<CookingPan> (&subject)) {
         using M = Affordance::Moment;
         sheet.section = "SUPPER";
@@ -165,41 +153,23 @@ namespace moppe::game {
         };
         count (meal->eggs, "egg");
         count (meal->mushrooms, "mushroom");
-        sheet.copy = meal->action.moment == M::busy
-                       ? "Still frying. Come back to the pan to turn or eat."
-                     : meal->action.moment == M::turn
-                       ? "Time to turn the pan. The cook will toss it soon."
-                     : meal->action.moment == M::burnt
-                       ? "The meal caught on the bottom. You can still eat it."
-                       : "Supper is ready. Eat it before it burns.";
+        sheet.copy = meal->action.moment == M::busy    ? "Frying"
+                     : meal->action.moment == M::burnt ? "Burnt"
+                                                       : "";
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
         sheet.section = "SUPPER";
-        sheet.copy =
-          fire->kind != Campfire::open
-            ? "Light the grill and let the fire catch. Set the pan on "
-              "the grate, then turn the food as it browns."
-            : "Lay a pan on the warm stones. Toss the food when it "
-              "browns, then take it off the heat before it burns.";
-        sheet.detail = fire->provisions
-                         ? "Cook, turn or eat"
-                         : "Bring a fish, eggs or edible mushrooms";
+        sheet.detail = fire->provisions ? "Cook   /   Turn   /   Eat"
+                                        : "Fish, eggs or edible mushrooms";
       } else if (std::holds_alternative<HungBed> (subject)) {
         sheet.section = "SHELTER";
-        sheet.copy = "Watch the stars from here. The hours hurry by. "
-                     "Get up whenever you like.";
-        sheet.detail = "Lie down or get up";
+        sheet.detail = "Fast-forward time";
       } else if (const auto* tree = std::get_if<HammockTree> (&subject)) {
         sheet.section = "SHELTER";
-        sheet.copy = tree->partners.empty ()
-                       ? "No clear span from this trunk. Look for two sturdy "
-                         "trees on level ground with high branches."
-                       : "Choose another marked trunk. Trace the hammock "
-                         "between them, then walk over and hang it.";
+        sheet.copy =
+          tree->partners.empty () ? "No clear span" : "Choose a second tree";
         sheet.detail = "2.6 to 6 m between trunks";
       } else if (const auto* pair = std::get_if<HammockSite> (&subject)) {
         sheet.section = "SHELTER";
-        sheet.copy = "A pair of trees with room for a hammock. Walk between "
-                     "the trunks to hang it, then lie back under the canopy.";
         sheet.detail = hammock_span_label (*pair) + " span";
       }
       return sheet;
@@ -893,9 +863,8 @@ namespace moppe::game {
           break;
         case plan: {
           sheet.form = ActionSheet::Form::pack;
-          sheet.section = "BACKPACK   /   PLAN";
+          sheet.section = "MARKET";
           sheet.title = std::to_string (pack.coins) + " coins";
-          sheet.copy = "Choose a buyer to see their order.";
           sheet.detail = "BUYER   /   WANTED   /   IN PACK";
           for (bool ready : { true, false })
             for (int i = 0; i < Pack::goods_count; ++i) {
@@ -917,10 +886,11 @@ namespace moppe::game {
           const auto& order = Pack::orders[goods];
           sheet.form = ActionSheet::Form::pack;
           sheet.section =
-            "PLAN   /   " + std::to_string (pack.coins) + " COINS";
+            "MARKET   /   " + std::to_string (pack.coins) + " COINS";
           sheet.title = order.buyer;
-          sheet.copy = order.request;
-          sheet.detail = order.hint;
+          sheet.copy = order.item;
+          if (!pack.stock[goods])
+            sheet.detail = order.hint;
           if (pack.stock[goods])
             add (sell,
                  std::string ("Sell 1   /   +") + std::to_string (order.price) +
@@ -931,7 +901,6 @@ namespace moppe::game {
           sheet.form = ActionSheet::Form::pack;
           sheet.section = "BACKPACK   /   LETTERS";
           sheet.title = "From Signe";
-          sheet.copy = "Four letters folded into the lining of your pack.";
           for (const auto& page : *pack.letters) {
             add (unfold,
                  std::string (page.title) + (page.carried ? "   /   In hand"

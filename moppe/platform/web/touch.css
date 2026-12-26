@@ -169,6 +169,7 @@
 
 /* Keep both halves free for pointing. The dial and notebook already
    contain their own actions, including the route under the map. */
+#touch[data-mode=editor],
 #touch:is([data-mode=adventure], [data-mode=chart], [data-mode=dialog]) .zone,
 #touch:not([data-mode=adventure]) .scan,
 #touch[data-mode=adventure] .view,

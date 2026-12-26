@@ -100,36 +100,15 @@ namespace moppe::game {
     struct Order {
       const char* buyer;
       const char* item;
-      const char* request;
       const char* hint;
       int price;
     };
     static constexpr Order orders[goods_count] {
-      { "Otto",
-        "Mushroom",
-        "One mushroom for my soup, please!",
-        "Pick an edible cap in the woods.",
-        3 },
-      { "Liv",
-        "Egg",
-        "I need an egg for my pancakes.",
-        "Check the nest boxes at a barn.",
-        2 },
-      { "Finn",
-        "Fish",
-        "Got a fish for my smokehouse?",
-        "Cast a line from the shore.",
-        5 },
-      { "Alva",
-        "Blueberries",
-        "I need blueberries for my jam!",
-        "Open Plan near a pine or spruce.",
-        4 },
-      { "Nils",
-        "Apple",
-        "One more apple and I can bake a pie.",
-        "Open Plan beside an apple tree.",
-        3 }
+      { "Otto", "Mushroom", "Woods   /   Edible caps", 3 },
+      { "Liv", "Egg", "Barn   /   Nest boxes", 2 },
+      { "Finn", "Fish", "Shore   /   Cast", 5 },
+      { "Alva", "Blueberries", "Pine or spruce   /   Pick", 4 },
+      { "Nils", "Apple", "Apple tree   /   Pick", 3 }
     };
     int coins = 0;
     std::array<int, goods_count> stock {};

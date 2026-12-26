@@ -8,6 +8,7 @@
 #include <moppe/platform/input.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/shared/random.hh>
+#include <moppe/shared/tiled_texture.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
@@ -19,150 +20,123 @@ namespace moppe::game {
     using Rect = render::ScreenRect;
 
     constexpr int avatar_rows = 13;
-    constexpr const char* seasonal_looks[] = {
-      "Spring Bloom", "Summer Sun", "Autumn Pine", "Winter Gold"
-    };
-    constexpr auto look_count = outfit_count + std::size (seasonal_looks);
+    constexpr auto look_count = outfit_count + 4;
     // Keep the existing outfit and swatch rows stable. The character
     // selector has its own row above the hiker wardrobe.
     constexpr int character_row = -2;
     constexpr int size_row = -1;
+    constexpr int album = avatar_rows;
 
-    struct PanelLayout {
-      Rect panel;
-      bool header = true;
-      // In shorter windows put labels alongside the controls.
-      points_t label_width {};
-      points_t control_top {};
-      Rect tab_avatar;
-      Rect tab_vehicle;
-      points_t content_x = 0.0f * u::pt;
-      points_t content_w = 0.0f * u::pt;
-      points_t rows_top = 0.0f * u::pt;
-      points_t row_step = 0.0f * u::pt;
-      Rect btn_randomize;
-      Rect btn_start;
-    };
+    namespace wardrobe {
+      // Cells in textures/wardrobe.tga, left to right. Neutral garments
+      // take their dye from the very same swatches as the model.
+      enum Picture {
+        boots,
+        pogo,
+        skis,
+        skates,
+        hammock,
+        bottle,
+        pan,
+        rod,
+        mushroom,
+        eggs,
+        fish,
+        berries,
+        apple,
+        porcini,
+        mail,
+        pack,
+        trees,
+        ice,
+        snow,
+        shore,
+        fire,
+        market,
+        meadow,
+        woods,
+        farm,
+        walker,
+        basket,
+        matches,
+        bag,
+        cap,
+        scarf,
+        shirt,
+        shorts,
+        face,
+        moustache,
+        glasses,
+        shades,
+        canvas,
+        hat,
+        fabric,
+        denim,
+        heart,
+        empty_heart,
+        dice,
+        undo,
+        turn,
+        tick,
+        play,
+        hiker,
+        gardener,
+        santa,
+        elf,
+        car,
+        left,
+        right,
+        none,
+        height,
+        build,
+        hair,
+        kerchief,
+        scan,
+        plus,
+        hanger,
+        palette,
+        haircuts = 64,
+        beards = 70,
+        builds = 74
+      };
 
-    PanelLayout compute_layout (points_t width,
-                                points_t height,
-                                CustomizerScreen::Tab tab,
-                                bool gardener = false) noexcept {
-      PanelLayout l;
-      l.header = height >= 455.0f * u::pt;
-      const bool compact = height < 694.0f * u::pt;
-      const points_t margin = (compact ? 12.0f : 24.0f) * u::pt;
-      const points_t panel_w =
-        std::clamp (width * 0.30f, 290.0f * u::pt, 360.0f * u::pt);
-      const points_t ideal_h =
-        (tab == CustomizerScreen::Tab::Avatar ? 736.0f : 444.0f) * u::pt;
-      const points_t max_h = std::max (280.0f * u::pt, height - 2.4f * margin);
-      const auto full_h = std::min (ideal_h, max_h);
-      const bool tailored = gardener && tab == CustomizerScreen::Tab::Avatar;
-      const auto panel_h = tailored ? std::min (full_h, 320.f * u::pt) : full_h;
-      const points_t panel_y = std::max (margin, 0.5f * (height - full_h));
+      struct Layout {
+        Rect panel, stage, tabs, rail, paper, feet;
+        points_t gap, button;
 
-      l.panel = { margin, panel_y, panel_w, panel_h };
-      const points_t pad = (compact ? 12.0f : 18.0f) * u::pt;
-      l.content_x = l.panel.x + pad;
-      l.content_w = l.panel.w - 2.0f * pad;
-
-      const points_t tab_y = l.panel.y + (l.header ? 58.0f * u::pt : pad);
-      const points_t tab_h = (compact ? 26.0f : 30.0f) * u::pt;
-      const points_t tab_gap = 6.0f * u::pt;
-      const points_t half_w = 0.5f * (l.content_w - tab_gap);
-      l.tab_avatar = { l.content_x, tab_y, half_w, tab_h };
-      l.tab_vehicle = { l.content_x + half_w + tab_gap, tab_y, half_w, tab_h };
-
-      const points_t btn_h = (compact ? 30.0f : 36.0f) * u::pt;
-      const points_t btn_y = l.panel.y + l.panel.h - pad - btn_h;
-      const points_t rand_w = std::min (112.0f * u::pt, l.content_w * 0.36f);
-      const points_t btn_gap = 8.0f * u::pt;
-      l.btn_randomize = { l.content_x, btn_y, rand_w, btn_h };
-      l.btn_start = { l.content_x + rand_w + btn_gap,
-                      btn_y,
-                      l.content_w - rand_w - btn_gap,
-                      btn_h };
-
-      l.rows_top = tab_y + tab_h + (compact ? 7.0f : 16.0f) * u::pt;
-      const points_t rows_avail = std::max (
-        120.0f * u::pt, btn_y - l.rows_top - (compact ? 6.0f : 12.0f) * u::pt);
-      const int count = tailored ? 3
-                        : (tab == CustomizerScreen::Tab::Avatar)
-                          ? avatar_rows + 2
-                          : 4;
-      l.row_step = rows_avail / static_cast<float> (count);
-      if (tab == CustomizerScreen::Tab::Avatar)
-        l.rows_top += 2.f * l.row_step;
-      if (compact && tab == CustomizerScreen::Tab::Avatar) {
-        l.label_width = 88.0f * u::pt;
-        l.control_top =
-          std::max (2.0f * u::pt, (l.row_step - 28.0f * u::pt) * .5f);
-      } else {
-        l.control_top = 16.0f * u::pt;
-      }
-      return l;
-    }
-
-    Rect stepper_left_rect (const PanelLayout& l, int row) noexcept {
-      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const points_t h =
-        std::min (28.0f * u::pt, l.row_step - l.control_top - 2.0f * u::pt);
-      return {
-        l.content_x + l.label_width, y + l.control_top, 28.0f * u::pt, h
+        Layout (points_t w, points_t h) {
+          const bool stacked = w < .97f * h;
+          gap = std::clamp (std::min (w, h) * .022f, 6.f * u::pt, 16.f * u::pt);
+          points_t pw = std::min (w - 2 * gap, 494.f * u::pt);
+          points_t ph = std::min (h - 2 * gap, 566.f * u::pt);
+          if (stacked) {
+            ph = std::min (ph, std::max (310.f * u::pt, .54f * h));
+            panel = { (w - pw) / 2, h - gap - ph, pw, ph };
+            stage = { {}, {}, w, panel.y };
+          } else {
+            pw = std::min (pw,
+                           std::clamp (.46f * w,
+                                       std::min (310.f * u::pt, .54f * w),
+                                       .55f * w));
+            panel = { gap, (h - ph) / 2, pw, ph };
+            stage = { pw + gap, {}, w - pw - gap, h };
+          }
+          button = std::clamp (stage.w * .125f, 44.f * u::pt, 60.f * u::pt);
+          const points_t pad = 1.25f * gap;
+          const points_t bar = std::min (
+            ph * .19f, std::clamp (ph * .14f, 44.f * u::pt, 74.f * u::pt));
+          tabs = { panel.x + pad, panel.y + pad, pw - 2 * pad, bar };
+          rail = { tabs.x, tabs.y + bar + gap * .6f, tabs.w, bar };
+          feet = { tabs.x, panel.y + ph - pad - bar, tabs.w, bar };
+          paper = { tabs.x,
+                    rail.y + bar + gap * .6f,
+                    tabs.w,
+                    feet.y - rail.y - bar - 1.2f * gap };
+        }
       };
     }
 
-    Rect stepper_right_rect (const PanelLayout& l, int row) noexcept {
-      Rect r = stepper_left_rect (l, row);
-      r.x = l.content_x + l.content_w - r.w;
-      return r;
-    }
-
-    Rect swatch_rect (const PanelLayout& l,
-                      int row,
-                      std::size_t idx,
-                      std::size_t count) noexcept {
-      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const points_t gap = 4.0f * u::pt;
-      const points_t total_gap =
-        static_cast<float> (count > 1 ? count - 1 : 0) * gap;
-      const points_t sw =
-        std::min (28.0f * u::pt,
-                  (l.content_w - l.label_width - total_gap) /
-                    static_cast<float> (std::max<std::size_t> (1, count)));
-      const points_t sh =
-        std::min (24.0f * u::pt, l.row_step - l.control_top - 4.0f * u::pt);
-      return { l.content_x + l.label_width +
-                 static_cast<float> (idx) * (sw + gap),
-               y + l.control_top,
-               sw,
-               sh };
-    }
-
-    Rect
-    finish_pill_rect (const PanelLayout& l, int row, std::size_t idx) noexcept {
-      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const points_t gap = 6.0f * u::pt;
-      const points_t pw = (l.content_w - 2.0f * gap) / 3.0f;
-      const points_t ph =
-        std::clamp (l.row_step - 24.0f * u::pt, 24.0f * u::pt, 30.0f * u::pt);
-      return { l.content_x + static_cast<float> (idx) * (pw + gap),
-               y + 18.0f * u::pt,
-               pw,
-               ph };
-    }
-
     using render::ui::fill_rect;
-
-    void stroke_rect (render::DrawList& dl,
-                      const Rect& r,
-                      points_t thickness,
-                      DisplayColor c,
-                      opacity_t alpha) {
-      dl.color (c, alpha.numerical_value_in (one));
-      render::ui::border (dl, r.bounds (), thickness);
-    }
 
     render::TextStyle ui_style (points_t size,
                                 DisplayColor colour,
@@ -415,19 +389,28 @@ namespace moppe::game {
                                 const direction_t& sun_dir,
                                 PlayerCustomization& customization,
                                 bool startup,
-                                Tab initial_tab) {
+                                Tab initial_tab,
+                                std::optional<Pack> pack) {
     m_open = true;
     m_startup = startup;
     m_badges = session.badges ();
     if (!session.unlocked (customization.vehicle.starting_vehicle))
       customization.vehicle.starting_vehicle = Machine::bike;
-    m_tab = initial_tab;
-    m_row = initial_tab == Tab::Avatar ? character_row : 0;
+    m_pack = std::move (pack);
+    m_winter = m_pack ? winter_gear (session, ground) : std::nullopt;
+    m_can_bounce = m_pack && session.can_mount_pogo ();
+    m_tab = initial_tab == Tab::Backpack && !m_pack ? Tab::Avatar : initial_tab;
+    m_row = m_tab == Tab::Avatar     ? character_row
+            : m_tab == Tab::Backpack ? int (wardrobe::hammock)
+                                     : 0;
+    m_press.reset ();
+    m_hover.reset ();
+    m_undo.clear ();
     m_look = Look::Outfit;
     m_tab_blend = (initial_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     m_orbit_yaw = 0.0f * u::rad;
     m_detail = {};
-    m_back_view = {};
+    m_back_view = (m_tab == Tab::Backpack ? 1.f : 0.f) * proportion[one];
     m_preview_time = {};
     m_snow_time.reset ();
     m_orbit_pitch = 0.14f * u::rad;
@@ -561,10 +544,13 @@ namespace moppe::game {
     const proportion_t k =
       std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
     const bool portrait =
-      m_tab == Tab::Avatar && (m_row == 1 || m_row == 2 || m_row == 3 ||
-                               m_row >= 10 || m_look == Look::Portrait);
+      m_tab == Tab::Avatar &&
+      (m_row == 1 || m_row == 2 || m_row == 3 ||
+       (m_row >= 10 && m_row < avatar_rows) || m_look == Look::Portrait);
     const bool cloak =
-      m_tab == Tab::Avatar && (m_row == 7 || m_look == Look::Back);
+      m_tab != Tab::Vehicle &&
+      (m_look == Look::Back || (m_tab == Tab::Avatar && m_row == 7) ||
+       (m_tab == Tab::Backpack && m_row >= wardrobe::hammock));
     const bool pack = m_tab == Tab::Avatar && m_row == 6;
     const bool collar = m_tab == Tab::Avatar && m_row == 8;
     const auto detail = (portrait ? 1.f
@@ -586,6 +572,7 @@ namespace moppe::game {
                                    const AvatarCustomization& style,
                                    const WorldGround& ground) const noexcept {
     frame.actors.preview_time = m_preview_time;
+    frame.visibility.undergrowth = false;
     if (m_staged_machine && style.size != AvatarSize::Normal) {
       const auto size =
         style.vehicle_scale (*m_staged_machine).numerical_value_in (one);
@@ -603,6 +590,13 @@ namespace moppe::game {
     }
     if (!frame.actors.walker)
       return;
+    frame.actors.walker->runners = m_previous_walker.runners;
+    if (m_tab == Tab::Backpack && m_row <= wardrobe::skates) {
+      using R = Walker::Runners;
+      frame.actors.walker->runners = { m_row == wardrobe::skates ? R::skates
+                                       : m_row == wardrobe::skis ? R::skis
+                                                                 : R::boots };
+    }
     frame.actors.walker->adjusting_pack =
       style.gardener () ? 0.f * proportion[one]
                         : pack_adjustment (m_preview_time + 2.6f * u::s);
@@ -615,6 +609,17 @@ namespace moppe::game {
                  2.50f * t * t * (3.f - 2.f * t)) *
                   u::rad);
 
+    if (!snow_scene () && m_tab == Tab::Backpack && m_row == wardrobe::pogo) {
+      const auto& walker = *frame.actors.walker;
+      frame.actors.pogo = PogoPose {
+        .position = walker.position,
+        .heading = walker.heading,
+        .compression =
+          (.48f + .24f * libm::sin (m_preview_time * (5.f * u::rad / u::s))) *
+          proportion[one]
+      };
+      frame.actors.walker.reset ();
+    }
     if (m_snow_time) {
       auto& santa = *frame.actors.walker;
       santa.heading = m_showcase_fwd;
@@ -648,6 +653,8 @@ namespace moppe::game {
 
   position_t
   CustomizerScreen::portrait_target (position_t feet) const noexcept {
+    if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
+      return at_height (plan (feet), y_of (feet) + 1.14f * u::m);
     const meters_t height =
       .92f * u::m + .61f * u::m * m_detail.numerical_value_in (one);
     return at_height (plan (feet), y_of (feet) + height);
@@ -686,6 +693,15 @@ namespace moppe::game {
                      static_cast<std::size_t> (AvatarSize::Count)));
         m_look = Look::Outfit;
         act.avatar_changed = true;
+        return;
+      }
+      if (m_row == album) {
+        if (!m_favourites.empty ()) {
+          const auto current = std::ranges::find (m_favourites, a);
+          a = m_favourites[wrap_step (
+            current - m_favourites.begin (), delta, m_favourites.size ())];
+          act.avatar_changed = true;
+        }
         return;
       }
       if (a.tailored ()) {
@@ -851,7 +867,42 @@ namespace moppe::game {
       }
       return act;
     }
+    if (key == Key::I && m_pack &&
+        customization.vehicle.starting_vehicle == m_initial_vehicle) {
+      if (m_tab == Tab::Backpack)
+        act.finished = true;
+      else {
+        m_tab = Tab::Backpack;
+        m_row = wardrobe::hammock;
+        m_look = Look::Outfit;
+      }
+      return act;
+    }
+    if (key == Key::Enter || key == Key::Space || key == Key::Escape ||
+        (!m_startup && key == Key::Y)) {
+      act.finished = true;
+      return act;
+    }
+    if (m_tab == Tab::Backpack) {
+      // The pack opens on the hammock. Cycle through the pictured items,
+      // skipping the unused atlas cells before letters and matches.
+      constexpr int items[] {
+        wardrobe::hammock, wardrobe::bottle,   wardrobe::pan,   wardrobe::rod,
+        wardrobe::matches, wardrobe::mushroom, wardrobe::eggs,  wardrobe::fish,
+        wardrobe::berries, wardrobe::apple,    wardrobe::boots, wardrobe::pogo,
+        wardrobe::skis,    wardrobe::skates,   wardrobe::mail
+      };
+      const bool prev = key == Key::Left || key == Key::Up;
+      if (prev || key == Key::Right || key == Key::Down) {
+        m_row = items[wrap_step (std::ranges::find (items, m_row) - items,
+                                 prev ? -1 : 1,
+                                 std::size (items) - !m_pack->letters)];
+      } else if (key == Key::E)
+        return pocket ().action;
+      return act;
+    }
     if (m_tab == Tab::Avatar && key == Key::G) {
+      remember (customization.avatar);
       choose_character (customization, act, 1);
       return act;
     }
@@ -862,14 +913,15 @@ namespace moppe::game {
                         : customization.avatar.tailored () ? 3
                                                            : avatar_rows + 2;
       m_row = first + (m_row - first + (up ? count - 1 : 1)) % count;
+      m_look = Look::Outfit;
       return act;
     }
-    if (key == Key::A || key == Key::Left) {
-      step_row (-1, customization, act);
-      return act;
-    }
-    if (key == Key::D || key == Key::Right) {
-      step_row (1, customization, act);
+    const bool left = key == Key::A || key == Key::Left;
+    if (left || key == Key::D || key == Key::Right) {
+      const auto before = customization.avatar;
+      step_row (left ? -1 : 1, customization, act);
+      if (before != customization.avatar)
+        remember (before);
       return act;
     }
     if (key == Key::R) {
@@ -880,6 +932,7 @@ namespace moppe::game {
       }
       advance_lcg (m_rng);
       if (m_tab == Tab::Avatar) {
+        remember (customization.avatar);
         customization.avatar.randomize (m_rng);
         act.avatar_changed = true;
       } else {
@@ -888,154 +941,650 @@ namespace moppe::game {
       }
       return act;
     }
-    if (key == Key::Enter || key == Key::Space || key == Key::Escape ||
-        (!m_startup && key == Key::Y)) {
-      act.finished = true;
-      return act;
-    }
     return act;
   }
+
+  void CustomizerScreen::remember (const AvatarCustomization& before) {
+    if (m_undo.size () == 32)
+      m_undo.erase (m_undo.begin ());
+    m_undo.push_back (before);
+  }
+
+  // Inactive pockets show the habitat where a tool works. An active
+  // pocket carries the exact offer seen before staging the preview.
+  CustomizerScreen::Pocket CustomizerScreen::pocket () const {
+    using Pic = wardrobe::Picture;
+    using W = WheelAction;
+    const auto& pack = *m_pack;
+    const auto use = [] (int pic, const char* word, W::Kind kind) -> Pocket {
+      return { pic, word, { .consumed = true, .finished = true, .use = kind } };
+    };
+    if (m_row <= Pic::skates) {
+      constexpr W::Kind gear[] { W::boots, W::pogo, W::skis, W::skates };
+      if (m_winter == gear[m_row])
+        return use (m_row, "Put on", gear[m_row]);
+      if (m_row == Pic::pogo && m_can_bounce)
+        return use (m_row, "Bounce", W::pogo);
+      if (m_row == Pic::skates || m_row == Pic::skis) {
+        const bool skate = m_row == Pic::skates;
+        const auto& runners = m_previous_walker.runners;
+        if (skate ? runners.skating () : runners.skiing ())
+          return use (Pic::boots, "Take off", W::boots);
+        return skate ? Pocket { Pic::ice, "Ice" }
+                     : Pocket { Pic::snow, "Snow" };
+      }
+      return { m_row, m_row == Pic::boots ? "Boots" : "Pogo" };
+    }
+    if (m_row == Pic::mail)
+      return use (Pic::mail, "Letters", W::mail);
+    if (m_row >= Pic::mushroom && m_row <= Pic::apple) {
+      const auto goods = m_row - Pic::mushroom;
+      if (pack.harvest && pack.harvest->goods == goods)
+        return {
+          m_row,
+          "Pick",
+          { .consumed = true, .finished = true, .harvest = pack.harvest }
+        };
+      const char* name = Pack::orders[goods].item;
+      if (pack.stock[goods])
+        return { m_row, name };
+      constexpr Pic habitats[] {
+        Pic::woods, Pic::farm, Pic::shore, Pic::woods, Pic::meadow
+      };
+      if (goods == Pack::mushroom || goods == Pack::egg)
+        return use (habitats[goods], "Scan", W::scan);
+      return { habitats[goods], name };
+    }
+    using enum Affordance::Verb;
+    using Moment = Affordance::Moment;
+    for (const auto& act : pack.actions) {
+      const char* label = nullptr;
+      switch (m_row) {
+      case Pic::hammock:
+        if (act.verb == hang_hammock)
+          label = "Hang";
+        if (act.verb == take_down_hammock)
+          label = "Pack up";
+        break;
+      case Pic::rod:
+        if (act.verb == cast)
+          label = "Cast";
+        if (act.verb == tend_line)
+          label = act.moment == Moment::strike ? "Strike" : "Reel in";
+        break;
+      case Pic::pan:
+        if (act.verb == cook)
+          label = act.moment == Moment::turn ? "Turn"
+                  : act.moment == Moment::eat || act.moment == Moment::burnt
+                    ? "Eat"
+                    : "Cook";
+        break;
+      case Pic::bottle:
+        if (act.verb == take_water)
+          label = "Fill";
+        if (act.verb == filter_water)
+          label = "Filter";
+        if (act.verb == drink_water)
+          label = "Drink";
+        break;
+      case Pic::matches:
+        if (act.verb == light_fire)
+          label = "Light fire";
+        if (act.verb == douse_fire)
+          label = "Put out";
+        break;
+      }
+      if (label)
+        return { m_row,
+                 label,
+                 { .consumed = true, .finished = true, .offer = act } };
+    }
+    if (m_row == Pic::hammock)
+      return use (Pic::trees, "Scan", W::scan);
+    if (m_row == Pic::pan) {
+      if (!pack.stock[Pack::mushroom] && !pack.stock[Pack::egg] &&
+          !pack.stock[Pack::fish])
+        return use (Pic::woods, "Scan", W::scan);
+      return { Pic::fire, "Fire" };
+    }
+    if (m_row == Pic::matches)
+      return { Pic::fire, "Camp" };
+    return { Pic::shore, "Water" };
+  }
+
+  // A single set of pockets for painting, hit testing and drag sources.
+  struct CustomizerScreen::Panel : wardrobe::Layout {
+    using Pic = wardrobe::Picture;
+    enum Command {
+      dress,
+      inventory,
+      looks,
+      ride,
+      row,
+      choose,
+      item,
+      rotate,
+      shuffle,
+      revert,
+      save,
+      done,
+      use,
+      primary,
+      previous,
+      next,
+      show_snow,
+      inactive
+    };
+    struct Tile {
+      Rect rect;
+      Command command;
+      int value;
+      int picture;
+      bool selected = false;
+      std::string caption;
+      DisplayColor tint { 1, 1, 1 };
+      int count = -1;
+      std::optional<AvatarCustomization> outfit;
+    };
+    std::vector<Tile> tiles;
+    std::string_view title;
+    Rect heading;
+
+    const Tile* hit (points_t x, points_t y) const {
+      for (const auto& tile : tiles)
+        if (tile.rect.contains_half_open (x, y))
+          return &tile;
+      return nullptr;
+    }
+
+    static Rect cell (Rect r, int i, int columns, int rows = 1) {
+      r.w /= columns;
+      r.h /= rows;
+      r.x += r.w * (i % columns);
+      r.y += r.h * (i / columns);
+      return r;
+    }
+
+    Panel (const CustomizerScreen& s,
+           const PlayerCustomization& custom,
+           points_t w,
+           points_t h)
+        : Layout (w, h) {
+      namespace colours = customization_palettes;
+      using W = WheelAction;
+      const auto& a = custom.avatar;
+      const int index = s.m_row;
+      const bool vehicle = s.m_tab == Tab::Vehicle;
+      const bool bag = s.m_tab == Tab::Backpack;
+      const bool styles =
+        !vehicle && !bag &&
+        (a.tailored () || index <= 0 || index == 9 || index == album);
+      const bool packed =
+        s.m_pack && custom.vehicle.starting_vehicle == s.m_initial_vehicle;
+      tiles.reserve (32);
+      const auto add = [&] (Rect r,
+                            Command c,
+                            int value,
+                            int picture,
+                            bool on = false,
+                            std::string label = {}) -> Tile& {
+        return tiles.emplace_back (
+          Tile { r, c, value, picture, on, std::move (label) });
+      };
+      const int n = packed ? 4 : 3;
+      add (cell (tabs, 0, n),
+           dress,
+           4,
+           Pic::shirt,
+           !vehicle && !bag && !styles,
+           "Dress");
+      if (packed)
+        add (cell (tabs, 1, n), inventory, Pic::hammock, Pic::bag, bag, "Pack");
+      add (cell (tabs, n - 2, n),
+           looks,
+           character_row,
+           Pic::heart,
+           styles,
+           "Looks");
+      add (cell (tabs, n - 1, n), ride, 0, Pic::car, vehicle, "Ride");
+      const auto corner = [&] (bool right, bool bottom) -> Rect {
+        return { stage.x + (right ? stage.w - gap - button : gap),
+                 bottom ? stage.h - gap - button : gap,
+                 button,
+                 button };
+      };
+      if (!vehicle) {
+        add (corner (false, false), rotate, 0, Pic::turn);
+        add (corner (true, true),
+             save,
+             0,
+             std::ranges::contains (s.m_favourites, a) ? Pic::heart
+                                                       : Pic::empty_heart);
+        if (!s.m_undo.empty ())
+          add (corner (false, true), revert, 0, Pic::undo);
+      }
+      if (a.kind == AvatarKind::Santa && !vehicle && !bag)
+        add (corner (true, false), show_snow, 0, Pic::snow);
+      else if (vehicle || (!a.tailored () && !bag))
+        add (corner (true, false), shuffle, 0, Pic::dice);
+      if (packed && !vehicle) {
+        const auto& runners = s.m_previous_walker.runners;
+        const auto worn = runners.skating ()  ? Pic::skates
+                          : runners.skiing () ? Pic::skis
+                                              : Pic::boots;
+        for (int i = 0; i < 4; ++i) {
+          auto& slot = add (cell (feet, i, 5), item, i, i, bag && index == i);
+          if (i == worn)
+            slot.count = 0;
+        }
+      }
+      add (packed && !vehicle ? cell (feet, 4, 5) : feet,
+           done,
+           0,
+           Pic::play,
+           false,
+           packed && !vehicle ? ""
+           : s.m_startup      ? "Play"
+                              : "Done");
+
+      auto grid = paper;
+      grid.x += gap * .55f;
+      grid.w -= gap * 1.1f;
+      grid.y += gap * .45f;
+      grid.h -= gap * .9f;
+      if (bag) {
+        const auto& pack = *s.m_pack;
+        constexpr Pic tools[] { Pic::hammock, Pic::bottle,  Pic::pan,
+                                Pic::rod,     Pic::matches, Pic::mail };
+        const int tool_count = pack.letters ? 6 : 5;
+        for (int i = 0; i < tool_count; ++i)
+          add (cell (rail, i, tool_count),
+               item,
+               tools[i],
+               tools[i],
+               index == tools[i]);
+        const auto stock = cell (grid, 0, 1, 3);
+        for (int i = 0; i < Pack::goods_count; ++i) {
+          const int id = Pic::mushroom + i;
+          auto& food =
+            add (cell (stock, i, Pack::goods_count), item, id, id, index == id);
+          food.count = pack.stock[i] ? pack.stock[i]
+                       : pack.harvest && pack.harvest->goods == i ? -1
+                                                                  : -2;
+        }
+        const auto action = cell (grid, 1, 1, 3);
+        const auto extra = cell (grid, 2, 1, 3);
+        const int links = 1 + !pack.actions.empty () + !pack.items.empty ();
+        int slot = 0;
+        if (!pack.actions.empty ())
+          add (cell (extra, slot++, links),
+               use,
+               W::flame,
+               Pic::fire,
+               false,
+               "Camp");
+        if (!pack.items.empty ())
+          add (cell (extra, slot++, links),
+               use,
+               W::basket,
+               Pic::basket,
+               false,
+               "Basket");
+        add (
+          cell (extra, slot, links), use, W::sell, Pic::market, false, "Market")
+          .count = pack.coins ? pack.coins : -1;
+        const auto focus = s.pocket ();
+        add (action,
+             focus.action.finished ? primary : inactive,
+             0,
+             focus.picture,
+             focus.action.finished,
+             focus.word);
+        return;
+      }
+
+      const auto categories =
+        [&] (std::initializer_list<std::pair<int, Pic>> list) {
+          int n = 0;
+          for (auto [id, pic] : list)
+            add (
+              cell (rail, n++, int (list.size ())), row, id, pic, id == index);
+        };
+      if (vehicle)
+        categories ({ { 0, Pic::car },
+                      { 1, Pic::palette },
+                      { 2, Pic::meadow },
+                      { 3, Pic::scan } });
+      else if (styles) {
+        if (a.tailored ())
+          categories ({ { character_row, Pic::face },
+                        { size_row, Pic::height },
+                        { 0, Pic::turn },
+                        { album, Pic::heart } });
+        else
+          categories ({ { character_row, Pic::face },
+                        { size_row, Pic::height },
+                        { 9, Pic::build },
+                        { 0, Pic::hanger },
+                        { album, Pic::heart } });
+      } else if (index == 1 || index == 2 || index >= 10)
+        categories ({ { 4, Pic::left },
+                      { 1, Pic::face },
+                      { 2, Pic::palette },
+                      { 10, Pic::hair },
+                      { 11, Pic::moustache },
+                      { 12, Pic::glasses } });
+      else
+        categories ({ { 3, Pic::cap },
+                      { 4, Pic::shirt },
+                      { 5, Pic::shorts },
+                      { 6, Pic::bag },
+                      { 8, Pic::scarf },
+                      { 7, Pic::hanger },
+                      { 1, Pic::face } });
+
+      heading = {
+        grid.x, grid.y, grid.w, std::min (30.f * u::pt, grid.h * .18f)
+      };
+      grid.y += heading.h;
+      grid.h -= heading.h;
+      const auto option = [&] (int i,
+                               int count,
+                               int current,
+                               int pic,
+                               std::string caption = {}) -> Tile& {
+        const int rows = count > 5 ? 2 : 1;
+        return add (cell (grid, i, (count + rows - 1) / rows, rows),
+                    choose,
+                    i - current,
+                    pic,
+                    current == i,
+                    std::move (caption));
+      };
+      const auto dyes =
+        [&] (std::string_view name, auto span, std::size_t current, int pic) {
+          title = name;
+          for (int i = 0; i < int (span.size ()); ++i)
+            option (i, int (span.size ()), int (current), pic).tint =
+              span[i].colour;
+        };
+      const auto names = [&] (std::string_view name,
+                              auto current,
+                              std::initializer_list<const char*> captions) {
+        title = name;
+        int i = 0;
+        for (const auto* caption : captions)
+          option (i++, int (captions.size ()), int (current), -1, caption);
+      };
+      if (vehicle) {
+        const auto& v = custom.vehicle;
+        const auto& paint = v.active ();
+        switch (index) {
+        case 0:
+          title = colours::vehicle_label (v.starting_vehicle);
+          add (cell (grid, 0, 3), previous, -1, Pic::left).tint = { .14f,
+                                                                    .26f,
+                                                                    .24f };
+          add (cell (grid, 1, 3), next, 1, Pic::car);
+          add (cell (grid, 2, 3), next, 1, Pic::right).tint = { .14f,
+                                                                .26f,
+                                                                .24f };
+          break;
+        case 1:
+          dyes ("Paint", colours::vehicle_paints (), paint.paint, -1);
+          break;
+        case 2:
+          names ("Finish", paint.finish, { "Gloss", "Metallic", "Matte" });
+          break;
+        case 3:
+          title = "Rims";
+          for (int i = 0; i < int (rim_style_count); ++i)
+            option (i, rim_style_count, int (paint.rims), Pic::scan).tint =
+              colours::rim_swatch (RimStyle (i));
+          break;
+        }
+        return;
+      }
+      switch (index) {
+      case character_row: {
+        title = "Character";
+        constexpr const char* characters[] {
+          "Hiker", "Gardener", "Santa", "Elf"
+        };
+        for (int i = 0; i < 4; ++i)
+          option (i, 4, int (a.kind), Pic::hiker + i, characters[i]);
+        break;
+      }
+      case size_row:
+        names ("Size", a.size, { "1/8", "1/2", "1x", "2x", "5x", "10x" });
+        break;
+      case album: {
+        title = "Favourites";
+        const auto count = int (s.m_favourites.size ());
+        for (int i = 0; i < count; ++i) {
+          const auto& fav = s.m_favourites[i];
+          option (i, 8, fav == a ? i : -1, Pic::hiker + int (fav.kind)).outfit =
+            fav;
+        }
+        if (count < 8 && !std::ranges::contains (s.m_favourites, a))
+          add (cell (grid, count, 4, 2), save, 0, Pic::plus).tint = { .66f,
+                                                                      .32f,
+                                                                      .22f };
+        break;
+      }
+      case 0:
+        if (a.tailored ())
+          names ("View", s.m_look, { "Full", "Face", "Back" });
+        else {
+          title = "Outfits";
+          for (int i = 0; i < int (look_count); ++i) {
+            auto outfit =
+              i < int (outfit_count)
+                ? AvatarCustomization::from_outfit (Outfit (i))
+                : AvatarCustomization::for_season (Season (i - outfit_count));
+            outfit.kind = AvatarKind::Hiker;
+            option (i, look_count, int (a.preset), Pic::fabric).outfit = outfit;
+          }
+        }
+        break;
+      case 1:
+        dyes ("Skin", colours::skins (), a.skin, -1);
+        break;
+      case 2:
+        dyes ("Hair colour", colours::hairs (), a.hair, Pic::hair);
+        break;
+      case 3:
+        dyes ("Caps", colours::caps (), a.cap, Pic::hat);
+        if (a.hairstyle != HairStyle::Cap)
+          for (auto& t : tiles)
+            if (t.command == choose)
+              t.selected = false;
+        break;
+      case 4:
+        dyes ("Shirts", colours::jackets (), a.jacket, Pic::fabric);
+        break;
+      case 5:
+        dyes ("Shorts", colours::trousers (), a.trousers, Pic::denim);
+        break;
+      case 6:
+        dyes ("Backpacks", colours::packs (), a.pack, Pic::canvas);
+        break;
+      case 7:
+      case 8: {
+        const bool cloak = index == 7;
+        title = cloak ? "Cloaks" : "Scarves";
+        constexpr DisplayColor thread[] { { .16f, .42f, .3f },
+                                          { .82f, .28f, .15f },
+                                          { .98f, .68f, .12f } };
+        for (int i = 0; i < 4; ++i) {
+          const int colour = cloak    ? i - 1
+                             : i == 0 ? 1
+                             : i == 1 ? 0
+                             : i == 2 ? 2
+                                      : -1;
+          option (i,
+                  4,
+                  cloak ? int (a.cloak) : int (a.neckerchief),
+                  colour < 0 ? Pic::none : Pic::kerchief)
+            .tint =
+            colour < 0 ? DisplayColor { .4f, .32f, .24f } : thread[colour];
+        }
+        break;
+      }
+      case 9:
+        title = "Build";
+        for (int i = 0; i < int (Physique::Count); ++i)
+          option (i, int (Physique::Count), int (a.physique), Pic::builds + i);
+        break;
+      case 10:
+        title = "Hair & hats";
+        for (int i = 0; i < int (HairStyle::Count); ++i)
+          option (
+            i, int (HairStyle::Count), int (a.hairstyle), Pic::haircuts + i);
+        break;
+      case 11:
+        title = "Facial hair";
+        for (int i = 0; i < int (FacialHair::Count); ++i)
+          option (
+            i, int (FacialHair::Count), int (a.facial_hair), Pic::beards + i);
+        break;
+      case 12:
+        title = "Glasses";
+        option (0, 3, int (a.eyewear), Pic::none).tint = { .4f, .32f, .24f };
+        option (1, 3, int (a.eyewear), Pic::glasses);
+        option (2, 3, int (a.eyewear), Pic::shades);
+        break;
+      }
+    }
+  };
 
   CustomizerScreen::Action
   CustomizerScreen::handle_pointer_button (platform::PointerButton button,
                                            bool down,
                                            points_t x,
                                            points_t y,
-                                           points_t hud_width,
-                                           points_t hud_height,
-                                           PlayerCustomization& customization) {
+                                           points_t width,
+                                           points_t height,
+                                           PlayerCustomization& custom) {
     Action act;
-    if (!m_open)
+    if (!m_open || button != platform::PointerButton::Primary)
       return act;
     act.consumed = true;
     if (snow_scene ()) {
       if (down)
         m_snow_time.reset ();
+      m_press.reset ();
       return act;
     }
+    const Panel p (*this, custom, width, height);
     m_hover = std::pair { x, y };
-
-    if (button != platform::PointerButton::Primary)
-      return act;
-
-    if (!down) {
+    if (down) {
+      m_press = platform::CursorPosition { x, y };
       m_dragging = false;
+      m_orbiting = p.stage.contains (x, y) && !p.hit (x, y);
       return act;
     }
-
-    const PanelLayout l = compute_layout (
-      hud_width, hud_height, m_tab, customization.avatar.tailored ());
-    if (!l.panel.contains (x, y)) {
-      m_dragging = true;
+    const auto start = std::exchange (m_press, std::nullopt);
+    if (!start)
       return act;
-    }
-
-    if (l.tab_avatar.contains (x, y)) {
-      if (m_tab != Tab::Avatar) {
-        m_tab = Tab::Avatar;
-        m_row = character_row;
-        act.tab_changed = true;
+    const auto* t = p.hit (start->x, start->y);
+    auto& a = custom.avatar;
+    const auto before = a;
+    const auto select = [&] (Tab tab, int row) {
+      act.tab_changed = m_tab != tab;
+      m_tab = tab;
+      m_row = row;
+      m_look = Look::Outfit;
+      m_orbit_yaw = {};
+      m_orbit_pitch = .14f * u::rad;
+    };
+    if (!t) {
+      if (m_orbiting && !m_dragging && p.stage.contains (x, y) &&
+          m_tab != Tab::Vehicle && !a.tailored () &&
+          abs (x - p.stage.x - p.stage.w / 2) < p.stage.w * .27f) {
+        if (y > p.stage.h * .8f && m_pack &&
+            custom.vehicle.starting_vehicle == m_initial_vehicle)
+          select (Tab::Backpack, wardrobe::boots);
+        else
+          select (Tab::Avatar,
+                  y < p.stage.h * .3f                   ? 3
+                  : y > p.stage.h * .57f                ? 5
+                  : m_back_view > .5f * proportion[one] ? 6
+                                                        : 4);
       }
       return act;
     }
-    if (l.tab_vehicle.contains (x, y)) {
-      if (m_tab != Tab::Vehicle) {
-        m_tab = Tab::Vehicle;
-        m_row = 0;
-        act.tab_changed = true;
-      }
+    // A swipe off a button cancels it. Only things can be dropped on
+    // the model; a passing finger can never start a fire or leave play.
+    if (m_dragging ? !p.stage.contains (x, y) || (t->command != Panel::choose &&
+                                                  t->command != Panel::item)
+                   : p.hit (x, y) != t)
       return act;
-    }
-    if (l.btn_randomize.contains (x, y)) {
-      return handle_key (platform::Key::R, true, customization);
-    }
-    if (l.btn_start.contains (x, y)) {
+    switch (t->command) {
+    case Panel::dress:
+      a.kind = AvatarKind::Hiker;
+      select (Tab::Avatar, t->value);
+      break;
+    case Panel::looks:
+      select (Tab::Avatar, t->value);
+      break;
+    case Panel::ride:
+      select (Tab::Vehicle, 0);
+      break;
+    case Panel::inventory:
+    case Panel::item:
+      select (Tab::Backpack, t->value);
+      break;
+    case Panel::row:
+      select (m_tab, t->value);
+      break;
+    case Panel::choose:
+      if (m_tab == Tab::Avatar && m_row == album)
+        a = *t->outfit;
+      else
+        step_row (t->value, custom, act);
+      break;
+    case Panel::previous:
+    case Panel::next:
+      step_row (t->value, custom, act);
+      break;
+    case Panel::rotate:
+      m_orbit_yaw += PI * u::rad;
+      break;
+    case Panel::shuffle:
+      return handle_key (platform::Key::R, true, custom);
+    case Panel::revert:
+      a = m_undo.back ();
+      m_undo.pop_back ();
+      if (a.tailored ())
+        select (Tab::Avatar, character_row);
+      break;
+    case Panel::save:
+      if (!std::erase (m_favourites, a)) {
+        if (m_favourites.size () == 8)
+          m_favourites.erase (m_favourites.begin ());
+        m_favourites.push_back (a);
+      }
+      break;
+    case Panel::show_snow:
+      m_snow_time = seconds_t {};
+      break;
+    case Panel::primary:
+      return pocket ().action;
+    case Panel::use:
+      act.use = WheelAction::Kind (t->value);
       act.finished = true;
-      return act;
+      break;
+    case Panel::done:
+      act.finished = true;
+      break;
+    case Panel::inactive:
+      break;
     }
-
-    if (m_tab == Tab::Avatar) {
-      for (int row : { character_row, size_row, 0, 7, 8, 9, 10, 11, 12 }) {
-        if (row > 0 && customization.avatar.tailored ())
-          return act;
-        const bool left = stepper_left_rect (l, row).contains (x, y);
-        if (left || stepper_right_rect (l, row).contains (x, y)) {
-          m_row = row;
-          step_row (left ? -1 : 1, customization, act);
-          return act;
-        }
-      }
-      const auto check_swatches =
-        [&] (int row, std::size_t count, std::size_t& slot) -> bool {
-        for (std::size_t i = 0; i < count; ++i) {
-          if (swatch_rect (l, row, i, count).contains (x, y)) {
-            m_row = row;
-            slot = i;
-            if (row == 3)
-              customization.avatar.hairstyle = HairStyle::Cap;
-            act.avatar_changed = true;
-            return true;
-          }
-        }
-        return false;
-      };
-      if (check_swatches (1,
-                          customization_palettes::skins ().size (),
-                          customization.avatar.skin) ||
-          check_swatches (2,
-                          customization_palettes::hairs ().size (),
-                          customization.avatar.hair) ||
-          check_swatches (3,
-                          customization_palettes::caps ().size (),
-                          customization.avatar.cap) ||
-          check_swatches (4,
-                          customization_palettes::jackets ().size (),
-                          customization.avatar.jacket) ||
-          check_swatches (5,
-                          customization_palettes::trousers ().size (),
-                          customization.avatar.trousers) ||
-          check_swatches (6,
-                          customization_palettes::packs ().size (),
-                          customization.avatar.pack))
-        return act;
-    } else {
-      if (stepper_left_rect (l, 0).contains (x, y)) {
-        m_row = 0;
-        step_row (-1, customization, act);
-        return act;
-      }
-      if (stepper_right_rect (l, 0).contains (x, y)) {
-        m_row = 0;
-        step_row (1, customization, act);
-        return act;
-      }
-      VehiclePaint& vp = customization.vehicle.active ();
-      const std::size_t paint_count =
-        customization_palettes::vehicle_paints ().size ();
-      for (std::size_t i = 0; i < paint_count; ++i) {
-        if (swatch_rect (l, 1, i, paint_count).contains (x, y)) {
-          m_row = 1;
-          vp.paint = i;
-          vp.touch ();
-          return act;
-        }
-      }
-      for (std::size_t i = 0; i < paint_finish_count; ++i) {
-        if (finish_pill_rect (l, 2, i).contains (x, y)) {
-          m_row = 2;
-          vp.finish = static_cast<PaintFinish> (i);
-          vp.touch ();
-          return act;
-        }
-      }
-      for (std::size_t i = 0; i < rim_style_count; ++i) {
-        if (swatch_rect (l, 3, i, rim_style_count).contains (x, y)) {
-          m_row = 3;
-          vp.rims = static_cast<RimStyle> (i);
-          vp.touch ();
-          return act;
-        }
-      }
+    if (before != a) {
+      act.avatar_changed = true;
+      if (t->command != Panel::revert)
+        remember (before);
     }
     return act;
   }
@@ -1047,8 +1596,12 @@ namespace moppe::game {
     if (!m_open)
       return;
     m_hover = std::pair { x, y };
-    if (!m_dragging || !std::isfinite (points_value (dx)) ||
+    if (!m_press || !std::isfinite (points_value (dx)) ||
         !std::isfinite (points_value (dy)))
+      return;
+    if (abs (x - m_press->x) + abs (y - m_press->y) > 7.f * u::pt)
+      m_dragging = true;
+    if (!m_dragging || !m_orbiting)
       return;
     m_orbit_yaw -= (points_value (dx) * 0.0085f) * u::rad;
     m_orbit_pitch =
@@ -1079,7 +1632,8 @@ namespace moppe::game {
     const position_t normal_focus =
       position (position_value (m_vehicle_pos) * 0.78f +
                 position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
-    const auto vehicle_focus = hiker_at + (normal_focus - hiker_at) * ride;
+    const position_t vehicle_focus =
+      hiker_at + (normal_focus - hiker_at) * ride;
     position_t subject = position (
       position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
       position_value (vehicle_focus) * blend.numerical_value_in (one));
@@ -1088,16 +1642,22 @@ namespace moppe::game {
       2.87f * u::m - 1.89f * u::m * m_detail.numerical_value_in (one);
     // Keep the boots and the near bumper inside the uncovered part
     // of the view when the control panel takes up half a phone screen.
-    const Rect panel = compute_layout (width, height, m_tab).panel;
-    const points_t edge = panel.x + panel.w;
+    const auto stage = wardrobe::Layout (width, height).stage;
     const points_t h = std::max (1.f * u::pt, height);
-    const auto fit =
-      (h / std::max (1.f * u::pt, width - edge)).numerical_value_in (one);
+    const auto fit = scalar_value (h / std::max (1.f * u::pt, stage.w));
+    const auto vertical = scalar_value (h / std::max (1.f * u::pt, stage.h));
+    if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
+      avatar_dist = 3.45f * u::m;
+    else if ((m_tab == Tab::Backpack && m_row == wardrobe::skis) ||
+             (m_previous_walker.runners.skiing () &&
+              m_detail < .1f * proportion[one]))
+      avatar_dist = 3.85f * u::m;
+    avatar_dist *= std::max (vertical, fit * .61f);
     const meters_t veh_dist =
       vehicle_showcase_distance (customization.vehicle.starting_vehicle) *
-      std::clamp (1.43f * fit, 1.14f, 1.55f);
-    auto yaw = m_orbit_yaw;
-    auto pitch = m_orbit_pitch;
+      std::max (1.43f * fit, 1.14f * vertical);
+    radians_t yaw = m_orbit_yaw;
+    radians_t pitch = m_orbit_pitch;
     if (m_snow_time) {
       // Descend in an arc, then push in as Santa lowers his arms.
       const auto glide = [] (seconds_t elapsed, seconds_t duration) {
@@ -1126,14 +1686,14 @@ namespace moppe::game {
     // times the distance to the subject. Centre on the remaining view.
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (orbit_dir)));
-    const meters_t screen_shift =
-      (snow_scene () ? meters_t {} : dist) *
-      std::clamp (libm::tan (23.f * PI / 180.f * u::rad) *
-                    (edge / h).numerical_value_in (one),
-                  .10f,
-                  .37f);
-    const position_t target = subject - quantity_cast<isq::position_vector> (
-                                          along (cam_right, screen_shift));
+    const meters_t half = (snow_scene () ? meters_t {} : dist) *
+                          libm::tan (23.f * PI / 180.f * u::rad);
+    const auto cam_up = unit_direction (
+      cross (direction_value (away), direction_value (cam_right)));
+    const position_t target =
+      subject -
+      as_move (along (cam_right, half * scalar_value (stage.x / h)) +
+               along (cam_up, half * scalar_value ((h - stage.h) / h)));
     position_t eye =
       target + quantity_cast<isq::position_vector> (along (away, dist));
 
@@ -1229,7 +1789,8 @@ namespace moppe::game {
     }
   }
 
-  void CustomizerScreen::draw (const Hud& hud,
+  void CustomizerScreen::draw (render::Renderer& renderer,
+                               const Hud& hud,
                                render::DrawList& dl,
                                render::TextList& text,
                                points_t width,
@@ -1240,23 +1801,8 @@ namespace moppe::game {
         height <= 0.0f * u::pt)
       return;
 
-    const bool tailored =
-      m_tab == Tab::Avatar && customization.avatar.tailored ();
-    const PanelLayout l = compute_layout (width, height, m_tab, tailored);
     const DisplayColor panel_bg (0.045f, 0.060f, 0.078f);
-    const DisplayColor border_col (0.94f, 0.96f, 0.99f);
-    const DisplayColor pill_bg (0.13f, 0.16f, 0.20f);
-    const DisplayColor pill_hover (0.20f, 0.24f, 0.30f);
-    const DisplayColor accent (0.93f, 0.70f, 0.26f);
-    const DisplayColor accent_hover (0.98f, 0.78f, 0.36f);
     const DisplayColor ivory (0.96f, 0.96f, 0.94f);
-    const DisplayColor muted (0.72f, 0.76f, 0.80f);
-    const DisplayColor dark_ink (0.07f, 0.08f, 0.10f);
-
-    const auto hovered = [&] (const Rect& r) {
-      return m_hover && r.contains (m_hover->first, m_hover->second);
-    };
-
     const render::ui::Overlay overlay (dl);
 
     if (m_snow_time) {
@@ -1346,395 +1892,214 @@ namespace moppe::game {
       return;
     }
 
-    // Subtle soft left gradient behind the panel for legibility over snow.
-    const points_t panel_w_scrim =
-      std::min (width, l.panel.x + l.panel.w + 64.0f * u::pt);
-    dl.begin (render::Prim::Quads);
-    dl.color (0.01f, 0.02f, 0.03f, 0.32f);
-    dl.vertex (0.0f, 0.0f);
-    dl.color (0.01f, 0.02f, 0.03f, 0.0f);
-    dl.vertex (points_value (panel_w_scrim), 0.0f);
-    dl.vertex (points_value (panel_w_scrim), points_value (height));
-    dl.color (0.01f, 0.02f, 0.03f, 0.32f);
-    dl.vertex (0.0f, points_value (height));
-    dl.end ();
-
-    // Main translucent frosted glass card.
-    fill_rect (dl, l.panel, panel_bg, 0.86f * opacity[one]);
-    stroke_rect (dl, l.panel, 1.0f * u::pt, border_col, 0.16f * opacity[one]);
-
-    // Header text.
-    if (l.header) {
-      const points_t header_y = l.panel.y + 22.0f * u::pt;
-      hud.draw_shaded (text,
-                       l.content_x,
-                       header_y,
-                       m_startup ? "NEW JOURNEY" : "WORKSHOP",
-                       ui_style (9.5f * u::pt,
-                                 accent,
-                                 0.92f * opacity[one],
-                                 0.14f * scale_factor[one]));
-      hud.draw_shaded (text,
-                       l.content_x,
-                       header_y + 24.0f * u::pt,
-                       "Avatar & Ride",
-                       ui_style (21.0f * u::pt,
-                                 ivory,
-                                 0.98f * opacity[one],
-                                 0.01f * scale_factor[one]));
-    }
-
-    // Segmented tabs.
-    const auto draw_tab = [&] (const Rect& r, const char* label, bool active) {
-      const DisplayColor bg =
-        active ? ivory : (hovered (r) ? pill_hover : pill_bg);
-      const opacity_t a = (active ? 0.95f : 0.82f) * opacity[one];
-      fill_rect (dl, r, bg, a);
-      if (!active)
-        stroke_rect (dl, r, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-      const render::TextStyle ts = ui_style (12.5f * u::pt,
-                                             active ? dark_ink : ivory,
-                                             0.96f * opacity[one],
-                                             0.04f * scale_factor[one]);
-      if (active)
-        hud.font ()->draw (text,
-                           points_value (r.x + 0.5f * r.w),
-                           points_value (r.y + 0.5f * r.h + 4.5f * u::pt),
-                           label,
-                           ts,
-                           render::TextAlign::Center);
-      else
-        hud.draw_shaded (text,
-                         r.x + 0.5f * r.w,
-                         r.y + 0.5f * r.h + 4.5f * u::pt,
-                         label,
-                         ts,
+    using namespace wardrobe;
+    using render::ui::fill_circle;
+    using render::ui::fill_rounded_rect;
+    const Panel p (*this, customization, width, height);
+    static constexpr int key = 0;
+    const auto* sheet =
+      renderer.cached_texture (&key, [] (render::Renderer& r) {
+        return load_tiled_tga (r, "textures/wardrobe.tga");
+      });
+    constexpr DisplayColor ink { .08f, .18f, .17f }, pine { .13f, .29f, .26f },
+      brass { 1.f, .8f, .42f }, cream { 1.f, .94f, .82f }, white { 1, 1, 1 },
+      mint { .57f, .93f, .75f };
+    constexpr auto solid = 1.f * opacity[one];
+    const auto inset = [] (Rect r, points_t a) -> Rect {
+      return { r.x + a, r.y + a, r.w - 2 * a, r.h - 2 * a };
+    };
+    const auto label = [&] (std::string_view word,
+                            points_t x,
+                            points_t y,
+                            points_t size,
+                            points_t span,
+                            DisplayColor colour) {
+      auto style = ui_style (size, colour, solid);
+      const points_t length = hud.font ()->measure (word, style) * u::pt;
+      if (length > span)
+        size *= scalar_value (span / length);
+      hud.font ()->draw (text,
+                         points_value (x),
+                         points_value (y + .34f * size),
+                         word,
+                         ui_style (size, colour, solid),
                          render::TextAlign::Center);
     };
-    draw_tab (l.tab_avatar, "Avatar", m_tab == Tab::Avatar);
-    draw_tab (l.tab_vehicle, "Vehicle", m_tab == Tab::Vehicle);
-
-    const auto draw_row_label =
-      [&] (int row, const char* label, const char* value) {
-        const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-        const bool focused = (m_row == row);
-        if (focused) {
-          const Rect bar { l.panel.x + 4.0f * u::pt,
-                           y + 1.0f * u::pt,
-                           3.0f * u::pt,
-                           l.row_step - 8.0f * u::pt };
-          fill_rect (dl, bar, accent, 0.90f * opacity[one]);
-        }
-        hud.draw_shaded (text,
-                         l.content_x,
-                         y + (l.label_width > points_t {}
-                                ? l.row_step * .5f + 3.0f * u::pt
-                                : 10.0f * u::pt),
-                         label,
-                         ui_style (10.5f * u::pt,
-                                   focused ? ivory : muted,
-                                   (focused ? 0.96f : 0.78f) * opacity[one],
-                                   0.06f * scale_factor[one]));
-        if (l.label_width > points_t {} && !(focused && l.header))
-          return;
-        hud.draw_shaded (text,
-                         l.content_x + l.content_w,
-                         l.label_width > points_t {} ? l.panel.y + 22.0f * u::pt
-                                                     : y + 10.0f * u::pt,
-                         value,
-                         ui_style (11.0f * u::pt,
-                                   ivory,
-                                   0.90f * opacity[one],
-                                   0.02f * scale_factor[one]),
-                         render::TextAlign::Right);
-      };
-
-    const auto draw_stepper = [&] (int row,
-                                   const char* label,
-                                   const std::string& value,
-                                   const char* badge) {
-      draw_row_label (row, label, badge);
-      const Rect left = stepper_left_rect (l, row);
-      const Rect right = stepper_right_rect (l, row);
-      const Rect mid { left.x + left.w + 4.0f * u::pt,
-                       left.y,
-                       right.x - left.x - left.w - 8.0f * u::pt,
-                       left.h };
-      fill_rect (
-        dl, left, hovered (left) ? pill_hover : pill_bg, 0.90f * opacity[one]);
-      fill_rect (dl,
-                 right,
-                 hovered (right) ? pill_hover : pill_bg,
-                 0.90f * opacity[one]);
-      fill_rect (dl, mid, pill_bg, 0.55f * opacity[one]);
-      stroke_rect (dl, left, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-      stroke_rect (dl, right, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-      const points_t cy = left.y + 0.5f * left.h + 4.5f * u::pt;
-      hud.draw_shaded (text,
-                       left.x + 0.5f * left.w,
-                       cy,
-                       "<",
-                       ui_style (13.0f * u::pt, ivory, 0.95f * opacity[one]),
-                       render::TextAlign::Center);
-      hud.draw_shaded (text,
-                       right.x + 0.5f * right.w,
-                       cy,
-                       ">",
-                       ui_style (13.0f * u::pt, ivory, 0.95f * opacity[one]),
-                       render::TextAlign::Center);
-      hud.draw_shaded (text,
-                       mid.x + 0.5f * mid.w,
-                       cy,
-                       value,
-                       ui_style (13.0f * u::pt,
-                                 ivory,
-                                 0.98f * opacity[one],
-                                 0.01f * scale_factor[one]),
-                       render::TextAlign::Center);
-    };
-
-    const auto draw_swatches = [&] (int row,
-                                    const char* label,
-                                    std::span<const SwatchOption> opts,
-                                    std::size_t active_idx,
-                                    bool first_is_factory = false) {
-      if (opts.empty ())
+    const auto image = [&] (int pic,
+                            points_t x,
+                            points_t y,
+                            points_t span,
+                            DisplayColor tint,
+                            opacity_t alpha = 1.f * opacity[one]) {
+      if (pic < 0) {
+        fill_circle (dl, x, y, span * .41f, tint, alpha);
         return;
-      const std::size_t safe_idx = active_idx % opts.size ();
-      draw_row_label (row, label, opts[safe_idx].name);
-      for (std::size_t i = 0; i < opts.size (); ++i) {
-        const Rect sr = swatch_rect (l, row, i, opts.size ());
-        const bool on = (i == safe_idx);
-        const bool hov = hovered (sr);
-        if (first_is_factory && i == 0) {
-          // Split badge indicating factory signature paint.
-          const Rect half_l { sr.x, sr.y, 0.5f * sr.w, sr.h };
-          const Rect half_r { sr.x + 0.5f * sr.w, sr.y, 0.5f * sr.w, sr.h };
-          fill_rect (dl,
-                     half_l,
-                     DisplayColor (0.20f, 0.44f, 0.78f),
-                     0.96f * opacity[one]);
-          fill_rect (dl,
-                     half_r,
-                     DisplayColor (0.82f, 0.84f, 0.86f),
-                     0.96f * opacity[one]);
-        } else {
-          fill_rect (dl, sr, opts[i].colour, 0.98f * opacity[one]);
-        }
-        if (on) {
-          const Rect ring { sr.x - 1.5f * u::pt,
-                            sr.y - 1.5f * u::pt,
-                            sr.w + 3.0f * u::pt,
-                            sr.h + 3.0f * u::pt };
-          stroke_rect (dl, ring, 2.0f * u::pt, ivory, 0.98f * opacity[one]);
-        } else if (hov) {
-          stroke_rect (dl, sr, 1.5f * u::pt, ivory, 0.75f * opacity[one]);
-        } else {
-          stroke_rect (dl, sr, 1.0f * u::pt, dark_ink, 0.55f * opacity[one]);
-        }
       }
+      dl.set_texture (sheet);
+      dl.color (tint, opacity_value (alpha));
+      dl.begin (render::Prim::Quads);
+      const auto vertex = [&] (int i, int j) {
+        dl.uv ((pic % 8 + i) / 8.f, (pic / 8 + j) / 10.f);
+        dl.vertex (points_value (x + (i - .5f) * span),
+                   points_value (y + (j - .5f) * span));
+      };
+      vertex (0, 0);
+      vertex (0, 1);
+      vertex (1, 1);
+      vertex (1, 0);
+      dl.end ();
+      dl.set_texture (nullptr);
     };
-
-    if (m_tab == Tab::Avatar) {
-      const AvatarCustomization& a = customization.avatar;
-      constexpr const char* names[] = {
-        "Hiker", "Gardener", "Santa Claus", "Elf"
-      };
-      draw_stepper (
-        character_row, "CHARACTER", names[static_cast<int> (a.kind)], "G");
-      constexpr const char* sizes[] = {
-        "Tiny  1/8", "Small  1/2", "Normal",
-        "Big  2x",   "Giant  5x",  "Giant  10x"
-      };
-      draw_stepper (size_row, "SIZE", sizes[static_cast<int> (a.size)], "");
-      if (tailored) {
-        draw_stepper (0,
-                      "VIEW",
-                      m_look == Look::Portrait ? "Portrait"
-                      : m_look == Look::Back   ? "Back"
-                                               : "Full length",
-                      "");
-      } else {
-        const auto index = a.preset % look_count;
-        const auto label =
-          index < outfit_count
-            ? customization_palettes::outfit_label (static_cast<Outfit> (index))
-            : seasonal_looks[index - outfit_count];
-        draw_stepper (0, "OUTFIT PRESET", label, "12 styles");
-        draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
-        draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
-        draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);
-        draw_swatches (
-          4, "SHIRT", customization_palettes::jackets (), a.jacket);
-        draw_swatches (
-          5, "SHORTS", customization_palettes::trousers (), a.trousers);
-        draw_swatches (6, "BACKPACK", customization_palettes::packs (), a.pack);
-        const auto choice = [&]<class E, std::size_t N> (
-                              int row,
-                              const char* label,
-                              E value,
-                              const std::array<const char*, N>& names) {
-          static_assert (N == static_cast<std::size_t> (E::Count));
-          draw_stepper (
-            row, label, names[static_cast<std::size_t> (value) % N], "");
-        };
-        choice (7,
-                "CLOAK",
-                a.cloak,
-                std::array { "None", "Pine", "Rust", "Saffron" });
-        choice (8,
-                "NECKERCHIEF",
-                a.neckerchief,
-                std::array { "Ember", "Spruce", "Honey", "None" });
-        choice (9,
-                "BUILD",
-                a.physique,
-                std::array { "Trail", "Lean", "Broad", "Stocky" });
-        choice (10,
-                "HAIR & HATS",
-                a.hairstyle,
-                std::array { "Trail cap",
-                             "Swept back",
-                             "Cropped",
-                             "Top knot",
-                             "Long",
-                             "Yule hat" });
-        choice (11,
-                "FACIAL HAIR",
-                a.facial_hair,
-                std::array { "Full beard", "Moustache", "Shaven", "Goatee" });
-        choice (12,
-                "EYEWEAR",
-                a.eyewear,
-                std::array { "None", "Glasses", "Sunglasses" });
-      }
-    } else {
-      const VehicleCustomization& v = customization.vehicle;
-      const VehiclePaint& vp = v.active ();
-      const auto starters = customization_palettes::starter_vehicles ();
-      const auto available = std::ranges::count_if (
-        starters, [&] (Machine m) { return unlock_badges (m) <= m_badges; });
-      const std::string idx_badge = std::to_string (available) + " open";
-      draw_stepper (0,
-                    "STARTING RIDE",
-                    customization_palettes::vehicle_label (v.starting_vehicle),
-                    idx_badge.c_str ());
-      draw_swatches (1,
-                     "BODY PAINT",
-                     customization_palettes::vehicle_paints (),
-                     vp.paint,
-                     true);
-
-      // Paint Finish pills.
-      draw_row_label (
-        2, "PAINT FINISH", customization_palettes::finish_label (vp.finish));
-      for (std::size_t i = 0; i < paint_finish_count; ++i) {
-        const PaintFinish f = static_cast<PaintFinish> (i);
-        const Rect pr = finish_pill_rect (l, 2, i);
-        const bool on = (vp.finish == f);
+    const points_t radius = p.gap * 2;
+    fill_rounded_rect (dl, p.panel, radius, ink, solid);
+    fill_rounded_rect (
+      dl, inset (p.panel, 4.f * u::pt), radius - 3.f * u::pt, pine, solid);
+    const auto seam = inset (p.panel, p.gap * .75f);
+    for (points_t x = radius; x < seam.w - radius; x += 8.f * u::pt)
+      for (points_t y : { seam.y, seam.y + seam.h })
         fill_rect (dl,
-                   pr,
-                   on ? ivory : (hovered (pr) ? pill_hover : pill_bg),
-                   (on ? 0.94f : 0.84f) * opacity[one]);
-        if (!on)
-          stroke_rect (dl, pr, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-        const render::TextStyle ts = ui_style (11.5f * u::pt,
-                                               on ? dark_ink : ivory,
-                                               0.96f * opacity[one],
-                                               0.02f * scale_factor[one]);
-        if (on)
-          hud.font ()->draw (text,
-                             points_value (pr.x + 0.5f * pr.w),
-                             points_value (pr.y + 0.5f * pr.h + 4.0f * u::pt),
-                             customization_palettes::finish_label (f),
-                             ts,
-                             render::TextAlign::Center);
-        else
-          hud.draw_shaded (text,
-                           pr.x + 0.5f * pr.w,
-                           pr.y + 0.5f * pr.h + 4.0f * u::pt,
-                           customization_palettes::finish_label (f),
-                           ts,
-                           render::TextAlign::Center);
-      }
-
-      // Wheel Rim swatches.
-      draw_row_label (
-        3, "WHEEL RIMS", customization_palettes::rim_label (vp.rims));
-      for (std::size_t i = 0; i < rim_style_count; ++i) {
-        const RimStyle rim = static_cast<RimStyle> (i);
-        const Rect sr = swatch_rect (l, 3, i, rim_style_count);
-        const bool on = (vp.rims == rim);
+                   { seam.x + x, y, 4.f * u::pt, 1.f * u::pt },
+                   cream,
+                   .58f * opacity[one]);
+    for (points_t y = radius; y < seam.h - radius; y += 8.f * u::pt)
+      for (points_t x : { seam.x, seam.x + seam.w })
         fill_rect (dl,
-                   sr,
-                   customization_palettes::rim_swatch (rim),
-                   0.98f * opacity[one]);
-        if (on) {
-          const Rect ring { sr.x - 1.5f * u::pt,
-                            sr.y - 1.5f * u::pt,
-                            sr.w + 3.0f * u::pt,
-                            sr.h + 3.0f * u::pt };
-          stroke_rect (dl, ring, 2.0f * u::pt, ivory, 0.98f * opacity[one]);
-        } else if (hovered (sr)) {
-          stroke_rect (dl, sr, 1.5f * u::pt, ivory, 0.75f * opacity[one]);
-        } else {
-          stroke_rect (dl, sr, 1.0f * u::pt, dark_ink, 0.55f * opacity[one]);
+                   { x, seam.y + y, 1.f * u::pt, 4.f * u::pt },
+                   cream,
+                   .58f * opacity[one]);
+    fill_rounded_rect (dl, p.tabs, p.tabs.h / 2, ink, solid);
+    fill_rounded_rect (dl, p.paper, p.gap, cream, solid);
+    if (!p.title.empty ()) {
+      const auto& h = p.heading;
+      label (p.title, h.x + h.w / 2, h.y + h.h / 2, h.h * .78f, h.w * .9f, ink);
+    }
+    const auto* drag =
+      m_press && m_dragging ? p.hit (m_press->x, m_press->y) : nullptr;
+    for (const auto& t : p.tiles) {
+      const auto r = inset (t.rect, 2.f * u::pt);
+      const points_t x = r.x + r.w / 2;
+      const points_t y = r.y + r.h / 2;
+      const points_t span = std::min (r.w, r.h);
+      const bool corner = p.stage.contains (x, y);
+      const bool paper = p.paper.contains (x, y);
+      const bool tab = p.tabs.contains (x, y);
+      const bool done = t.command == Panel::done;
+      const bool hover = m_hover &&
+                         t.rect.contains (m_hover->first, m_hover->second) &&
+                         t.command != Panel::inactive;
+      const points_t trim =
+        tab ? r.h / 2 : std::min (span * .25f, 15.f * u::pt);
+      if (corner) {
+        fill_circle (dl, x, y, span / 2, hover ? white : brass, solid);
+        fill_circle (
+          dl, x, y, span / 2 - 2.f * u::pt, hover ? pine : ink, solid);
+      } else if (t.selected || done) {
+        fill_rounded_rect (dl,
+                           r,
+                           trim,
+                           paper  ? DisplayColor { .62f, .36f, .17f }
+                           : done ? mint
+                                  : cream,
+                           solid);
+        fill_rounded_rect (dl,
+                           inset (r, 2.f * u::pt),
+                           trim - 2.f * u::pt,
+                           done ? DisplayColor { .14f, .48f, .36f } : brass,
+                           solid);
+      } else if (!tab || hover) {
+        fill_rounded_rect (dl,
+                           r,
+                           trim,
+                           paper ? DisplayColor { .85f, .75f, .6f } : ink,
+                           hover ? solid : .48f * opacity[one]);
+        if (paper)
+          fill_rounded_rect (dl,
+                             inset (r, 1.f * u::pt),
+                             trim - 1.f * u::pt,
+                             hover ? white : DisplayColor { 1, .97f, .9f },
+                             solid);
+      }
+      const auto colour = (paper || t.selected) && !done ? ink : cream;
+      const auto tint = t.selected && !paper && t.tint == white &&
+                            t.command == Panel::row &&
+                            t.picture >= Picture::height
+                          ? ink
+                          : t.tint;
+      if (t.outfit) {
+        const auto& a = *t.outfit;
+        if (a.tailored ())
+          image (t.picture, x, y, span * .84f, white);
+        else {
+          namespace palette = customization_palettes;
+          image (denim,
+                 x,
+                 y + span * .24f,
+                 span * .46f,
+                 palette::trousers ()[a.trousers].colour);
+          image (fabric,
+                 x,
+                 y - span * .10f,
+                 span * .66f,
+                 palette::jackets ()[a.jacket].colour);
+          const bool cap = a.hairstyle == HairStyle::Cap;
+          image (cap ? hat : Picture::haircuts + int (a.hairstyle),
+                 x - span * .22f,
+                 y - span * .29f,
+                 span * .42f,
+                 cap ? palette::caps ()[a.cap].colour : white);
         }
+      } else if (t.caption.empty ()) {
+        image (t.picture,
+               x,
+               y,
+               span * (corner ? .57f : .87f),
+               tint,
+               t.count == -2 && !t.selected ? .38f * opacity[one] : solid);
+      } else if (t.picture < 0) {
+        label (t.caption,
+               x,
+               y,
+               std::min (21.f * u::pt, span * .41f),
+               r.w * .9f,
+               colour);
+      } else if (r.w >= r.h * 1.37f || done) {
+        const points_t size = std::min (22.f * u::pt, r.h * .37f);
+        const points_t icon = r.h * (done ? .44f : tab ? .57f : .72f);
+        const points_t room = std::min (
+          r.w - icon - (tab ? 15.f : 8.f) * u::pt,
+          hud.font ()->measure (t.caption, ui_style (size, colour, solid)) *
+            u::pt);
+        image (t.picture, x - room / 2 - 2.f * u::pt, y, icon, tint);
+        label (t.caption, x + icon / 2 + 2.f * u::pt, y, size, room, colour);
+      } else {
+        const points_t size = std::min (19.f * u::pt, r.h * .30f);
+        image (t.picture,
+               x,
+               y - size * .56f,
+               std::min (span * .88f, r.h - size * 1.32f),
+               tint);
+        label (
+          t.caption, x, y + r.h / 2 - size * .72f, size, r.w * .94f, colour);
+      }
+      if ((t.selected && t.command == Panel::choose) || t.count >= 0) {
+        const points_t b = std::clamp (span * .15f, 8.f * u::pt, 13.f * u::pt);
+        const points_t bx = r.x + r.w - b;
+        const points_t by = t.caption.empty () ? r.y + r.h - b : r.y + b;
+        fill_circle (dl, bx, by, b, ink, solid);
+        fill_circle (
+          dl, bx, by, b - 1.5f * u::pt, t.count > 0 ? brass : mint, solid);
+        if (t.count > 0)
+          label (std::to_string (t.count), bx, by, b * 1.2f, b * 1.6f, ink);
+        else
+          image (Picture::tick, bx, by, b * 1.32f, ink);
       }
     }
-
-    // Footer buttons: Randomize + Start Adventure / Done.
-    fill_rect (dl,
-               l.btn_randomize,
-               hovered (l.btn_randomize) ? pill_hover : pill_bg,
-               0.92f * opacity[one]);
-    stroke_rect (
-      dl, l.btn_randomize, 1.0f * u::pt, border_col, 0.22f * opacity[one]);
-    hud.draw_shaded (
-      text,
-      l.btn_randomize.x + 0.5f * l.btn_randomize.w,
-      l.btn_randomize.y + 0.5f * l.btn_randomize.h + 4.5f * u::pt,
-      tailored ? "Next view" : "Randomize",
-      ui_style (
-        12.0f * u::pt, ivory, 0.96f * opacity[one], 0.02f * scale_factor[one]),
-      render::TextAlign::Center);
-
-    fill_rect (dl,
-               l.btn_start,
-               hovered (l.btn_start) ? accent_hover : accent,
-               0.98f * opacity[one]);
-    hud.font ()->draw (
-      text,
-      points_value (l.btn_start.x + 0.5f * l.btn_start.w),
-      points_value (l.btn_start.y + 0.5f * l.btn_start.h + 4.5f * u::pt),
-      m_startup ? "Start Adventure" : "Done",
-      ui_style (13.0f * u::pt,
-                dark_ink,
-                0.98f * opacity[one],
-                0.02f * scale_factor[one]),
-      render::TextAlign::Center);
-
-    // Subtle bottom hint line across the open showcase area.
-    const points_t hint_x = l.panel.x + l.panel.w + 24.0f * u::pt;
-    const points_t hint_y = height - 18.0f * u::pt;
-    if (width - hint_x > 260.0f * u::pt) {
-      hud.draw_shaded (
-        text,
-        hint_x,
-        hint_y,
-        platform::touch_controls () ? "Drag to rotate"
-        : tailored && customization.avatar.kind == AvatarKind::Santa
-          ? "C snow scene   ·   R next view   ·   Enter done"
-        : tailored
-          ? "Drag to rotate   ·   R next view   ·   G next   ·   Enter done"
-        : width - hint_x > 465.0f * u::pt
-          ? "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
-            " Enter start   ·   Y reopen anytime"
-          : "Drag to rotate   ·   Tab switch   ·   R randomize",
-        ui_style (10.5f * u::pt,
-                  ivory,
-                  0.72f * opacity[one],
-                  0.02f * scale_factor[one]));
-    }
+    if (drag && m_hover &&
+        (drag->command == Panel::choose || drag->command == Panel::item))
+      image (drag->picture,
+             m_hover->first,
+             m_hover->second - p.button / 2,
+             p.button * 1.3f,
+             drag->tint);
   }
 }
