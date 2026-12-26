@@ -128,9 +128,9 @@ namespace moppe::game {
   }
 
   bool MoppeGame::dialog_open () const {
-    return m_heads_up.gallery.active || m_capture.editing_note () ||
-           m_heads_up.wheel.open () || m_customizer.open () ||
-           m_heads_up.multiplayer_open || m_phone.open () || m_terminal.open ();
+    return m_capture.editing_note () || m_heads_up.wheel.open () ||
+           m_customizer.open () || m_heads_up.multiplayer_open ||
+           m_phone.open () || m_terminal.open ();
   }
 
   void MoppeGame::tick (seconds_t interval) {

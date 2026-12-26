@@ -245,7 +245,7 @@ namespace moppe::game {
   }
 
   bool MoppeGame::pointer_free () const {
-    if (m_ready && m_heads_up.map.expanded ())
+    if (m_ready && (m_heads_up.gallery.active || m_heads_up.map.expanded ()))
       return true;
     if (!m_ready || !m_point.enabled)
       return m_pointer_free;

@@ -10,8 +10,8 @@
 #include <vector>
 
 namespace moppe::game {
-  // A local shooting gallery. All positions are in HUD points, so shots
-  // cannot touch players, vehicles or the persistent world.
+  // A fixed firing line and eight ground-anchored props. The camera gives
+  // each shot a ray in the same periodic image as the visible targets.
   struct TargetRange {
     struct Point {
       points_t x {}, y {};
@@ -42,7 +42,7 @@ namespace moppe::game {
     bool fired_rocket = false;
     bool flying = false;
     int score = 0, shots = 0, last = 0;
-    seconds_t elapsed {}, age = 2.f * u::s;
+    seconds_t age = 2.f * u::s;
     static constexpr seconds_t flight = .32f * u::s;
     Point aim, impact;
     points_t width {}, height {};
@@ -58,47 +58,106 @@ namespace moppe::game {
       }
     }
 
+    position_t line {};
+    std::array<position_t, 8> props {};
+    std::array<position_t, 8> visible {};
+    std::array<bool, 8> clear {};
+    position_t eye {};
+    direction_t ahead {}, right {}, up {};
+    points_t focal {};
+    Point principal {};
+    static constexpr meters_t board = .72f * u::m;
+    static constexpr meters_t crate = .58f * u::m;
+    static constexpr meters_t blast = 2.15f * u::m;
+    std::array<bool, 8> pending {};
+    int award = 0;
+    bool near = false;
+
     void reset () {
-      const bool weapon = rocket;
-      *this = { .shields = std::move (shields),
-                .active = true,
-                .rocket = weapon,
-                .aim = aim,
-                .width = width,
-                .height = height };
+      down.fill (false);
+      broken.fill (false);
+      pending.fill (false);
+      hits.clear ();
+      scored_tag = flying = false;
+      shots = score = last = 0;
+      age = 2.f * u::s;
     }
 
     points_t radius () const {
       return std::min (width / 21.f, height / 13.f);
     }
 
-    Point centre (int i) const {
-      if (i < 5) {
-        const auto drift = std::sin (seconds_value (elapsed) * 1.6f + i);
-        return { width * (.16f + .17f * i) + radius () * drift,
-                 height * (i % 2 ? .46f : .31f) };
+    void aim_at_props () {
+      pending.fill (false);
+      award = 0;
+      if (!near || focal <= points_t {})
+        return;
+      const auto ray =
+        direction_value (ahead) +
+        direction_value (right) * scalar_value ((aim.x - principal.x) / focal) +
+        direction_value (up) * scalar_value ((principal.y - aim.y) / focal);
+      int first = -1;
+      meters_t closest = 150.f * u::m;
+      for (int i = 0; i < int (props.size ()); ++i) {
+        if (down[i] || !clear[i])
+          continue;
+        const auto delta = displacement_value (visible[i] - eye);
+        meters_t t {}, miss {};
+        if (i < 5) {
+          // Timber stops cover the rear. Test the painted face itself.
+          if (ray[2] <= .001f)
+            continue;
+          t = (delta[2] - .12f) / ray[2] * u::m;
+          const auto offset = delta - ray * meters_value (t);
+          miss = std::hypot (offset[0], offset[1]) * u::m;
+          if (miss > board)
+            continue;
+        } else {
+          // Intersect all six faces so a crate can be hit from the side.
+          auto leave = closest;
+          for (int axis = 0; axis < 3; ++axis) {
+            const auto centre = delta[axis] * u::m;
+            if (std::abs (ray[axis]) < .00001f) {
+              if (abs (centre) > crate)
+                leave = -1.f * u::m;
+              continue;
+            }
+            const auto a = (centre - crate) / ray[axis];
+            const auto b = (centre + crate) / ray[axis];
+            t = std::max (t, std::min (a, b));
+            leave = std::min (leave, std::max (a, b));
+          }
+          if (leave < t)
+            continue;
+        }
+        if (t <= meters_t {} || t >= closest)
+          continue;
+        first = i;
+        closest = t;
+        award = miss <= board / 3.f ? 25 : 10;
       }
-      return { width * .5f + radius () * (2.25f * (i - 6)), height * .69f };
+      if (first < 0 || (!rocket && first >= 5))
+        return;
+      pending[first] = true;
+      if (rocket) {
+        award = 0;
+        for (int i = 0; i < int (props.size ()); ++i) {
+          if (!down[i] &&
+              length (displacement_value (props[i] - props[first])) * u::m <=
+                blast) {
+            pending[i] = true;
+            award += 5;
+          }
+        }
+      }
     }
 
     void resolve () {
       flying = false;
-      for (int i = 0; i < int (down.size ()); ++i) {
-        if (down[i] || (i >= 5 && !fired_rocket))
-          continue;
-        const auto p = centre (i);
-        if (protected_at (p))
-          continue;
-        const auto dx = impact.x - p.x;
-        const auto dy = impact.y - p.y;
-        const auto hit = radius () * (fired_rocket ? 2.6f : 1.f);
-        if (dx * dx + dy * dy > hit * hit)
-          continue;
-        down[i] = broken[i] = true;
-        last += fired_rocket                                       ? 5
-                : dx * dx + dy * dy <= radius () * radius () / 9.f ? 25
-                                                                   : 10;
-      }
+      broken = pending;
+      last = award;
+      for (int i = 0; i < int (down.size ()); ++i)
+        down[i] |= pending[i];
       for (const auto& peer : friends) {
         const auto dx = impact.x - peer.at.x;
         const auto dy = impact.y - peer.at.y;
@@ -115,6 +174,7 @@ namespace moppe::game {
           height <= points_t {} || age < (fired_rocket ? .85f : .18f) * u::s)
         return false;
       scored_tag = false;
+      aim_at_props ();
       ++shots;
       age = {};
       last = 0;
@@ -127,9 +187,6 @@ namespace moppe::game {
     }
 
     void tick (seconds_t dt) {
-      if (!active)
-        return;
-      elapsed += dt;
       age += dt;
       if (flying && age >= flight)
         resolve ();

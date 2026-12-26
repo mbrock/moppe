@@ -1893,7 +1893,11 @@ build, test, and change the code; read this when working on a feature.
   follows a common sandpiper across the shallows with sound. Add `--audio`
   for the mix at the player's ears, even when the camera flies away.
 - Target range (`moppe/game/target_range.hh`). In play press Shift-Tab
-  to equip a rifle and again to switch between rifle and bazooka. Aim with
+  to equip a rifle and again to switch between rifle and bazooka. Press G
+  while equipped to travel to the firing line, marked Shooting range on
+  the local map. The targets and crates stay in the clearing near the
+  trailhead even when you put the gun away.
+  Walk with WASD, turn with the arrows and aim with
   the mouse and click or press Space. The rifle scores 25 for a bullseye or
   10 for an outer ring. A rocket bursts after a short flight, breaking
   wooden crates and scoring 5 per prop. R resets the gallery. Escape puts

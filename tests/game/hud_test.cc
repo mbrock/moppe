@@ -385,7 +385,15 @@ MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {
   game::TargetRange range;
   range.width = 800.f * u::pt;
   range.height = 500.f * u::pt;
-  range.aim = range.centre (0);
+  range.near = true;
+  range.focal = 400.f * u::pt;
+  range.ahead = unit_direction (Vec3 (0, 0, 1));
+  range.right = unit_direction (Vec3 (1, 0, 0));
+  range.up = unit_direction (Vec3 (0, 1, 0));
+  range.principal = { 400.f * u::pt, 250.f * u::pt };
+  range.aim = range.principal;
+  range.visible[0] = range.props[0] = position (Vec3 (0, 0, 14));
+  range.clear[0] = true;
   MOPPE_CHECK (!range.fire ());
   range.equip ();
   range.shields.push_back ({ range.aim, 20.f * u::pt });
@@ -394,7 +402,10 @@ MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {
   MOPPE_CHECK (range.fire () && range.down[0] && range.score == 25);
   MOPPE_CHECK (!range.fire ());
   range.tick (1.f * u::s);
-  range.aim = range.centre (6);
+  for (int i = 5; i < 8; ++i) {
+    range.visible[i] = range.props[i] = position (Vec3 ((i - 6) * 1.55f, 0, 9));
+    range.clear[i] = true;
+  }
   MOPPE_CHECK (range.fire () && !range.down[6]);
   range.tick (1.f * u::s);
   range.equip ();
@@ -406,4 +417,28 @@ MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {
   range.tick (range.flight);
   MOPPE_CHECK (range.down[5] && range.down[6] && range.down[7]);
   MOPPE_CHECK (range.score == 15 && !range.flying);
+}
+
+MOPPE_TEST (range_aim_tracks_the_world_after_walking_sideways) {
+  game::TargetRange range;
+  range.equip ();
+  range.width = 800.f * u::pt;
+  range.height = 500.f * u::pt;
+  range.near = true;
+  range.focal = 400.f * u::pt;
+  range.ahead = unit_direction (Vec3 (0, 0, 1));
+  range.right = unit_direction (Vec3 (1, 0, 0));
+  range.up = unit_direction (Vec3 (0, 1, 0));
+  range.principal = { 400.f * u::pt, 250.f * u::pt };
+  range.aim = range.principal;
+  range.visible[2] = range.props[2] = position (Vec3 (0, 1, 10));
+  range.clear[2] = true;
+  range.eye = position (Vec3 (2, 1, 0));
+  MOPPE_CHECK (range.fire () && range.score == 0);
+  range.tick (1.f * u::s);
+  range.aim.x -= 80.f * u::pt;
+  MOPPE_CHECK (range.fire () && range.score == 25);
+  range.reset ();
+  range.near = false;
+  MOPPE_CHECK (range.fire () && range.score == 0);
 }

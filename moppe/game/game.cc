@@ -1711,8 +1711,26 @@ namespace moppe {
         return;
       }
       if (gallery.active && k != Key::Screenshot && k != Key::Record) {
-        if (k == Key::Shift)
+        if (k == Key::Shift || k == Key::W || k == Key::A || k == Key::S ||
+            k == Key::D || k == Key::Left || k == Key::Right || k == Key::Up ||
+            k == Key::Down)
           m_live_input.key (k, down, pad);
+        if (down && k == Key::G && !logic ().m_on_moon) {
+          session ().set_mode (Doing::on_foot ());
+          travel_to (plan (gallery.line));
+          session ().walker ().spawn (gallery.line,
+                                      unit_direction (Vec3 (0, 0, 1)));
+          session ().orbit.reset ();
+          logic ().m_look_yaw = {};
+          logic ().m_look_pitch = {};
+          logic ().m_cam_mode = CAM_HELMET;
+          m_live_input.clear ();
+          session ().clear_controls ();
+          session ().settle_camera (surface ());
+          gallery.aim = { gallery.width / 2.f, gallery.height / 2.f };
+          sync_pointer_capture ();
+          m_teleport_cut = true;
+        }
         if (down && k == Key::R)
           gallery.reset ();
         if (down && k == Key::Space)

@@ -33,69 +33,30 @@ namespace moppe::game {
                  points_value (weight));
       };
     const auto small = std::min (16.f * u::pt, w / 38.f);
-    dl.color (.015f, .05f, .07f, .32f);
-    rectangle (dl, { {}, {}, w, h });
-    dl.color (.015f, .045f, .055f, .94f);
-    rectangle (dl, { {}, {}, w, .15f * h });
-    rectangle (dl, { {}, .88f * h, w, h });
-    const auto name = g.rocket ? "BAZOOKA" : "RIFLE";
-    caption (.065f * h,
-             small * 1.3f,
-             std::string (name) + "     /     " + std::to_string (g.score) +
-               " pts     /     " + std::to_string (g.shots) + " shots");
-    const bool clear = std::ranges::all_of (g.down, [] (bool b) { return b; });
+    const auto name = g.rocket ? "Bazooka" : "Rifle";
     const auto* mic = platform::voice ? platform::voice->status () : nullptr;
-    caption (.118f * h,
-             small,
-             mic                      ? mic
-             : g.tagged               ? "You were tagged!"
-             : g.protected_at (g.aim) ? "Shielded   /   Fire blocked"
-             : clear                  ? "Range clear!   R to play again"
-             : g.rocket               ? "Break the crates with a blast"
-                                      : "Bullseye +25      Outer ring +10");
-    caption (.95f * h,
-             small,
-             "Click   Fire       Shift-Tab   Switch       R   Reset       Esc  "
-             " Leave");
-
+    const auto clear = std::ranges::all_of (g.down, [] (bool b) { return b; });
+    const auto hint = mic                      ? mic
+                      : g.tagged               ? "Tagged!"
+                      : g.protected_at (g.aim) ? "Animal shield"
+                      : !g.near                ? "G   Visit shooting range"
+                      : clear                  ? "Range clear!   R   Reset"
+                              : "G   Firing line     R   Reset";
+    const auto top = 14.f * u::pt;
+    const auto label = std::string (name) + "     " + std::to_string (g.score) +
+                       " pts     /     " + hint;
+    const auto half = std::min (
+      mid,
+      .5f *
+          (font ? font->measure (label, { .size = points_value (small) })
+                : 300.f) *
+          u::pt +
+        18.f * u::pt);
+    dl.color (.015f, .045f, .055f, .77f);
+    rounded (dl, { mid - half, top, mid + half, top + small * 2.15f }, small);
+    caption (top + small * 1.42f, small, label);
     const auto age =
       seconds_value (g.age - (g.fired_rocket ? g.flight : seconds_t {}));
-    for (int i = 0; i < int (g.down.size ()); ++i) {
-      const auto [x, y] = g.centre (i);
-      if (g.down[i]) {
-        if (g.broken[i] && age < .48f) {
-          for (int j = -4; j <= 4; ++j) {
-            dl.color (.98f, i < 5 ? .27f : .63f, .14f, 1.f - age * 2.f);
-            const auto dx = x + r * (age * j * 1.6f);
-            const auto dy = y + r * (age * (14.f * age - 7.f + (j * j) % 5));
-            line (dx, dy, dx + r * .14f, dy + r * .21f, r * .13f);
-          }
-        }
-        continue;
-      }
-      if (i < 5) {
-        dl.color (.07f, .105f, .13f);
-        line (x, y, x, y + 1.55f * r, .13f * r);
-        disc (dl, x, y, r * 1.07f);
-        for (int ring = 5; ring > 0; --ring) {
-          if (ring % 2)
-            dl.color (.88f, .1f, .035f);
-          else
-            dl.color (1.f, .94f, .8f);
-          disc (dl, x, y, r * ring / 5.f);
-        }
-      } else {
-        const render::ScreenBounds box { x - r, y - r, x + r, y + r };
-        dl.color (.32f, .145f, .045f);
-        rectangle (dl, box);
-        dl.color (.79f, .43f, .15f);
-        border (dl, box, .16f * r);
-        const auto d = .83f * r;
-        line (x - d, y - d, x + d, y + d, .18f * r);
-        line (x - d, y + d, x + d, y - d, .18f * r);
-      }
-    }
-
     for (const auto& peer : g.friends)
       stroke_circle (dl,
                      peer.at.x,
@@ -130,22 +91,12 @@ namespace moppe::game {
       }
     }
     const auto [x, y] = g.aim;
-    const auto muzzle = mid + (x - mid) * .19f;
-    const auto barrel = g.rocket ? r * .68f : r * .26f;
-    const auto top =
-      .79f * h + r * std::max (0.f, .5f - seconds_value (g.age) * 4.f);
-    dl.color (.05f, .07f, .08f);
-    line (mid, .88f * h, muzzle, top, barrel);
-    dl.color (.32f, .4f, .3f);
-    line (mid, .88f * h, muzzle, top, barrel * .63f);
-    dl.color (.09f, .12f, .1f);
-    disc (dl, muzzle, top, barrel * .61f);
     dl.color (.98f, .54f, .07f);
     if (g.flying) {
       const auto t = seconds_value (g.age) / seconds_value (g.flight);
       disc (dl,
             mid + (g.impact.x - mid) * t,
-            .86f * h + (g.impact.y - .86f * h) * t - r * 4.f * t * (1.f - t),
+            h + (g.impact.y - h) * t - r * 4.f * t * (1.f - t),
             r * .23f);
     } else if (age < .4f) {
       if (g.fired_rocket) {

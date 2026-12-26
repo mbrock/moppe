@@ -2131,6 +2131,12 @@ namespace moppe::game {
                        .heading = w.session.subject_heading (),
                        .colour = dark,
                        .name = "" });
+    marks.push_back ({ .kind = Mark::Kind::Place,
+                       .position = on_map (gallery.line),
+                       .colour = DisplayColor (.85f, .12f, .045f),
+                       .name = "Shooting range",
+                       .place = terrain::RoadPlace::Kind::Landing,
+                       .max_span = 5000.f * u::m });
     const auto& landscape =
       wheel.placing ? wheel.settings->landscape : w.ground.world.landscape;
     for (const auto& pin : landscape.pins)
@@ -3108,6 +3114,39 @@ namespace moppe::game {
       gallery.shields.clear ();
       gallery.friends.clear ();
       const pointing_detail::Lens lens (frame.camera, r);
+      gallery.eye = frame.camera.position;
+      gallery.right = lens.right;
+      gallery.up = lens.up;
+      gallery.ahead = lens.ahead;
+      gallery.focal = lens.focal;
+      gallery.principal = { lens.cx - safe_insets.left,
+                            lens.cy - safe_insets.top };
+      const auto period = w.ground.period ();
+      gallery.near =
+        length (terrain::torus_offset (
+          plan (gallery.eye), plan (gallery.line), period)) < 60.f * u::m;
+      for (int i = 0; i < 8; ++i) {
+        const auto centre =
+          terrain::nearest_image (gallery.props[i], gallery.eye, period);
+        gallery.visible[i] = centre;
+        gallery.clear[i] =
+          gallery.near && !gallery.down[i] &&
+          lens.project (centre).has_value () &&
+          w.ground.trunks.cast_mover (
+            gallery.eye, {}, {}, .02f * u::m, centre - gallery.eye) >=
+            1.f * proportion[one];
+        if (gallery.clear[i]) {
+          // A rise in the ground can hide the range from a nearby trail.
+          for (int step = 1; step < 12; ++step) {
+            const auto at = pointing_detail::offset (
+              gallery.eye, (centre - gallery.eye) * (step / 12.f));
+            if (y_of (at) < y_of (w.ground.on_ground (plan (at)))) {
+              gallery.clear[i] = false;
+              break;
+            }
+          }
+        }
+      }
       const auto protect = [&] (position_t feet,
                                 meters_t size,
                                 meters_t limit,
