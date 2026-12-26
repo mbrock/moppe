@@ -117,6 +117,11 @@ compiles all 21 kernels with `:math-mode :precise`:
   `MTLMathFloatingPointFunctionsPrecise` (no fast-math, FMA contraction, or
   approximate reciprocals).
 - **Vulkan 1.3**: SPIR-V `NoContraction` decoration on float arithmetic.
+  This still permits approximate division and square root. In the flow,
+  incision and diffusion passes, `det-div` and `det-sqrt` correct the
+  estimate using the residual of the product. Splitting the factors into
+  high and low parts keeps that residual visible after rounding, so Radeon
+  and lavapipe agree on both pinned landscapes.
 - **Direct3D 12**: DXC `-Gis` IEEE strictness.
 
 `orogeny.lisp` implements `sin`, `cos`, `log2`, `exp2`, `pow`, `smoothstep`,

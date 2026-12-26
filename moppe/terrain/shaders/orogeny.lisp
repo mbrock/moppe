@@ -155,12 +155,39 @@
          (z1 (if (< z0 (int 0)) (+ z0 h) (if (= z0 h) (int 0) z0))))
     (+ (* (uint z1) width) (uint x1))))
 
+;;; Vulkan permits approximate division and square root even with
+;;; NoContraction. Split each factor into two halves (Dekker) to recover
+;;; the residual of a rounded product without relying on a fused multiply.
+(define-shader-function high-part (x)
+  (let* ((scaled (* 4097.0 x)))
+    (- scaled (- scaled x))))
+
+(define-shader-function product-residual (a x y)
+  (let* ((xh (high-part x)) (xl (- x xh))
+         (yh (high-part y)) (yl (- y yh))
+         (p (* x y))
+         (err (+ (+ (+ (- (* xh yh) p) (* xl yh)) (* xh yl)) (* xl yl))))
+    (- (- a p) err)))
+
+(define-shader-function det-div (a b)
+  (let* ((q (/ a b)))
+    (+ q (/ (product-residual a q b) b))))
+
+(define-shader-function det-ratio (a b)
+  (assume-quantity (det-div (representation a) (representation b)) :unit :one))
+
+(define-shader-function det-sqrt (a)
+  (let* ((q (sqrt a)))
+    (if (> q (* 0.0 q))
+        (+ q (/ (product-residual a q q) (* 2.0 q)))
+        q)))
+
 (define-shader-function cell-distance (i j width dx dz)
   (if (= (/ i width) (/ j width))
       dx
       (if (= (rem i width) (rem j width))
           dz
-          (interpret (sqrt (+ (* dx dx) (* dz dz)))
+          (interpret (det-sqrt (+ (* dx dx) (* dz dz)))
                      :quantity :grid-spacing :unit :metre))))
 
 (define-shader-function edge-endpoint (edge width height)
@@ -187,7 +214,7 @@
   (+ a (* (- b a) tv)))
 
 (define-shader-function det-smoothstep (edge0 edge1 x)
-  (let* ((tv (clamp (/ (- x edge0) (- edge1 edge0)) 0.0 1.0)))
+  (let* ((tv (clamp (det-div (- x edge0) (- edge1 edge0)) 0.0 1.0)))
     (* (* tv tv) (- 3.0 (* 2.0 tv)))))
 
 (define-shader-function det-sincos (x)
@@ -229,7 +256,7 @@
          (hi (>= m0 1.4142135623730951))
          (m (if hi (* m0 0.5) m0))
          (e (if hi (+ e0 (int 1)) e0))
-         (f (/ (- m 1.0) (+ m 1.0)))
+         (f (det-div (- m 1.0) (+ m 1.0)))
          (f2 (* f f))
          (poly (+ 1.0
                   (* f2 (+ 0.3333333433
@@ -254,7 +281,7 @@
 
 (define-shader-function det-pow (x y)
   (if (= y 0.5)
-      (sqrt x)
+      (det-sqrt x)
       (if (= y 1.0)
           x
           (if (= y 0.0)
@@ -342,7 +369,7 @@
   `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height))
           (run (* (cell-distance ,i j ,width ,dx-m ,dz-m)
                   ,(if (oddp k) diag-scale 1.0)))
-          (grade (/ (- ,hi (buffer-element ,h j)) run)))
+          (grade (det-ratio (- ,hi (buffer-element ,h j)) run)))
      (when (or (> grade best)
                (and (= grade best) (/= r ,i) (< j r)))
        (set-var r j)
@@ -911,7 +938,7 @@
                          (representation (swizzle line :z)))
                       (* (representation (swizzle shape :z)) wa))
                    (* (representation (swizzle shape :w)) wb)))
-         (cycles (/ phase two-pi))
+         (cycles (det-div phase two-pi))
          (frac (- cycles (floor cycles)))
          (dist-m (* (assume-quantity (min frac (- 1.0 frac)) :unit :one)
                     (swizzle line :w)))
@@ -1028,8 +1055,9 @@
                                  (det-sin
                                   (representation
                                    (interpret
-                                    (/ (* two-pi (max zero-sed above-shale))
-                                       (swizzle lith-b :x))
+                                    (det-ratio
+                                     (* two-pi (max zero-sed above-shale))
+                                     (swizzle lith-b :x))
                                     :unit :one))))))
               (basement-k (det-mix (representation (swizzle lith-c :x))
                                    (representation (swizzle lith-c :y))
@@ -1107,8 +1135,8 @@
                                         (swizzle fj :y)
                                         :quantity :surface-elevation
                                         :unit :metre)))
-                         (u (/ (float (rem i width)) (float width)))
-                         (v (/ (float (/ i width)) (float height-n)))
+                         (u (det-div (float (rem i width)) (float width)))
+                         (v (det-div (float (/ i width)) (float height-n)))
                          (fis (if lith-on
                                   (sample-fissure-from-uniforms u v)
                                   (vec2 1.0 1.0)))
@@ -1132,7 +1160,7 @@
                              -1.0 1.0
                              (det-log2
                               (representation
-                               (interpret (/ a channel-area) :unit :one))))
+                               (det-ratio a channel-area))))
                             :unit :one))
                          (cover (swizzle (buffer-element material i) :x))
                          (z-rock
@@ -1153,23 +1181,21 @@
                            (assume-quantity
                             (det-pow
                              (representation
-                              (interpret (/ a ref-area) :unit :one))
+                              (det-ratio a ref-area))
                              (representation exponent))
                             :unit :one))
-                         (w (interpret
-                             (/ (* (* (* (* (* dt incision) rock-k) share)
-                                      area-pow)
-                                   1.0)
-                                run)
-                             :unit :one))
+                         (w (det-ratio (* (* (* (* dt incision) rock-k) share)
+                                           area-pow)
+                                        run))
                          (zero-dh
                            (quantity 0.0 :quantity :surface-elevation
                                          :unit :metre :character :difference))
                          (drop (max zero-dh (- raised solved-j)))
-                         (cut (* drop (/ w (+ 1.0 w))))
+                         (cut (* drop (det-div w (+ 1.0 w))))
                          (solved-i (- raised cut))
-                         (cap (/ (* (* (* (* concentration dt) ai) share) drop)
-                                 run)))
+                         (cap (det-div
+                               (* (* (* (* concentration dt) ai) share) drop)
+                               run)))
                     (set-buffer-element
                      flow i
                      (vec4 (representation solved-i)
@@ -1290,10 +1316,10 @@
                            (fill (min room (max zero-sed (- incoming capacity))))
                            (ufactor
                              (if lith-on
-                                 (let* ((u (/ (float (rem i width))
-                                              (float width)))
-                                        (v (/ (float (/ i width))
-                                              (float height-n))))
+                                 (let* ((u (det-div (float (rem i width))
+                                                    (float width)))
+                                        (v (det-div (float (/ i width))
+                                                    (float height-n))))
                                    (assume-quantity
                                     (swizzle (sample-fissure-from-uniforms u v) :y)
                                     :unit :one))
@@ -1358,8 +1384,8 @@
       (if (and lith-on (> (swizzle lith-c :w)
                           (quantity 0.0 :quantity :sediment-depth :unit :metre)))
           (let* ((hi (buffer-element h i))
-                 (u (/ (float (rem i width)) (float width)))
-                 (v (/ (float (/ i width)) (float height-n)))
+                 (u (det-div (float (rem i width)) (float width)))
+                 (v (det-div (float (/ i width)) (float height-n)))
                  (fis (sample-fissure-from-uniforms u v))
                  (eff-uplift (* (buffer-element uplift i)
                                 (assume-quantity (swizzle fis :y) :unit :one)))
@@ -1394,9 +1420,9 @@
                              (det-smoothstep
                               (quantity 0.5 :unit :one)
                               (quantity 1.0 :unit :one)
-                              (/ (abs dh) (* ,d-m ,critical)))))
+                              (det-ratio (abs dh) (* ,d-m ,critical)))))
               (base-change
-                (interpret (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m))
+                (interpret (det-div (* (* ,diffusion gain) dh) (* ,d-m ,d-m))
                            :quantity :surface-elevation
                            :unit :metre :character :difference))
               (change (if ,use-mob
