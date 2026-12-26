@@ -615,6 +615,38 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (click (875.f * u::pt, 40.f * u::pt).finished);
   screen.finish (session, ground, clothes);
 
+  // A letter opens its own story. The basket takes the selected kind
+  // to the right stall, and Back retraces both steps without a sale.
+  pack.letters = Letters ().read ();
+  pack.items = { { "Egg", Pack::egg, 1 }, { "Perch", Pack::fish, 2 } };
+  pack.stock[Pack::egg] = 1;
+  pack.actions.push_back ({ .verb = Affordance::Verb::sit_bench });
+  screen.begin (session, ground, sun, clothes, false, Tab::Backpack, pack);
+  click (75.f * u::pt, 302.f * u::pt);
+  MOPPE_CHECK (screen.tab () == Tab::Letters);
+  const auto dawn = click (108.f * u::pt, 280.f * u::pt);
+  MOPPE_CHECK (dawn.finished && dawn.letter == Letter::dawn);
+  screen.finish (session, ground, clothes);
+  screen.begin (session, ground, sun, clothes, false, Tab::Letters, pack);
+  MOPPE_CHECK (tap (Key::E).letter == Letter::dawn);
+  tap (Key::Escape);
+  tap (Key::Right);
+  tap (Key::E);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  click (310.f * u::pt, 252.f * u::pt);
+  MOPPE_CHECK (!tap (Key::E).finished && screen.tab () == Tab::Market);
+  MOPPE_CHECK (tap (Key::E).sale == Pack::fish);
+  click (95.f * u::pt, 110.f * u::pt);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  tap (Key::Escape);
+  MOPPE_CHECK (screen.tab () == Tab::Backpack);
+  tap (Key::E);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  tap (Key::Escape);
+  const auto sit = click (365.f * u::pt, 302.f * u::pt);
+  MOPPE_CHECK (sit.offer && sit.offer->same_offer (pack.actions.back ()));
+  screen.finish (session, ground, clothes);
+
   screen.begin (session, ground, sun, clothes, false);
   click (165.f * u::pt, 374.f * u::pt);
   const auto original_shirt = clothes.avatar.jacket;

@@ -101,9 +101,15 @@ namespace moppe::game {
         builds = 74
       };
 
-      constexpr Picture tools[] { hammock, bottle, pan, rod, matches };
-      constexpr Picture travel[] { boots, pogo, skis, skates, mail };
-      constexpr Picture food[] { mushroom, eggs, fish, berries, apple };
+      constexpr int tools[] { hammock, bottle, pan, rod, matches };
+      constexpr int travel[] { boots, pogo, skis, skates };
+      constexpr int food[] { mushroom, eggs, fish, berries, apple };
+      // Local offers have no wardrobe tile. Keep their index into the
+      // original snapshot so two uses of one object stay distinct.
+      constexpr int nearby = 80;
+      constexpr int columns (int count) {
+        return count <= 3 ? count : count <= 6 ? 3 : count <= 8 ? 4 : 5;
+      }
       constexpr Picture places[] { woods, farm, shore, woods, meadow };
       constexpr const char* habitat[] {
         "Woods", "Barn", "Water", "Spruce", "Apple tree"
@@ -413,14 +419,42 @@ namespace moppe::game {
     m_pack = std::move (pack);
     m_winter = m_pack ? winter_gear (session, ground) : std::nullopt;
     m_can_bounce = m_pack && session.can_mount_pogo ();
-    const bool returning = m_tab == Tab::Backpack || m_tab == Tab::Market;
+    const bool returning = m_tab != Tab::Avatar && m_tab != Tab::Vehicle;
+    m_links.clear ();
+    if (m_pack) {
+      if (m_pack->letters)
+        m_links.push_back (wardrobe::mail);
+      if (!m_pack->items.empty ())
+        m_links.push_back (wardrobe::basket);
+      m_links.push_back (wardrobe::market);
+      for (int i = 0; i < int (m_pack->actions.size ()); ++i) {
+        const auto& action = m_pack->actions[i];
+        if (action.verb != Affordance::Verb::mount_pogo &&
+            std::ranges::none_of (wardrobe::tools, [&] (int tool) {
+              const auto offer = pocket (tool).action.offer;
+              return offer && offer->same_offer (action);
+            }))
+          m_links.push_back (wardrobe::nearby + i);
+      }
+    }
+    m_from_basket = initial_tab == Tab::Market && m_tab == Tab::Market &&
+                    m_from_basket && m_pack && !m_pack->items.empty ();
+    if (initial_tab != Tab::Letters || m_tab != Tab::Letters)
+      m_card = 0;
     m_tab = initial_tab;
-    if ((m_tab == Tab::Backpack || m_tab == Tab::Market) && !m_pack)
+    if (m_tab != Tab::Vehicle && !m_pack)
       m_tab = Tab::Avatar;
+    if ((m_tab == Tab::Letters && !m_pack->letters) ||
+        (m_tab == Tab::Basket && m_pack->items.empty ()))
+      m_tab = Tab::Backpack;
     if (m_tab == Tab::Avatar || m_tab == Tab::Vehicle)
       m_row = m_tab == Tab::Avatar ? character_row : 0;
-    else if (!returning || (m_row == wardrobe::mail && !m_pack->letters))
+    else if (!returning || m_row >= wardrobe::nearby ||
+             (m_row == wardrobe::basket && m_pack->items.empty ()) ||
+             (m_row == wardrobe::mail && !m_pack->letters))
       m_row = wardrobe::hammock;
+    if (m_tab == Tab::Letters)
+      m_row = wardrobe::mail;
     if (m_tab == Tab::Market)
       open_market ();
     m_press.reset ();
@@ -910,11 +944,15 @@ namespace moppe::game {
       }
       return act;
     }
+    if ((m_tab == Tab::Market || m_tab == Tab::Letters ||
+         m_tab == Tab::Basket) &&
+        (key == Key::Escape || key == Key::Backspace || key == Key::I)) {
+      back_to_pack ();
+      return act;
+    }
     if (key == Key::I && m_pack &&
         customization.vehicle.starting_vehicle == m_initial_vehicle) {
-      if (m_tab == Tab::Market)
-        m_tab = Tab::Backpack;
-      else if (m_tab == Tab::Backpack)
+      if (m_tab == Tab::Backpack)
         act.finished = true;
       else {
         m_tab = Tab::Backpack;
@@ -923,8 +961,28 @@ namespace moppe::game {
       }
       return act;
     }
-    if (m_tab == Tab::Market && (key == Key::Escape || key == Key::Backspace)) {
-      m_tab = Tab::Backpack;
+    if (m_tab == Tab::Basket || m_tab == Tab::Letters) {
+      const bool letters = m_tab == Tab::Letters;
+      const int count =
+        letters ? int (letter_count) : int (m_pack->items.size ());
+      const int stride = letters ? 2 : wardrobe::columns (count);
+      if (key == Key::E || key == Key::Enter || key == Key::Space) {
+        if (letters) {
+          act.letter = Letter (m_card);
+          act.finished = true;
+        } else {
+          m_row = wardrobe::food[m_pack->items[m_card].goods];
+          open_market ();
+        }
+      } else if (key == Key::Left || key == Key::Right)
+        m_card = wrap_step (m_card, key == Key::Left ? -1 : 1, count);
+      else if (key == Key::Up || key == Key::Down) {
+        const int col = m_card % stride;
+        const int rows = 1 + (count - 1 - col) / stride;
+        m_card =
+          col +
+          stride * wrap_step (m_card / stride, key == Key::Up ? -1 : 1, rows);
+      }
       return act;
     }
     if (key == Key::Enter || key == Key::Space || key == Key::Escape ||
@@ -936,14 +994,21 @@ namespace moppe::game {
       using namespace wardrobe;
       if (key == Key::E) {
         const auto action = pocket (m_row).action;
-        if (action.use != WheelAction::sell)
+        if (action.use == WheelAction::sell)
+          open_market ();
+        else if (action.use == WheelAction::mail ||
+                 action.use == WheelAction::basket) {
+          m_tab = action.use == WheelAction::mail ? Tab::Letters : Tab::Basket;
+          m_card = 0;
+          if (m_tab == Tab::Letters)
+            for (int i = 0; i < int (letter_count); ++i)
+              if ((*m_pack->letters)[i].carried)
+                m_card = i;
+        } else
           return action;
-        open_market ();
       } else if (key == Key::Left || key == Key::Right || key == Key::Up ||
                  key == Key::Down) {
-        const std::span<const Picture> rows[] {
-          tools, std::span (travel).first (m_pack->letters ? 5 : 4), food
-        };
+        const std::span<const int> rows[] { tools, travel, food, m_links };
         const auto* current = std::ranges::find_if (
           rows, [&] (auto row) { return std::ranges::contains (row, m_row); });
         if (current == std::end (rows))
@@ -1011,6 +1076,8 @@ namespace moppe::game {
   }
 
   void CustomizerScreen::open_market () {
+    if (m_tab != Tab::Market)
+      m_from_basket = m_tab == Tab::Basket;
     m_tab = Tab::Market;
     if (m_row < wardrobe::mushroom || m_row > wardrobe::apple) {
       const auto& stock = m_pack->stock;
@@ -1020,6 +1087,21 @@ namespace moppe::game {
                 ? int (wardrobe::mushroom)
                 : wardrobe::mushroom + int (held - stock.begin ());
     }
+  }
+
+  void CustomizerScreen::back_to_pack () {
+    if (m_tab == Tab::Market && m_from_basket) {
+      m_tab = Tab::Basket;
+      const auto& items = m_pack->items;
+      const auto found = std::ranges::find (
+        items, Pack::Goods (m_row - wardrobe::mushroom), &Pack::Item::goods);
+      if (m_card >= int (items.size ()) ||
+          wardrobe::food[items[m_card].goods] != m_row)
+        m_card = found == items.end () ? 0 : int (found - items.begin ());
+      m_row = wardrobe::basket;
+    } else
+      m_tab = Tab::Backpack;
+    m_from_basket = false;
   }
 
   // Inactive pockets show the habitat where a tool works. An active
@@ -1049,6 +1131,16 @@ namespace moppe::game {
     }
     if (item == Pic::mail)
       return use (Pic::mail, "Letters", W::mail);
+    if (item == Pic::basket)
+      return use (Pic::basket, "Basket", W::basket);
+    if (item == Pic::market)
+      return use (Pic::market, "Market", W::sell);
+    if (item >= wardrobe::nearby) {
+      const auto& offer = pack.actions[item - wardrobe::nearby];
+      return { item,
+               camp_verb (offer),
+               { .consumed = true, .finished = true, .offer = offer } };
+    }
     if (item >= Pic::mushroom && item <= Pic::apple) {
       const auto goods = Pack::Goods (item - Pic::mushroom);
       if (m_tab == Tab::Market) {
@@ -1147,7 +1239,8 @@ namespace moppe::game {
     enum Command {
       dress,
       inventory,
-      market,
+      back,
+      card,
       ride,
       row,
       choose,
@@ -1157,7 +1250,7 @@ namespace moppe::game {
       revert,
       save,
       done,
-      use,
+      link,
       primary,
       previous,
       next,
@@ -1174,6 +1267,7 @@ namespace moppe::game {
       DisplayColor tint { 1, 1, 1 };
       int count = -1;
       std::optional<AvatarCustomization> outfit;
+      bool ready = false;
     };
     std::vector<Tile> tiles;
     std::string title;
@@ -1200,13 +1294,12 @@ namespace moppe::game {
            points_t h)
         : Layout (w, h) {
       namespace colours = customization_palettes;
-      using W = WheelAction;
       const auto& a = custom.avatar;
       const int index = s.m_row;
       const bool vehicle = s.m_tab == Tab::Vehicle;
       const bool stall = s.m_tab == Tab::Market;
-      const bool bag = s.m_tab == Tab::Backpack || stall;
       const bool avatar = s.m_tab == Tab::Avatar;
+      const bool bag = !avatar && !vehicle;
       const bool packed =
         s.m_pack && custom.vehicle.starting_vehicle == s.m_initial_vehicle;
       tiles.reserve (32);
@@ -1264,6 +1357,8 @@ namespace moppe::game {
       if (vehicle)
         add (feet, done, 0, Pic::play, false, s.m_startup ? "Play" : "Done");
 
+      if (s.m_tab == Tab::Letters)
+        paper.h = feet.y + feet.h - paper.y;
       auto grid = paper;
       grid.x += gap * .55f;
       grid.w -= gap * 1.1f;
@@ -1271,16 +1366,64 @@ namespace moppe::game {
       grid.h -= gap * .9f;
       if (bag) {
         const auto& pack = *s.m_pack;
+        if (s.m_tab != Tab::Backpack)
+          add (cell (rail, 0, 2), back, 0, Pic::left, false, "Back");
+        if (s.m_tab == Tab::Letters) {
+          add (cell (rail, 1, 2), inactive, 0, Pic::mail, false, "From Signe");
+          constexpr Pic stories[] {
+            Pic::shore, Pic::fire, Pic::trees, Pic::meadow
+          };
+          for (int i = 0; i < int (letter_count); ++i) {
+            const auto& page = (*pack.letters)[i];
+            auto& stamp = add (cell (grid, i, 2, 2),
+                               card,
+                               i,
+                               stories[i],
+                               s.m_card == i,
+                               page.title);
+            if (!page.reply.empty ())
+              stamp.count = 0;
+          }
+          return;
+        }
+        if (s.m_tab == Tab::Basket) {
+          add (cell (rail, 1, 2), inactive, 0, Pic::basket, false, "Basket");
+          const int count = int (pack.items.size ());
+          const int cols = wardrobe::columns (count);
+          const int rows = (count + cols - 1) / cols;
+          const auto& choice = pack.items[s.m_card];
+          heading = cell (grid, 0, 1, 5);
+          title = choice.name + choice.measurement ();
+          grid.y += heading.h;
+          grid.h -= heading.h;
+          for (int i = 0; i < count; ++i) {
+            const auto& held = pack.items[i];
+            add (cell (grid, i, cols, rows),
+                 card,
+                 i,
+                 wardrobe::food[held.goods],
+                 i == s.m_card)
+              .count = held.count;
+          }
+          add (feet, primary, 0, Pic::market, true, "Market");
+          return;
+        }
         const auto focus = s.pocket (index);
-        add (feet,
-             focus.action.finished ? primary : inactive,
-             index,
-             focus.picture,
-             focus.action.finished,
-             focus.word);
+        auto& button = add (feet,
+                            focus.action.finished ? primary : inactive,
+                            index,
+                            focus.picture,
+                            focus.action.finished,
+                            focus.word);
+        if (focus.action.use == WheelAction::sell && index != Pic::market) {
+          button.picture = index;
+          button.caption = std::string ("Trade with ") +
+                           Pack::orders[index - Pic::mushroom].buyer;
+        } else if (index == Pic::mail || index == Pic::market ||
+                   index == Pic::basket)
+          button.caption = "Open";
         auto stock = cell (grid, 1, 1, 3);
         if (stall) {
-          add (cell (rail, 0, 2), inventory, index, Pic::left, false, "Back");
           add (cell (rail, 1, 2),
                inactive,
                0,
@@ -1300,6 +1443,7 @@ namespace moppe::game {
           food.count = pack.stock[i]                    ? pack.stock[i]
                        : action.offer || action.harvest ? -1
                                                         : -2;
+          food.ready = action.offer || action.harvest;
           if (stall)
             food.caption = "+" + std::to_string (Pack::orders[i].price);
         }
@@ -1307,13 +1451,15 @@ namespace moppe::game {
           return;
         for (int i = 0; i < 5; ++i) {
           const int tool = wardrobe::tools[i];
-          add (cell (rail, i, 5), item, tool, tool, index == tool);
+          const auto focus = s.pocket (tool);
+          add (cell (rail, i, 5), item, tool, tool, index == tool).ready =
+            focus.action.offer && focus.picture == tool;
         }
         const auto& runners = s.m_previous_walker.runners;
         const auto worn = runners.skating ()  ? Pic::skates
                           : runners.skiing () ? Pic::skis
                                               : Pic::boots;
-        const int count = pack.letters ? 5 : 4;
+        const int count = std::size (wardrobe::travel);
         for (int i = 0; i < count; ++i) {
           const int gear = wardrobe::travel[i];
           auto& slot = add (cell (cell (grid, 0, 1, 3), i, count),
@@ -1323,36 +1469,16 @@ namespace moppe::game {
                             index == gear);
           if (gear == worn)
             slot.count = 0;
+          else
+            slot.ready = s.pocket (gear).action.finished;
         }
-        const bool nearby =
-          std::ranges::any_of (pack.actions, [&] (const auto& action) {
-            return action.verb != Affordance::Verb::mount_pogo &&
-                   std::ranges::none_of (wardrobe::tools, [&] (int tool) {
-                     const auto offer = s.pocket (tool).action.offer;
-                     return offer && offer->same_offer (action);
-                   });
-          });
         const auto extra = cell (grid, 2, 1, 3);
-        const bool trade = focus.action.use == W::sell;
-        const int links = !trade + nearby + !pack.items.empty ();
-        int slot = 0;
-        if (nearby)
-          add (cell (extra, slot++, links),
-               use,
-               W::flame,
-               Pic::meadow,
-               false,
-               "Nearby");
-        if (!pack.items.empty ())
-          add (cell (extra, slot++, links),
-               use,
-               W::basket,
-               Pic::basket,
-               false,
-               "Basket");
-        if (!trade)
-          add (
-            cell (extra, slot, links), market, 0, Pic::market, false, "Market");
+        const int links = int (s.m_links.size ());
+        for (int i = 0; i < links; ++i) {
+          const int id = s.m_links[i];
+          const auto target = s.pocket (id);
+          add (cell (extra, i, links), link, id, id, index == id, target.word);
+        }
         return;
       }
 
@@ -1641,7 +1767,7 @@ namespace moppe::game {
     };
     if (!t) {
       if (m_orbiting && !m_dragging && p.stage.contains (x, y) &&
-          m_tab != Tab::Vehicle && m_tab != Tab::Market && !a.tailored () &&
+          (m_tab == Tab::Avatar || m_tab == Tab::Backpack) && !a.tailored () &&
           abs (x - p.stage.x - p.stage.w / 2) < p.stage.w * .27f) {
         if (y > p.stage.h * .8f && m_pack &&
             custom.vehicle.starting_vehicle == m_initial_vehicle)
@@ -1671,8 +1797,13 @@ namespace moppe::game {
     case Panel::inventory:
       select (Tab::Backpack, t->value);
       break;
-    case Panel::market:
-      open_market ();
+    case Panel::back:
+      back_to_pack ();
+      break;
+    case Panel::card:
+      m_card = t->value;
+      if (m_tab == Tab::Letters)
+        return handle_key (platform::Key::E, true, custom);
       break;
     case Panel::item:
     case Panel::row:
@@ -1709,12 +1840,11 @@ namespace moppe::game {
     case Panel::show_snow:
       m_snow_time = seconds_t {};
       break;
+    case Panel::link:
+      m_row = t->value;
+      [[fallthrough]];
     case Panel::primary:
       return handle_key (platform::Key::E, true, custom);
-    case Panel::use:
-      act.use = WheelAction::Kind (t->value);
-      act.finished = true;
-      break;
     case Panel::done:
       act.finished = true;
       break;
@@ -2077,6 +2207,12 @@ namespace moppe::game {
         fill_circle (dl, x, y, span * .41f, tint, alpha);
         return;
       }
+      if (pic >= wardrobe::nearby) {
+        const auto& offer = m_pack->actions[pic - wardrobe::nearby];
+        fill_circle (dl, x, y, span * .47f, pine, solid);
+        hud.draw_action (text, camp_icon (offer), x, y, span * .64f, cream);
+        return;
+      }
       dl.set_texture (sheet);
       dl.color (tint, opacity_value (alpha));
       dl.begin (render::Prim::Quads);
@@ -2281,6 +2417,59 @@ namespace moppe::game {
               solid);
           }
         }
+      } else if (t.command == Panel::card && m_tab == Tab::Letters) {
+        const auto size = std::min (20.f * u::pt, span * .17f);
+        const auto art = span - size * 1.85f;
+        const auto cy = y - size * .6f;
+        image (t.picture, x, cy, art, white);
+        if (t.value == int (Letter::postcard)) {
+          // The red-tipped fingerpost on the road, in miniature.
+          const auto unit = art / 100;
+          const auto pole = x + 21 * unit;
+          fill_rect (dl,
+                     { pole - 4 * unit, cy - 36 * unit, 8 * unit, 72 * unit },
+                     ink,
+                     solid);
+          fill_rect (dl,
+                     { pole - 2 * unit, cy - 34 * unit, 4 * unit, 68 * unit },
+                     { .69f, .45f, .27f },
+                     solid);
+          for (int side : { -1, 1 }) {
+            const auto at = cy - (side < 0 ? 20 : 0) * unit;
+            const auto sign = pole + side * 6 * unit;
+            fill_rect (
+              dl,
+              { sign - 21 * unit, at - 8 * unit, 42 * unit, 16 * unit },
+              ink,
+              solid);
+            fill_rect (
+              dl,
+              { sign - 19 * unit, at - 6 * unit, 38 * unit, 12 * unit },
+              cream,
+              solid);
+            dl.color ({ .78f, .17f, .1f });
+            dl.begin (render::Prim::Triangles);
+            for (int j : { -1, 0, 1 })
+              dl.vertex (points_value (sign + side * (j ? 15 : 26) * unit),
+                         points_value (at + 8 * j * unit));
+            dl.end ();
+          }
+        }
+        if ((*m_pack->letters)[t.value].carried)
+          image (bag, r.x + art * .22f, r.y + art * .24f, art * .4f, white);
+        label (t.caption, x, y + r.h / 2 - size * .9f, size, r.w * .88f, ink);
+      } else if (t.command == Panel::card && m_tab == Tab::Basket) {
+        const auto& held = m_pack->items[t.value];
+        if (held.plate >= 0 && hud.guide ())
+          FieldGuide::draw (dl,
+                            *hud.guide (),
+                            held.plate,
+                            x,
+                            y,
+                            std::min (r.w, 1.8f * r.h) * .89f,
+                            solid);
+        else
+          image (t.picture, x, y, span * .85f, white);
       } else if (m_tab == Tab::Market && t.command == Panel::item) {
         image (t.picture,
                x,
@@ -2307,7 +2496,7 @@ namespace moppe::game {
                r.w * .9f,
                colour);
       } else if (r.w >= r.h * 1.37f || done) {
-        const bool group = t.command == Panel::row;
+        const bool group = t.command == Panel::row || t.command == Panel::link;
         const points_t size =
           std::min ((group ? 17.f : 22.f) * u::pt, r.h * .37f);
         const points_t icon = r.h * (done    ? .44f
@@ -2329,6 +2518,14 @@ namespace moppe::game {
                tint);
         label (
           t.caption, x, y + r.h / 2 - size * .72f, size, r.w * .94f, colour);
+      }
+      if (t.ready && !t.selected) {
+        const auto b = std::clamp (span * .14f, 7.f * u::pt, 12.f * u::pt);
+        const auto bx = r.x + r.w - b;
+        const auto by = r.y + b;
+        fill_circle (dl, bx, by, b, ink, solid);
+        fill_circle (dl, bx, by, b - 1.5f * u::pt, brass, solid);
+        image (play, bx, by, b * 1.37f, ink);
       }
       if ((t.selected && t.command == Panel::choose) || t.count >= 0) {
         const points_t b = std::clamp (span * .15f, 8.f * u::pt, 13.f * u::pt);

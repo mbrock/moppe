@@ -95,6 +95,7 @@ namespace moppe::game {
       bool focused;
       ui::Rect& target;
       const PostedRoute* board;
+      bool letter;
       ui::Measure measure (const ui::Context& context, ui::Width w) const {
         return ui::space ({}, (board ? 2.06 : 1.61) * ln).measure (context, w);
       }
@@ -117,10 +118,11 @@ namespace moppe::game {
             .paint (ctx);
           return;
         }
-        ui::padding (ui::Insets::symmetric (1.1 * ch, .31 * ln),
-                     ui::row (.55 * ch,
-                              ui::grow_width (ui::text (name, style)),
-                              ui::text (focused ? ">" : "", style)))
+        ui::padding (
+          ui::Insets::symmetric ((letter ? 3.5 : 1.1) * ch, .31 * ln),
+          ui::row (.55 * ch,
+                   ui::grow_width (ui::text (name, style)),
+                   ui::text (focused && !letter ? ">" : "", style)))
           .paint (ctx);
       }
     };
@@ -286,13 +288,14 @@ namespace moppe::game {
       run.resize (sketch->line.points.size ());
     std::vector<ButtonRow> rows;
     rows.reserve (targets.size ());
+    const auto letter = sheet.letter.has_value ();
     for (int i = 0; i < int (targets.size ()); ++i)
       rows.push_back ({ sheet.options[i].label,
                         i == wheel.index (),
                         targets[i],
-                        sheet.options[i].board.get () });
+                        sheet.options[i].board.get (),
+                        letter });
     SlugMetrics metrics (font);
-    const auto letter = sheet.letter.has_value ();
     const auto accent = letter ? rust : gold;
     const auto header = ui::column (
       .13 * ln,
@@ -347,9 +350,8 @@ namespace moppe::game {
     // Leave the boards in view while paging through the routes. Reclaim
     // empty copy lines before reducing the size of the type and tap areas.
     const bool above_sign = portrait && !pack && (post || sketch);
-    const bool compact = above_sign && post;
-
     const auto letter = sheet.letter.has_value ();
+    const bool compact = (above_sign && post) || (letter && h < 560.f * u::pt);
     if (!m_page || wheel.sheet () != m_page->source.lock () ||
         m_page->focus != wheel.index () || m_page->compact != compact)
       m_page.reset (
@@ -482,6 +484,14 @@ namespace moppe::game {
         const auto [l, t, r, b] = bounds;
         Compass { curves, l + 19.5f * pt, .5f * (t + b), pt }.needle (
           *board, i == wheel.index ());
+      } else if (letter) {
+        const auto [l, t, r, b] = bounds;
+        draw_action (text,
+                     sheet.options[i].icon.kind,
+                     l + 17.f * pt,
+                     .5f * (t + b),
+                     21.f * pt,
+                     tint (i == wheel.index () ? ink : vellum));
       }
     }
     dl.state (render::DrawState ());

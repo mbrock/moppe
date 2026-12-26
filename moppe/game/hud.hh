@@ -564,6 +564,16 @@ namespace moppe {
         return m_font.get ();
       }
 
+      const render::Texture* guide () const {
+        return m_guide.get ();
+      }
+      void draw_action (render::TextList& text,
+                        WheelAction::Kind icon,
+                        points_t x,
+                        points_t y,
+                        points_t size,
+                        DisplayColor colour) const;
+
     private:
       void
       menu_label (render::TextList& text,

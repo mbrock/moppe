@@ -576,8 +576,10 @@ test of interruption and stale choices see
 
 ## Letters from Signe
 
-Open the backpack with **I** or click the hiker. Read one of the
-letters and choose whether to carry it with brief close-ups. The
+Open the backpack with **I** or click the hiker. Choose **Letters**
+and tap the float, pan, hammock or signpost. A little pack marks the
+letter you carry and a check marks a reply. Back returns to the four
+pictures. Choose whether to carry the letter with brief close-ups. The
 first line under the letter tells you where to begin. Carrying a
 different letter or putting one back ends the current reading. Look,
 move or tap to leave a close-up. The tap belongs to the picture and

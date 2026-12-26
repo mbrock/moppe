@@ -234,6 +234,11 @@ build, test, and change the code; read this when working on a feature.
   Click the hiker or press `I` on foot to open the pack. Tap an item or
   use arrows to preview it. The gold action (`E`) uses it where you were
   standing. A snowy hill or frozen lake shows where other gear works.
+  A gold triangle marks gear you can use here, a green check what you
+  wear. The bottom row opens Letters, Basket and Market. A nearby seat
+  adds **Sit** there. Basket appears after your first find. Pick a picture
+  to see the species and count, then **Market** for its buyer. Only
+  **Sell 1** trades anything. Back retraces your steps.
   The top-right × goes back to play without equipping a preview.
   A controller, a line in the water or a load in hand keeps the dial.
   Click open water for **Cast** or **Fill canteen**. The hiker

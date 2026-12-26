@@ -314,7 +314,7 @@ MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   using V = Affordance::Verb;
   Interaction play;
   Pack held;
-  held.items = { { "Porcini", "One", 9 }, { "Egg", "Three", -1 } };
+  held.items = { { "Porcini", Pack::mushroom, 1, 9 }, { "Egg", Pack::egg, 3 } };
   held.actions = { { .verb = V::cook }, { .verb = V::filter_water } };
   play.show (Backpack {}, held);
   MOPPE_CHECK (play.answer (play.current (), 0));
@@ -332,13 +332,6 @@ MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   MOPPE_CHECK (!play.current ());
   MOPPE_CHECK (play.outcome ()->kind == Decision::camp);
   MOPPE_CHECK (play.outcome ()->act.verb == V::filter_water);
-
-  play.show (Backpack { .from_pocket = true }, held);
-  MOPPE_CHECK (play.answer (play.current (), 0));
-  MOPPE_CHECK (play.current ()->title == "Porcini");
-  MOPPE_CHECK (play.answer (play.current (), 1));
-  MOPPE_CHECK (!play.current ());
-  MOPPE_CHECK (play.outcome ()->kind == Decision::return_to_pack);
 }
 
 MOPPE_TEST (a_close_up_reframes_at_the_same_camera_position) {
@@ -394,6 +387,12 @@ MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
   MOPPE_CHECK (play.outcome ()->kind == Decision::carry);
   MOPPE_CHECK (play.outcome ()->letter == Letter::cork);
   MOPPE_CHECK (play.outcome ()->reading == Reading::quiet);
+
+  play.show (Backpack { .letter = Letter::dawn }, held);
+  MOPPE_CHECK (play.current ()->letter == Letter::dawn);
+  answer (2);
+  MOPPE_CHECK (!play.current ());
+  MOPPE_CHECK (play.outcome ()->kind == Decision::return_to_pack);
 
   auto& page = held.letters->at (int (Letter::pan));
   page.reply = "Still warm.";

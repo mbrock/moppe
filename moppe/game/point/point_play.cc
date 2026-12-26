@@ -1129,9 +1129,8 @@ namespace moppe::game {
     logic ().m_coins += Pack::orders[goods].price;
   }
 
-  void MoppeGame::open_pack (bool pad,
-                             bool plan,
-                             std::optional<WheelAction::Kind> page) {
+  void
+  MoppeGame::open_pack (bool pad, bool plan, std::optional<Letter> letter) {
     auto& p = m_point;
     p.cancel_route ();
     p.target.reset ();
@@ -1141,7 +1140,7 @@ namespace moppe::game {
     m_letters.dismiss ();
     // Keep the stick-driven dial for controllers and for activities
     // that already own the pose (sleeping, fishing, carrying a load).
-    if (!pad && !plan && !page && !logic ().m_camp.resting &&
+    if (!pad && !plan && !letter && !logic ().m_camp.resting &&
         !line_out (logic ().m_fishing.line) && !logic ().m_haul.active &&
         session ().carry.load == Load::none && !logic ().m_on_moon) {
       open_customizer (false, CustomizerScreen::Tab::Backpack);
@@ -1149,14 +1148,7 @@ namespace moppe::game {
     }
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
-    m_interaction.show (Backpack { plan, page.has_value () }, std::move (pack));
-    if (page) {
-      const auto root = m_interaction.current ();
-      const auto option = std::ranges::find_if (
-        root->options, [&] (auto& o) { return o.icon.kind == *page; });
-      if (option != root->options.end ())
-        m_interaction.answer (root, int (option - root->options.begin ()));
-    }
+    m_interaction.show (Backpack { plan, letter }, std::move (pack));
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -1272,7 +1264,7 @@ namespace moppe::game {
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
     case Decision::return_to_pack:
-      return open_pack (false);
+      return open_customizer (false, CustomizerScreen::Tab::Letters);
     case Decision::pick_fruit:
       if (choice.harvest)
         pick_fruit (*choice.harvest);

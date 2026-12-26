@@ -54,7 +54,7 @@ namespace moppe::game {
   struct HungBed {};
   struct Backpack {
     bool plan = false;
-    bool from_pocket = false;
+    std::optional<Letter> letter;
   };
   struct Directions;
   struct Signpost {
@@ -92,12 +92,16 @@ namespace moppe::game {
   position_t anchor_of (position_t at, const Subject& subject);
 
   struct Pack {
+    enum Goods { mushroom, egg, fish, blueberries, apple, goods_count };
     struct Item {
-      std::string name, detail;
-      int plate;
+      std::string name;
+      Goods goods;
+      int count;
+      int plate = -1;
+      meters_t longest {};
+      std::string measurement () const;
     };
     std::vector<Item> items;
-    enum Goods { mushroom, egg, fish, blueberries, apple, goods_count };
     struct Order {
       const char* buyer;
       const char* item;
@@ -129,6 +133,8 @@ namespace moppe::game {
   Pack pack_for (const GameSession& session,
                  const WorldGround& ground,
                  const Surroundings& around);
+  const char* camp_verb (const Affordance& act);
+  WheelAction::Kind camp_icon (const Affordance& act);
 
   // The host can act on exactly one terminal choice. Only the game
   // session may decide whether it can still be performed on arrival.

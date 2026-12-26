@@ -1448,6 +1448,23 @@ namespace moppe {
       }
     }
 
+    void Hud::draw_action (render::TextList& text,
+                           WheelAction::Kind icon,
+                           points_t x,
+                           points_t y,
+                           points_t size,
+                           DisplayColor colour) const {
+      if (m_shape)
+        place_shape (text,
+                     m_shape->actions[icon],
+                     x,
+                     y,
+                     size / 26,
+                     {},
+                     colour,
+                     1.f * opacity[one]);
+    }
+
     void Hud::load (render::Renderer& renderer) {
       m_page.reset ();
       m_guide = FieldGuide::print (renderer);

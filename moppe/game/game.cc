@@ -153,13 +153,12 @@ namespace moppe {
           sell_one (*action.sale);
           open_customizer (false, CustomizerScreen::Tab::Market);
         }
+        if (action.letter)
+          open_pack (false, false, action.letter);
         if (action.use) {
           const auto use = *action.use;
           if (use == WheelAction::scan)
             start_scan (duration_t {});
-          else if (use == WheelAction::mail || use == WheelAction::basket ||
-                   use == WheelAction::flame)
-            open_pack (false, false, use);
           else
             equip (use);
         }
