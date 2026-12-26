@@ -5,6 +5,7 @@
 
 // QuartzCore defines the legacy pascal macro, which collides with SI units.
 // Load the project's quantity headers before the Apple framework.
+#import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/CAMetalLayer.h>
 
 #include <SDL3/SDL.h>
@@ -14,6 +15,15 @@
 #include <string>
 
 namespace moppe::platform::sdl {
+  bool microphone_allowed () {
+    const auto status =
+      [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status == AVAuthorizationStatusNotDetermined)
+      [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                               completionHandler:^(BOOL) {}];
+    return status == AVAuthorizationStatusAuthorized;
+  }
+
   std::uint64_t window_flags () {
     return SDL_WINDOW_METAL;
   }

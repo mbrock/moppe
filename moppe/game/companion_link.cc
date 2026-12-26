@@ -1,5 +1,7 @@
+#include <moppe/game/companion_codec.hh>
 #include <moppe/game/companion_link.hh>
 #include <moppe/game/sauna_peers.hh>
+#include <moppe/platform/voice.hh>
 
 #include <algorithm>
 #include <array>
@@ -158,6 +160,7 @@ namespace moppe::game {
       std::uint32_t seen_fleet_mask = 0;
       std::uint32_t parking_marks = 0;
       std::optional<position_t> on_foot;
+      std::optional<std::uint32_t> voice_sequence;
       std::optional<std::uint32_t> sauna_sequence;
       link_time_t pose_time = link_time (0);
       std::optional<SaunaHands> hands, prior;
@@ -179,6 +182,7 @@ namespace moppe::game {
     link_time_t last_intro = link_time (-1e9);
     std::vector<Peer> peers;
     SaunaPeers sauna;
+    std::uint32_t voice_sequence = 0;
     std::uint32_t sauna_sequence = 0;
     link_time_t hands_due = link_time (-1e9);
     SaunaMotion sent_motion;
@@ -518,12 +522,56 @@ namespace moppe::game {
     const link_time_t t = state.now ();
     state.expire_peers (t);
 
+    // Pump independently of the snapshot cadence. Never put microphone
+    // data on the LAN discovery broadcast.
+    auto* voice = platform::voice;
+    if (voice && !state.peers.empty () && state.transport->ready ()) {
+      platform::VoiceFrame frame;
+      for (int i = 0; i < 5 && voice->capture (frame); ++i) {
+        std::vector<std::uint8_t> bytes { 'M', 'O', 'P', 'A' };
+        wire::WireCodec<true> writer (bytes);
+        writer.field (state.world.tag);
+        writer.field (state.player);
+        writer.field (++state.voice_sequence);
+        bytes.insert (bytes.end (), frame.begin (), frame.end ());
+        if (state.transport->shared_channel ())
+          state.transport->broadcast (bytes);
+        else
+          for (const auto& peer : state.peers)
+            state.transport->send_to (peer.endpoint, bytes);
+      }
+    }
+
     std::vector<ReceivedDatagram> incoming;
     incoming.reserve (64);
     state.transport->receive (incoming, 64);
 
     state.sauna.incoming.clear ();
     for (const ReceivedDatagram& packet : incoming) {
+      if (packet.bytes.size () >= 4 &&
+          std::memcmp (packet.bytes.data (), "MOPA", 4) == 0) {
+        constexpr std::size_t header = 4 + 4 + 8 + 4;
+        platform::VoiceFrame frame;
+        if (!voice || packet.bytes.size () != header + frame.size ())
+          continue;
+        wire::WireCodec<false> reader (std::span (packet.bytes).subspan (4));
+        std::uint32_t world, sequence;
+        std::uint64_t player;
+        reader.field (world);
+        reader.field (player);
+        reader.field (sequence);
+        auto* peer = state.find_peer (player);
+        if (!peer || world != state.world.tag ||
+            peer->endpoint != packet.from ||
+            (peer->voice_sequence &&
+             static_cast<std::int32_t> (sequence - *peer->voice_sequence) <= 0))
+          continue;
+        peer->voice_sequence = sequence;
+        std::copy_n (
+          packet.bytes.begin () + header, frame.size (), frame.begin ());
+        voice->play (player, frame);
+        continue;
+      }
       if (packet.bytes.size () >= 4 &&
           std::memcmp (packet.bytes.data (), "MOPG", 4) == 0) {
         const auto p = decode_hands (packet.bytes);

@@ -10,6 +10,7 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/cursor.hh>
 #include <moppe/platform/sdl/sdl.hh>
+#include <moppe/platform/sdl/voice.hh>
 #include <moppe/platform/sdl/window_size.hh>
 #include <moppe/platform/sdl/window_state.hh>
 #include <moppe/profile.hh>
@@ -516,6 +517,11 @@ namespace moppe::platform {
             std::cerr << "moppe: no audio: " << SDL_GetError () << '\n';
         }
 
+#ifndef __EMSCRIPTEN__
+        if (const char* enabled = moppe::environment ("MOPPE_VOICE");
+            m_audio && !m_automated && enabled && std::string (enabled) == "1")
+          voice = &m_voice;
+#endif
         // MOPPE_CONTROL_FILE names a remote-control file (input.hh).
         if (const char* path = moppe::environment ("MOPPE_CONTROL_FILE"))
           m_remote = std::make_unique<RemoteControl> (m_game, path);
@@ -626,7 +632,12 @@ namespace moppe::platform {
 #endif
         {
           profile::SlowZone tick_zone ("host.tick");
+          if (voice)
+            m_voice.begin_frame (m_talk && !text_input_active &&
+                                 SDL_GetKeyboardFocus () == m_window);
           m_game.tick (seconds (float (safe_dt)));
+          if (voice)
+            m_voice.end_frame ();
         }
 #ifdef MOPPE_PROFILE_ALLOCATIONS
         const auto tick = snapshot () - start;
@@ -918,6 +929,7 @@ namespace moppe::platform {
           m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
           break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+          m_talk = false;
           confine_mouse (false);
           m_held.release (m_game, m_pointer_x, m_pointer_y);
           [[fallthrough]];
@@ -935,6 +947,8 @@ namespace moppe::platform {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
           const bool down = event.type == SDL_EVENT_KEY_DOWN;
+          if (event.key.scancode == SDL_SCANCODE_LCTRL && !event.key.repeat)
+            m_talk = down && !text_input_active;
           if (down && text_input_active &&
               (event.key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) &&
               event.key.key == SDLK_V) {
@@ -1071,6 +1085,8 @@ namespace moppe::platform {
       Game& m_game;
       std::unique_ptr<SDL_AudioStream, decltype (&SDL_DestroyAudioStream)>
         m_audio { nullptr, SDL_DestroyAudioStream };
+      sdl::VoiceChat m_voice;
+      bool m_talk = false;
       SDL_Window* m_window = nullptr;
       nhal::Device* m_device = nullptr;
       nhal::SurfaceRenderer* m_renderer = nullptr;

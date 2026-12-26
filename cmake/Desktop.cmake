@@ -121,6 +121,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   if(EMSCRIPTEN)
     target_compile_options(moppe-sdl PRIVATE --use-port=emdawnwebgpu)
   elseif(APPLE)
+    target_link_libraries(moppe-sdl PUBLIC "-framework AVFoundation")
     target_compile_options(moppe-sdl PRIVATE
       $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
   elseif(NOT TARGET moppe-nhal-device)

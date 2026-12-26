@@ -51,6 +51,7 @@ struct Project: View {
   let name: String
   var moppe: Bool { name == "Moppe" }
   var folder: URL { URL.homeDirectory.appending(path: name.lowercased()) }
+  @AppStorage("moppeVoice") private var voice = true
   @AppStorage("moppeSeason") private var season = "summer"
   @AppStorage("moppeWeather") private var weather = "auto"
   @State private var branch = ""
@@ -165,6 +166,7 @@ struct Project: View {
                 return
               }
               var args = ["open"]
+              args += ["--env", "MOPPE_VOICE=" + (voice ? "1" : "0")]
               if season != "auto" {
                 args += ["--env", "MOPPE_SEASON=\(season)"]
               }
@@ -184,6 +186,14 @@ struct Project: View {
             .buttonStyle(.borderedProminent).help("Start Luvcraft")
           }
         }.disabled(!busy.isEmpty)
+      }
+      if moppe {
+        HStack {
+          Toggle("Voice chat", isOn: $voice).toggleStyle(.switch)
+            .controlSize(.small)
+          Text("Hold Left Control to talk to everyone in multiplayer")
+            .font(.callout).foregroundStyle(.secondary)
+        }.help("Applies at launch. Relay audio goes to the whole room.")
       }
       Divider()
       ForEach(history, id: \.self) { line in

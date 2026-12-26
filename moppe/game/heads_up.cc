@@ -30,6 +30,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/platform/voice.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/shared/figure.hh>
@@ -3296,6 +3297,14 @@ namespace moppe::game {
         hud_state.phone_unread = w.phone->unread_count ();
         if (!map.open ())
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
+      }
+      if (platform::voice && w.company.link && w.company.link->peer_count ()) {
+        if (const char* status = platform::voice->status ()) {
+          hud_state.notice = status;
+          hud_state.notice_age = 1.f * u::s;
+        } else {
+          hud.offer ("Left Ctrl", "Talk");
+        }
       }
       hud.draw (dl, text, hud_state, width, height);
       const auto way = w.session.logic ().m_doing.way;

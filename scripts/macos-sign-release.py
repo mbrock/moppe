@@ -58,8 +58,16 @@ def package(app, identity="-", profile=None, keychain=None):
                           if p.is_dir() and not p.is_symlink()
                           and p.suffix in {".xpc", ".app", ".framework"}),
                          key=lambda p: len(p.parts), reverse=True)
-        for path in [*bundles, app]:
+        for path in bundles:
             run(*signing, path)
+        options = []
+        if app.name == "moppe.app":
+            microphone = Path(temporary) / "microphone.plist"
+            microphone.write_bytes(plistlib.dumps({
+                "com.apple.security.device.audio-input": True,
+            }))
+            options = ["--entitlements", microphone]
+        run(*signing, *options, app)
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
     if profile:
         authentication = ["--keychain-profile", profile]

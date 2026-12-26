@@ -9,6 +9,8 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/map/surface.hh>
 
+#include <moppe/platform/voice.hh>
+
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -2576,4 +2578,73 @@ MOPPE_TEST (companions_see_left_and_right_hand_pointing) {
     mid.walker->point_hand[0].numerical_value_in (one), .4f, .005f);
   MOPPE_CHECK_NEAR (
     mid.walker->point_hand[1].numerical_value_in (one), .7f, .005f);
+}
+
+MOPPE_TEST (voice_only_reaches_established_players_and_stops_on_release) {
+  struct Headset final : platform::Voice {
+    int pending = 0;
+    int heard = 0;
+    bool capture (platform::VoiceFrame& frame) override {
+      if (!pending)
+        return false;
+      --pending;
+      frame.fill (0x57);
+      return true;
+    }
+    void play (std::uint64_t player,
+               const platform::VoiceFrame& frame) override {
+      MOPPE_CHECK (player == 101);
+      for (const auto byte : frame)
+        MOPPE_CHECK (byte == 0x57);
+      ++heard;
+    }
+    const char* status () const override {
+      return nullptr;
+    }
+    ~Headset () override {
+      platform::voice = nullptr;
+    }
+  } headset;
+  for (bool shared : { false, true }) {
+    MemoryHub hub ({ .shared_channel = shared });
+    auto a = CompanionLink::attach (
+      hub.join ("alice"), [&hub] () { return hub.now (); }, 101);
+    auto b = CompanionLink::attach (
+      hub.join ("bob"), [&hub] () { return hub.now (); }, 202);
+    a->set_world (7);
+    b->set_world (7);
+    platform::voice = &headset;
+    headset.heard = 0;
+    headset.pending = 1;
+    std::vector<CompanionSnapshot> arrived;
+    a->receive (arrived);
+    MOPPE_CHECK (headset.pending == 1);
+    a->send (companion_test_walker (12.f, 1.), hub.now ());
+    b->send (companion_test_walker (14.f, 1.), hub.now ());
+    a->receive (arrived);
+    headset.pending = 0;
+    b->receive (arrived);
+    MOPPE_CHECK (a->peer_count () == 1 && b->peer_count () == 1);
+    headset.pending = 1;
+    a->receive (arrived);
+    std::vector<ReceivedDatagram> packets;
+    hub.drain ("bob", packets, 64);
+    MOPPE_CHECK (packets.size () == 1);
+    auto bytes = packets.front ().bytes;
+    MOPPE_CHECK (bytes.size () == 660);
+    hub.enqueue ("stranger", "bob", bytes);
+    hub.enqueue ("alice", "bob", std::span (bytes).first (659));
+    bytes[4] ^= 1;
+    hub.enqueue ("alice", "bob", bytes);
+    b->receive (arrived);
+    MOPPE_CHECK (headset.heard == 0);
+    bytes[4] ^= 1;
+    hub.enqueue ("alice", "bob", bytes);
+    hub.enqueue ("alice", "bob", bytes);
+    b->receive (arrived);
+    MOPPE_CHECK (headset.heard == 1);
+    a->receive (arrived);
+    b->receive (arrived);
+    MOPPE_CHECK (headset.heard == 1);
+  }
 }

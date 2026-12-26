@@ -2167,6 +2167,13 @@ build, test, and change the code; read this when working on a feature.
   on the map. A controller can open Multiplayer with Menu then X,
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
+  Desktop voice chat is enabled by Starter's Voice chat switch
+  (`MOPPE_VOICE=1`). Join with J, then hold **Left Control** to talk
+  and release to mute. On the first Mac permission prompt, allow microphone
+  access and press again. Use headphones. Everyone in the relay room can
+  receive the audio, including players in different worlds. Use a private
+  room with trusted friends. LAN and plain WebSocket audio is unencrypted.
+  Desktop listeners need voice enabled too. No audio is saved by Moppe.
   Each player simulates their own body and fleet and sends compact delta-masked snapshots thirty times a
   second (wire version 36, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
