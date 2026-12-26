@@ -55,6 +55,7 @@ namespace moppe::game {
   struct Backpack {
     bool plan = false;
     std::optional<Letter> letter;
+    bool basket = false;
   };
   struct Directions;
   struct Signpost {

@@ -147,23 +147,23 @@ namespace moppe::game {
       case Verb::tend_line:
         switch (a.moment) {
         case Affordance::Moment::wind:
-          return { "Reel in", "Waiting for a bite" };
+          return { "Reel in", "Waiting" };
         case Affordance::Moment::strike:
           return { "Strike!", "A bite!" };
         default:
-          return same ("Reeling it in");
+          return same ("Reeling");
         }
       case Verb::pick: {
         const std::string kind =
           mushroom_name (w.mushrooms.site (a.object).kind);
         if (a.refused)
           return same (first_up (kind) + " -- poisonous, leave it be");
-        return { "Pick the " + kind, first_up (kind) + " within reach" };
+        return { "Pick", first_up (kind) };
       }
       case Verb::take_egg:
         if (a.refused)
           return same ("The basket holds no more eggs");
-        return { "Take the egg", "An egg in the nest" };
+        return { "Take", "Egg" };
       case Verb::cook: {
         // A fish goes in first, then eggs, then mushrooms.
         const Camp& camp = logic.m_camp;
@@ -174,22 +174,15 @@ namespace moppe::game {
         using M = Affordance::Moment;
         switch (a.moment) {
         case M::ordinary:
-          return { fry_label (logic),
-                   fish   ? "Fish to fry"
-                   : eggs ? "Eggs to fry"
-                          : "Mushrooms to fry" };
+          return { "Cook", fry_label (logic) };
         case M::turn:
-          return same (fish   ? "Flip the fish"
-                       : eggs ? "Shake the pan"
-                              : "Toss the mushrooms");
+          return same (fish ? "Flip" : eggs ? "Shake" : "Toss");
         case M::busy:
-          return same (fish   ? "The fish is frying"
-                       : eggs ? "The eggs are frying"
-                              : "The mushrooms are frying");
+          return same ("Frying");
         case M::eat:
-          return { "Eat", "Supper is ready" };
+          return { "Eat", "Ready" };
         case M::burnt:
-          return { "Eat them anyway", "Supper is burnt" };
+          return { "Eat anyway", "Burnt" };
         default:
           break;
         }
@@ -223,7 +216,7 @@ namespace moppe::game {
       case Verb::mend_pier:
         return { "Fit the last plank", "The end of the pier" };
       case Verb::sit_bench:
-        return { "Sit on the bench", "A bench facing the view" };
+        return { "Sit", "Bench" };
       case Verb::rest_shelter:
         if (a.object)
           return { "Sleep in bed", "Cottage bed" };
@@ -235,7 +228,7 @@ namespace moppe::game {
       case Verb::use_radar:
         return { "Use radar console", "Mission control radar" };
       case Verb::hang_hammock:
-        return { "Hang the hammock", "Two good trees for the hammock" };
+        return { "Hang", "Hammock" };
       case Verb::take_down_hammock:
         return same ("Take down the hammock");
       case Verb::tend_beacon:
@@ -247,13 +240,13 @@ namespace moppe::game {
       case Verb::cast:
         return same ("Cast");
       case Verb::take_water:
-        if (!touch && water_ahead (w.session, w.around))
-          return { "Take water  (E: fish)", "Water to scoop" };
-        return { "Take water", "Water to scoop" };
+        return { "Fill", "Water" };
       case Verb::filter_water:
-        return { "Filter water", "Raw water in canteen" };
+        if (a.moment == Affordance::Moment::busy)
+          return same ("Filtering");
+        return { "Filter", "Raw water" };
       case Verb::drink_water:
-        return { "Drink filtered water", "Clean water ready" };
+        return { "Drink", "Clean water" };
       case Verb::mount_pogo:
         return { "Bounce on pogo stick", "Pogo stick" };
       case Verb::dismount_pogo:
@@ -623,14 +616,30 @@ namespace moppe::game {
     }
     const Affordances here =
       affordances (w.session, *w.around.surface, on_moon ? nullptr : &w.around);
-    if (const auto prompt = here.prompt ()) {
+    auto prompt = here.prompt ();
+    // Keep the bottle in place while it filters, without displacing
+    // another activity or publishing a button for a passive step.
+    const auto& bottle = w.session.logic ().m_canteen;
+    if (bottle.state == Canteen::State::filtering && state.on_foot &&
+        (!prompt || prompt->verb == Verb::cast)) {
+      prompt = Affordance { .verb = Verb::filter_water,
+                            .moment = Affordance::Moment::busy };
+      state.filtering = bottle.filter_progress;
+    }
+    if (prompt) {
       const auto& a = *prompt;
       std::tie (m_prompts.keyed, m_prompts.unkeyed) = worded (a, w);
       // What will not do, and what goes on by itself, shows no key.
       const bool keyless = a.refused || a.moment == Affordance::Moment::busy;
       state.prompt_key = keyless ? std::nullopt : a.button;
-      if (state.prompt_key)
+      if (state.prompt_key || a.moment == Affordance::Moment::busy)
         state.prompt_act = a;
+      if (a.verb == Verb::take_water || a.verb == Verb::filter_water ||
+          a.verb == Verb::drink_water) {
+        const auto use = here.for_button (Button::use);
+        if (use && use->verb == Verb::cast && !use->refused)
+          state.shore_cast = use;
+      }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
@@ -641,6 +650,8 @@ namespace moppe::game {
       m_prompts.keyed = trip.m_trailer_notice;
       m_prompts.unkeyed = m_prompts.keyed;
       state.prompt_key = std::nullopt;
+      state.prompt_act.reset ();
+      state.shore_cast.reset ();
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!platform::touch_controls () &&
@@ -1173,6 +1184,12 @@ namespace moppe::game {
     const Fishing& fishing = w.session.logic ().m_fishing;
     const Creel& creel = fishing.creel;
     state.fish_total = creel.kept ();
+    if (fishing.line.phase == Line::Phase::biting) {
+      const auto age =
+        seconds_between (w.session.logic ().m_total_time, fishing.line.since);
+      state.strike_left =
+        quantity_cast<proportion> ((strike_seconds - age) / strike_seconds);
+    }
     const seconds_t since =
       seconds_between (w.session.logic ().m_total_time, creel.last_time);
     if (since < 5.0f * u::s) {
@@ -1211,63 +1228,11 @@ namespace moppe::game {
       state.frying = pan_cooked (camp.pan, now);
     }
     state.clock = w.sky.clock;
-    if (seconds_between (w.session.logic ().m_total_time, camp.ate_time) <
-        6.0f * u::s) {
-      // What there was, the fish first, then the eggs, then the
-      // mushrooms.
-      std::vector<std::string> dishes;
-      if (camp.ate_fish)
-        dishes.push_back (fish_name (camp.ate.kind));
-      if (camp.ate_eggs > 0)
-        dishes.push_back (camp.ate_eggs > 1 ? "eggs" : "an egg");
-      if (camp.ate_count > 0)
-        dishes.push_back (camp.ate_count > 1 ? "mushrooms" : "a mushroom");
-      std::string meal;
-      for (std::size_t i = 0; i < dishes.size (); ++i)
-        meal += (i == 0                    ? ""
-                 : i + 1 == dishes.size () ? " and "
-                                           : ", ") +
-                dishes[i];
-      if (meal.starts_with ("a "))
-        meal = meal.substr (2);
-      else if (meal.starts_with ("an "))
-        meal = meal.substr (3);
-      const bool one = !camp.ate_fish && camp.ate_count + camp.ate_eggs == 1;
-      m_prompts.meal_note =
-        camp.ate_cooked > 1.4f * proportion[mp_units::one]
-          ? "Burnt to a cinder. Still, it is supper."
-          : (one ? "A fried " : "Fried ") + meal + " by the fire. Lovely.";
-      state.meal = m_prompts.meal_note.c_str ();
-      state.meal_age =
-        seconds_between (w.session.logic ().m_total_time, camp.ate_time);
-    }
-    const Canteen& canteen = w.session.logic ().m_canteen;
-    state.canteen_stage = static_cast<int> (canteen.state);
-    state.canteen_progress = canteen.filter_progress;
-    if (canteen.note != Canteen::Note::none) {
-      switch (canteen.note) {
-      case Canteen::Note::took_water:
-        m_prompts.water_note = "Canteen filled";
-        break;
-      case Canteen::Note::filtering_started:
-        m_prompts.water_note = "Filtering water...";
-        break;
-      case Canteen::Note::filtered_ready:
-        m_prompts.water_note = "Water filtered";
-        break;
-      case Canteen::Note::drank_water:
-        m_prompts.water_note = "Cool, filtered water. Refreshing!";
-        break;
-      case Canteen::Note::none:
-        m_prompts.water_note.clear ();
-        break;
-      }
-      if (!m_prompts.water_note.empty ()) {
-        state.water_note = m_prompts.water_note.c_str ();
-        state.water_note_age =
-          seconds_between (w.session.logic ().m_total_time, canteen.note_time);
-      }
-    }
+    state.meal_age = seconds_between (now, camp.ate_time);
+    state.ate_fish = camp.ate_fish;
+    state.ate_eggs = camp.ate_eggs > 0;
+    state.ate_mushrooms = camp.ate_count > 0;
+    state.burnt = camp.ate_cooked > 1.4f * proportion[one];
     // What Space and F do here, and what can be done about the camp
     // without a prompt for it (HudState::thumb).
     if (w.session.logic ().m_doing != m_prompts.thumb_mode) {
@@ -1663,8 +1628,8 @@ namespace moppe::game {
 
   void HeadsUp::add_basket_readings (HudState& state, const HudWorld& w) {
     const Basket& basket = w.session.logic ().m_basket;
-    state.basket_total = basket.total () + basket.eggs;
-    state.basket_eggs = basket.eggs;
+    state.basket_total =
+      basket.total () + basket.eggs + basket.blueberries + basket.apples;
     state.reached_name =
       basket.last_egg ? "egg" : mushroom_name (basket.last_kind);
     state.reached_age =
@@ -3196,9 +3161,9 @@ namespace moppe::game {
         hud.draw_action_wheel (
           dl, text, width, height, wheel, w.company.link != nullptr);
       if (!wheel.reading () && wheel.page () != ActionWheel::guide) {
-        // Composite the veil below the dial and the Slug lettering
-        // above it. All three are in display points after the scene resolve.
-        if (!dl.empty ()) {
+        // Activity wheels have no veil. Their illustrations go above
+        // the dial, alongside the lettering.
+        if (!dl.empty () && wheel.page () != ActionWheel::interact) {
           r.draw_hud (dl);
           dl.clear ();
         }
@@ -3249,7 +3214,7 @@ namespace moppe::game {
       hud.offer ("Space", "Skip");
     } else if (w.customizer && w.customizer->open () && w.customization &&
                (visibility.game_hud || w.customizer->snow_scene ())) {
-      w.customizer->draw (r, hud, dl, text, width, height, *w.customization);
+      w.customizer->draw (hud, dl, text, width, height, *w.customization);
     } else if (visibility.game_hud && w.terminal && w.terminal->open ()) {
       w.terminal->draw (
         dl, text, hud.font (), width, height, w.terminal_context);

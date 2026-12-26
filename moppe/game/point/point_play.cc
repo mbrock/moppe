@@ -1129,8 +1129,7 @@ namespace moppe::game {
     logic ().m_coins += Pack::orders[goods].price;
   }
 
-  void
-  MoppeGame::open_pack (bool pad, bool plan, std::optional<Letter> letter) {
+  void MoppeGame::open_pack (bool pad, Backpack page) {
     auto& p = m_point;
     p.cancel_route ();
     p.target.reset ();
@@ -1140,15 +1139,16 @@ namespace moppe::game {
     m_letters.dismiss ();
     // Keep the stick-driven dial for controllers and for activities
     // that already own the pose (sleeping, fishing, carrying a load).
-    if (!pad && !plan && !letter && !logic ().m_camp.resting &&
+    if (!pad && !page.plan && !page.letter && !logic ().m_camp.resting &&
         !line_out (logic ().m_fishing.line) && !logic ().m_haul.active &&
         session ().carry.load == Load::none && !logic ().m_on_moon) {
-      open_customizer (false, CustomizerScreen::Tab::Backpack);
+      using Tab = CustomizerScreen::Tab;
+      open_customizer (false, page.basket ? Tab::Basket : Tab::Backpack);
       return;
     }
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
-    m_interaction.show (Backpack { plan, letter }, std::move (pack));
+    m_interaction.show (page, std::move (pack));
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -1268,10 +1268,10 @@ namespace moppe::game {
     case Decision::pick_fruit:
       if (choice.harvest)
         pick_fruit (*choice.harvest);
-      return open_pack (pad, true);
+      return open_pack (pad, { .plan = true });
     case Decision::sell:
       sell_one (choice.goods);
-      return open_pack (pad, true);
+      return open_pack (pad, { .plan = true });
     case Decision::haul:
       if (p.target && p.target->item)
         if (const auto* machine = std::get_if<Machine> (&*p.target->item)) {
@@ -1761,7 +1761,9 @@ namespace moppe::game {
       return;
     }
     if (const auto prompt = pointed_prompt ()) {
-      if (prompt->sauna_use)
+      if (prompt->basket)
+        open_pack (false, { .basket = true });
+      else if (prompt->sauna_use)
         sauna_key (platform::Key::E, false);
       else if (prompt->action) {
         p.cancel_route ();

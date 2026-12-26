@@ -154,7 +154,7 @@ namespace moppe {
           open_customizer (false, CustomizerScreen::Tab::Market);
         }
         if (action.letter)
-          open_pack (false, false, action.letter);
+          open_pack (false, { .letter = action.letter });
         if (action.use) {
           const auto use = *action.use;
           if (use == WheelAction::scan)
@@ -2017,7 +2017,7 @@ namespace moppe {
         k == Key::Enter && !map.expanded () && !dialog_open ();
       if ((k == Key::I || plan_key) && down && way == Doing::Way::foot &&
           !map.open () && !m_way_back.active () && !logic ().m_on_moon) {
-        open_pack (pad, plan_key);
+        open_pack (pad, { .plan = plan_key });
         return;
       }
       const auto gear = k == Key::B && down

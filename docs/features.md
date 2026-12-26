@@ -716,7 +716,8 @@ build, test, and change the code; read this when working on a feature.
 - Picking a mushroom bends the hiker down and carries the cap into
   the basket. Edible caps in reach take priority over fly agarics. A
   warning never blocks a hammock or other nearby action. Picking a cap
-  or landing a fish briefly shows its field-guide illustration. The
+  or landing a fish briefly shows its field-guide illustration. Tap the
+  basket count to see the haul, including eggs, fruit and fish. The
   twelve plates in `game/field_guide.cc` come from the in-game models.
 - Supper: on foot within a couple of steps of a burning fire (one's
   own or the other player's) with mushrooms in the basket, `E` sets a
@@ -728,7 +729,9 @@ build, test, and change the code; read this when working on a feature.
   and eats. Eggs from a barn's nest boxes (`Basket::eggs`) fry too,
   after a fish and before the mushrooms (`Pan::eggs`), and mend as much
   as a mushroom each. The camera pushes in as the cook sets down the
-  pan. Between 2.8 and 5.35 seconds, tap `E` (pad `A`) to turn the fish,
+  pan. The pan button shows cooking progress and turns gold when it's
+  time to **Flip**, **Toss** or **Shake**. Between 2.8 and 5.35 seconds,
+  tap it or press `E` (pad `A`) to turn the fish,
   toss the mushrooms or shake the eggs. Leave it and the cook does it
   automatically. Move, look about or use `Tab` to leave the shot early.
   The food keeps cooking, so you can return later. In multiplayer
@@ -741,11 +744,14 @@ build, test, and change the code; read this when working on a feature.
   usual fire slot, so lighting it moves your fire from any previous camp.
   `tools/record OUT.mp4 grill` uses the radial menu for both actions at dusk.
 - Fishing (`moppe/shared/fishing.*`): on foot facing open water at least
-  a third of a metre deep within eleven metres, `E` (controller `A`)
+  a third of a metre deep within eleven metres, **Cast** (`E`, pad `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the
   water, drifting with a river's current, until a fish nibbles and then
-  takes it under: `E` then strikes, and the fish is fought in, lifted
+  takes it under: **Reel in** turns gold and shows **Strike!** for
+  1.4 seconds. Tap it or press `E` and the fish is fought in, lifted
   out, and goes in the creel; wait a moment too long and it gets away.
+  At drinking water, the canteen beside **Cast** offers **Fill**,
+  **Filter** and **Drink** in turn.
   `E` while waiting winds the line in, as does walking off. What bites
   follows the water: perch, roach, and pike in lakes, arctic char in
   the high ones, brown trout and grayling in running water, herring and

@@ -41,15 +41,13 @@ namespace moppe {
     // What the HUD's readings remember from frame to frame: whose Space
     // was last prompted (HudState::thumb_hint), since when, and whether
     // the bike's and the boat's boosts and the wheelie have been tried;
-    // and the last meal's and catch's notes, which the state points into.
+    // and the last catch's note, which the state points into.
     struct HudPrompts {
       std::optional<Doing> thumb_mode;
       play_time_t thumb_from = play_time (0.0);
       bool boost_tried[2] = { false, false };
       bool wheelie_tried = false;
-      std::string meal_note;
       std::string catch_note;
-      std::string water_note;
       // The words of the prompt (HudState::prompt_keyed) and any secondary
       // touch button offers (HudState::button_offers).
       std::string keyed;
@@ -99,6 +97,8 @@ namespace moppe {
       // ("Drive the tractor") and without ("Tractor within reach").
       std::optional<Button> prompt_key;
       std::optional<Affordance> prompt_act;
+      std::optional<Affordance> shore_cast;
+      proportion_t strike_left {};
       bool sauna_use = false;
       const char* prompt_keyed = nullptr;
       const char* prompt_unkeyed = nullptr;
@@ -115,9 +115,8 @@ namespace moppe {
       seconds_t frame_time = (1.0f / 60.0f) * u::s;
       // Zero is world +Z (north), positive turns east.
       heading_t heading = 0.0f * moppe::heading[si::radian];
-      // How many mushrooms the basket holds, and eggs among them.
+      // Edible mushrooms, eggs and fruit. Fish are counted separately.
       int basket_total = 0;
-      int basket_eggs = 0;
       // The last mushroom reached for and how long ago; a refused one was
       // poisonous and stayed where it grew.
       const char* reached_name = nullptr;
@@ -162,14 +161,13 @@ namespace moppe {
       };
       std::array<ButtonOffer, 8> button_offers {};
       int button_offer_count = 0;
-      // What was last eaten, said for a moment afterwards.
-      const char* meal = nullptr;
+      // The ingredients of the last meal, in cooking order.
+      bool ate_fish = false;
+      bool ate_eggs = false;
+      bool ate_mushrooms = false;
+      bool burnt = false;
       seconds_t meal_age = 100.0f * u::s;
-      // Backcountry canteen: 0=empty, 1=raw, 2=filtering, 3=filtered.
-      int canteen_stage = 0;
-      proportion_t canteen_progress = 0.0f * proportion[one];
-      const char* water_note = nullptr;
-      seconds_t water_note_age = 100.0f * u::s;
+      proportion_t filtering {};
       // Lying in the hammock: the hour of the day, 0..24.
       bool resting = false;
       bool bench_clock = false;
@@ -334,6 +332,7 @@ namespace moppe {
         std::optional<Affordance> action;
         bool sauna_use = false;
         bool bench_clock = false;
+        bool basket = false;
         bool contains (points_t x, points_t y) const {
           return box.contains (x, y);
         }
@@ -567,8 +566,15 @@ namespace moppe {
       const render::Texture* guide () const {
         return m_guide.get ();
       }
+      void draw_picture (render::DrawList& dl,
+                         int picture,
+                         points_t x,
+                         points_t y,
+                         points_t size,
+                         DisplayColor tint = { 1, 1, 1 },
+                         opacity_t alpha = 1.f * opacity[one]) const;
       void draw_action (render::TextList& text,
-                        WheelAction::Kind icon,
+                        WheelAction icon,
                         points_t x,
                         points_t y,
                         points_t size,
@@ -602,19 +608,13 @@ namespace moppe {
                       const std::string& note,
                       bool warning,
                       opacity_t alpha,
-                      points_t width,
-                      points_t height) const;
+                      HudBox room) const;
       void draw_basket (render::DrawList& dl,
                         render::TextList& text,
                         const HudState& state,
                         seconds_t dt,
                         points_t width,
                         points_t height);
-      void draw_canteen (render::DrawList& dl,
-                         render::TextList& text,
-                         const HudState& state,
-                         points_t width,
-                         points_t height) const;
       void draw_clock (render::TextList& text,
                        const HudState& state,
                        seconds_t dt,
@@ -631,7 +631,8 @@ namespace moppe {
                        seconds_t dt,
                        points_t width,
                        points_t height);
-      void draw_prompts (render::TextList& text,
+      void draw_prompts (render::DrawList& dl,
+                         render::TextList& text,
                          const HudState& state,
                          seconds_t dt,
                          points_t width,
@@ -666,6 +667,7 @@ namespace moppe {
 
       std::unique_ptr<render::Font> m_font;
       render::TexturePtr m_guide;
+      render::TexturePtr m_pictures;
       struct Notebook;
       // Keep NXT's layout types in the notebook translation unit.
       struct CloseNotebook {

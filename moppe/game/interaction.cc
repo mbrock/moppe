@@ -92,6 +92,10 @@ namespace moppe::game {
     using enum Affordance::Verb;
     using W = WheelAction;
     switch (act.verb) {
+    case pick:
+      return W::mushroom;
+    case take_egg:
+      return W::egg;
     case cast:
     case tend_line:
       return W::cast_line;
@@ -786,7 +790,8 @@ namespace moppe::game {
       if (self && self->letter && pack.letters) {
         selection = *self->letter;
         page = letter;
-      }
+      } else if (self && self->basket && !pack.items.empty ())
+        page = provisions;
       while (!sign || (guide && !guide->ways.empty ())) {
         if (choose_tree) {
           // The dial has retired. The same rules still guard the
@@ -825,12 +830,13 @@ namespace moppe::game {
         case notes:
           sheet = field_notes (subject);
           if (primary)
-            add (use, primary_word (*primary, subject));
+            add (use, primary_word (*primary, subject), *primary);
           if (water && water->fill)
-            add (fill, "Fill canteen");
+            add (fill, "Fill canteen", WheelAction::canteen);
           if (std::holds_alternative<Machine> (subject))
-            add (haul, WheelAction (WheelAction::haul).name ());
-          add (walk, "Walk over");
+            add (
+              haul, WheelAction (WheelAction::haul).name (), WheelAction::haul);
+          add (walk, "Walk over", WheelAction::approach);
           break;
         case footpath:
           chosen = guide->path ();

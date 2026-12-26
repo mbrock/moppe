@@ -4,11 +4,11 @@
 #include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
+#include <moppe/game/pack_art.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/shared/random.hh>
-#include <moppe/shared/tiled_texture.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
@@ -27,135 +27,64 @@ namespace moppe::game {
     constexpr int character_row = -2;
     constexpr int size_row = -1;
     constexpr int album = avatar_rows;
+  }
 
-    namespace wardrobe {
-      // Cells in textures/wardrobe.tga, left to right. Neutral garments
-      // take their dye from the very same swatches as the model.
-      enum Picture {
-        boots,
-        pogo,
-        skis,
-        skates,
-        hammock,
-        bottle,
-        pan,
-        rod,
-        mushroom,
-        eggs,
-        fish,
-        berries,
-        apple,
-        porcini,
-        mail,
-        pack,
-        trees,
-        ice,
-        snow,
-        shore,
-        fire,
-        market,
-        meadow,
-        woods,
-        farm,
-        walker,
-        basket,
-        matches,
-        bag,
-        cap,
-        scarf,
-        shirt,
-        shorts,
-        face,
-        moustache,
-        glasses,
-        shades,
-        canvas,
-        hat,
-        fabric,
-        denim,
-        heart,
-        empty_heart,
-        dice,
-        undo,
-        turn,
-        tick,
-        play,
-        hiker,
-        gardener,
-        santa,
-        elf,
-        car,
-        left,
-        right,
-        none,
-        height,
-        build,
-        hair,
-        kerchief,
-        scan,
-        plus,
-        hanger,
-        palette,
-        haircuts = 64,
-        beards = 70,
-        builds = 74
-      };
+  namespace wardrobe {
+    constexpr int tools[] { hammock, bottle, pan, rod, matches };
+    constexpr int travel[] { boots, pogo, skis, skates };
+    constexpr int food[] { mushroom, eggs, fish, berries, apple };
+    // Local offers have no wardrobe tile. Keep their index into the
+    // original snapshot so two uses of one object stay distinct.
+    constexpr int nearby = 80;
+    constexpr int columns (int count) {
+      return count <= 3 ? count : count <= 6 ? 3 : count <= 8 ? 4 : 5;
+    }
+    constexpr Picture places[] { woods, farm, shore, woods, meadow };
+    constexpr const char* habitat[] {
+      "Woods", "Barn", "Water", "Spruce", "Apple tree"
+    };
 
-      constexpr int tools[] { hammock, bottle, pan, rod, matches };
-      constexpr int travel[] { boots, pogo, skis, skates };
-      constexpr int food[] { mushroom, eggs, fish, berries, apple };
-      // Local offers have no wardrobe tile. Keep their index into the
-      // original snapshot so two uses of one object stay distinct.
-      constexpr int nearby = 80;
-      constexpr int columns (int count) {
-        return count <= 3 ? count : count <= 6 ? 3 : count <= 8 ? 4 : 5;
-      }
-      constexpr Picture places[] { woods, farm, shore, woods, meadow };
-      constexpr const char* habitat[] {
-        "Woods", "Barn", "Water", "Spruce", "Apple tree"
-      };
-
-      bool show_back (int item) {
-        return item == hammock || item == pan || item == matches ||
-               item == mail;
-      }
-
-      struct Layout {
-        Rect panel, stage, tabs, rail, paper, feet;
-        points_t gap, button;
-
-        Layout (points_t w, points_t h) {
-          const bool stacked = w < .97f * h;
-          gap = std::clamp (std::min (w, h) * .022f, 6.f * u::pt, 16.f * u::pt);
-          points_t pw = std::min (w - 2 * gap, 494.f * u::pt);
-          points_t ph = std::min (h - 2 * gap, 566.f * u::pt);
-          if (stacked) {
-            ph = std::min (ph, std::max (310.f * u::pt, .54f * h));
-            panel = { (w - pw) / 2, h - gap - ph, pw, ph };
-            stage = { {}, {}, w, panel.y };
-          } else {
-            pw = std::min (pw,
-                           std::clamp (.46f * w,
-                                       std::min (310.f * u::pt, .54f * w),
-                                       .55f * w));
-            panel = { gap, (h - ph) / 2, pw, ph };
-            stage = { pw + gap, {}, w - pw - gap, h };
-          }
-          button = std::clamp (stage.w * .125f, 44.f * u::pt, 60.f * u::pt);
-          const points_t pad = 1.25f * gap;
-          const points_t bar = std::min (
-            ph * .19f, std::clamp (ph * .14f, 44.f * u::pt, 74.f * u::pt));
-          tabs = { panel.x + pad, panel.y + pad, pw - 2 * pad, bar };
-          rail = { tabs.x, tabs.y + bar + gap * .6f, tabs.w, bar };
-          feet = { tabs.x, panel.y + ph - pad - bar, tabs.w, bar };
-          paper = { tabs.x,
-                    rail.y + bar + gap * .6f,
-                    tabs.w,
-                    feet.y - rail.y - bar - 1.2f * gap };
-        }
-      };
+    bool show_back (int item) {
+      return item == hammock || item == pan || item == matches || item == mail;
     }
 
+    struct Layout {
+      Rect panel, stage, tabs, rail, paper, feet;
+      points_t gap, button;
+
+      Layout (points_t w, points_t h) {
+        const bool stacked = w < .97f * h;
+        gap = std::clamp (std::min (w, h) * .022f, 6.f * u::pt, 16.f * u::pt);
+        points_t pw = std::min (w - 2 * gap, 494.f * u::pt);
+        points_t ph = std::min (h - 2 * gap, 566.f * u::pt);
+        if (stacked) {
+          ph = std::min (ph, std::max (310.f * u::pt, .54f * h));
+          panel = { (w - pw) / 2, h - gap - ph, pw, ph };
+          stage = { {}, {}, w, panel.y };
+        } else {
+          pw = std::min (pw,
+                         std::clamp (.46f * w,
+                                     std::min (310.f * u::pt, .54f * w),
+                                     .55f * w));
+          panel = { gap, (h - ph) / 2, pw, ph };
+          stage = { pw + gap, {}, w - pw - gap, h };
+        }
+        button = std::clamp (stage.w * .125f, 44.f * u::pt, 60.f * u::pt);
+        const points_t pad = 1.25f * gap;
+        const points_t bar = std::min (
+          ph * .19f, std::clamp (ph * .14f, 44.f * u::pt, 74.f * u::pt));
+        tabs = { panel.x + pad, panel.y + pad, pw - 2 * pad, bar };
+        rail = { tabs.x, tabs.y + bar + gap * .6f, tabs.w, bar };
+        feet = { tabs.x, panel.y + ph - pad - bar, tabs.w, bar };
+        paper = { tabs.x,
+                  rail.y + bar + gap * .6f,
+                  tabs.w,
+                  feet.y - rail.y - bar - 1.2f * gap };
+      }
+    };
+  }
+
+  namespace {
     using render::ui::fill_rect;
 
     render::TextStyle ui_style (points_t size,
@@ -455,6 +384,8 @@ namespace moppe::game {
       m_row = wardrobe::hammock;
     if (m_tab == Tab::Letters)
       m_row = wardrobe::mail;
+    if (m_tab == Tab::Basket)
+      m_row = wardrobe::basket;
     if (m_tab == Tab::Market)
       open_market ();
     m_press.reset ();
@@ -2061,8 +1992,7 @@ namespace moppe::game {
     }
   }
 
-  void CustomizerScreen::draw (render::Renderer& renderer,
-                               const Hud& hud,
+  void CustomizerScreen::draw (const Hud& hud,
                                render::DrawList& dl,
                                render::TextList& text,
                                points_t width,
@@ -2168,11 +2098,6 @@ namespace moppe::game {
     using render::ui::fill_circle;
     using render::ui::fill_rounded_rect;
     const Panel p (*this, customization, width, height);
-    static constexpr int key = 0;
-    const auto* sheet =
-      renderer.cached_texture (&key, [] (render::Renderer& r) {
-        return load_tiled_tga (r, "textures/wardrobe.tga");
-      });
     constexpr DisplayColor ink { .08f, .18f, .17f }, pine { .13f, .29f, .26f },
       brass { 1.f, .8f, .42f }, cream { 1.f, .94f, .82f }, white { 1, 1, 1 },
       mint { .57f, .93f, .75f };
@@ -2213,20 +2138,7 @@ namespace moppe::game {
         hud.draw_action (text, camp_icon (offer), x, y, span * .64f, cream);
         return;
       }
-      dl.set_texture (sheet);
-      dl.color (tint, opacity_value (alpha));
-      dl.begin (render::Prim::Quads);
-      const auto vertex = [&] (int i, int j) {
-        dl.uv ((pic % 8 + i) / 8.f, (pic / 8 + j) / 10.f);
-        dl.vertex (points_value (x + (i - .5f) * span),
-                   points_value (y + (j - .5f) * span));
-      };
-      vertex (0, 0);
-      vertex (0, 1);
-      vertex (1, 1);
-      vertex (1, 0);
-      dl.end ();
-      dl.set_texture (nullptr);
+      hud.draw_picture (dl, pic, x, y, span, tint, alpha);
     };
     const points_t radius = p.gap * 2;
     fill_rounded_rect (dl, p.panel, radius, ink, solid);

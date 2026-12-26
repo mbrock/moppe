@@ -120,8 +120,7 @@ namespace moppe::game {
                                points_t width,
                                points_t height) const;
 
-    void draw (render::Renderer& renderer,
-               const Hud& hud,
+    void draw (const Hud& hud,
                render::DrawList& dl,
                render::TextList& text,
                points_t width,

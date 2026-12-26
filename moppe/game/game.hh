@@ -552,9 +552,7 @@ namespace moppe {
                                                    const Affordance&,
                                                    position_t part) const;
       bool interaction_present () const;
-      void open_pack (bool pad,
-                      bool plan = false,
-                      std::optional<Letter> letter = {});
+      void open_pack (bool pad, Backpack page = {});
       void pick_fruit (const Pack::Harvest& harvest);
       void sell_one (Pack::Goods goods);
       void equip (WheelAction::Kind kind);

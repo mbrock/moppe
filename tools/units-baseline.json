@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 173,
+      "typed": 172,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 342,
-      "typed": 10555,
+      "files": 343,
+      "typed": 10561,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4430
+      "escapes": 4433
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,10 +60,10 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2055,
+      "typed": 2062,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 684
+      "escapes": 674
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.8,
       "files": 197,
-      "typed": 3122,
+      "typed": 3124,
       "raw_float": 962,
       "raw_vector": 265,
       "escapes": 2781

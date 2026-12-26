@@ -1,4 +1,6 @@
 #include <moppe/game/hud.hh>
+#include <moppe/game/interaction.hh>
+#include <moppe/game/pack_art.hh>
 #include <moppe/game/vehicle_missions.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
@@ -7,6 +9,7 @@
 #include <moppe/environment.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/play_season.hh>
+#include <moppe/shared/tiled_texture.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -40,6 +43,27 @@ namespace moppe {
 
     namespace {
       constexpr float PI = 3.14159265f;
+
+      int activity_picture (WheelAction::Kind kind) {
+        switch (kind) {
+        case WheelAction::cast_line:
+          return wardrobe::rod;
+        case WheelAction::skillet:
+          return wardrobe::pan;
+        case WheelAction::mushroom:
+          return wardrobe::mushroom;
+        case WheelAction::egg:
+          return wardrobe::eggs;
+        case WheelAction::hammock:
+          return wardrobe::hammock;
+        case WheelAction::canteen:
+          return wardrobe::bottle;
+        case WheelAction::flame:
+          return wardrobe::matches;
+        default:
+          return -1;
+        }
+      }
 
       // Touch hosts use the keyboard bindings to identify their buttons.
 #if defined(__APPLE__) && TARGET_OS_TV
@@ -1448,15 +1472,42 @@ namespace moppe {
       }
     }
 
+    void Hud::draw_picture (render::DrawList& dl,
+                            int pic,
+                            points_t x,
+                            points_t y,
+                            points_t span,
+                            DisplayColor tint,
+                            opacity_t alpha) const {
+      if (!m_pictures)
+        return;
+      dl.set_texture (m_pictures.get ());
+      dl.color (tint, opacity_value (alpha));
+      dl.begin (render::Prim::Quads);
+      const auto vertex = [&] (int i, int j) {
+        dl.uv ((pic % 8 + i) / 8.f, (pic / 8 + j) / 10.f);
+        dl.vertex (points_value (x + (i - .5f) * span),
+                   points_value (y + (j - .5f) * span));
+      };
+      vertex (0, 0);
+      vertex (0, 1);
+      vertex (1, 1);
+      vertex (1, 0);
+      dl.end ();
+      dl.set_texture (nullptr);
+    }
+
     void Hud::draw_action (render::TextList& text,
-                           WheelAction::Kind icon,
+                           WheelAction icon,
                            points_t x,
                            points_t y,
                            points_t size,
                            DisplayColor colour) const {
       if (m_shape)
         place_shape (text,
-                     m_shape->actions[icon],
+                     icon.kind == WheelAction::vehicle
+                       ? m_shape->vehicles[int (icon.machine)]
+                       : m_shape->actions[icon.kind],
                      x,
                      y,
                      size / 26,
@@ -1468,6 +1519,7 @@ namespace moppe {
     void Hud::load (render::Renderer& renderer) {
       m_page.reset ();
       m_guide = FieldGuide::print (renderer);
+      m_pictures = load_tiled_tga (renderer, "textures/wardrobe.tga");
       try {
         m_font = render::Font::load (renderer, "fonts/Geomini-Regular.ttf");
       } catch (const std::exception& error) {
@@ -2119,15 +2171,14 @@ namespace moppe {
                          const std::string& note,
                          bool warning,
                          opacity_t alpha,
-                         points_t width,
-                         points_t height) const {
+                         HudBox room) const {
       if (!m_guide || name.empty ())
         return;
-      const auto size =
-        std::min ({ 214.f * u::pt, .39f * height, .41f * width });
-      const auto cx = width - .61f * size;
+      const auto size = std::min (
+        { 214.f * u::pt, .39f * room.height (), .41f * room.width () });
+      const auto cx = room.right - .61f * size;
       const auto cy =
-        .432f * size - size * .046f * (1.f - opacity_value (alpha));
+        room.top + .432f * size - size * .046f * (1.f - opacity_value (alpha));
       const auto ink = DisplayColor (.99f, .972f, .87f);
       const auto gold = warning ? DisplayColor (1.f, .50f, .32f)
                                 : DisplayColor (1.f, .795f, .43f);
@@ -2200,9 +2251,19 @@ namespace moppe {
         return height - 96.0f * u::pt -
                points_t (10.0f * u::pt * (opaque - ease (shown)));
       };
-      // A pick is celebrated for a moment just above the prompt.
+      // Leave the adventure button clear. On a narrow screen place
+      // finds below the compass and goal banner instead of beside them.
+      HudBox room { {}, {}, width, height };
+      if (st.adventure) {
+        if (width < 790.f * u::pt)
+          room.top = 82.f * u::pt;
+        else
+          room.right -= 62.f * u::pt;
+      }
       const opacity_t fresh =
-        said (st.reached_age, 0.12f * u::s, 1.4f * u::s, 0.8f * u::s);
+        st.reached_age < std::min (st.meal_age, st.catch_age)
+          ? said (st.reached_age, 0.12f * u::s, 1.4f * u::s, 0.8f * u::s)
+          : transparent;
       if (fresh > unseen && st.reached_name && st.reached_kind && m_guide) {
         draw_find (dl,
                    text,
@@ -2211,8 +2272,7 @@ namespace moppe {
                    st.reached_refused ? "Poisonous" : "Picked",
                    st.reached_refused,
                    ease (fresh),
-                   width,
-                   height);
+                   room);
       } else if (fresh > unseen && st.reached_name) {
         TextStyle cheer;
         cheer.size = st.reached_refused ? 15.0f : 21.0f;
@@ -2226,27 +2286,41 @@ namespace moppe {
         draw_shaded (
           text, 0.5f * width, cheered (fresh), line, cheer, TextAlign::Center);
       }
-      // A word on supper, where a pick is celebrated.
+      // Show what was in the pan, even for a mixed meal.
       const opacity_t sated =
-        said (st.meal_age, 0.25f * u::s, 3.2f * u::s, 1.0f * u::s);
-      if (sated > unseen && st.meal) {
-        TextStyle word;
-        word.size = 19.0f;
-        tint (word, ink);
-        word.alpha = opacity_value (0.95f * ease (sated));
-        word.tracking = 0.02f;
-        draw_shaded (text,
-                     0.5f * width,
-                     cheered (sated),
-                     st.meal,
-                     word,
-                     TextAlign::Center);
+        said (st.meal_age, .14f * u::s, 1.6f * u::s, .55f * u::s);
+      if (sated > unseen && st.meal_age < st.reached_age &&
+          st.meal_age < st.catch_age) {
+        const render::ui::Overlay overlay (dl);
+        const auto n = st.ate_fish + st.ate_eggs + st.ate_mushrooms;
+        const auto y = cheered (sated) - 12.f * u::pt;
+        auto x = .5f * width - n * 18.f * u::pt;
+        render::ui::fill_rounded_rect (dl,
+                                       { x - 23.f * u::pt,
+                                         y - 21.f * u::pt,
+                                         (46.f + n * 36.f) * u::pt,
+                                         42.f * u::pt },
+                                       21.f * u::pt,
+                                       { 1, .94f, .82f },
+                                       sated);
+        const auto dish = [&] (int picture) {
+          draw_picture (dl, picture, x, y, 34.f * u::pt, { 1, 1, 1 }, sated);
+          x += 36.f * u::pt;
+        };
+        if (st.ate_fish)
+          dish (wardrobe::fish);
+        if (st.ate_eggs)
+          dish (wardrobe::eggs);
+        if (st.ate_mushrooms)
+          dish (wardrobe::mushroom);
+        dish (st.burnt ? wardrobe::fire : wardrobe::heart);
       }
       // A fish landed, or lost, where a pick is celebrated.
       const opacity_t caught =
-        said (st.catch_age, 0.2f * u::s, 3.0f * u::s, 1.0f * u::s);
-      if (caught > unseen && st.caught && m_guide &&
-          st.catch_age < st.reached_age) {
+        st.catch_age < std::min (st.meal_age, st.reached_age)
+          ? said (st.catch_age, 0.2f * u::s, 3.0f * u::s, 1.0f * u::s)
+          : transparent;
+      if (caught > unseen && st.caught && m_guide) {
         const auto cm = std::lround (meters_value (st.caught->length) * 100.f);
         draw_find (dl,
                    text,
@@ -2255,10 +2329,8 @@ namespace moppe {
                    std::to_string (cm) + " cm",
                    false,
                    ease (caught),
-                   width,
-                   height);
-      } else if (caught > unseen && st.catch_note &&
-                 st.catch_age < st.reached_age) {
+                   room);
+      } else if (caught > unseen && st.catch_note) {
         TextStyle word;
         word.size = 21.0f;
         tint (word, ink);
@@ -2268,22 +2340,6 @@ namespace moppe {
                      0.5f * width,
                      cheered (caught),
                      st.catch_note,
-                     word,
-                     TextAlign::Center);
-      }
-      // Water canteen milestones (take -> filter -> drink).
-      const opacity_t hydrated =
-        said (st.water_note_age, 0.2f * u::s, 3.0f * u::s, 1.0f * u::s);
-      if (hydrated > unseen && st.water_note) {
-        TextStyle word;
-        word.size = 18.5f;
-        tint (word, ink);
-        word.alpha = opacity_value (0.95f * ease (hydrated));
-        word.tracking = 0.02f;
-        draw_shaded (text,
-                     0.5f * width,
-                     cheered (hydrated),
-                     st.water_note,
                      word,
                      TextAlign::Center);
       }
@@ -2321,51 +2377,33 @@ namespace moppe {
       }
       if (alpha <= unseen)
         return;
-      const points_t cx = width - gauge_margin - gauge_radius -
-                          (m_host_offers ? thumb_room : 0.0f * u::pt);
-      const points_t cy = height - gauge_margin - gauge_radius;
-      TextStyle numeral;
-      numeral.size = 25.0f;
-      tint (numeral, ink);
-      numeral.alpha = opacity_value (0.94f * alpha);
-      numeral.tabular_figures = true;
-      draw_shaded (
-        text,
-        cx,
-        cy + 0.5f * m_font->cap_height (numeral.size) * u::pt,
-        std::to_string (st.basket_total > 0 ? st.basket_total : st.fish_total),
-        numeral,
-        TextAlign::Center);
-      TextStyle unit;
-      unit.size = 8.5f;
-      tint (unit, ink);
-      unit.alpha = opacity_value (0.55f * alpha);
-      unit.tracking = 0.08f;
-      draw_shaded (text,
-                   cx,
-                   cy + 0.80f * gauge_radius,
-                   st.basket_total > 0 ? "in the basket" : "fish caught",
-                   unit,
-                   TextAlign::Center);
-      constexpr points_t leading = 11.0f * u::pt;
-      points_t below = leading;
-      if (st.basket_eggs > 0 && st.basket_eggs < st.basket_total) {
-        draw_shaded (text,
-                     cx,
-                     cy + 0.80f * gauge_radius + below,
-                     std::to_string (st.basket_eggs) +
-                       (st.basket_eggs > 1 ? " of them eggs" : " an egg"),
-                     unit,
-                     TextAlign::Center);
-        below += leading;
-      }
-      if (st.basket_total > 0 && st.fish_total > 0)
-        draw_shaded (text,
-                     cx,
-                     cy + 0.80f * gauge_radius + below,
-                     "and " + std::to_string (st.fish_total) + " fish",
-                     unit,
-                     TextAlign::Center);
+      const render::ui::Overlay overlay (dl);
+      const auto cx =
+        width - 46.f * u::pt -
+        (m_host_offers && !st.adventure ? thumb_room : points_t {});
+      const auto cy = height - 46.f * u::pt;
+      constexpr DisplayColor pine { .08f, .18f, .17f };
+      render::ui::fill_circle (dl, cx, cy, 28.f * u::pt, pine, alpha);
+      render::ui::fill_circle (
+        dl, cx, cy, 25.f * u::pt, { 1, .94f, .82f }, alpha);
+      draw_picture (
+        dl, wardrobe::basket, cx, cy, 45.f * u::pt, { 1, 1, 1 }, alpha);
+      const auto count = std::to_string (st.basket_total + st.fish_total);
+      const auto bx = cx + 18.f * u::pt, by = cy + 18.f * u::pt;
+      const auto radius = (count.size () < 3 ? 12.f : 16.f) * u::pt;
+      render::ui::fill_circle (dl, bx, by, radius, pine, alpha);
+      render::ui::fill_circle (
+        dl, bx, by, radius - 1.5f * u::pt, { .57f, .93f, .75f }, alpha);
+      const auto style = render::ui::make_style (14.f * u::pt, pine, alpha);
+      m_font->draw (text,
+                    points_value (bx),
+                    points_value (by) + 5.f,
+                    count,
+                    style,
+                    TextAlign::Center);
+      if (showing && st.adventure)
+        m_secondary_hits.push_back (
+          { .box = HudBox::around (cx, cy, 32.f * u::pt), .basket = true });
     }
 
     // Someone lying in the hammock watches the hours go by: the time of
@@ -2671,6 +2709,8 @@ namespace moppe {
         }
         if (m_prompt_hit)
           avoid (m_prompt_hit->box);
+        for (const auto& hit : m_secondary_hits)
+          avoid (hit.box);
         a.block = { left, top, left + w, top + h };
         a.box = { std::min (left, a.x - a.size),
                   std::min (top, a.y - a.size),
@@ -3369,7 +3409,8 @@ namespace moppe {
                    alpha);
     }
 
-    void Hud::draw_prompts (render::TextList& text,
+    void Hud::draw_prompts (render::DrawList& dl,
+                            render::TextList& text,
                             const HudState& st,
                             seconds_t dt,
                             points_t width,
@@ -3465,49 +3506,183 @@ namespace moppe {
       if (!st.adventure && st.can_mount_pogo)
         offer (pogo_key, st.winter_gear ? "Change gear" : "Pogo stick");
 
-      const bool wanted = !action.empty ();
-      if (wanted) {
-        // A timed gesture needs its whole window. Live temperatures
-        // can also change faster than a prompt fades while waiting.
-        const bool timely =
-          st.prompt_act &&
-          (st.prompt_act->moment == Affordance::Moment::strike ||
-           st.prompt_act->moment == Affordance::Moment::turn ||
-           (st.prompt_act->verb == Affordance::Verb::visit_riga &&
-            (st.prompt_act->activity == RigaAction::irrigate ||
-             st.prompt_act->activity == RigaAction::pour ||
-             st.prompt_act->activity == RigaAction::feed ||
-             st.prompt_act->activity == RigaAction::bathe ||
-             st.prompt_act->activity == RigaAction::split)));
-        if (timely || m_prompt_alpha < 0.05f * opacity[one] ||
-            action == m_prompt_action) {
-          m_prompt_key = key;
-          m_prompt_action = action;
+      // Keep the same fingertip target as the float dives or the pan
+      // becomes ready. A busy step occupies the space but owns no action.
+      using V = Affordance::Verb;
+      using M = Affordance::Moment;
+      const auto picture = [] (const Affordance& a) -> int {
+        if (a.verb == V::tend_line && a.moment != M::wind)
+          return wardrobe::fish;
+        if (a.verb == V::cook && a.moment == M::eat)
+          return wardrobe::heart;
+        if (a.verb == V::lie_down)
+          return wardrobe::hammock;
+        return activity_picture (camp_icon (a));
+      };
+      if (st.shore_cast && !tap_prompt)
+        offer (deploy_key, "Cast");
+      const bool illustrated =
+        st.prompt_act && !action.empty () && picture (*st.prompt_act) >= 0 &&
+        (tap_prompt || !m_host_offers || !st.prompt_key) && m_font;
+      if (illustrated) {
+        m_prompt_alpha = transparent;
+        const render::ui::Overlay overlay (dl);
+        constexpr DisplayColor pine { .07f, .17f, .16f };
+        constexpr DisplayColor gold { 1, .79f, .37f };
+        constexpr DisplayColor cream { 1, .95f, .83f };
+        const bool pair = st.shore_cast.has_value ();
+        const auto gap = 8.f * u::pt;
+        const bool chart = (m_last_chart_view || m_navigator) &&
+                           !m_host_offers && !m_diagnostics;
+        const auto left =
+          chart ? chart_bounds (width, height).right + gap : gap;
+        const auto right =
+          width - (st.basket_total + st.fish_total > 0 || !st.on_foot
+                     ? 84.f * u::pt
+                     : gap);
+        const auto size = pair ? std::min (140.f * u::pt, (width - 3 * gap) / 2)
+                               : 168.f * u::pt;
+        const auto total = pair ? size * 2 + gap : size;
+        const bool lift = total > right - left;
+        const auto x =
+          lift ? (width - total) / 2
+               : std::clamp ((width - total) / 2, left, right - total);
+        const auto y = !lift   ? height - 46.f * u::pt
+                       : chart ? chart_bounds (width, height).top - 34.f * u::pt
+                               : height - 112.f * u::pt;
+        const auto chip = [&] (points_t start,
+                               const Affordance& a,
+                               const std::string& label,
+                               const std::string& cap) {
+          const bool busy = a.moment == M::busy;
+          const bool now = a.moment == M::strike || a.moment == M::turn;
+          const bool filtering = busy && a.verb == V::filter_water;
+          const bool progress =
+            filtering || a.moment == M::strike ||
+            (a.verb == V::cook && (busy || a.moment == M::turn));
+          const auto paper = now ? gold : pine;
+          const auto pen = now ? pine : cream;
+          const auto radius = 26.f * u::pt;
+          const render::ScreenRect rect { start, y - radius, size, 2 * radius };
+          render::ui::fill_rounded_rect (
+            dl, rect, radius, now || busy ? pine : gold, opaque);
+          const auto edge = 2.f * u::pt;
+          render::ui::fill_rounded_rect (
+            dl,
+            { start + edge, rect.y + edge, size - 2 * edge, rect.h - 2 * edge },
+            radius - edge,
+            paper,
+            opaque);
+          render::ui::fill_circle (
+            dl, start + radius, y, 21.f * u::pt, cream, opaque);
+          draw_picture (dl, picture (a), start + radius, y, 35.f * u::pt);
+          const auto content = start + 55.f * u::pt;
+          const auto span = size - 70.f * u::pt;
+          auto style = render::ui::make_style (18.f * u::pt, pen);
+          const auto shortcut = m_host_offers || busy ? "" : cap;
+          const auto line = keyed_width (shortcut, label, style);
+          if (line > span)
+            style.size *= scalar_value (span / line);
+          const auto baseline = y + (progress ? 1.f : 6.f) * u::pt;
+          const auto tx =
+            content + (span - keyed_width (shortcut, label, style)) / 2;
+          auto label_x = tx;
+          if (!shortcut.empty ()) {
+            const auto em = style.size * u::pt;
+            const auto key_w = (shortcut.size () > 1 ? 3.4f : 1.55f) * em;
+            render::ui::fill_rounded_rect (
+              dl,
+              { tx, baseline - 1.02f * em, key_w, 1.35f * em },
+              .3f * em,
+              pen,
+              opaque);
+            const auto cap_style = render::ui::make_style (.78f * em, paper);
+            m_font->draw (text,
+                          points_value (tx + key_w / 2),
+                          points_value (baseline - .08f * em),
+                          shortcut,
+                          cap_style,
+                          TextAlign::Center);
+            label_x += key_w + .6f * em;
+          }
+          m_font->draw (text,
+                        points_value (label_x),
+                        points_value (baseline),
+                        label,
+                        style);
+          if (progress) {
+            const auto f =
+              filtering ? st.filtering
+              : a.moment == M::strike
+                ? st.strike_left
+                : quantity_cast<proportion> (st.frying / (1.f * doneness[one]));
+            const auto bar = [&] (points_t w, DisplayColor c, opacity_t alpha) {
+              render::ui::fill_rounded_rect (
+                dl,
+                { content, y + 9.f * u::pt, w, 5.f * u::pt },
+                2.5f * u::pt,
+                c,
+                alpha);
+            };
+            bar (span, pen, .28f * opaque);
+            bar (span * clamp01 (f).numerical_value_in (one),
+                 now ? pine : gold,
+                 opaque);
+          }
+          return PromptHit { rect.bounds (),
+                             busy ? std::nullopt : std::optional (a) };
+        };
+        if (pair)
+          m_secondary_hits.push_back (
+            chip (x, *st.shore_cast, "Cast", hint (Button::use)));
+        m_prompt_hit =
+          chip (pair ? x + size + gap : x, *st.prompt_act, action, key);
+      } else {
+        const bool wanted = !action.empty ();
+        if (wanted) {
+          // A timed gesture needs its whole window. Live temperatures
+          // can also change faster than a prompt fades while waiting.
+          const bool timely =
+            st.prompt_act &&
+            (st.prompt_act->moment == Affordance::Moment::strike ||
+             st.prompt_act->moment == Affordance::Moment::turn ||
+             (st.prompt_act->verb == Affordance::Verb::visit_riga &&
+              (st.prompt_act->activity == RigaAction::irrigate ||
+               st.prompt_act->activity == RigaAction::pour ||
+               st.prompt_act->activity == RigaAction::feed ||
+               st.prompt_act->activity == RigaAction::bathe ||
+               st.prompt_act->activity == RigaAction::split)));
+          if (timely || m_prompt_alpha < 0.05f * opacity[one] ||
+              action == m_prompt_action) {
+            m_prompt_key = key;
+            m_prompt_action = action;
+          }
         }
-      }
-      const bool showing = wanted && action == m_prompt_action;
-      m_prompt_alpha = approach (m_prompt_alpha,
-                                 showing ? opaque : transparent,
-                                 showing ? 7.0f / u::s : 5.0f / u::s,
-                                 dt);
-      // A host with a button for it shows a keyed prompt itself.
-      if (!m_host_offers || m_prompt_key.empty () || tap_prompt) {
-        const auto ride =
-          showing && tap_prompt && st.prompt_act->verb == Affordance::Verb::take
-            ? std::optional (st.prompt_act->machine)
-            : std::nullopt;
-        const auto bounds = draw_prompt (text,
-                                         m_host_offers ? "" : m_prompt_key,
-                                         m_prompt_action,
-                                         ease (m_prompt_alpha),
-                                         width,
-                                         height,
-                                         ride);
-        if (bounds) {
-          const auto press = showing && st.prompt_key && !key.empty ()
-                               ? st.prompt_act
-                               : std::nullopt;
-          m_prompt_hit = PromptHit { *bounds, press, showing && st.sauna_use };
+        const bool showing = wanted && action == m_prompt_action;
+        m_prompt_alpha = approach (m_prompt_alpha,
+                                   showing ? opaque : transparent,
+                                   showing ? 7.0f / u::s : 5.0f / u::s,
+                                   dt);
+        // A host with a button for it shows a keyed prompt itself.
+        if (!m_host_offers || m_prompt_key.empty () || tap_prompt) {
+          const auto ride = showing && tap_prompt &&
+                                st.prompt_act->verb == Affordance::Verb::take
+                              ? std::optional (st.prompt_act->machine)
+                              : std::nullopt;
+          const auto bounds = draw_prompt (text,
+                                           m_host_offers ? "" : m_prompt_key,
+                                           m_prompt_action,
+                                           ease (m_prompt_alpha),
+                                           width,
+                                           height,
+                                           ride);
+          if (bounds) {
+            const auto press = showing && st.prompt_key && !key.empty ()
+                                 ? st.prompt_act
+                                 : std::nullopt;
+            m_prompt_hit =
+              PromptHit { *bounds, press, showing && st.sauna_use };
+          }
         }
       }
       if (m_host_offers || !m_prompt_hit || !m_prompt_hit->action)
@@ -3516,7 +3691,8 @@ namespace moppe {
       // offers in a short row with independent hit boxes. They expire
       // on the next frame and are revalidated when actually pressed.
       const auto buttons = std::span (st.button_offers).first (offer_count);
-      auto words = prompt_words (ease (m_prompt_alpha));
+      const auto alpha = illustrated ? opaque : ease (m_prompt_alpha);
+      auto words = prompt_words (alpha);
       words.size = 13.5f;
       auto gap = 18.f * u::pt;
       auto span = points_t {};
@@ -3555,7 +3731,7 @@ namespace moppe {
         if (!bo.action || !bo.label)
           continue;
         const auto cap = hint (bo.button);
-        draw_keyed (text, x, y, cap, bo.label, words, ease (m_prompt_alpha));
+        draw_keyed (text, x, y, cap, bo.label, words, alpha);
         const auto edge = x + keyed_width (cap, bo.label, words);
         m_secondary_hits.push_back ({ { x - 7.f * u::pt,
                                         y - 18.f * u::pt,
@@ -3665,98 +3841,6 @@ namespace moppe {
       }
     }
 
-    void Hud::draw_canteen (render::DrawList& dl,
-                            render::TextList& text,
-                            const HudState& st,
-                            points_t width,
-                            points_t height) const {
-      if (!m_font || !m_shape || st.canteen_stage <= 0)
-        return;
-
-      const points_t card_w = 182.0f * u::pt;
-      const points_t card_h = 54.0f * u::pt;
-      const points_t card_x = width - gauge_margin - card_w;
-      const points_t card_y = height - gauge_margin - card_h - 86.0f * u::pt;
-
-      const bool raw = st.canteen_stage == 1;
-      const bool filtering = st.canteen_stage == 2;
-      const DisplayColor accent =
-        raw ? DisplayColor (0.92f, 0.62f, 0.22f)
-            : (filtering ? DisplayColor (0.34f, 0.80f, 0.98f)
-                         : DisplayColor (0.28f, 0.84f, 0.66f));
-
-      const render::ui::Overlay overlay (dl);
-      const auto quad = [&] (points_t x,
-                             points_t y,
-                             points_t w,
-                             points_t h,
-                             DisplayColor c,
-                             opacity_t a) {
-        dl.color (c.red, c.green, c.blue, opacity_value (a));
-        dl.begin (render::Prim::Quads);
-        dl.vertex (points_value (x), points_value (y));
-        dl.vertex (points_value (x + w), points_value (y));
-        dl.vertex (points_value (x + w), points_value (y + h));
-        dl.vertex (points_value (x), points_value (y + h));
-        dl.end ();
-      };
-
-      quad (card_x,
-            card_y,
-            card_w,
-            card_h,
-            DisplayColor (0.04f, 0.06f, 0.08f),
-            0.80f * opacity[one]);
-      quad (card_x, card_y, 3.5f * u::pt, card_h, accent, 0.96f * opacity[one]);
-
-      // Progress / readiness bar along the bottom of the card.
-      const points_t bar_x = card_x + 12.0f * u::pt;
-      const points_t bar_y = card_y + card_h - 11.0f * u::pt;
-      const points_t bar_w = card_w - 24.0f * u::pt;
-      const points_t bar_h = 4.0f * u::pt;
-      quad (bar_x,
-            bar_y,
-            bar_w,
-            bar_h,
-            DisplayColor (0.90f, 0.94f, 0.98f),
-            0.18f * opacity[one]);
-      const proportion_t fill =
-        raw ? 0.f * proportion[one]
-            : (filtering ? std::clamp (st.canteen_progress,
-                                       0.0f * proportion[one],
-                                       1.0f * proportion[one])
-                         : 1.0f * proportion[one]);
-      quad (bar_x,
-            bar_y,
-            bar_w * fill.numerical_value_in (one),
-            bar_h,
-            accent,
-            0.96f * opacity[one]);
-
-      place_shape (text,
-                   m_shape->actions[WheelAction::canteen],
-                   card_x + 24.f * u::pt,
-                   card_y + 22.f * u::pt,
-                   1.16f * u::pt,
-                   {},
-                   accent,
-                   opaque);
-      TextStyle detail = prompt_words (0.95f * opacity[one]);
-      detail.size = 14.f;
-      detail.tabular_figures = true;
-      std::string line;
-      if (raw)
-        line = "Needs filtering";
-      else if (filtering)
-        line = std::to_string (static_cast<int> (
-                 std::lround (fill.numerical_value_in (one) * 100.0f))) +
-               "% filtered...";
-      else
-        line = "Ready to drink";
-      draw_shaded (
-        text, card_x + 46.f * u::pt, card_y + 27.f * u::pt, line, detail);
-    }
-
     void Hud::draw (render::DrawList& dl,
                     render::TextList& text,
                     const HudState& st,
@@ -3780,9 +3864,6 @@ namespace moppe {
         const auto strength = opacity_value (
           ease (((st.cooking.numerical_value_in (one) - .52f) / .48f) *
                 opacity[one]));
-        const auto fraction =
-          std::clamp (st.frying.numerical_value_in (one), 0.f, 1.f);
-        const points_t half = std::min (107.f * u::pt, .29f * width);
         const points_t y = height - 31.f * u::pt;
         dl.begin (render::Prim::Quads);
         dl.color (.035f, .023f, .015f, .69f * strength);
@@ -3792,31 +3873,17 @@ namespace moppe {
         dl.vertex (points_value (width), points_value (y - 73.f * u::pt));
         dl.vertex (0, points_value (y - 73.f * u::pt));
         dl.end ();
-        const auto progress = [&] (points_t end, points_t thickness) {
-          dl.line (points_value (.5f * width - half),
-                   points_value (y),
-                   points_value (end),
-                   points_value (y),
-                   points_value (thickness));
-        };
-        if (fraction > 0) {
-          dl.color (1, .95f, .83f, .34f * strength);
-          progress (.5f * width + half, 2.f * u::pt);
-          dl.color (1, .77f, .35f, strength);
-          progress (.5f * width + (2.f * fraction - 1.f) * half, 3.f * u::pt);
-        }
-        draw_prompts (text, st, dt, width, height);
+        draw_prompts (dl, text, st, dt, width, height);
         return;
       }
       if (!m_navigator)
         draw_chart (dl, text, st, dt, width, height);
       if (!st.phone_open)
-        draw_prompts (text, st, dt, width, height);
+        draw_prompts (dl, text, st, dt, width, height);
       if (!st.phone_open && !st.resting) {
         draw_waymarks (text, st, dt, width, height);
         draw_gauge (text, st, dt, width, height);
         draw_basket (dl, text, st, dt, width, height);
-        draw_canteen (dl, text, st, width, height);
       }
       draw_clock (text, st, dt, width, height);
       if (m_diagnostics)
@@ -4475,6 +4542,11 @@ namespace moppe {
           .092f * r,
           .57f * r,
           wheel.can_switch () ? dark : sun);
+      } else if (!paired && interact && wheel.count () <= 5 && m_pictures &&
+                 activity_picture (selected.kind) >= 0) {
+        const render::ui::Overlay overlay (dl);
+        render::ui::fill_circle (dl, cx, cy, .394f * r, paper, opaque);
+        draw_picture (dl, activity_picture (selected.kind), cx, cy, .68f * r);
       } else if (!paired && interact) {
         const auto& verb = wheel.sheet ()->options.at (wheel.index ()).label;
         face.centre (verb, std::min (21.f * u::pt, .166f * r), .795f * r);
