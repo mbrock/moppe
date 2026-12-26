@@ -627,6 +627,32 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
+    const auto& trip = w.session.logic ();
+    const auto tow = driven_machine (trip.m_doing);
+    const auto& rack = trip.m_equip.water_cargo;
+    if (trip.m_total_time < trip.m_trailer_until) {
+      m_prompts.keyed = trip.m_trailer_notice;
+      m_prompts.unkeyed = m_prompts.keyed;
+      state.prompt_key = std::nullopt;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if ((tow == Machine::pickup || tow == Machine::bike) &&
+               w.session.unlocked (Machine::jet_ski) &&
+               w.session.machine_body (*tow).velocity.magnitude () <
+                 .8f * u::m / u::s) {
+      const bool bike = tow == Machine::bike;
+      std::string hint = bike        ? ""
+                         : rack.boat ? "U Launch boat  ·  "
+                                     : "U Load boat  ·  ";
+      hint += !rack.ski           ? "Z Load jet ski"
+              : rack.bike == bike ? "Z Launch jet ski"
+                                  : "Z Transfer jet ski";
+      if (state.prompt_keyed)
+        m_prompts.keyed += "  ·  " + hint;
+      else
+        m_prompts.keyed = hint;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+    }
     if (!state.prompt_keyed &&
         w.session.logic ().m_doing == Doing::driving (Machine::fire_truck)) {
       if (w.fire_notice_age < 5.0f * u::s) {

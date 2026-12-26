@@ -582,7 +582,10 @@ namespace moppe::game {
           io.bit_flags (pc.lights_on, pc.beacons);
         }
         if (mask & (1u << static_cast<unsigned> (Machine::school_bus)))
-          io.bit_flags (equip.school_bus_lights);
+          io.bit_flags (equip.school_bus_lights,
+                        equip.water_cargo.boat,
+                        equip.water_cargo.ski,
+                        equip.water_cargo.bike);
       }
 
       void visit_glider (auto& io, auto& g, bool bike_attached) {

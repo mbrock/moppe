@@ -8,6 +8,7 @@
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/water_trailer.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/roads.hh>
@@ -729,8 +730,16 @@ namespace moppe::game {
   }
 
   void GameSession::set_mode (Doing mode) {
-    if (auto m = driven_machine (mode); m && !unlocked (*m))
-      return;
+    if (auto m = driven_machine (mode)) {
+      if (!unlocked (*m) || m_logic.m_equip.water_cargo.carries (*m))
+        return;
+      if (*m == Machine::pickup && badges () != 99)
+        water_trailer::collect (*this);
+      if (*m == Machine::boat)
+        m_logic.m_boat_dispatched = true;
+      if (*m == Machine::jet_ski)
+        m_logic.m_ski_dispatched = true;
+    }
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
     if (mode != m_logic.m_doing)
@@ -796,6 +805,8 @@ namespace moppe::game {
     m_logic = state.logic;
     sync_traffic ({});
     jeep ().set_enabled (!m_logic.m_jeep_in_pickup);
+    boat ().set_enabled (!m_logic.m_equip.water_cargo.boat);
+    jet_ski ().set_enabled (!m_logic.m_equip.water_cargo.ski);
     for_each_machine_across (
       [] (Machine, auto& body, const auto& kept) { body.restore (kept); },
       m_fleet,

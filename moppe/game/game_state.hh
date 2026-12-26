@@ -47,6 +47,7 @@
 #include <array>
 #include <optional>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace moppe::game {
@@ -225,6 +226,11 @@ namespace moppe::game {
     // timber, rally car lights and turbo), hose trigger latch, felled forest
     // trees, and the player's avatar/vehicle look.
     FleetEquip m_equip {};
+    // The first trip may collect a craft from the depot. After use the
+    // player must bring its trailer back within winching distance.
+    bool m_boat_dispatched = false, m_ski_dispatched = false;
+    std::string m_trailer_notice {};
+    play_time_t m_trailer_until = play_time (0.);
     bool m_hose_spray_armed = true;
     std::vector<FelledTree> m_felled_trees;
     PlayerCustomization m_customization {};

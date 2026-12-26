@@ -102,6 +102,7 @@ namespace moppe::mov {
     void set_turn (control_signal_t turn);
     // No one on it: the engine stops, and the rider's weight is gone
     // from it.
+    void set_enabled (bool enabled);
     void set_parked (bool parked);
 
     void update (seconds_t dt, BoatWater water);

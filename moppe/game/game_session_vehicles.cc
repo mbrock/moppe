@@ -47,7 +47,8 @@ namespace moppe::game {
       const std::optional<Machine> driven = driven_machine (logic.m_doing);
       for_each_machine (
         session.fleet (), [&]<class Body> (Machine machine, Body& body) {
-          if (logic.m_jeep_in_pickup && machine == Machine::jeep)
+          if (logic.m_equip.water_cargo.carries (machine) ||
+              (logic.m_jeep_in_pickup && machine == Machine::jeep))
             return;
           Trouble& trouble = session_detail::trouble_of (logic, machine);
           constexpr bool hull =
@@ -435,7 +436,8 @@ namespace moppe::game {
           return;
         if (logic.m_sling.hooked && logic.m_sling.load == m)
           return;
-        if (logic.m_jeep_in_pickup && m == Machine::jeep)
+        if (logic.m_equip.water_cargo.carries (m) ||
+            (logic.m_jeep_in_pickup && m == Machine::jeep))
           return;
         const plan_displacement_t delta = subject - plan (b.position ());
         const meters_t dx = x_of (delta);
@@ -609,7 +611,8 @@ namespace moppe::game {
       mov::in_substeps (dt, [&] (seconds_t h) {
         for_each_machine (
           session.fleet (), [&]<class Body> (Machine m, Body& body) {
-            if (m == Machine::jeep && logic.m_jeep_in_pickup)
+            if (logic.m_equip.water_cargo.carries (m) ||
+                (m == Machine::jeep && logic.m_jeep_in_pickup))
               return;
             if constexpr (std::same_as<Body, mov::Vehicle>)
               body.prepare (
@@ -634,7 +637,8 @@ namespace moppe::game {
         session.physics ().step (h);
         impact_effects (session, ground);
         for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
-          if (m != Machine::jeep || !logic.m_jeep_in_pickup)
+          if (!logic.m_equip.water_cargo.carries (m) &&
+              (m != Machine::jeep || !logic.m_jeep_in_pickup))
             body.finish (h);
         });
       });

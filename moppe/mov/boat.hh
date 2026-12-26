@@ -109,6 +109,7 @@ namespace moppe::mov {
     void set_turn (control_signal_t turn);
     // No one at the helm: the engine stops, the tail is tipped up, and
     // the helmsman's weight is gone from it.
+    void set_enabled (bool enabled);
     void set_parked (bool parked);
     // Someone sits on the fore seat (another player riding along), and
     // their 80 kg with them.

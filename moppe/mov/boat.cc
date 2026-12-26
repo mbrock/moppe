@@ -701,6 +701,10 @@ namespace moppe::mov {
     m_impl->build (state);
   }
 
+  void Boat::set_enabled (bool enabled) {
+    m_impl->world.set_enabled (enabled);
+  }
+
   void Boat::place (position_t at, direction_t heading, meters_t level) {
     m_impl->place (at, direction_value (heading), level);
   }

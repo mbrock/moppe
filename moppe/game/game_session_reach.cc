@@ -199,7 +199,8 @@ namespace moppe::game {
   // Only the mount key needs the automatic stuck diagnosis.
   bool take_rope (GameSession& session, Machine machine) {
     const auto& logic = session.logic ();
-    if (logic.m_doing != Doing::on_foot () || logic.m_haul.active ||
+    if (logic.m_equip.water_cargo.carries (machine) ||
+        logic.m_doing != Doing::on_foot () || logic.m_haul.active ||
         logic.m_fire_hose || logic.m_on_moon ||
         (logic.m_jeep_in_pickup && machine == Machine::jeep) ||
         (logic.m_sling.hooked && logic.m_sling.load == machine))
@@ -283,14 +284,16 @@ namespace moppe::game {
   }
 
   void get_in (GameSession& session, Machine machine) {
-    if (!session.unlocked (machine))
+    if (!session.unlocked (machine) ||
+        session.logic ().m_equip.water_cargo.carries (machine))
       return;
     session.set_mode (Doing::driving (machine));
     session_detail::steer (session, session.logic ().m_controls);
   }
 
   void take_over (GameSession& session, Machine machine) {
-    if (!session.unlocked (machine))
+    if (!session.unlocked (machine) ||
+        session.logic ().m_equip.water_cargo.carries (machine))
       return;
     GameLogicState& logic = session.logic ();
     if (logic.m_haul.active)
@@ -624,7 +627,8 @@ namespace moppe::game {
   }
 
   bool GameSession::can_load_jeep_in_pickup () const {
-    if (m_logic.m_jeep_in_pickup || m_logic.m_fire_hose)
+    if (m_logic.m_equip.water_cargo.boat || m_logic.m_jeep_in_pickup ||
+        m_logic.m_fire_hose)
       return false;
     if (m_logic.m_sling.hooked && (m_logic.m_sling.load == Machine::jeep ||
                                    m_logic.m_sling.load == Machine::pickup))
@@ -680,7 +684,7 @@ namespace moppe::game {
     std::optional<Machine> nearest;
     square_meters_t best = 1e30f * u::m2;
     for_each_machine (m_fleet, [&] (Machine m, const Drivable auto&) {
-      if (retired_vehicle (m))
+      if (retired_vehicle (m) || m_logic.m_equip.water_cargo.carries (m))
         return;
       if (m_logic.m_on_moon && m != Machine::nasa_shuttle)
         return;
@@ -712,7 +716,8 @@ namespace moppe::game {
     meters_t best = 1e30f * u::m;
     for (int i = 0; i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
-      if (retired_vehicle (machine) || machine == Machine::helicopter ||
+      if (m_logic.m_equip.water_cargo.carries (machine) ||
+          retired_vehicle (machine) || machine == Machine::helicopter ||
           (m_logic.m_jeep_in_pickup && machine == Machine::jeep))
         continue;
       const position_t ring =

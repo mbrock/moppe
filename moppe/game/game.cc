@@ -5,6 +5,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
+#include <moppe/game/water_trailer.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/model_mesh.hh>
@@ -1143,6 +1144,21 @@ namespace moppe {
       if (action->kind == WheelAction::vehicle &&
           !session ().unlocked (action->machine))
         return;
+      if (action->kind == WheelAction::vehicle &&
+          logic ().m_equip.water_cargo.carries (action->machine)) {
+        const bool boat = action->machine == Machine::boat;
+        const auto host = (!boat && logic ().m_equip.water_cargo.bike)
+                            ? Machine::bike
+                            : Machine::pickup;
+        if (logic ().m_doing != Doing::driving (host))
+          take_over (session (), host);
+        water_trailer::notice (session (),
+                               boat
+                                 ? "Boat aboard - press U near open water"
+                                 : "Jet ski aboard - press Z near open water");
+        session ().settle_camera (active_surface ());
+        return;
+      }
       if (swap && (action->kind == WheelAction::vehicle ||
                    driven_machine (logic ().m_doing)))
         return sandbox_visit (*action, true);
@@ -1785,6 +1801,16 @@ namespace moppe {
         return;
       }
 
+      if (down && !overlay_open () && (k == Key::U || k == Key::Z)) {
+        auto m = driven_machine (logic ().m_doing);
+        if (m == Machine::pickup || (m == Machine::bike && k == Key::Z)) {
+          water_trailer::toggle (session (),
+                                 world_ground (),
+                                 k == Key::U ? Machine::boat
+                                             : Machine::jet_ski);
+          return;
+        }
+      }
       if (k == Key::X && down && !m_heads_up.multiplayer_open &&
           !m_heads_up.map.open ()) {
         m_heads_up.hud.toggle_clock ();

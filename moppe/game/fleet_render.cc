@@ -360,6 +360,7 @@ namespace moppe::game {
                        const Mat4& frame,
                        bool bike,
                        std::uint64_t id) {
+    const auto rack = s.equip ? s.equip->water_cargo : WaterCargo {};
     auto& dl = s.dl;
     {
       render::DrawList::Object trailer (dl);
@@ -392,7 +393,7 @@ namespace moppe::game {
       }
       box (0, y + 90, (hitch + z) / 2, 86, 86, hitch - z, metal);
       box (0, y + 100, z, w * 2, 88, len, metal);
-      if (bike) {
+      if (bike && !(rack.ski && rack.bike)) {
         box (0, y + 188, z, 830, 354, 942, blue);
         box (0, y + 542, z, 880, 58, 980, rubber);
         box (0, y + 600, z, 670, 178, 560, gold);
@@ -424,8 +425,6 @@ namespace moppe::game {
         dl.lit (true);
       }
     }
-    if (bike)
-      return;
     auto cargo =
       [&] (auto p, Machine m, scale_factor_t k, displacement_t offset) {
         p.position =
@@ -437,16 +436,23 @@ namespace moppe::game {
         render::DrawList::Object obj (dl);
         const render::ModelScale small (p.position, k);
         small.apply (dl);
-        draw (s, m, p, Riders {}, id);
+        draw (s, m, p, Riders {}, id + (m == Machine::boat ? 0 : 32));
       };
-    cargo (BoatPose {},
-           Machine::boat,
-           .37f * scale_factor[one],
-           displacement ({}, .96f * u::m, -1.52f * u::m));
-    cargo (JetSkiPose {},
-           Machine::jet_ski,
-           .8f * scale_factor[one],
-           displacement ({}, .61f * u::m, -5.1f * u::m));
+    if (!bike && rack.boat)
+      cargo (BoatPose {},
+             Machine::boat,
+             .37f * scale_factor[one],
+             displacement ({}, .96f * u::m, -1.52f * u::m));
+    if (bike && rack.bike && rack.ski)
+      cargo (JetSkiPose {},
+             Machine::jet_ski,
+             .44f * scale_factor[one],
+             displacement ({}, .24f * u::m, -2.04f * u::m));
+    if (!bike && !rack.bike && rack.ski)
+      cargo (JetSkiPose {},
+             Machine::jet_ski,
+             .8f * scale_factor[one],
+             displacement ({}, .61f * u::m, -5.1f * u::m));
   }
 
   void draw_fleet (const FleetScene& scene,
@@ -454,7 +460,8 @@ namespace moppe::game {
                    const FleetRiders& riders,
                    std::uint32_t owner_slot) {
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
-      if (retired_vehicle (m))
+      if (retired_vehicle (m) ||
+          (scene.equip && scene.equip->water_cargo.carries (m)))
         return;
       // Include the rotor, riders and the blob projected up to 30 m below.
       // A detached trailer can be visible independently of the tractor.
@@ -500,15 +507,16 @@ namespace moppe::game {
         scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);
       const auto motion = motion_base_for (owner_slot, i);
       if constexpr (requires { pose.render_orientation; }) {
-        if (m == Machine::bike && pose.scale == 1.f * scale_factor[one])
+        if (m == Machine::bike &&
+            (pose.scale == 1.f * scale_factor[one] ||
+             (scene.equip && scene.equip->water_cargo.bike)))
           tow_rig (scene,
                    model_mesh::body_frame (pose.position,
                                            pose.render_orientation,
                                            pose.render_normal),
                    true,
                    motion);
-      } else if (m == Machine::pickup &&
-                 fleet.jeep.scale == 1.f * scale_factor[one])
+      } else if (m == Machine::pickup)
         tow_rig (scene,
                  model_mesh::body_frame (pose.position, pose.forward, pose.up),
                  false,
@@ -565,7 +573,7 @@ namespace moppe::game {
              cascade->radius + reach;
     };
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
-      if (retired_vehicle (m))
+      if (retired_vehicle (m) || (equip && equip->water_cargo.carries (m)))
         return;
       bool seen = casts (pose.position);
       if constexpr (requires { pose.trailer_position; })

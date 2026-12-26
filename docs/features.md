@@ -1079,9 +1079,15 @@ build, test, and change the code; read this when working on a feature.
   truck and school bus. Four open every aircraft and spacecraft.
   The vehicle wheel shows required badge counts. At Radar the garage
   displays scale models with amber pips and a teal light for unlocked
-  machines. The bike carries a cargo trailer and the pickup displays
-  a boat and towed jet ski when its bed is free. These are visual
-  attachments. Select either watercraft separately to pilot it.
+  machines.
+- **Water trailers.** The pickup collects unused watercraft on its
+  first drive. Stop within 25 m of a clear, unfrozen shoreline. Press
+  U for the boat in the bed or Z for the jet ski on the trailer.
+  Launch both if you like, then pick one on the vehicle wheel to ride.
+  To recover it, return to the pickup within 30 m and press the same key.
+  The motocross trailer takes the jet ski too. Stop the bike within
+  9 m of the loaded pickup and press Z to transfer it. Press Z again
+  near water to launch. A failed launch leaves the cargo secured.
 - **School.** A spare barn becomes a school with a bus stop where
   available. Stage the entrance with MOPPE_WALK=school.
 - **Moon patrol.** Step off the NASA shuttle on the Moon. Face the

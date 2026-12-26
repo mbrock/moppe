@@ -6,6 +6,7 @@
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/step_out.hh>
+#include <moppe/game/water_trailer.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/map/surface.hh>
@@ -741,6 +742,61 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
                y_of (initial.load.position));
 }
 
+MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
+  using namespace moppe::game;
+  test::RoadFixture fix (
+    [] (float x, float) { return (x >= 180.0f ? 40.0f : 51.0f) * u::m; },
+    400.0f * u::m,
+    40,
+    50.0f * u::m,
+    100.0f * u::m);
+  const auto g = fix.ground ();
+  GameSession s (fix.params, fix.generated.surface ());
+  const auto west = unit_direction (Vec3 (-1, 0, 0));
+  const auto bank = position (Vec3 (167, 51, 200));
+  const auto inland = position (Vec3 (100, 51, 200));
+  const auto launch = [&] (Machine m) {
+    return water_trailer::toggle (s, g, m);
+  };
+  s.set_badges (0);
+  s.set_mode (Doing::driving (Machine::bike));
+  MOPPE_CHECK (!launch (Machine::jet_ski));
+  s.set_badges (2);
+  s.pickup ().place (inland, west);
+  s.set_mode (Doing::driving (Machine::pickup));
+  auto& rack = s.logic ().m_equip.water_cargo;
+  MOPPE_CHECK (rack.boat && rack.ski && !rack.bike);
+  MOPPE_CHECK (!launch (Machine::boat) && rack.boat);
+  s.set_mode (Doing::driving (Machine::boat));
+  MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::pickup));
+  s.pickup ().place (bank, west);
+  const auto loaded = s.state ();
+  MOPPE_CHECK (launch (Machine::boat));
+  MOPPE_CHECK (!rack.boat && rack.ski);
+  MOPPE_CHECK (launch (Machine::jet_ski));
+  MOPPE_CHECK (!rack.boat && !rack.ski);
+  MOPPE_CHECK (g.water_depth (plan (s.boat ().position ())) > .9f * u::m);
+  MOPPE_CHECK (g.water_depth (plan (s.jet_ski ().position ())) > .6f * u::m);
+  MOPPE_CHECK (
+    (s.jet_ski ().position () - s.boat ().position ()).magnitude () >=
+    5.f * u::m);
+  s.set_mode (Doing::driving (Machine::boat));
+  MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::boat));
+  s.set_mode (Doing::driving (Machine::pickup));
+  s.pickup ().place (inland, west);
+  MOPPE_CHECK (!launch (Machine::boat) && !rack.boat);
+  s.pickup ().place (bank, west);
+  MOPPE_CHECK (launch (Machine::boat) && rack.boat);
+  MOPPE_CHECK (launch (Machine::jet_ski) && rack.ski);
+  s.bike ().reset (Vec3 (167, 51.4f, 206));
+  s.set_mode (Doing::driving (Machine::bike));
+  MOPPE_CHECK (!launch (Machine::boat));
+  MOPPE_CHECK (launch (Machine::jet_ski) && rack.bike);
+  MOPPE_CHECK (launch (Machine::jet_ski) && !rack.ski);
+  s.restore (loaded);
+  MOPPE_CHECK (rack.boat && rack.ski && !rack.bike);
+  MOPPE_CHECK (launch (Machine::boat));
+}
 MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
   // West half is dry land (80 m), east half is a 10 m deep bay (water at 50 m).
   test::RoadFixture fix (

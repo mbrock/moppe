@@ -7,6 +7,7 @@
 // truth.
 
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/machine_id.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -202,6 +203,14 @@ namespace moppe::game {
   };
 
   // All mutable per-fleet equipment state carried alongside FleetPoses.
+  struct WaterCargo {
+    bool boat = false, ski = false, bike = false;
+    bool carries (Machine m) const {
+      return (m == Machine::boat && boat) || (m == Machine::jet_ski && ski);
+    }
+    bool operator== (const WaterCargo&) const = default;
+  };
+
   struct FleetEquip {
     FireTruckEquip fire_truck {};
     HarvesterEquip harvester {};
@@ -214,6 +223,7 @@ namespace moppe::game {
     NasaShuttleEquip nasa_shuttle {};
     PoliceCarEquip police_car {};
     bool school_bus_lights = true;
+    WaterCargo water_cargo {};
   };
 }
 

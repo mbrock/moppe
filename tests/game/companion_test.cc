@@ -1803,6 +1803,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   src.fleet_mask = special_mask;
 
   src.equip.school_bus_lights = false;
+  src.equip.water_cargo = { true, true, true };
   src.equip.garbage_truck = {
     .lights_on = false,
     .compacting = true,
@@ -1841,6 +1842,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   merge_fleet_equip (merged, decoded->equip, decoded->fleet_mask);
 
   MOPPE_CHECK (!merged.school_bus_lights);
+  MOPPE_CHECK (merged.water_cargo == src.equip.water_cargo);
   MOPPE_CHECK (!merged.garbage_truck.lights_on);
   MOPPE_CHECK (merged.garbage_truck.compacting);
   MOPPE_CHECK_NEAR (
