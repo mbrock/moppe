@@ -61,8 +61,7 @@ lavoir:
 
 # Configure an optimized gameplay build and build only the desktop game.
 moppe:
-	cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-	cmake --build build --target moppe
+	cmake -P cmake/BuildMoppe.cmake
 
 run: moppe
 ifeq ($(shell uname -s),Darwin)

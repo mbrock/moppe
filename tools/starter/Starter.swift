@@ -135,8 +135,7 @@ struct Project: View {
           .help("Fast-forward only. Stashes and restores local edits.")
           if moppe {
             Button("Build") {
-              perform("Building", ["cmake", "--build", "build",
-                                   "--target", "moppe"])
+              perform("Building", ["make", "moppe"])
             }
             Button {
               perform("Opening", ["open", "build/moppe.app"])
