@@ -3,12 +3,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-# Without an explicit device, use the first connected physical iPhone.
-device="${MOPPE_IOS_DEVICE:-$(xcrun devicectl list devices 2>/dev/null |
-  awk '/iPhone/ && /physical/ && /connected/ {
-         for (i = 1; i <= NF; ++i)
-           if ($i ~ /^[0-9A-F]+-[0-9A-F]+$/) { print $i; exit }
-       }')}"
+# Do not pick between multiple family devices.
+device="${MOPPE_IOS_DEVICE:-$(xcrun devicectl list devices \
+  --hide-default-columns --columns Identifier --hide-headers \
+  --filter 'hardwareProperties.deviceType IN {"iPad", "iPhone"} AND connectionProperties.tunnelState == "connected"' |
+  awk '/^[0-9A-Fa-f-]+(-[0-9A-Fa-f]+)+/ { id=$1; n++ }
+       END { if (n == 1) print id }')}"
 team="${MOPPE_IOS_TEAM:-AA8RNDKMB9}"
 # Release: world generation in a Debug build is many times slower.
 configuration="${MOPPE_IOS_CONFIGURATION:-Release}"
@@ -18,17 +18,22 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   cat <<EOF
 Usage: make phone
 
-Builds, installs, and launches Moppe on a paired iPhone.
+Builds, installs, and launches Moppe on a paired iPhone or iPad.
 
 Environment overrides:
   MOPPE_IOS_DEVICE         Device name or identifier (default: $device)
   MOPPE_IOS_TEAM           Apple development team (default: $team)
   MOPPE_IOS_CONFIGURATION  Xcode configuration (default: $configuration)
   MOPPE_IOS_BUILD_DIR      Physical-device build directory
+  MOPPE_IOS_BAKED_WORLD    Reuse a finished world from tools/bake-world
 EOF
   exit 0
 fi
 
+if [[ -z "$device" ]]; then
+  echo 'Connect one unlocked iPad or iPhone, or set MOPPE_IOS_DEVICE.' >&2
+  exit 1
+fi
 echo "Checking $device..."
 if ! xcrun devicectl device info details \
   --device "$device" >/dev/null 2>&1; then
@@ -37,14 +42,16 @@ if ! xcrun devicectl device info details \
   exit 1
 fi
 
-if [[ $device =~ ^[0-9A-F]+-[0-9A-F]+$ ]]; then
+if [[ $device =~ ^[0-9A-Fa-f]+(-[0-9A-Fa-f]+)+$ ]]; then
   destination="id=$device"
 else
   destination="platform=iOS,name=$device"
 fi
 
+world="${MOPPE_IOS_BAKED_WORLD:-$("$root/tools/bake-world" 1024 play 123)}"
 echo "Configuring the physical-device build..."
 cmake -S "$root" -B "$build_dir" -G Xcode \
+  -DMOPPE_IOS_BAKED_WORLD="$world" \
   -DCMAKE_SYSTEM_NAME=iOS \
   -DCMAKE_OSX_SYSROOT=iphoneos \
   -DCMAKE_OSX_ARCHITECTURES=arm64

@@ -21,6 +21,7 @@ usage() {
   echo "  MOPPE_IOS_BUILD_NUMBER  Unique build number (default: UTC time)"
   echo "  MOPPE_IOS_BUILD_DIR     Xcode build directory"
   echo "  MOPPE_IOS_DIST_DIR      Archive output directory"
+  echo "  MOPPE_IOS_BAKED_WORLD   Reuse a finished world from tools/bake-world"
 }
 
 if [[ "$action" == "-h" || "$action" == "--help" ]]; then
@@ -35,8 +36,10 @@ fi
 
 mkdir -p "$dist_dir"
 
+world="${MOPPE_IOS_BAKED_WORLD:-$("$root/tools/bake-world" 1024 play 123)}"
 echo "Configuring Moppe $version ($build_number) for App Store signing..."
 cmake -S "$root" -B "$build_dir" -G Xcode \
+  -DMOPPE_IOS_BAKED_WORLD="$world" \
   -DCMAKE_SYSTEM_NAME=iOS \
   -DCMAKE_OSX_SYSROOT=iphoneos \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \

@@ -1,31 +1,26 @@
 // iOS platform layer: UIKit + MTKView with two floating analog controls.
-// Landscape only.
+// Landscape on phones; the iPad window can rotate and resize.
 //
 //   lower-left half                  walk + strafe on foot; steer +
 //                                    throttle/brake/reverse riding
 //   right half                       drag to look around
-//   bottom-right button              jump on foot, jump-jet boost riding
-//   top-right corner                 camera cycle (Tab)
-//   top-left corner                  mount/dismount (synthesizes the
-//                                    secret 7-5-R combo; on the game
-//                                    over screen the R revives)
-
-#import <MetalKit/MetalKit.h>
-#import <UIKit/UIKit.h>
+//   buttons                          the HUD's current actions
 
 #include <moppe/nhal/metal/metal_device.hh>
-#include <moppe/platform/platform.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/renderer/nhal_renderer.hh>
-#include <moppe/terrain/stream_power_evolution.hh>
 
 #include <algorithm>
 #include <cmath>
-#include <map>
+
+#import <MetalKit/MetalKit.h>
+#import <UIKit/UIKit.h>
 
 using moppe::platform::Config;
 using moppe::platform::ControlState;
 using moppe::platform::Game;
 using moppe::platform::Key;
+using moppe::platform::Offer;
 
 static Game* g_game = 0;
 static Config g_config;
@@ -44,11 +39,13 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 // ------------------------------------------------------------------
 
 @interface MoppeTouchView : MTKView
+- (void)showOffers:(const std::vector<Offer>&)offers;
 @end
 
 @implementation MoppeTouchView {
-  std::map<void*, int> m_touch_keys; // corner action touches
-  std::map<int, int> m_key_refs;
+  NSMutableDictionary<NSNumber*, UIButton*>* m_buttons;
+  std::vector<Offer> m_offers;
+  UITouch* m_pointer_touch;
   UITouch* m_drive_touch;
   UITouch* m_look_touch;
   CGPoint m_drive_center;
@@ -57,7 +54,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   float m_drive;
   CAShapeLayer* m_drive_base;
   CAShapeLayer* m_drive_knob;
-  CAShapeLayer* m_jump_button;
 }
 
 - (CAShapeLayer*)controlLayerWithRadius:(CGFloat)radius
@@ -77,15 +73,15 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
-  self = [super initWithFrame:frame device:nil];
+  self = [super initWithFrame:frame device:MTLCreateSystemDefaultDevice ()];
   if (self) {
     self.multipleTouchEnabled = YES;
+    self.autoResizeDrawable = NO;
+    self.drawableSize = self.bounds.size;
     UIColor* drive = [UIColor colorWithRed:0.72 green:0.86 blue:1.0 alpha:1.0];
     m_drive_base = [self controlLayerWithRadius:62 color:drive fill:0.08];
     m_drive_knob = [self controlLayerWithRadius:22 color:drive fill:0.28];
-    // The jump button stays faintly visible in its corner.
-    m_jump_button = [self controlLayerWithRadius:34 color:drive fill:0.06];
-    m_jump_button.hidden = NO;
+    m_buttons = [NSMutableDictionary dictionary];
   }
   return self;
 }
@@ -101,32 +97,114 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
 }
 
-- (Key)actionForPoint:(CGPoint)p {
-  CGFloat x, y;
-  if (![self normalizedPoint:p x:&x y:&y])
-    return Key::Unknown;
-
-  if (y < 0.18) {
-    if (x > 0.82)
-      return Key::Tab;
-    if (x < 0.18)
-      return Key::Seven;
-  }
-  if (x > 0.84 && y > 0.66)
-    return Key::Space;
-  return Key::Unknown;
+- (void)press:(UIButton*)button {
+  button.selected = YES;
+  g_game->key (Key (button.tag), true);
 }
 
-// Keeps the jump button centred in its corner as the safe area changes.
+- (void)releaseButton:(UIButton*)button {
+  if (button.selected) {
+    button.selected = NO;
+    g_game->key (Key (button.tag), false);
+  }
+}
+
+- (void)showOffers:(const std::vector<Offer>&)offers {
+  if (std::ranges::equal (
+        offers, m_offers, [] (const Offer& a, const Offer& b) {
+          return a.key == b.key && a.action == b.action;
+        }))
+    return;
+  m_offers = offers;
+  auto buttons = offers;
+  // Keep jump/boost anchored under the thumb as nearby actions change.
+  if (auto thumb = std::ranges::find (buttons, Key::Space, &Offer::key);
+      thumb != buttons.end ())
+    std::rotate (buttons.begin (), thumb, thumb + 1);
+  if (std::ranges::any_of (offers,
+                           [] (const Offer& offer) {
+                             return offer.key == Key::C || offer.key == Key::Q;
+                           }) &&
+      std::ranges::find (offers, Key::Tab, &Offer::key) == offers.end ())
+    buttons.push_back ({ Key::Tab, "View" });
+  // A held button survives a label change. Release it if the action goes
+  // away before UIKit gets the finger-up event.
+  for (NSNumber* code in m_buttons.allKeys) {
+    if (std::ranges::none_of (buttons, [code] (const Offer& offer) {
+          return int (offer.key) == code.intValue;
+        })) {
+      [self releaseButton:m_buttons[code]];
+      [m_buttons[code] removeFromSuperview];
+      [m_buttons removeObjectForKey:code];
+    }
+  }
+  for (const Offer& offer : buttons) {
+    NSNumber* code = @(int (offer.key));
+    UIButton* button = m_buttons[code];
+    if (!button) {
+      UIButtonConfiguration* style =
+        [UIButtonConfiguration filledButtonConfiguration];
+      style.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+      style.baseForegroundColor = UIColor.whiteColor;
+      style.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.72];
+      button = [UIButton buttonWithConfiguration:style primaryAction:nil];
+      button.tag = int (offer.key);
+      button.titleLabel.adjustsFontSizeToFitWidth = YES;
+      [button addTarget:self
+                  action:@selector (press:)
+        forControlEvents:UIControlEventTouchDown];
+      [button addTarget:self
+                  action:@selector (releaseButton:)
+        forControlEvents:UIControlEventTouchUpInside |
+                         UIControlEventTouchUpOutside |
+                         UIControlEventTouchCancel];
+      m_buttons[code] = button;
+      [self addSubview:button];
+    }
+    [self bringSubviewToFront:button];
+    [button setTitle:[NSString stringWithUTF8String:offer.action.c_str ()]
+            forState:UIControlStateNormal];
+  }
+  [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
   [super layoutSubviews];
-  const UIEdgeInsets si = self.safeAreaInsets;
-  const CGFloat w = self.bounds.size.width - si.left - si.right;
-  const CGFloat h = self.bounds.size.height - si.top - si.bottom;
-  [CATransaction begin];
-  [CATransaction setDisableActions:YES];
-  m_jump_button.position = CGPointMake (si.left + w * 0.92, si.top + h * 0.83);
-  [CATransaction commit];
+  if (!CGSizeEqualToSize (self.drawableSize, self.bounds.size))
+    self.drawableSize = self.bounds.size;
+  const CGRect area =
+    CGRectInset (self.safeAreaLayoutGuide.layoutFrame, 14, 12);
+  const CGFloat gap = 8, height = 44;
+  CGFloat right = CGRectGetMaxX (area), bottom = CGRectGetMaxY (area);
+  CGFloat topRight = right, top = area.origin.y, column = 0;
+  for (UIView* child in self.subviews) {
+    if (![child isKindOfClass:UIButton.class])
+      continue;
+    UIButton* button = (UIButton*)child;
+    const Key key = Key (button.tag);
+    const CGFloat width =
+      std::clamp (button.intrinsicContentSize.width, 76., 210.);
+    if (key == Key::C || key == Key::Cheat || key == Key::Escape ||
+        key == Key::Q || key == Key::Tab) {
+      if (topRight - width < area.origin.x) {
+        top += height + gap;
+        topRight = CGRectGetMaxX (area);
+      }
+      topRight -= width;
+      button.frame = CGRectMake (topRight, top, width, height);
+      topRight -= gap;
+    } else {
+      if (bottom - height < top + height + gap) {
+        right -= column + gap;
+        column = 0;
+        bottom = CGRectGetMaxY (area);
+      }
+      column = std::max (column, width);
+      bottom -= height;
+      button.frame = CGRectMake (right - width, bottom, width, height);
+      bottom -= gap;
+    }
+  }
 }
 
 - (void)sendControls {
@@ -163,35 +241,12 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     CGPointMake (m_drive_center.x + dx * scale, m_drive_center.y - dy * scale);
 }
 
-- (void)pressKey:(Key)k down:(bool)down {
-  if (!g_game || k == Key::Unknown)
-    return;
-  if (k == Key::Seven && down) {
-    // The secret dismount combo, typed for you.  The final R stays
-    // held until the finger lifts (and revives on the game-over
-    // screen, where only R works).
-    g_game->key (Key::Seven, true);
-    g_game->key (Key::Seven, false);
-    g_game->key (Key::Five, true);
-    g_game->key (Key::Five, false);
-    g_game->key (Key::R, true);
-    return;
-  }
-  if (k == Key::Seven && !down) {
-    g_game->key (Key::R, false);
-    return;
-  }
-  g_game->key (k, down);
-}
-
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
   for (UITouch* t in touches) {
     const CGPoint p = [t locationInView:self];
-    Key k = [self actionForPoint:p];
-    if (k != Key::Unknown) {
-      m_touch_keys[(__bridge void*)t] = (int)k;
-      if (++m_key_refs[(int)k] == 1)
-        [self pressKey:k down:true];
+    if (g_game->touch_mode () != Game::TouchMode::direct) {
+      if (!m_pointer_touch)
+        m_pointer_touch = t;
       continue;
     }
 
@@ -244,13 +299,16 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   for (UITouch* t in touches) {
-    std::map<void*, int>::iterator it = m_touch_keys.find ((__bridge void*)t);
-    if (it != m_touch_keys.end ()) {
-      if (--m_key_refs[it->second] <= 0) {
-        m_key_refs.erase (it->second);
-        [self pressKey:(Key)it->second down:false];
+    if (t == m_pointer_touch) {
+      m_pointer_touch = nil;
+      if (t.phase == UITouchPhaseEnded) {
+        const CGPoint p = [t locationInView:self];
+        for (bool down : { true, false })
+          g_game->pointer_button (moppe::platform::PointerButton::Primary,
+                                  down,
+                                  moppe::display_points (p.x),
+                                  moppe::display_points (p.y));
       }
-      m_touch_keys.erase (it);
     } else if (t == m_drive_touch) {
       m_drive_touch = nil;
       m_steer = m_drive = 0;
@@ -312,8 +370,7 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
   if (!g_game)
     return;
-  const float scale = (float)view.contentScaleFactor;
-  g_game->resize ((int)(size.width / scale), (int)(size.height / scale));
+  g_game->resize ((int)size.width, (int)size.height);
 }
 @end
 
@@ -336,19 +393,30 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   MoppeViewController* vc = [[MoppeViewController alloc] init];
   MoppeTouchView* view =
     [[MoppeTouchView alloc] initWithFrame:self.window.bounds];
-  view.preferredFramesPerSecond = 60;
+  if (![view.device supportsFamily:MTLGPUFamilyMetal4]) {
+    UILabel* message = [[UILabel alloc] init];
+    message.numberOfLines = 0;
+    message.textAlignment = NSTextAlignmentCenter;
+    message.backgroundColor = UIColor.systemBackgroundColor;
+    message.text =
+      @"Moppe needs Metal 4.\nTry an iPad or iPhone with an A14 or newer chip.";
+    vc.view = message;
+    self.window.rootViewController = vc;
+    [self.window makeKeyAndVisible];
+    return;
+  }
+  view.preferredFramesPerSecond = 30;
   view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
   view.depthStencilPixelFormat = MTLPixelFormatInvalid;
   view.sampleCount = 1;
   vc.view = view;
 
-  const float pixels_per_point = (float)view.contentScaleFactor;
   moppe::render::Renderer* renderer =
     moppe::nhal::create_renderer (
       moppe::nhal::create_metal_device ((CAMetalLayer*)view.layer,
                                         moppe::nhal::Format::bgra8_unorm),
       moppe::nhal::world_shaders_metal (),
-      pixels_per_point,
+      1.0f,
       g_config.indirect)
       .release ();
   vc.renderer = renderer;
@@ -357,10 +425,8 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   self.window.rootViewController = vc;
   [self.window makeKeyAndVisible];
 
-  const float scale = (float)view.contentScaleFactor;
-  g_game->setup (*renderer,
-                 (int)(view.drawableSize.width / scale),
-                 (int)(view.drawableSize.height / scale));
+  g_game->setup (
+    *renderer, (int)view.drawableSize.width, (int)view.drawableSize.height);
 }
 
 - (void)sceneDidDisconnect:(UIScene*)scene {
@@ -390,6 +456,16 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 
 namespace moppe {
   namespace platform {
+    bool touch_controls () {
+      return true;
+    }
+
+    bool offer_actions (const std::vector<Offer>& offers) {
+      MoppeTouchView* view = (MoppeTouchView*)g_window.rootViewController.view;
+      [view showOffers:offers];
+      return true;
+    }
+
     int run (Game& game, const Config& config) {
       g_game = &game;
       g_config = config;

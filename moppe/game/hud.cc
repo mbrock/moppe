@@ -41,10 +41,7 @@ namespace moppe {
     namespace {
       constexpr float PI = 3.14159265f;
 
-      // The keys each prompt names follow the platform's usual input: the
-      // keyboard on the desktop, the controller layout on Apple TV, and no
-      // key at all on a touch screen, where the prompt states the
-      // situation instead.
+      // Touch hosts use the keyboard bindings to identify their buttons.
 #if defined(__APPLE__) && TARGET_OS_TV
       constexpr const char* deploy_key = "A";
       constexpr const char* mount_key = "B";
@@ -54,17 +51,6 @@ namespace moppe {
       constexpr const char* hammock_key = "LB";
       constexpr const char* fire_key = "RB";
       constexpr const char* pogo_key = "LS";
-      constexpr const char* map_key = "";
-      constexpr const char* phone_key = "";
-#elif defined(__APPLE__) && TARGET_OS_IPHONE
-      constexpr const char* deploy_key = "";
-      constexpr const char* mount_key = "";
-      constexpr const char* restart_key = "";
-      constexpr const char* ride_key = "";
-      constexpr const char* dive_key = "";
-      constexpr const char* hammock_key = "";
-      constexpr const char* fire_key = "";
-      constexpr const char* pogo_key = "";
       constexpr const char* map_key = "";
       constexpr const char* phone_key = "";
 #else

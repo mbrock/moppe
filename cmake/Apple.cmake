@@ -60,17 +60,35 @@ if(APPLE AND MOPPE_IOS)
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "se.brockman.moppe"
     XCODE_ATTRIBUTE_SKIP_INSTALL "NO"
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
+  # An archive stages the app outside the normal build products folder.
+  # Expand Xcode's variables in the build phase, keeping spaces in paths.
+  set(ios_bundle $<TARGET_BUNDLE_CONTENT_DIR:moppe-ios>)
+  if(CMAKE_GENERATOR STREQUAL "Xcode")
+    set(ios_bundle "\"\${TARGET_BUILD_DIR}/\${CONTENTS_FOLDER_PATH}\"")
+  endif()
   add_custom_command(TARGET moppe-ios POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       ${CMAKE_CURRENT_SOURCE_DIR}/textures
-      $<TARGET_BUNDLE_CONTENT_DIR:moppe-ios>/textures
+      ${ios_bundle}/textures
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       ${CMAKE_CURRENT_SOURCE_DIR}/data
-      $<TARGET_BUNDLE_CONTENT_DIR:moppe-ios>/data
+      ${ios_bundle}/data
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       ${CMAKE_CURRENT_SOURCE_DIR}/fonts
-      $<TARGET_BUNDLE_CONTENT_DIR:moppe-ios>/fonts
+      ${ios_bundle}/fonts
     COMMENT "Bundling assets into Moppe.app (iOS)")
+  if(MOPPE_IOS_BAKED_WORLD)
+    if(NOT EXISTS "${MOPPE_IOS_BAKED_WORLD}/topology.bin")
+      message(FATAL_ERROR "MOPPE_IOS_BAKED_WORLD needs a finished world")
+    endif()
+    target_compile_definitions(moppe-ios PRIVATE
+      MOPPE_BUNDLED_WORLD_CACHE="world/default")
+    add_custom_command(TARGET moppe-ios POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${MOPPE_IOS_BAKED_WORLD}"
+        ${ios_bundle}/world/default
+      COMMENT "Bundling the finished iOS world")
+  endif()
 endif()
 
 if(APPLE AND MOPPE_TVOS)

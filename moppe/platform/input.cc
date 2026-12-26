@@ -9,6 +9,9 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 namespace moppe::platform {
   namespace {
@@ -215,6 +218,7 @@ namespace moppe::platform {
     }
   }
 
+#if !defined(__APPLE__) || !TARGET_OS_IOS
   bool offer_actions (const std::vector<Offer>& offers) {
 #ifdef __EMSCRIPTEN__
     // One line an offer, its key's character and its words; the page hears
@@ -241,6 +245,7 @@ namespace moppe::platform {
     return false;
 #endif
   }
+#endif
 
   void RemoteControl::poll (host_time_t now) {
     if (now >= m_next_check) {

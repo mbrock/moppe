@@ -45,7 +45,11 @@ int main (int argc, char** argv) {
   options.config.remember_window = true;
 #endif
 #ifdef MOPPE_PHONE_WORLD
-  options.world.resolution = 2048;
+  // Match the compact browser world even without a bundled cache.
+  options.world.resolution = 1024;
+  options.seed = 123;
+  options.graphics = game::low_graphics_settings ();
+  options.graphics.target_frame_rate = 30.f * u::Hz;
 #endif
 #ifdef MOPPE_DEFAULT_APPLE_TV_GRAPHICS
   options.graphics = game::apple_tv_graphics_settings ();

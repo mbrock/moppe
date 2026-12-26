@@ -11,6 +11,8 @@ The [Dārzs browser planner](garden-web.md) shares this host and WebGPU
 renderer. `make garden-web-serve` runs it with a local garden library.
 
 Play the current `master` build at <https://mbrock.github.io/moppe/play/>.
+For a lighter Home Screen shortcut and the native install options, see
+[Moppe on iPad](ipad.md).
 The [home page](https://mbrock.github.io/moppe/) offers a **Cinematic
 lighting** switch beside Play. It selects the [cinematic preset](nhal.md#cinematic-lighting)
 with [this URL](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cinematic).
