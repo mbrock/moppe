@@ -131,6 +131,7 @@ namespace moppe::game {
     std::optional<Navigator::Pick> map_press;
     points_t map_drag_travel = 0.0f * u::pt;
     ActionWheel wheel;
+    std::optional<HudBox> adventure_button;
     bool using_gamepad = false;
     Machine last_machine = Machine::bike;
     std::optional<position_t> skating_lake;

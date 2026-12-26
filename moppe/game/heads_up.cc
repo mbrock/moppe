@@ -925,13 +925,13 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
-    // Offer winter gear at rest. Once moving, leave the view
-    // clear. Touch hosts still offer the gear button during a glide.
+    // Adventure keeps winter gear in the pack. In direct control offer
+    // it at rest and keep the touch button during a glide.
     const auto& walker = w.session.walker ();
     state.using_gamepad = using_gamepad;
     const auto gear = winter_gear (w.session, w.ground);
     state.winter_gear = gear.has_value ();
-    if (gear && !state.prompt_keyed && walker.grounded () &&
+    if (gear && !w.point_scan && !state.prompt_keyed && walker.grounded () &&
         walker.state ().stride_speed < .28f * u::m / u::s) {
       state.prompt_key = Button::pogo;
       state.prompt_keyed =
@@ -1236,14 +1236,13 @@ namespace moppe::game {
     if (canteen.note != Canteen::Note::none) {
       switch (canteen.note) {
       case Canteen::Note::took_water:
-        m_prompts.water_note =
-          "Collected raw water — press R to filter before drinking.";
+        m_prompts.water_note = "Canteen filled";
         break;
       case Canteen::Note::filtering_started:
         m_prompts.water_note = "Filtering water...";
         break;
       case Canteen::Note::filtered_ready:
-        m_prompts.water_note = "Water filtered — clean and ready to drink!";
+        m_prompts.water_note = "Water filtered";
         break;
       case Canteen::Note::drank_water:
         m_prompts.water_note = "Cool, filtered water. Refreshing!";
@@ -3075,6 +3074,7 @@ namespace moppe::game {
     const FrameVisibility& visibility = frame.visibility;
 
     hud.reset_prompt_hit ();
+    adventure_button.reset ();
     // HUD, kept inside the safe area (notch / home indicator).
     dl.clear ();
     text.clear ();
@@ -3196,13 +3196,11 @@ namespace moppe::game {
         dial.y += safe_insets.top;
         r.draw_hud_dial (dial);
       }
-      if (wheel.page () != ActionWheel::guide)
-        hud.offer ("Space",
-                   wheel.page () == ActionWheel::gear ? "Equip" : "Choose");
-      hud.offer ("R", "Next");
-      if (wheel.fleet ())
-        hud.offer ("Tab", "Group");
-      hud.offer ("Escape", "Back");
+      // Fingers can choose wedges, rows and group tabs directly. Only
+      // these nested wheels lack their own route to the previous page.
+      if (wheel.page () == ActionWheel::world ||
+          wheel.page () == ActionWheel::landscape)
+        hud.offer ("Escape", "Back");
     } else if (visibility.cinematic_hud) {
       if (w.air_mail_time) {
         const auto t = seconds_value (*w.air_mail_time);
@@ -3292,10 +3290,14 @@ namespace moppe::game {
           : std::span<const MapSheet::Mark> {};
       if (!on_moon && !at_cabin && !navigating)
         add_chart (hud_state, frame, marks);
+      hud_state.adventure =
+        w.point_scan && !hud.hidden () && !map.open () && !map.expanded () &&
+        !(w.phone && w.phone->open ()) && !w.session.logic ().m_game_over &&
+        !w.session.logic ().m_sand.active;
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
         hud_state.phone_unread = w.phone->unread_count ();
-        if (!map.open ())
+        if (!map.open () && !hud_state.adventure)
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }
       if (platform::voice && w.company.link && w.company.link->peer_count ()) {
@@ -3307,8 +3309,11 @@ namespace moppe::game {
         }
       }
       hud.draw (dl, text, hud_state, width, height);
+      if (hud_state.adventure)
+        adventure_button = hud.draw_adventure_button (text, width)
+                             .translated (safe_insets.left, safe_insets.top);
       const auto way = w.session.logic ().m_doing.way;
-      if (!map.open () &&
+      if (!hud_state.adventure && !map.open () &&
           (way == Doing::Way::foot || way == Doing::Way::driving ||
            way == Doing::Way::pogo))
         hud.offer ("`", "Vehicles");
@@ -3369,9 +3374,10 @@ namespace moppe::game {
         draw_map (r, w, marks, hud_width, hud_height);
       if (map.open () || map.expanded ())
         hud.offer ("Escape", "Back");
-      else if (!(w.phone && w.phone->open ()))
+      else if (!hud_state.adventure && !(w.phone && w.phone->open ()))
         hud.offer ("Escape", "Menu");
-      if (way == Doing::Way::foot && !w.session.logic ().m_camp.resting)
+      if (!hud_state.adventure && way == Doing::Way::foot &&
+          !w.session.logic ().m_camp.resting)
         hud.offer ("Q", "Scan");
     }
     hud.publish_offers ();

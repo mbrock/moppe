@@ -170,15 +170,15 @@
 /* Keep both halves free for pointing. The dial and notebook already
    contain their own actions, including the route under the map. */
 #touch:is([data-mode=adventure], [data-mode=chart], [data-mode=dialog]) .zone,
-#touch:not([data-mode=adventure]) :is(.scan, .more),
-#touch[data-mode=adventure]:not(.more) .key:not(.scan, .more),
+#touch:not([data-mode=adventure]) .scan,
+#touch[data-mode=adventure] .view,
 #touch[data-mode=dialog] .key:not(.back, .group, .phone),
 #touch[data-mode=chart] .key:not(.back) {
   display: none;
 }
 
-#touch .tools .more {
-  order: -2;
+#touch[data-mode=adventure] .tools {
+  margin-right: 68px;
 }
 
 @media (orientation: portrait) {

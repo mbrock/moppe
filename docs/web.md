@@ -231,7 +231,7 @@ again. In adventure view the whole picture takes taps:
 - By the bike at camp, tap the **Bastu** sign and choose **Walk to Sauna**.
   You can also tap **Sauna** on the expanded map to see the trail and
   start the walk. At the porch, tap the door to go inside.
-- **•••** reveals the other controls. **View** cycles through direct
+- Tap the gold mountain for the adventure wheel. **View** cycles through direct
   cameras and back to adventure. In direct control, including in the air,
   the page uses the iPhone host's stick and look:
 

@@ -266,6 +266,7 @@ namespace moppe::game {
     ui::Frame frame;
     ui::Rect plate {};
     std::vector<ui::Rect> targets;
+    HudBox bounds;
     std::vector<HudBox> buttons;
     std::vector<map_vec::ScreenPt> run;
   };
@@ -410,6 +411,7 @@ namespace moppe::game {
             .068f * full);
     }
     const auto margin = 5.f * pt;
+    m_page->bounds = { x0 - margin, y0 - margin, x1 + margin, y1 + margin };
     fill (x0 - margin,
           y0 - margin,
           x1 + margin,
@@ -498,6 +500,8 @@ namespace moppe::game {
       if (x >= l && x < r && y >= t && y < b)
         return { ActionWheel::Hit::option, i };
     }
+    if (!m_page->bounds.contains (x, y))
+      return { ActionWheel::Hit::outside };
     return {};
   }
 }

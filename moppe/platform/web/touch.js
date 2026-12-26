@@ -142,7 +142,6 @@
       mode = next;
       controls.dataset.mode =
         ['direct', 'adventure', 'chart', 'dialog', 'editor'][mode];
-      controls.classList.remove('more');
     };
   };
 
@@ -304,8 +303,6 @@
     };
     const view = key('key view', tools, '\t');
     view.textContent = 'View';
-    const more = element('key more', tools, '•••');
-    more.addEventListener('click', () => controls.classList.toggle('more'));
 
     // Where the browser can fill the screen, a button asks it to, and to
     // hold the phone's screen sideways if it will. An iPhone's browser

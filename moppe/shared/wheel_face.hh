@@ -71,6 +71,15 @@ namespace moppe::shared {
   OutlineContour
   rounded_rect (float width, float height, float corner, bool clockwise);
   enum class Icon {
+    steering,
+    timepiece,
+    map,
+    phone,
+    mail,
+    basket,
+    coin,
+    camera,
+    pause,
     chair,
     pack,
     inspect,

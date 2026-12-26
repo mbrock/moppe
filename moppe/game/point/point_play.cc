@@ -1178,11 +1178,14 @@ namespace moppe::game {
     } else {
       if (!keep_sheet (sighting))
         return;
-      const int index = accept || depart ? wheel.index () : wheel.count () - 1;
-      const bool answered = depart
-                              ? m_interaction.depart (wheel.sheet (), index)
-                              : m_interaction.answer (wheel.sheet (), index);
-      if (!answered)
+      // A root dial has no Back wedge. Never let Escape choose its last
+      // action (for example, towing the vehicle).
+      const int last = wheel.count () - 1;
+      if (!accept && !depart && wheel.action (last).kind != WheelAction::back)
+        m_interaction.withdraw ();
+      else if (depart ? !m_interaction.depart (wheel.sheet (), wheel.index ())
+                      : !m_interaction.answer (wheel.sheet (),
+                                               accept ? wheel.index () : last))
         return;
     }
     if (const auto sheet = m_interaction.current ()) {

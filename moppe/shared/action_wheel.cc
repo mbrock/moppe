@@ -155,25 +155,32 @@ namespace moppe::shared {
     return (m_index + int (std::round (scalar_value (offset / step))) + n) % n;
   }
 
+  bool ActionWheel::Layout::contains (points_t px, points_t py) const {
+    if (paired ()) {
+      const auto cap = ratio.numerical_value_in (one) * radius;
+      const auto end = std::max (points_t {}, abs (px - x) - (radius - cap));
+      return hypot (end, py - y) <= cap;
+    }
+    const auto [dx, dy] = unproject (px, py);
+    return hypot (dx, dy) <= 1.013f * radius;
+  }
+
   std::optional<int> ActionWheel::option (const Layout& layout,
                                           points_t x,
                                           points_t y,
                                           bool confirmation) const {
     const auto r = layout.radius;
-    if (!open () || r <= points_t {})
+    if (!open () || r <= points_t {} || !layout.contains (x, y))
       return {};
     if (layout.paired ()) {
       const auto dx = x - layout.x;
-      const auto cap = layout.ratio.numerical_value_in (one) * r;
-      const auto end = std::max (points_t {}, abs (dx) - (r - cap));
-      if (abs (dx) < .024f * r || hypot (end, y - layout.y) > cap)
+      if (abs (dx) < .024f * r)
         return {};
       return dx < points_t {} ? 0 : 1;
     }
     const auto [dx, dy] = layout.unproject (x, y);
     const auto dist = hypot (dx, dy);
-    if (dist < (layout.boss.numerical_value_in (one) + .018f) * r ||
-        dist > 1.013f * r)
+    if (dist < (layout.boss.numerical_value_in (one) + .018f) * r)
       return {};
     if (confirmation && abs (dx) < .035f * r)
       return {};

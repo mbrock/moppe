@@ -84,6 +84,16 @@ namespace moppe::game {
       draft,
       ladle,
       ladder,
+      rides,
+      chart,
+      phone,
+      pause,
+      view,
+      scan,
+      leave,
+      mail,
+      sell,
+      basket,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -95,7 +105,7 @@ namespace moppe::game {
   // Owned by the question that is waiting for a choice. Keeping the
   // snapshot with the focused index also identifies the offer a tap saw.
   struct ActionSheet {
-    enum class Form { dial, notes, pack };
+    enum class Form { dial, kit, notes, pack };
     struct Option {
       WheelAction icon;
       std::string label;
@@ -128,6 +138,7 @@ namespace moppe::game {
       travel,
       places,
       gear,
+      shortcuts,
       menu,
       guide,
       confirm,
@@ -141,7 +152,8 @@ namespace moppe::game {
       return m_sheet;
     }
     bool reading () const {
-      return m_sheet && m_sheet->form != ActionSheet::Form::dial;
+      return m_sheet && (m_sheet->form == ActionSheet::Form::notes ||
+                         m_sheet->form == ActionSheet::Form::pack);
     }
     Layout layout (points_t width, points_t height) const;
     static const char* title (Page page);
@@ -182,10 +194,12 @@ namespace moppe::game {
       return static_cast<WheelAction::Kind> (WheelAction::town + int (site));
     }
     void main_menu (bool pad, std::optional<WorldSettings> solo = {});
+    void adventure_menu (bool driving, bool can_scan);
     bool menu_open () const {
       return open () &&
-             (m_page == menu || m_page == guide || m_page == confirm ||
-              m_page == world || m_page == landscape || m_page == sites);
+             (m_page == shortcuts || m_page == menu || m_page == guide ||
+              m_page == confirm || m_page == world || m_page == landscape ||
+              m_page == sites);
     }
     bool fleet () const {
       return m_page == road || m_page == work || m_page == travel ||
@@ -200,6 +214,7 @@ namespace moppe::game {
     struct Hit {
       enum Kind {
         none,
+        outside,
         option,
         mode,
         fleet_tab,
@@ -209,7 +224,7 @@ namespace moppe::game {
       } kind = none;
       int index = 0;
       explicit operator bool () const {
-        return kind != none;
+        return kind != none && kind != outside;
       }
     };
     Hit hit (const Layout&, points_t x, points_t y) const;

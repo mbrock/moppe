@@ -66,13 +66,33 @@ namespace moppe::game {
     case quilt:
       return "Blue quilt";
     case pack:
-      return "Pack";
+      return "Backpack";
+    case rides:
+      return "Rides";
+    case chart:
+      return "Map";
+    case phone:
+      return "Phone";
+    case pause:
+      return "Menu";
+    case view:
+      return "View";
+    case scan:
+      return "Scan";
+    case leave:
+      return "Get off";
+    case mail:
+      return "Letters";
+    case sell:
+      return "Market";
+    case basket:
+      return "Basket";
     case row:
       return "";
     case approach:
       return "Walk";
     case haul:
-      return "Drag on rope";
+      return "Tow";
     case skates:
       return "Ice skates";
     case skis:
@@ -187,6 +207,8 @@ namespace moppe::game {
       return "Places";
     case gear:
       return "Equipment";
+    case shortcuts:
+      return "Adventure";
     case interact:
       return "Interact";
     case menu:
@@ -206,11 +228,13 @@ namespace moppe::game {
   }
 
   ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
-    return shared::ActionWheel::layout (w,
-                                        h,
-                                        m_page == interact ? Style::nearby
-                                        : m_page == gear   ? Style::overhead
-                                                           : Style::centred);
+    return shared::ActionWheel::layout (
+      w,
+      h,
+      m_page == interact && m_sheet->form != ActionSheet::Form::kit
+        ? Style::nearby
+      : m_page == gear ? Style::overhead
+                       : Style::centred);
   }
 
   ActionWheel::GuideLayout ActionWheel::guide_layout (points_t w, points_t h) {
@@ -235,6 +259,13 @@ namespace moppe::game {
     settings = solo;
     set_page (menu);
     m_pad = pad;
+  }
+
+  void ActionWheel::adventure_menu (bool driving, bool can_scan) {
+    *this = {};
+    m_page = shortcuts;
+    m_available.driving = driving;
+    m_count = can_scan ? 7 : 6;
   }
 
   bool ActionWheel::navigate (std::optional<WheelAction> choice) {
@@ -310,6 +341,9 @@ namespace moppe::game {
   ActionWheel::hit (const GuideLayout& l, points_t x, points_t y) const {
     if (!open () || m_page != guide || l.em <= points_t {})
       return {};
+    if (abs (x - l.x) > (l.portrait ? 10.75f : 20.95f) * l.em ||
+        abs (y - l.y) > (l.portrait ? 20.95f : 12.125f) * l.em)
+      return { Hit::outside };
     if (abs (x - l.back_x ()) < 3.36f * l.em &&
         abs (y - l.footer_y ()) < .95f * l.em)
       return { Hit::back };
@@ -397,6 +431,17 @@ namespace moppe::game {
   }
 
   WheelAction ActionWheel::action (int i) const {
+    if (m_page == shortcuts) {
+      using enum WheelAction::Kind;
+      const WheelAction items[] { m_available.driving ? leave : pack,
+                                  rides,
+                                  chart,
+                                  phone,
+                                  pause,
+                                  view,
+                                  scan };
+      return items[i];
+    }
     if (m_page == interact)
       return m_sheet ? m_sheet->options.at (i).icon : WheelAction::back;
     if (m_page == menu) {
@@ -500,7 +545,8 @@ namespace moppe::game {
     const auto r = layout.radius;
     if (!open () || reading () || m_page == guide || r <= points_t {})
       return {};
-    if (fleet () && abs (y - layout.tab_y ()) < .101f * r) {
+    if (fleet () && abs (y - layout.tab_y ()) < .18f * r &&
+        abs (x - layout.x) < 1.08f * r) {
       for (int p = 0; p < page_count; ++p)
         if (abs (x - layout.tab_x (p)) < .256f * r)
           return { Hit::fleet_tab, p };
@@ -511,6 +557,8 @@ namespace moppe::game {
       return { Hit::mode };
     if (auto i = option (layout, x, y, m_page == confirm))
       return { Hit::option, *i };
+    if (!layout.contains (x, y))
+      return { Hit::outside };
     return {};
   }
 
@@ -541,6 +589,7 @@ namespace moppe::game {
     case Hit::back:
       return tap;
     case Hit::none:
+    case Hit::outside:
     case Hit::depart: // The route belongs to the navigator.
       return false;
     }

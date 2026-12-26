@@ -117,13 +117,13 @@ namespace moppe::game {
                         : kind.medium == Medium::water ? "WATERCRAFT"
                         : kind.pedalled                ? "BICYCLES"
                                                        : "MOTOR VEHICLES";
-        sheet.copy =
-          kind.medium == Medium::land
-            ? "Click a road to follow it. Hold and drag over open ground "
-              "to steer. WASD takes over."
-            : "Climb aboard and take the controls with WASD. "
-              "Use the arrow keys to look around as you travel.";
-        sheet.detail = std::string ("F   ") + kind.take + " when close";
+        sheet.copy = kind.medium == Medium::land
+                       ? "Choose a road to follow it. Hold and drag over open "
+                         "ground to steer."
+                     : kind.medium == Medium::water
+                       ? "Choose a spot on the water to sail there."
+                       : "Take the controls and look around as you fly.";
+        sheet.detail = std::string (kind.take) + " when close";
       } else if (const auto* cap = std::get_if<Specimen> (&subject)) {
         sheet.section = "WOODLAND FUNGI";
         sheet.plate = FieldGuide::plate (cap->kind);
@@ -141,14 +141,14 @@ namespace moppe::game {
       } else if (const auto* spot = std::get_if<FishingSpot> (&subject)) {
         sheet.section = "AT THE WATER";
         sheet.copy = "Leave the bait out until the red float ducks under. "
-                     "Click the float while the fish is biting to strike.";
-        sheet.detail = spot->fill ? "Or fill the canteen at the bank"
-                                  : "E   Strike or reel in";
+                     "Tap the float while the fish is biting to strike.";
+        sheet.detail =
+          spot->fill ? "Or fill the canteen at the bank" : "Strike or reel in";
       } else if (std::holds_alternative<Scoop> (subject)) {
         sheet.section = "AT THE WATER";
         sheet.copy = "Walk to the water's edge with an empty canteen. "
                      "Filter the water in your pack before drinking.";
-        sheet.detail = "R   Fill, filter or drink";
+        sheet.detail = "Backpack   /   Camp";
       } else if (const auto* meal = std::get_if<CookingPan> (&subject)) {
         using M = Affordance::Moment;
         sheet.section = "SUPPER";
@@ -181,13 +181,13 @@ namespace moppe::game {
             : "Lay a pan on the warm stones. Toss the food when it "
               "browns, then take it off the heat before it burns.";
         sheet.detail = fire->provisions
-                         ? "E   Cook, turn or eat"
+                         ? "Cook, turn or eat"
                          : "Bring a fish, eggs or edible mushrooms";
       } else if (std::holds_alternative<HungBed> (subject)) {
         sheet.section = "SHELTER";
-        sheet.copy = "Watch the stars from here. The hours hurry by unless "
-                     "you hold S. Get up whenever you like.";
-        sheet.detail = "E   Lie down or get up";
+        sheet.copy = "Watch the stars from here. The hours hurry by. "
+                     "Get up whenever you like.";
+        sheet.detail = "Lie down or get up";
       } else if (const auto* tree = std::get_if<HammockTree> (&subject)) {
         sheet.section = "SHELTER";
         sheet.copy = tree->partners.empty ()
@@ -447,10 +447,9 @@ namespace moppe::game {
     const auto total = basket.total () + basket.eggs + creel.kept () +
                        basket.blueberries + basket.apples;
     pack.contents = total == 0
-                      ? "The basket and creel are empty."
+                      ? "Basket empty"
                       : std::to_string (total) +
-                          (total == 1 ? " ingredient" : " ingredients") +
-                          " in your pack.";
+                          (total == 1 ? " ingredient" : " ingredients");
     using enum Canteen::State;
     switch (state.m_canteen.state) {
     case empty:
@@ -876,21 +875,21 @@ namespace moppe::game {
           add (pin, "Show on map");
           break;
         case pack_list:
-          sheet.form = ActionSheet::Form::pack;
+          sheet.form = ActionSheet::Form::kit;
           sheet.section = "TRAIL KIT";
           sheet.title = "Backpack";
           sheet.copy = pack.contents;
           sheet.detail = pack.gear + "   /   " + pack.water;
           if (!pack.items.empty ())
-            add (browse, "Basket and creel");
+            add (browse, "Basket", WheelAction::basket);
           if (pack.winter)
-            add (gear, "Change equipment");
+            add (gear, "Gear", WheelAction::boots);
           if (!pack.actions.empty ())
-            add (open_camp, "At hand");
-          add (pulse, "Scan the clearing");
+            add (open_camp, "Camp", WheelAction::flame);
+          add (pulse, "Scan", WheelAction::scan);
           if (pack.letters)
-            add (open_post, "Letters from Signe");
-          add (open_plan, "Plan   /   Sell items");
+            add (open_post, "Letters", WheelAction::mail);
+          add (open_plan, "Market", WheelAction::sell);
           break;
         case plan: {
           sheet.form = ActionSheet::Form::pack;
@@ -975,15 +974,60 @@ namespace moppe::game {
           break;
         }
         case camp:
-          sheet.form = ActionSheet::Form::pack;
+          sheet.form = ActionSheet::Form::kit;
           sheet.section = "TRAIL KIT";
-          sheet.title = "At hand";
-          sheet.copy = pack.contents;
-          for (const auto& action : pack.actions)
-            add (act, camp_verb (action));
+          sheet.title = "Camp";
+          for (const auto& action : pack.actions) {
+            using enum Affordance::Verb;
+            auto icon = WheelAction::log;
+            switch (action.verb) {
+            case cast:
+            case tend_line:
+              icon = WheelAction::cast_line;
+              break;
+            case get_up:
+              icon = WheelAction::approach;
+              break;
+            case sit_bench:
+              icon = WheelAction::chair;
+              break;
+            case steam_stones:
+              icon = WheelAction::ladle;
+              break;
+            case rest_shelter:
+            case lie_down:
+              icon = WheelAction::rest;
+              break;
+            case light_fire:
+              icon = WheelAction::flame;
+              break;
+            case douse_fire:
+              icon = WheelAction::ladle;
+              break;
+            case cook:
+              icon = WheelAction::skillet;
+              break;
+            case hang_hammock:
+            case take_down_hammock:
+              icon = WheelAction::hammock;
+              break;
+            case take_water:
+            case filter_water:
+            case drink_water:
+              icon = WheelAction::canteen;
+              break;
+            case mount_pogo:
+              icon = WheelAction::pogo;
+              break;
+            default:
+              break; // Carrying or fitting a plank.
+            }
+            add (act, camp_verb (action), icon);
+          }
           break;
         }
-        add (back, "Back", WheelAction::back);
+        if (page != dial && page != pack_list)
+          add (back, "Back", WheelAction::back);
         auto question = menu.present (std::move (sheet));
         const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
                                             .exec = question.accept () };

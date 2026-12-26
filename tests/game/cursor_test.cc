@@ -17,8 +17,9 @@ namespace moppe::game {
     for (auto dt : { 0.f, .16f, .4f }) {
       wheel.tick (dt * u::s);
       const auto l = wheel.layout (800.f * u::pt, 450.f * u::pt);
-      MOPPE_CHECK (!wheel.hit (l, l.x, l.y));
-      MOPPE_CHECK (!wheel.hit (l, l.x + 1.1f * l.radius, l.y));
+      MOPPE_CHECK (wheel.hit (l, l.x, l.y).kind == Hit::none);
+      const auto outside = wheel.hit (l, l.x + 1.1f * l.radius, l.y);
+      MOPPE_CHECK (!outside && outside.kind == Hit::outside);
       for (int i = 0; i < wheel.count (); ++i) {
         const auto [x, y] = l.project (wheel.angle (i), .7f * l.radius);
         const auto hit = wheel.hit (l, x, y);

@@ -29,11 +29,12 @@ namespace moppe::shared {
       bool paired () const {
         return divisions == 2 && boss == proportion_t {};
       }
+      bool contains (points_t px, points_t py) const;
       points_t tab_x (int i) const {
         return x + (i - 1.5f) * .54f * radius;
       }
       points_t tab_y () const {
-        return y - radius * 1.17f;
+        return y - radius * 1.22f;
       }
     };
     int index () const {

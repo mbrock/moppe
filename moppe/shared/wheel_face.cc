@@ -55,6 +55,62 @@ namespace moppe::shared {
       outlines.push_back (pen.close ());
     };
     switch (kind) {
+    case Icon::steering:
+    case Icon::timepiece:
+    case Icon::coin: {
+      outlines = { rounded_rect (22, 22, 11, false),
+                   rounded_rect (17, 17, 8.5f, true) };
+      if (kind == Icon::steering)
+        add ({ { -9, 2 },
+               { 9, 2 },
+               { 9, 0 },
+               { 3, -2 },
+               { 1, -9 },
+               { -1, -9 },
+               { -3, -2 },
+               { -9, 0 } });
+      else if (kind == Icon::timepiece)
+        add (
+          { { -1, 6 }, { 1, 6 }, { 1, 0 }, { 6, -2 }, { 5, -4 }, { -1, -1 } });
+      else
+        add ({ { 0, 7 },
+               { 2, 2 },
+               { 7, 0 },
+               { 2, -2 },
+               { 0, -7 },
+               { -2, -2 },
+               { -7, 0 },
+               { -2, 2 } });
+      break;
+    }
+    case Icon::map:
+      add ({ { -12, 7 }, { -5, 10 }, { -5, -7 }, { -12, -10 } });
+      add ({ { -3, 10 }, { 3, 7 }, { 3, -10 }, { -3, -7 } });
+      add ({ { 5, 7 }, { 12, 10 }, { 12, -7 }, { 5, -10 } });
+      break;
+    case Icon::phone:
+      outlines.push_back (rounded_rect (15, 24, 3, false));
+      outlines.push_back (rounded_rect (11, 16, 1, true));
+      add ({ { -2, -9 }, { 2, -9 }, { 2, -10.5f }, { -2, -10.5f } });
+      break;
+    case Icon::mail:
+      add ({ { -11, 8 }, { 11, 8 }, { 0, 0 } });
+      add ({ { -12, 6 }, { 0, -3 }, { 12, 6 }, { 12, -8 }, { -12, -8 } });
+      break;
+    case Icon::basket:
+      add ({ { -1, 10 }, { -4, 10 }, { -9, 3 }, { -6, 3 } });
+      add ({ { 1, 10 }, { 4, 10 }, { 9, 3 }, { 6, 3 } });
+      add ({ { -12, 2 }, { 12, 2 }, { 9, -9 }, { -9, -9 } });
+      break;
+    case Icon::camera:
+      outlines.push_back (rounded_rect (24, 16, 3, false));
+      outlines.push_back (rounded_rect (10, 10, 5, true));
+      add ({ { -6, 8 }, { -4, 11 }, { 4, 11 }, { 6, 8 } });
+      break;
+    case Icon::pause:
+      add ({ { -8, 9 }, { -2, 9 }, { -2, -9 }, { -8, -9 } });
+      add ({ { 2, 9 }, { 8, 9 }, { 8, -9 }, { 2, -9 } });
+      break;
     case Icon::chair: {
       // A bent back and cushion, clear at button size.
       Pen seat ({ -11, 9 });

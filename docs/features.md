@@ -222,7 +222,7 @@ build, test, and change the code; read this when working on a feature.
   more than four actions, press again to move one step farther around
   the rim. Choose the top icon to walk over and act, the glasses for field
   notes or the footprints to walk there without acting. On foot, click
-  any vehicle and choose **Drag on rope** (loop and arrow) to walk up
+  any vehicle and choose **Tow** (loop and arrow) to walk up
   and pull it, even if it still floats. Press `F` to let go.
   A poisonous mushroom only offers inspection and a
   walk. Right-click backs out. WASD takes over on the move.
@@ -231,7 +231,7 @@ build, test, and change the code; read this when working on a feature.
   Click open water for **Cast here** or **Fill canteen**. The hiker
   walks to a bank if needed. Shallows can still fill an empty bottle.
   Click the float when it dives or click **Strike!** at the bottom.
-  Choose **At hand** in the pack to light a fire. Bring fish, eggs or
+  Choose **Camp** in the pack to light a fire. Bring fish, eggs or
   mushrooms and click a fire or lit beacon for **Cook**. Click the pan
   to turn the food, then to eat. From farther away, inspect the meal
   or walk back to the pan. Click a bare trunk and choose **Hang hammock**.

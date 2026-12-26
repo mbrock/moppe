@@ -497,7 +497,13 @@ namespace moppe {
             wheel.point (hit, false);
             return;
           }
-          if (hit.kind == ActionWheel::Hit::depart)
+          if (hit.kind == ActionWheel::Hit::outside) {
+            // Consume the tap here, never walk or drive to the scenery
+            // behind the menu. Back still goes up one page.
+            dismiss_wheel ();
+            m_live_input.clear ();
+            sync_pointer_capture ();
+          } else if (hit.kind == ActionWheel::Hit::depart)
             finish_interaction (true, true);
           else if (m_heads_up.wheel.point (hit, true))
             finish_wheel (m_heads_up.wheel.selected ());
@@ -571,6 +577,16 @@ namespace moppe {
       }
       if (m_heads_up.map.search)
         return;
+      if (down && button == platform::PointerButton::Primary && pointing () &&
+          !overlay_open () && m_heads_up.adventure_button &&
+          m_heads_up.adventure_button->contains (x, y)) {
+        const bool driving = logic ().m_doing.way == Doing::Way::driving;
+        m_heads_up.wheel.adventure_menu (driving,
+                                         !driving && !logic ().m_camp.resting);
+        m_live_input.clear ();
+        sync_pointer_capture ();
+        return;
+      }
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && map_button (button, down, x, y))
         return;
@@ -891,9 +907,13 @@ namespace moppe {
       y -= safe.top;
       const auto& wheel = m_heads_up.wheel;
       const auto& nav = m_heads_up.navigator;
-      if (nav.offers (wheel.sheet (), wheel.index ()) &&
-          nav.hit (x, y) == Navigator::Hit::depart)
-        return { ActionWheel::Hit::depart };
+      if (nav.offers (wheel.sheet (), wheel.index ())) {
+        const auto hit = nav.hit (x, y);
+        if (hit == Navigator::Hit::depart)
+          return { ActionWheel::Hit::depart };
+        if (hit != Navigator::Hit::outside)
+          return {};
+      }
       if (wheel.reading ())
         return m_heads_up.hud.sheet_hit (wheel, x, y);
       const auto w =
@@ -1150,11 +1170,48 @@ namespace moppe {
       }
       const auto settings = m_heads_up.wheel.settings;
       const bool swap = m_heads_up.wheel.swap ();
+      const bool shortcut = wheel.page () == ActionWheel::shortcuts;
       m_heads_up.wheel.close ();
       m_live_input.clear ();
       sync_pointer_capture ();
       if (!action)
         return;
+      if (shortcut) {
+        // Dispatch after closing so the destination owns the next input.
+        using platform::Key;
+        Key key;
+        switch (action->kind) {
+        case WheelAction::pack:
+          key = Key::I;
+          break;
+        case WheelAction::leave:
+          key = Key::Mount;
+          break;
+        case WheelAction::rides:
+          key = Key::Cheat;
+          break;
+        case WheelAction::chart:
+          key = Key::M;
+          break;
+        case WheelAction::phone:
+          key = Key::C;
+          break;
+        case WheelAction::pause:
+          key = Key::Escape;
+          break;
+        case WheelAction::view:
+          key = Key::Tab;
+          break;
+        case WheelAction::scan:
+          key = Key::Q;
+          break;
+        default:
+          return;
+        }
+        handle_key (key, true, false);
+        handle_key (key, false, false);
+        return;
+      }
       if (action->kind == WheelAction::vehicle &&
           !session ().unlocked (action->machine))
         return;
@@ -1188,6 +1245,16 @@ namespace moppe {
       case WheelAction::inspect:
       case WheelAction::approach:
       case WheelAction::haul:
+      case WheelAction::rides:
+      case WheelAction::chart:
+      case WheelAction::phone:
+      case WheelAction::pause:
+      case WheelAction::view:
+      case WheelAction::scan:
+      case WheelAction::leave:
+      case WheelAction::mail:
+      case WheelAction::basket:
+      case WheelAction::sell:
       case WheelAction::pack:
       case WheelAction::hammock:
       case WheelAction::cast_line:

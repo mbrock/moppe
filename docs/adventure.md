@@ -9,6 +9,8 @@ still has a much smaller link for experiments with the GPU and scheduler.
 
 At the garage, click the ground beside the bike. Your hiker walks
 through the picture, leaving the cottage and fence where they were.
+Tap outside a wheel or notebook to put it away without moving. Tap
+again to walk. **Back** inside a submenu goes up one level.
 Click farther up the track and the camera opens out to show the way.
 It eases back into a settled view when you stop.
 
@@ -121,7 +123,12 @@ with the same display insets as the rest of the HUD. A prompt carries
 the action that was painted. The game checks it again on click. An old
 **Strike!** cannot turn into a fresh cast or reel in the next line.
 
-Press **I** or click the hiker, then **At hand**, for such things as
+The gold mountain in the upper right opens the adventure wheel. Choose
+the steering wheel for rides, the folded map for places, or the backpack
+for things you carry and things you can do here. While driving, footprints
+replace the backpack so you can get off. **Menu** opens the pause wheel.
+
+Press **I** or click the hiker, then **Camp**, for such things as
 lighting a fire, filtering water or packing the hammock. Commands on
 this page use the same check. Keyboard and pad shortcuts stay live
 during play. Choose a companion's fire or a burning beacon to cook there.

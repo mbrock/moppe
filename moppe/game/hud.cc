@@ -216,6 +216,31 @@ namespace moppe {
           outlines.push_back (pen.close ());
         };
         switch (kind) {
+        case WheelAction::rides:
+          return shared::outline (shared::Icon::steering);
+        case WheelAction::chart:
+          return shared::outline (shared::Icon::map);
+        case WheelAction::phone:
+          return shared::outline (shared::Icon::phone);
+        case WheelAction::view:
+          return shared::outline (shared::Icon::camera);
+        case WheelAction::mail:
+          return shared::outline (shared::Icon::mail);
+        case WheelAction::sell:
+          return shared::outline (shared::Icon::coin);
+        case WheelAction::basket:
+          return shared::outline (shared::Icon::basket);
+        case WheelAction::scan:
+          outlines = { circle (9, false),
+                       circle (7, true),
+                       circle (2.5f, false) };
+          add ({ { 6, -1 }, { 12, -1 }, { 12, 1 }, { 6, 1 } });
+          add ({ { -6, -1 }, { -12, -1 }, { -12, 1 }, { -6, 1 } });
+          add ({ { -1, 6 }, { -1, 12 }, { 1, 12 }, { 1, 6 } });
+          add ({ { -1, -6 }, { -1, -12 }, { 1, -12 }, { 1, -6 } });
+          break;
+        case WheelAction::leave:
+          return shared::outline (shared::Icon::approach);
         case WheelAction::chair:
           return shared::outline (shared::Icon::chair);
         case WheelAction::pack:
@@ -491,14 +516,10 @@ namespace moppe {
           break;
         }
         case WheelAction::next_hour:
-          outlines = { circle (10, false), circle (8, true) };
-          add (
-            { { -1, 6 }, { 1, 6 }, { 1, 1 }, { 5, -2 }, { 4, -4 }, { -1, 0 } });
-          break;
+          return shared::outline (shared::Icon::timepiece);
+        case WheelAction::pause:
         case WheelAction::freeze_time:
-          for (const auto x : { -5.f, 5.f })
-            add ({ { x - 2, 8 }, { x + 2, 8 }, { x + 2, -8 }, { x - 2, -8 } });
-          break;
+          return shared::outline (shared::Icon::pause);
         case WheelAction::town:
           add ({ { -11, 1 },
                  { 0, 11 },
@@ -1415,7 +1436,7 @@ namespace moppe {
       SlugGlyph roster_row;
       std::array<SlugGlyph, max_companions> roster;
       SlugGlyph clock_face, sun, moon;
-      SlugGlyph tab, diamond, gear_hints, fleet_hints, travel_hints;
+      SlugGlyph tab, group, diamond, gear_hints, fleet_hints, travel_hints;
       // The chart's, in units of its radius: the bezel round it, the
       // hairline rim over the picture's edge, and the bezel's ticks.
       SlugGlyph bezel;
@@ -1494,6 +1515,7 @@ namespace moppe {
       m_shape->fleet_hints = add ({ rounded_rect (1.f, .079f, .0395f, false) });
       m_shape->travel_hints = add ({ rounded_rect (1.f, .052f, .026f, false) });
       m_shape->tab = add ({ rounded_rect (.685f, .17f, .085f, false) });
+      m_shape->group = add ({ rounded_rect (.51f, .32f, .09f, false) });
       m_shape->page = add ({ rounded_rect (41.9f, 24.25f, 1.12f, false) });
       m_shape->tall_page = add ({ rounded_rect (21.5f, 41.9f, 1.12f, false) });
       m_shape->roster_row = add ({ rounded_rect (436.f, 29.f, 8.f, false) });
@@ -1788,7 +1810,8 @@ namespace moppe {
                                             const std::string& action,
                                             opacity_t alpha,
                                             points_t width,
-                                            points_t height) const {
+                                            points_t height,
+                                            std::optional<Machine> ride) const {
       if (m_hidden || !m_font || !m_shape || alpha <= unseen || action.empty ())
         return {};
       auto words = prompt_words (alpha);
@@ -1818,6 +1841,38 @@ namespace moppe {
           x = std::clamp (
             left, 6.f * u::pt, std::max (6.f * u::pt, right - extent));
         }
+      }
+      if (ride && extent <= 100.f * u::pt && width >= 160.f * u::pt) {
+        const auto cx =
+          std::clamp (x + .5f * extent, 76.f * u::pt, width - 76.f * u::pt);
+        const auto cy = std::min (y - 5.f * u::pt, height - 24.f * u::pt);
+        place_shape (text,
+                     m_shape->clock_face,
+                     cx,
+                     cy,
+                     22.f * u::pt,
+                     {},
+                     DisplayColor (.042f, .062f, .09f),
+                     .9f * alpha);
+        place_shape (text,
+                     m_shape->vehicles[int (*ride)],
+                     cx - .5f * extent,
+                     cy,
+                     1.12f * u::pt,
+                     {},
+                     DisplayColor (1.f, .82f, .48f),
+                     alpha);
+        draw_keyed (text,
+                    cx - .5f * extent + 18.f * u::pt,
+                    cy + 5.f * u::pt,
+                    key,
+                    action,
+                    words,
+                    alpha);
+        return HudBox { cx - 71.f * u::pt,
+                        cy - 23.f * u::pt,
+                        cx + 71.f * u::pt,
+                        cy + 23.f * u::pt };
       }
       draw_keyed (text, x, y, key, action, words, alpha);
       return HudBox { x - 7.f * u::pt,
@@ -3394,7 +3449,9 @@ namespace moppe {
         action = "Lean back for a wheelie";
       }
       // The prompt's action leads the offers, then what needs no prompt.
-      offer (key, action);
+      const bool tap_prompt = st.adventure && st.prompt_act && !st.dismount;
+      if (!tap_prompt)
+        offer (key, action);
       // Offers remain keyboard actions on touch hosts. Match the hint
       // itself to the last input, especially B (mount) versus LS (gear).
       const auto hint = [&] (Button button) {
@@ -3426,7 +3483,7 @@ namespace moppe {
         if (bo.label)
           offer (button_key (bo.button), bo.label);
       }
-      if (st.thumb)
+      if (st.thumb && (!st.adventure || st.dismount || st.swimming))
         offer ("Space", st.thumb);
       if (st.flying)
         offer ("Shift", "Descend");
@@ -3436,15 +3493,15 @@ namespace moppe {
         offer ("Shift", "Skid");
       if (st.wheelies)
         offer (hammock_key, "Wheelie");
-      if (st.dismount)
+      if (st.dismount && !st.adventure)
         offer (mount_key, st.dismount);
-      if (st.can_take_down)
+      if (!st.adventure && st.can_take_down)
         offer (hammock_key, "Take down the hammock");
-      if (st.can_douse_fire)
+      if (!st.adventure && st.can_douse_fire)
         offer (fire_key, "Put out the fire");
-      else if (st.can_light_fire)
+      else if (!st.adventure && st.can_light_fire)
         offer (fire_key, "Light a fire");
-      if (st.can_mount_pogo)
+      if (!st.adventure && st.can_mount_pogo)
         offer (pogo_key, st.winter_gear ? "Change gear" : "Pogo stick");
 
       const bool wanted = !action.empty ();
@@ -3473,13 +3530,18 @@ namespace moppe {
                                  showing ? 7.0f / u::s : 5.0f / u::s,
                                  dt);
       // A host with a button for it shows a keyed prompt itself.
-      if (!m_host_offers || m_prompt_key.empty ()) {
+      if (!m_host_offers || m_prompt_key.empty () || tap_prompt) {
+        const auto ride =
+          showing && tap_prompt && st.prompt_act->verb == Affordance::Verb::take
+            ? std::optional (st.prompt_act->machine)
+            : std::nullopt;
         const auto bounds = draw_prompt (text,
-                                         m_prompt_key,
+                                         m_host_offers ? "" : m_prompt_key,
                                          m_prompt_action,
                                          ease (m_prompt_alpha),
                                          width,
-                                         height);
+                                         height,
+                                         ride);
         if (bounds) {
           const auto press = showing && st.prompt_key && !key.empty ()
                                ? st.prompt_act
@@ -3647,7 +3709,7 @@ namespace moppe {
                             const HudState& st,
                             points_t width,
                             points_t height) const {
-      if (!m_font || st.canteen_stage <= 0)
+      if (!m_font || !m_shape || st.canteen_stage <= 0)
         return;
 
       const points_t card_w = 182.0f * u::pt;
@@ -3698,7 +3760,7 @@ namespace moppe {
             DisplayColor (0.90f, 0.94f, 0.98f),
             0.18f * opacity[one]);
       const proportion_t fill =
-        raw ? 0.30f * proportion[one]
+        raw ? 0.f * proportion[one]
             : (filtering ? std::clamp (st.canteen_progress,
                                        0.0f * proportion[one],
                                        1.0f * proportion[one])
@@ -3710,30 +3772,28 @@ namespace moppe {
             accent,
             0.96f * opacity[one]);
 
-      TextStyle eyebrow = prompt_words (0.92f * opacity[one]);
-      eyebrow.size = 9.0f;
-      eyebrow.tracking = 0.12f;
-      tint (eyebrow, accent);
-      const char* heading =
-        raw ? "CANTEEN · RAW"
-            : (filtering ? "FILTERING WATER" : "CANTEEN · CLEAN");
-      draw_shaded (
-        text, card_x + 12.0f * u::pt, card_y + 16.0f * u::pt, heading, eyebrow);
-
+      place_shape (text,
+                   m_shape->actions[WheelAction::canteen],
+                   card_x + 24.f * u::pt,
+                   card_y + 22.f * u::pt,
+                   1.16f * u::pt,
+                   {},
+                   accent,
+                   opaque);
       TextStyle detail = prompt_words (0.95f * opacity[one]);
-      detail.size = 12.5f;
+      detail.size = 14.f;
       detail.tabular_figures = true;
       std::string line;
       if (raw)
-        line = "Press R to filter";
+        line = "Needs filtering";
       else if (filtering)
         line = std::to_string (static_cast<int> (
                  std::lround (fill.numerical_value_in (one) * 100.0f))) +
                "% filtered...";
       else
-        line = "Press R to drink";
+        line = "Ready to drink";
       draw_shaded (
-        text, card_x + 12.0f * u::pt, card_y + 34.0f * u::pt, line, detail);
+        text, card_x + 46.f * u::pt, card_y + 27.f * u::pt, line, detail);
     }
 
     void Hud::draw (render::DrawList& dl,
@@ -4067,6 +4127,21 @@ namespace moppe {
         draw_prompt (text, ride_key, "Begin", alpha, width, height);
     }
 
+    HudBox Hud::draw_adventure_button (render::TextList& text,
+                                       points_t width) const {
+      if (!m_shape)
+        return {};
+      const auto x = width - 38.f * u::pt, y = 38.f * u::pt;
+      constexpr DisplayColor gold (1.f, .82f, .49f);
+      constexpr DisplayColor pine (.06f, .14f, .16f);
+      place_shape (text, m_shape->shade, x, y, 25.f * u::pt, {}, gold, opaque);
+      place_shape (text, m_shape->shade, x, y, 23.f * u::pt, {}, pine, opaque);
+      place_shape (
+        text, m_shape->skyline, x, y, 1.28f * u::pt, {}, gold, opaque);
+      const auto hit = 28.f * u::pt;
+      return { x - hit, y - hit, x + hit, y + hit };
+    }
+
     void Hud::draw_action_wheel (render::DrawList& dl,
                                  render::TextList& text,
                                  points_t width,
@@ -4103,8 +4178,12 @@ namespace moppe {
       const bool confirm = wheel.page () == ActionWheel::confirm;
       const bool tabs = wheel.fleet ();
       const bool paired = layout.paired ();
-      const shared::WheelFace face { wheel,    layout, *m_font,
-                                     m_shapes, text,   menu };
+      const bool kit =
+        interact && wheel.sheet ()->form == ActionSheet::Form::kit;
+      const shared::WheelFace face {
+        wheel,    layout, *m_font,
+        m_shapes, text,   menu || kit || (interact && wheel.count () <= 5)
+      };
       for (int i = 0; i < wheel.count (); ++i) {
         const auto item = wheel.action (i);
         const auto& symbol =
@@ -4116,22 +4195,33 @@ namespace moppe {
                             ? WheelAction::skis
                             : item.kind];
         const auto scale =
-          r * (interact ? (item.kind == WheelAction::vehicle   ? .0171f
-                           : item.kind == WheelAction::inspect ? .0112f
-                                                               : .0125f)
-               : gear   ? .0138f
-               : menu   ? .0109f
-                        : .0106f);
+          r * (item.kind == WheelAction::approach ? .009f
+               : kit                              ? .0107f
+               : interact ? (item.kind == WheelAction::vehicle   ? .014f
+                             : item.kind == WheelAction::inspect ? .0112f
+                                                                 : .0125f)
+               : gear     ? .0138f
+               : menu     ? .0109f
+                          : .0106f);
         const auto tilt =
           item.kind == WheelAction::pogo ? -.27f * u::rad
           : item.kind == WheelAction::skis || item.kind == WheelAction::ski_run
             ? .49f * u::rad
             : radians_t {};
         std::optional<DisplayColor> ink;
-        if (item.kind == WheelAction::blanket)
+        if (item.kind == WheelAction::blanket ||
+            item.kind == WheelAction::flame || item.kind == WheelAction::rides)
           ink = DisplayColor (1.f, .62f, .52f);
-        if (item.kind == WheelAction::quilt)
+        if (item.kind == WheelAction::quilt ||
+            item.kind == WheelAction::phone ||
+            item.kind == WheelAction::canteen ||
+            item.kind == WheelAction::ladle)
           ink = DisplayColor (.61f, .84f, 1.f);
+        if (item.kind == WheelAction::chart || item.kind == WheelAction::scan)
+          ink = DisplayColor (.58f, .94f, .77f);
+        if (item.kind == WheelAction::sell ||
+            item.kind == WheelAction::basket || item.kind == WheelAction::pack)
+          ink = sun;
         if (item.kind == WheelAction::vehicle &&
             unlock_badges (item.machine) > wheel.destinations ().badges)
           ink = DisplayColor (.45f, .48f, .52f);
@@ -4143,22 +4233,28 @@ namespace moppe {
         face.wedge (i, symbol, label, scale, tilt, ink);
       }
       if (tabs) {
+        const SlugGlyph* icons[] { &m_shape->vehicles[int (Machine::bike)],
+                                   &m_shape->vehicles[int (Machine::tractor)],
+                                   &m_shape->vehicles[int (Machine::plane)],
+                                   &m_shape->actions[WheelAction::places] };
         for (int i = 0; i < ActionWheel::page_count; ++i) {
           const auto group = static_cast<ActionWheel::Page> (i);
           const bool on = group == wheel.page ();
           const auto x = layout.tab_x (i);
           const auto y = layout.tab_y ();
+          place_shape (
+            text, m_shape->group, x, y, r, {}, on ? sun : dark, .94f * opaque);
           place_shape (text,
-                       m_shape->tab,
+                       *icons[i],
                        x,
-                       y,
-                       .75f * r,
+                       y - .052f * r,
+                       .007f * r,
                        {},
-                       on ? paper : dark,
-                       .89f * opaque);
+                       on ? dark : paper,
+                       opaque);
           menu_label (text,
                       x,
-                      y,
+                      y + .079f * r,
                       wheel.title (group),
                       .090f * r,
                       .46f * r,
@@ -4273,6 +4369,24 @@ namespace moppe {
                     .103f * r,
                     .66f * r,
                     sun);
+      } else if (wheel.page () == ActionWheel::shortcuts || kit) {
+        face.centre (interact
+                       ? wheel.sheet ()->options.at (wheel.index ()).label
+                       : selected.name (),
+                     std::min (22.f * u::pt, .14f * r),
+                     .73f * r);
+        if (kit && !wheel.sheet ()->copy.empty ()) {
+          const auto& sheet = *wheel.sheet ();
+          const auto y = cy + 1.22f * r;
+          const auto span = std::min (.92f * width, 2.9f * r);
+          place_shape (
+            text, m_shape->gear_hints, cx, y, span, {}, dark, .9f * opaque);
+          const auto em = std::min (17.f * u::pt, .102f * r);
+          menu_label (
+            text, cx, y - .067f * r, sheet.copy, em, .88f * span, paper);
+          menu_label (
+            text, cx, y + .065f * r, sheet.detail, em, .88f * span, sun);
+        }
       } else if (menu) {
         place_shape (text,
                      m_shape->skyline,
@@ -4335,7 +4449,7 @@ namespace moppe {
         face.centre (
           selected.name (), std::min (22.f * u::pt, .138f * r), .728f * r);
       }
-      if (m_host_offers || (interact && !wheel.controller ()))
+      if (m_host_offers || kit || (interact && !wheel.controller ()))
         return;
       // At small view sizes keep the icon ring clear of the controls.
       const bool pad = wheel.controller ();
@@ -4360,7 +4474,7 @@ namespace moppe {
             : gear           ? "Equip"
             : transit        ? "Visit"
                              : "Ride");
-      if (!pad) {
+      if (!pad && transit) {
         const auto places = wheel.destinations ();
         if (places.fukusima)
           hint ("J", WheelAction (WheelAction::fukusima).name ());

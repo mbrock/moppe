@@ -148,6 +148,7 @@ namespace moppe {
       bool can_douse_fire = false;
       bool can_mount_pogo = false;
       bool winter_gear = false;
+      bool adventure = false;
       bool using_gamepad = false;
       bool pad_pointer = false;
       // Additional button offers from active affordances (vehicle equipment,
@@ -470,15 +471,18 @@ namespace moppe {
       // Notes that `key` (by its name; none offers nothing) does `action`
       // just now.
       void offer (const std::string& key, const std::string& action);
+      HudBox draw_adventure_button (render::TextList&, points_t width) const;
 
       // A centred key-and-action prompt at the bottom of the frame, as
       // used in play; the cinematic reuses it for its ride prompt.
-      std::optional<HudBox> draw_prompt (render::TextList& text,
-                                         const std::string& key,
-                                         const std::string& action,
-                                         opacity_t alpha,
-                                         points_t width,
-                                         points_t height) const;
+      std::optional<HudBox>
+      draw_prompt (render::TextList& text,
+                   const std::string& key,
+                   const std::string& action,
+                   opacity_t alpha,
+                   points_t width,
+                   points_t height,
+                   std::optional<Machine> ride = {}) const;
 
       // Hands the host this frame's offers -- the prompts drawn since the
       // last call and what else there was to do -- and learns whether it

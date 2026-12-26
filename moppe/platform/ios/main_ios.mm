@@ -45,7 +45,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 @implementation MoppeTouchView {
   NSMutableDictionary<NSNumber*, UIButton*>* m_buttons;
   std::vector<Offer> m_offers;
-  UIButton* m_more;
   TouchMode m_mode;
   UITouch* m_pointer_touch;
   UITouch* m_second_touch;
@@ -90,19 +89,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     m_drive_base = [self controlLayerWithRadius:62 color:drive fill:0.08];
     m_drive_knob = [self controlLayerWithRadius:22 color:drive fill:0.28];
     m_buttons = [NSMutableDictionary dictionary];
-    UIButtonConfiguration* style =
-      [UIButtonConfiguration filledButtonConfiguration];
-    style.image = [UIImage systemImageNamed:@"ellipsis"];
-    style.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    style.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.72];
-    style.baseForegroundColor = UIColor.whiteColor;
-    m_more = [UIButton buttonWithConfiguration:style primaryAction:nil];
-    m_more.accessibilityLabel = @"More actions";
-    m_more.hidden = YES;
-    [m_more addTarget:self
-                action:@selector (toggleActions)
-      forControlEvents:UIControlEventTouchUpInside];
-    [self addSubview:m_more];
   }
   return self;
 }
@@ -116,11 +102,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   *x = (p.x - si.left) / w;
   *y = (p.y - si.top) / h;
   return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
-}
-
-- (void)toggleActions {
-  m_more.selected = !m_more.selected;
-  [self setNeedsLayout];
 }
 
 - (void)press:(UIButton*)button {
@@ -203,18 +184,12 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   const CGFloat gap = 8, height = 44;
   CGFloat right = CGRectGetMaxX (area), bottom = CGRectGetMaxY (area);
   CGFloat topRight = right, top = area.origin.y, column = 0;
-  m_more.hidden = m_mode != TouchMode::adventure;
-  if (!m_more.hidden) {
-    m_more.frame = CGRectMake (right - height, top, height, height);
-    topRight -= height + gap;
-  }
   for (UIView* child in self.subviews) {
-    if (child == m_more || ![child isKindOfClass:UIButton.class])
+    if (![child isKindOfClass:UIButton.class])
       continue;
     UIButton* button = (UIButton*)child;
     const Key key = Key (button.tag);
-    button.hidden = (m_mode == TouchMode::adventure && !m_more.selected) ||
-                    (m_mode == TouchMode::chart && key != Key::Escape) ||
+    button.hidden = (m_mode == TouchMode::chart && key != Key::Escape) ||
                     (m_mode == TouchMode::dialog && key != Key::Escape &&
                      key != Key::Tab && key != Key::C);
     if (button.hidden) {
@@ -312,7 +287,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     [self sendControls];
   }
   m_mode = mode;
-  m_more.selected = NO;
   [self setNeedsLayout];
 }
 
@@ -327,8 +301,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
   [self syncTouchMode];
-  if (m_more.selected)
-    [self toggleActions];
   for (UITouch* t in touches) {
     const CGPoint p = [t locationInView:self];
     if (m_mode != TouchMode::direct) {

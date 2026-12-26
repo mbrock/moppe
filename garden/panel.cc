@@ -223,30 +223,9 @@ namespace moppe::garden {
       case Icon::controls:
         return shared::outline (shared::Icon::controls);
       case Icon::steering:
-      case Icon::timepiece: {
-        for (float radius : { 11.f, 8.5f }) {
-          Pen rim ({ radius, 0 });
-          rim.arc (0, 0, radius, {}, (radius > 10 ? -360.f : 360.f) * u::deg);
-          outlines.push_back (rim.close ());
-        }
-        if (kind == Icon::steering)
-          add ({ { -9, 2 },
-                 { 9, 2 },
-                 { 9, 0 },
-                 { 3, -2 },
-                 { 1, -9 },
-                 { -1, -9 },
-                 { -3, -2 },
-                 { -9, 0 } });
-        else
-          add ({ { -1, 6 },
-                 { 1, 6 },
-                 { 1, 0 },
-                 { 6, -2 },
-                 { 5, -4 },
-                 { -1, -1 } });
-        break;
-      }
+        return shared::outline (shared::Icon::steering);
+      case Icon::timepiece:
+        return shared::outline (shared::Icon::timepiece);
       case Icon::back:
         return shared::outline (shared::Icon::back);
       case Icon::ladder:

@@ -1,16 +1,8 @@
 # Moppe on iPad
 
-For a family iPad, try [the lighter Safari build](https://mbrock.github.io/moppe/play/?args=--graphics-quality+low&MOPPE_PIXELDENSITY=1)
-first. Open the link in Safari, tap Share, Add to Home Screen, leave
-Open as Web App on, then tap Add. If Add to Home Screen is missing, look
-under Edit Actions. Keep the iPad online. The shortcut checks for a new
-release at launch; it isn't an offline install.
-
-Safari needs iPadOS 26 or newer, WebGPU and `float32-filterable`. The link
-requests low graphics and one pixel per point. The web build downloads
-the land and routes and builds the rest of the world each visit. A tab
-that reloads on its own may be running out of memory. Adding it to the
-Home Screen doesn't change GPU support or remove memory limits.
+Use TestFlight for a family iPad. Open the invitation on the iPad,
+accept it in Apple's TestFlight app and tap Install. To get a later
+build, open TestFlight, choose Moppe and tap Update.
 
 ## Native hardware requirements
 
@@ -35,7 +27,9 @@ Check peak memory in Xcode and frame pacing after several minutes of play.
 The native app starts in adventure mode. Tap the ground to walk, double-tap
 to run, or hold for a moment and drag to steer. Tap a vehicle and choose
 Ride. Drag to turn the camera, use two fingers to pan on foot and pinch to
-zoom. Tap **•••** for extra actions. Flight and other direct controls use
+zoom. Tap the gold mountain for the adventure wheel. Open **Backpack**
+for **Gear** and **Camp**, or **Rides** for the vehicle wheel.
+Flight and other direct controls use
 the left thumb to steer and the right to look around.
 
 The native app keeps the low preset's effects but starts the 3D scene at
@@ -59,9 +53,10 @@ signing. A development install expires with its profile.
 For remote family devices, use TestFlight. Confirm the App Store Connect
 record for `se.brockman.moppe` and the team's signing access first.
 `tools/testflight archive` creates and verifies a signed archive locally.
-`make testflight` **uploads** a new archive. After processing, add the
-build to an external group, complete Beta App Review as required and
-invite the adult managing the iPads. They install Apple's TestFlight app,
-accept the invitation and tap Install. Builds expire after 90 days.
+`make testflight` **uploads** a new archive. After processing, open Apps →
+Moppe → TestFlight. For an eligible App Store Connect team member, add
+the tester and the build to the same internal testing group. Access to
+the app alone doesn't enroll a tester. For anyone else, use an external
+group and complete Beta App Review as required. Builds expire after 90 days.
 Ad hoc distribution instead needs each iPad's registered UDID and a
 separate distribution profile; the TestFlight script doesn't do that.

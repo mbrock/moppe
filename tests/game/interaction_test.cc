@@ -109,7 +109,7 @@ MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
   const auto offer = play.current ();
   ActionWheel wheel;
   wheel.offer (offer);
-  MOPPE_CHECK (wheel.count () == 5);
+  MOPPE_CHECK (wheel.count () == 4);
   MOPPE_CHECK (wheel.selected ().machine == Machine::bike);
   for (int step = 0; step < 15; ++step) {
     for (bool portrait : { true, false }) {
@@ -319,8 +319,11 @@ MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   MOPPE_CHECK (play.current ()->title == "Egg");
   MOPPE_CHECK (play.answer (play.current (), 1));
   MOPPE_CHECK (play.current ()->title == "Backpack");
+  MOPPE_CHECK (play.current ()->form == ActionSheet::Form::kit);
+  MOPPE_CHECK (play.current ()->options[1].icon.kind == WheelAction::flame);
   MOPPE_CHECK (play.answer (play.current (), 1));
-  MOPPE_CHECK (play.current ()->title == "At hand");
+  MOPPE_CHECK (play.current ()->title == "Camp");
+  MOPPE_CHECK (play.current ()->options[1].icon.kind == WheelAction::canteen);
   MOPPE_CHECK (play.answer (play.current (), 1));
   MOPPE_CHECK (!play.current ());
   MOPPE_CHECK (play.outcome ()->kind == Decision::camp);
