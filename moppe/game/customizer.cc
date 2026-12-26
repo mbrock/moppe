@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <string>
 
 namespace moppe::game {
@@ -99,6 +100,19 @@ namespace moppe::game {
         beards = 70,
         builds = 74
       };
+
+      constexpr Picture tools[] { hammock, bottle, pan, rod, matches };
+      constexpr Picture travel[] { boots, pogo, skis, skates, mail };
+      constexpr Picture food[] { mushroom, eggs, fish, berries, apple };
+      constexpr Picture places[] { woods, farm, shore, woods, meadow };
+      constexpr const char* habitat[] {
+        "Woods", "Barn", "Water", "Spruce", "Apple tree"
+      };
+
+      bool show_back (int item) {
+        return item == hammock || item == pan || item == matches ||
+               item == mail;
+      }
 
       struct Layout {
         Rect panel, stage, tabs, rail, paper, feet;
@@ -399,10 +413,16 @@ namespace moppe::game {
     m_pack = std::move (pack);
     m_winter = m_pack ? winter_gear (session, ground) : std::nullopt;
     m_can_bounce = m_pack && session.can_mount_pogo ();
-    m_tab = initial_tab == Tab::Backpack && !m_pack ? Tab::Avatar : initial_tab;
-    m_row = m_tab == Tab::Avatar     ? character_row
-            : m_tab == Tab::Backpack ? int (wardrobe::hammock)
-                                     : 0;
+    const bool returning = m_tab == Tab::Backpack || m_tab == Tab::Market;
+    m_tab = initial_tab;
+    if ((m_tab == Tab::Backpack || m_tab == Tab::Market) && !m_pack)
+      m_tab = Tab::Avatar;
+    if (m_tab == Tab::Avatar || m_tab == Tab::Vehicle)
+      m_row = m_tab == Tab::Avatar ? character_row : 0;
+    else if (!returning || (m_row == wardrobe::mail && !m_pack->letters))
+      m_row = wardrobe::hammock;
+    if (m_tab == Tab::Market)
+      open_market ();
     m_press.reset ();
     m_hover.reset ();
     m_undo.clear ();
@@ -410,7 +430,9 @@ namespace moppe::game {
     m_tab_blend = (initial_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     m_orbit_yaw = 0.0f * u::rad;
     m_detail = {};
-    m_back_view = (m_tab == Tab::Backpack ? 1.f : 0.f) * proportion[one];
+    m_back_view =
+      (m_tab == Tab::Backpack && wardrobe::show_back (m_row) ? 1.f : 0.f) *
+      proportion[one];
     m_preview_time = {};
     m_snow_time.reset ();
     m_orbit_pitch = 0.14f * u::rad;
@@ -550,7 +572,7 @@ namespace moppe::game {
     const bool cloak =
       m_tab != Tab::Vehicle &&
       (m_look == Look::Back || (m_tab == Tab::Avatar && m_row == 7) ||
-       (m_tab == Tab::Backpack && m_row >= wardrobe::hammock));
+       (m_tab == Tab::Backpack && wardrobe::show_back (m_row)));
     const bool pack = m_tab == Tab::Avatar && m_row == 6;
     const bool collar = m_tab == Tab::Avatar && m_row == 8;
     const auto detail = (portrait ? 1.f
@@ -609,6 +631,25 @@ namespace moppe::game {
                  2.50f * t * t * (3.f - 2.f * t)) *
                   u::rad);
 
+    if (m_tab == Tab::Backpack &&
+        (m_row == wardrobe::rod || m_row == wardrobe::bottle)) {
+      auto& walker = *frame.actors.walker;
+      walker.adjusting_pack = {};
+      walker.runners = {};
+      walker.canteen.reset ();
+      walker.rod.reset ();
+      if (m_row == wardrobe::rod) {
+        // Keep the float hanging from the tip. No cast enters the world.
+        walker.rod = RodPose { .raise = .72f * inclination[u::rad],
+                               .water = walker.position,
+                               .out = {} };
+      } else {
+        walker.canteen =
+          CanteenPose { .mode = CanteenPose::Mode::drinking,
+                        .filtered = m_pack->canteen == Canteen::State::filtered,
+                        .progress = .145f * proportion[one] };
+      }
+    }
     if (!snow_scene () && m_tab == Tab::Backpack && m_row == wardrobe::pogo) {
       const auto& walker = *frame.actors.walker;
       frame.actors.pogo = PogoPose {
@@ -653,6 +694,8 @@ namespace moppe::game {
 
   position_t
   CustomizerScreen::portrait_target (position_t feet) const noexcept {
+    if (m_tab == Tab::Backpack && m_row == wardrobe::rod)
+      return at_height (plan (feet), y_of (feet) + 1.45f * u::m);
     if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
       return at_height (plan (feet), y_of (feet) + 1.14f * u::m);
     const meters_t height =
@@ -869,7 +912,9 @@ namespace moppe::game {
     }
     if (key == Key::I && m_pack &&
         customization.vehicle.starting_vehicle == m_initial_vehicle) {
-      if (m_tab == Tab::Backpack)
+      if (m_tab == Tab::Market)
+        m_tab = Tab::Backpack;
+      else if (m_tab == Tab::Backpack)
         act.finished = true;
       else {
         m_tab = Tab::Backpack;
@@ -878,27 +923,42 @@ namespace moppe::game {
       }
       return act;
     }
+    if (m_tab == Tab::Market && (key == Key::Escape || key == Key::Backspace)) {
+      m_tab = Tab::Backpack;
+      return act;
+    }
     if (key == Key::Enter || key == Key::Space || key == Key::Escape ||
         (!m_startup && key == Key::Y)) {
       act.finished = true;
       return act;
     }
-    if (m_tab == Tab::Backpack) {
-      // The pack opens on the hammock. Cycle through the pictured items,
-      // skipping the unused atlas cells before letters and matches.
-      constexpr int items[] {
-        wardrobe::hammock, wardrobe::bottle,   wardrobe::pan,   wardrobe::rod,
-        wardrobe::matches, wardrobe::mushroom, wardrobe::eggs,  wardrobe::fish,
-        wardrobe::berries, wardrobe::apple,    wardrobe::boots, wardrobe::pogo,
-        wardrobe::skis,    wardrobe::skates,   wardrobe::mail
-      };
-      const bool prev = key == Key::Left || key == Key::Up;
-      if (prev || key == Key::Right || key == Key::Down) {
-        m_row = items[wrap_step (std::ranges::find (items, m_row) - items,
-                                 prev ? -1 : 1,
-                                 std::size (items) - !m_pack->letters)];
-      } else if (key == Key::E)
-        return pocket ().action;
+    if (m_tab == Tab::Backpack || m_tab == Tab::Market) {
+      using namespace wardrobe;
+      if (key == Key::E) {
+        const auto action = pocket (m_row).action;
+        if (action.use != WheelAction::sell)
+          return action;
+        open_market ();
+      } else if (key == Key::Left || key == Key::Right || key == Key::Up ||
+                 key == Key::Down) {
+        const std::span<const Picture> rows[] {
+          tools, std::span (travel).first (m_pack->letters ? 5 : 4), food
+        };
+        const auto* current = std::ranges::find_if (
+          rows, [&] (auto row) { return std::ranges::contains (row, m_row); });
+        if (current == std::end (rows))
+          return act;
+        const auto col =
+          std::size_t (std::ranges::find (*current, m_row) - current->begin ());
+        const int step = key == Key::Left || key == Key::Up ? -1 : 1;
+        if (m_tab == Tab::Market || key == Key::Left || key == Key::Right)
+          m_row = (*current)[wrap_step (col, step, current->size ())];
+        else {
+          const auto next =
+            rows[wrap_step (current - rows, step, std::size (rows))];
+          m_row = next[std::min (col, next.size () - 1)];
+        }
+      }
       return act;
     }
     if (m_tab == Tab::Avatar && key == Key::G) {
@@ -950,56 +1010,78 @@ namespace moppe::game {
     m_undo.push_back (before);
   }
 
+  void CustomizerScreen::open_market () {
+    m_tab = Tab::Market;
+    if (m_row < wardrobe::mushroom || m_row > wardrobe::apple) {
+      const auto& stock = m_pack->stock;
+      const auto held =
+        std::ranges::find_if (stock, [] (int n) { return n > 0; });
+      m_row = held == stock.end ()
+                ? int (wardrobe::mushroom)
+                : wardrobe::mushroom + int (held - stock.begin ());
+    }
+  }
+
   // Inactive pockets show the habitat where a tool works. An active
   // pocket carries the exact offer seen before staging the preview.
-  CustomizerScreen::Pocket CustomizerScreen::pocket () const {
+  CustomizerScreen::Pocket CustomizerScreen::pocket (int item) const {
     using Pic = wardrobe::Picture;
     using W = WheelAction;
     const auto& pack = *m_pack;
     const auto use = [] (int pic, const char* word, W::Kind kind) -> Pocket {
       return { pic, word, { .consumed = true, .finished = true, .use = kind } };
     };
-    if (m_row <= Pic::skates) {
+    if (item <= Pic::skates) {
       constexpr W::Kind gear[] { W::boots, W::pogo, W::skis, W::skates };
-      if (m_winter == gear[m_row])
-        return use (m_row, "Put on", gear[m_row]);
-      if (m_row == Pic::pogo && m_can_bounce)
-        return use (m_row, "Bounce", W::pogo);
-      if (m_row == Pic::skates || m_row == Pic::skis) {
-        const bool skate = m_row == Pic::skates;
+      if (m_winter == gear[item])
+        return use (item, "Put on", gear[item]);
+      if (item == Pic::pogo && m_can_bounce)
+        return use (item, "Bounce", W::pogo);
+      if (item == Pic::skates || item == Pic::skis) {
+        const bool skate = item == Pic::skates;
         const auto& runners = m_previous_walker.runners;
         if (skate ? runners.skating () : runners.skiing ())
           return use (Pic::boots, "Take off", W::boots);
         return skate ? Pocket { Pic::ice, "Ice" }
                      : Pocket { Pic::snow, "Snow" };
       }
-      return { m_row, m_row == Pic::boots ? "Boots" : "Pogo" };
+      return { item, item == Pic::boots ? "Wearing" : "Pogo" };
     }
-    if (m_row == Pic::mail)
+    if (item == Pic::mail)
       return use (Pic::mail, "Letters", W::mail);
-    if (m_row >= Pic::mushroom && m_row <= Pic::apple) {
-      const auto goods = m_row - Pic::mushroom;
+    if (item >= Pic::mushroom && item <= Pic::apple) {
+      const auto goods = Pack::Goods (item - Pic::mushroom);
+      if (m_tab == Tab::Market) {
+        if (pack.stock[goods])
+          return { item,
+                   "Sell 1",
+                   { .consumed = true, .finished = true, .sale = goods } };
+        return { wardrobe::places[goods], wardrobe::habitat[goods] };
+      }
+      if (pack.gather && ((goods == Pack::mushroom &&
+                           pack.gather->verb == Affordance::Verb::pick) ||
+                          (goods == Pack::egg &&
+                           pack.gather->verb == Affordance::Verb::take_egg)))
+        return { item,
+                 goods == Pack::egg ? "Take" : "Pick",
+                 { .consumed = true, .finished = true, .offer = pack.gather } };
       if (pack.harvest && pack.harvest->goods == goods)
         return {
-          m_row,
+          item,
           "Pick",
           { .consumed = true, .finished = true, .harvest = pack.harvest }
         };
-      const char* name = Pack::orders[goods].item;
       if (pack.stock[goods])
-        return { m_row, name };
-      constexpr Pic habitats[] {
-        Pic::woods, Pic::farm, Pic::shore, Pic::woods, Pic::meadow
-      };
-      if (goods == Pack::mushroom || goods == Pack::egg)
-        return use (habitats[goods], "Scan", W::scan);
-      return { habitats[goods], name };
+        return use (Pic::market, "Market", W::sell);
+      if (goods == Pack::mushroom)
+        return use (Pic::woods, "Find mushrooms", W::scan);
+      return { wardrobe::places[goods], wardrobe::habitat[goods] };
     }
     using enum Affordance::Verb;
     using Moment = Affordance::Moment;
     for (const auto& act : pack.actions) {
       const char* label = nullptr;
-      switch (m_row) {
+      switch (item) {
       case Pic::hammock:
         if (act.verb == hang_hammock)
           label = "Hang";
@@ -1035,20 +1117,27 @@ namespace moppe::game {
         break;
       }
       if (label)
-        return { m_row,
+        return { item,
                  label,
                  { .consumed = true, .finished = true, .offer = act } };
     }
-    if (m_row == Pic::hammock)
-      return use (Pic::trees, "Scan", W::scan);
-    if (m_row == Pic::pan) {
+    if (item == Pic::hammock)
+      return use (Pic::trees, "Find trees", W::scan);
+    if (item == Pic::pan) {
       if (!pack.stock[Pack::mushroom] && !pack.stock[Pack::egg] &&
           !pack.stock[Pack::fish])
-        return use (Pic::woods, "Scan", W::scan);
+        return use (Pic::mushroom, "Find mushrooms", W::scan);
+      for (const auto& act : pack.actions)
+        if (act.verb == light_fire)
+          return { Pic::matches,
+                   "Light fire",
+                   { .consumed = true, .finished = true, .offer = act } };
       return { Pic::fire, "Fire" };
     }
-    if (m_row == Pic::matches)
+    if (item == Pic::matches)
       return { Pic::fire, "Camp" };
+    if (item == Pic::bottle && pack.canteen == Canteen::State::filtering)
+      return { Pic::bottle, "Filtering" };
     return { Pic::shore, "Water" };
   }
 
@@ -1058,7 +1147,7 @@ namespace moppe::game {
     enum Command {
       dress,
       inventory,
-      looks,
+      market,
       ride,
       row,
       choose,
@@ -1087,7 +1176,7 @@ namespace moppe::game {
       std::optional<AvatarCustomization> outfit;
     };
     std::vector<Tile> tiles;
-    std::string_view title;
+    std::string title;
     Rect heading;
 
     const Tile* hit (points_t x, points_t y) const {
@@ -1115,10 +1204,9 @@ namespace moppe::game {
       const auto& a = custom.avatar;
       const int index = s.m_row;
       const bool vehicle = s.m_tab == Tab::Vehicle;
-      const bool bag = s.m_tab == Tab::Backpack;
-      const bool styles =
-        !vehicle && !bag &&
-        (a.tailored () || index <= 0 || index == 9 || index == album);
+      const bool stall = s.m_tab == Tab::Market;
+      const bool bag = s.m_tab == Tab::Backpack || stall;
+      const bool avatar = s.m_tab == Tab::Avatar;
       const bool packed =
         s.m_pack && custom.vehicle.starting_vehicle == s.m_initial_vehicle;
       tiles.reserve (32);
@@ -1131,61 +1219,50 @@ namespace moppe::game {
         return tiles.emplace_back (
           Tile { r, c, value, picture, on, std::move (label) });
       };
-      const int n = packed ? 4 : 3;
-      add (cell (tabs, 0, n),
-           dress,
-           4,
-           Pic::shirt,
-           !vehicle && !bag && !styles,
-           "Dress");
+      const int n = packed ? 3 : 2;
       if (packed)
-        add (cell (tabs, 1, n), inventory, Pic::hammock, Pic::bag, bag, "Pack");
+        add (cell (tabs, 0, n),
+             inventory,
+             bag ? index : Pic::hammock,
+             Pic::bag,
+             bag,
+             "Pack");
       add (cell (tabs, n - 2, n),
-           looks,
-           character_row,
-           Pic::heart,
-           styles,
-           "Looks");
-      add (cell (tabs, n - 1, n), ride, 0, Pic::car, vehicle, "Ride");
+           dress,
+           avatar ? index : character_row,
+           Pic::hanger,
+           avatar,
+           "Dress");
+      add (cell (tabs, n - 1, n),
+           ride,
+           vehicle ? index : 0,
+           Pic::car,
+           vehicle,
+           "Ride");
       const auto corner = [&] (bool right, bool bottom) -> Rect {
         return { stage.x + (right ? stage.w - gap - button : gap),
                  bottom ? stage.h - gap - button : gap,
                  button,
                  button };
       };
-      if (!vehicle) {
+      add (corner (true, false), done, 0, s.m_startup ? Pic::play : -1);
+      if (!vehicle)
         add (corner (false, false), rotate, 0, Pic::turn);
-        add (corner (true, true),
-             save,
-             0,
-             std::ranges::contains (s.m_favourites, a) ? Pic::heart
-                                                       : Pic::empty_heart);
-        if (!s.m_undo.empty ())
-          add (corner (false, true), revert, 0, Pic::undo);
-      }
-      if (a.kind == AvatarKind::Santa && !vehicle && !bag)
-        add (corner (true, false), show_snow, 0, Pic::snow);
-      else if (vehicle || (!a.tailored () && !bag))
-        add (corner (true, false), shuffle, 0, Pic::dice);
-      if (packed && !vehicle) {
-        const auto& runners = s.m_previous_walker.runners;
-        const auto worn = runners.skating ()  ? Pic::skates
-                          : runners.skiing () ? Pic::skis
-                                              : Pic::boots;
-        for (int i = 0; i < 4; ++i) {
-          auto& slot = add (cell (feet, i, 5), item, i, i, bag && index == i);
-          if (i == worn)
-            slot.count = 0;
-        }
-      }
-      add (packed && !vehicle ? cell (feet, 4, 5) : feet,
-           done,
-           0,
-           Pic::play,
-           false,
-           packed && !vehicle ? ""
-           : s.m_startup      ? "Play"
-                              : "Done");
+      const bool saved = std::ranges::contains (s.m_favourites, a);
+      if (avatar && index != album)
+        add (
+          corner (true, true), save, 0, saved ? Pic::heart : Pic::empty_heart);
+      if (avatar && !s.m_undo.empty ())
+        add (corner (false, true), revert, 0, Pic::undo);
+      auto die = corner (false, false);
+      if (avatar)
+        die.y += button + gap;
+      if (avatar && a.kind == AvatarKind::Santa)
+        add (die, show_snow, 0, Pic::snow);
+      else if (vehicle || (avatar && !a.tailored ()))
+        add (die, shuffle, 0, Pic::dice);
+      if (vehicle)
+        add (feet, done, 0, Pic::play, false, s.m_startup ? "Play" : "Done");
 
       auto grid = paper;
       grid.x += gap * .55f;
@@ -1194,35 +1271,78 @@ namespace moppe::game {
       grid.h -= gap * .9f;
       if (bag) {
         const auto& pack = *s.m_pack;
-        constexpr Pic tools[] { Pic::hammock, Pic::bottle,  Pic::pan,
-                                Pic::rod,     Pic::matches, Pic::mail };
-        const int tool_count = pack.letters ? 6 : 5;
-        for (int i = 0; i < tool_count; ++i)
-          add (cell (rail, i, tool_count),
-               item,
-               tools[i],
-               tools[i],
-               index == tools[i]);
-        const auto stock = cell (grid, 0, 1, 3);
+        const auto focus = s.pocket (index);
+        add (feet,
+             focus.action.finished ? primary : inactive,
+             index,
+             focus.picture,
+             focus.action.finished,
+             focus.word);
+        auto stock = cell (grid, 1, 1, 3);
+        if (stall) {
+          add (cell (rail, 0, 2), inventory, index, Pic::left, false, "Back");
+          add (cell (rail, 1, 2),
+               inactive,
+               0,
+               Pic::market,
+               false,
+               std::to_string (pack.coins) + " coins");
+          heading = cell (grid, 0, 1, 5);
+          const auto& order = Pack::orders[index - Pic::mushroom];
+          title = std::string (order.buyer) + "   /   " + order.item;
+          stock = { grid.x, grid.y + heading.h, grid.w, grid.h - heading.h };
+        }
         for (int i = 0; i < Pack::goods_count; ++i) {
-          const int id = Pic::mushroom + i;
+          const int id = wardrobe::food[i];
           auto& food =
             add (cell (stock, i, Pack::goods_count), item, id, id, index == id);
-          food.count = pack.stock[i] ? pack.stock[i]
-                       : pack.harvest && pack.harvest->goods == i ? -1
-                                                                  : -2;
+          const auto action = s.pocket (id).action;
+          food.count = pack.stock[i]                    ? pack.stock[i]
+                       : action.offer || action.harvest ? -1
+                                                        : -2;
+          if (stall)
+            food.caption = "+" + std::to_string (Pack::orders[i].price);
         }
-        const auto action = cell (grid, 1, 1, 3);
+        if (stall)
+          return;
+        for (int i = 0; i < 5; ++i) {
+          const int tool = wardrobe::tools[i];
+          add (cell (rail, i, 5), item, tool, tool, index == tool);
+        }
+        const auto& runners = s.m_previous_walker.runners;
+        const auto worn = runners.skating ()  ? Pic::skates
+                          : runners.skiing () ? Pic::skis
+                                              : Pic::boots;
+        const int count = pack.letters ? 5 : 4;
+        for (int i = 0; i < count; ++i) {
+          const int gear = wardrobe::travel[i];
+          auto& slot = add (cell (cell (grid, 0, 1, 3), i, count),
+                            item,
+                            gear,
+                            gear,
+                            index == gear);
+          if (gear == worn)
+            slot.count = 0;
+        }
+        const bool nearby =
+          std::ranges::any_of (pack.actions, [&] (const auto& action) {
+            return action.verb != Affordance::Verb::mount_pogo &&
+                   std::ranges::none_of (wardrobe::tools, [&] (int tool) {
+                     const auto offer = s.pocket (tool).action.offer;
+                     return offer && offer->same_offer (action);
+                   });
+          });
         const auto extra = cell (grid, 2, 1, 3);
-        const int links = 1 + !pack.actions.empty () + !pack.items.empty ();
+        const bool trade = focus.action.use == W::sell;
+        const int links = !trade + nearby + !pack.items.empty ();
         int slot = 0;
-        if (!pack.actions.empty ())
+        if (nearby)
           add (cell (extra, slot++, links),
                use,
                W::flame,
-               Pic::fire,
+               Pic::meadow,
                false,
-               "Camp");
+               "Nearby");
         if (!pack.items.empty ())
           add (cell (extra, slot++, links),
                use,
@@ -1230,16 +1350,9 @@ namespace moppe::game {
                Pic::basket,
                false,
                "Basket");
-        add (
-          cell (extra, slot, links), use, W::sell, Pic::market, false, "Market")
-          .count = pack.coins ? pack.coins : -1;
-        const auto focus = s.pocket ();
-        add (action,
-             focus.action.finished ? primary : inactive,
-             0,
-             focus.picture,
-             focus.action.finished,
-             focus.word);
+        if (!trade)
+          add (
+            cell (extra, slot, links), market, 0, Pic::market, false, "Market");
         return;
       }
 
@@ -1255,33 +1368,60 @@ namespace moppe::game {
                       { 1, Pic::palette },
                       { 2, Pic::meadow },
                       { 3, Pic::scan } });
-      else if (styles) {
-        if (a.tailored ())
-          categories ({ { character_row, Pic::face },
+      else {
+        const bool face =
+          index == 1 || index == 2 || (index >= 10 && index < album);
+        const bool body =
+          index < 0 || index == 9 || (a.tailored () && index == 0);
+        const int groups = a.tailored () ? 2 : 4;
+        add (cell (feet, 0, groups),
+             row,
+             character_row,
+             Pic::hiker + int (a.kind),
+             body,
+             "Who");
+        if (!a.tailored ()) {
+          add (cell (feet, 1, groups),
+               row,
+               4,
+               Pic::shirt,
+               !body && !face && index != album,
+               "Clothes");
+          add (cell (feet, 2, groups), row, 10, Pic::face, face, "Face");
+        }
+        add (cell (feet, groups - 1, groups),
+             row,
+             album,
+             Pic::heart,
+             index == album,
+             "Saved");
+        if (index == album)
+          add (rail,
+               save,
+               0,
+               saved ? Pic::heart : Pic::empty_heart,
+               false,
+               saved ? "Remove" : "Save");
+        else if (body)
+          categories ({ { character_row, Pic (Pic::hiker + int (a.kind)) },
                         { size_row, Pic::height },
-                        { 0, Pic::turn },
-                        { album, Pic::heart } });
+                        { a.tailored () ? 0 : 9,
+                          a.tailored () ? Pic::turn : Pic::build } });
+        else if (face)
+          categories ({ { 10, Pic::hair },
+                        { 2, Pic::palette },
+                        { 1, Pic::face },
+                        { 11, Pic::moustache },
+                        { 12, Pic::glasses } });
         else
-          categories ({ { character_row, Pic::face },
-                        { size_row, Pic::height },
-                        { 9, Pic::build },
-                        { 0, Pic::hanger },
-                        { album, Pic::heart } });
-      } else if (index == 1 || index == 2 || index >= 10)
-        categories ({ { 4, Pic::left },
-                      { 1, Pic::face },
-                      { 2, Pic::palette },
-                      { 10, Pic::hair },
-                      { 11, Pic::moustache },
-                      { 12, Pic::glasses } });
-      else
-        categories ({ { 3, Pic::cap },
-                      { 4, Pic::shirt },
-                      { 5, Pic::shorts },
-                      { 6, Pic::bag },
-                      { 8, Pic::scarf },
-                      { 7, Pic::hanger },
-                      { 1, Pic::face } });
+          categories ({ { 0, Pic::hanger },
+                        { 3, Pic::cap },
+                        { 4, Pic::shirt },
+                        { 5, Pic::shorts },
+                        { 6, Pic::bag },
+                        { 8, Pic::scarf },
+                        { 7, Pic::kerchief } });
+      }
 
       heading = {
         grid.x, grid.y, grid.w, std::min (30.f * u::pt, grid.h * .18f)
@@ -1359,17 +1499,18 @@ namespace moppe::game {
         names ("Size", a.size, { "1/8", "1/2", "1x", "2x", "5x", "10x" });
         break;
       case album: {
-        title = "Favourites";
         const auto count = int (s.m_favourites.size ());
+        title = "Saved   " + std::to_string (count) + " / 8";
         for (int i = 0; i < count; ++i) {
           const auto& fav = s.m_favourites[i];
-          option (i, 8, fav == a ? i : -1, Pic::hiker + int (fav.kind)).outfit =
-            fav;
+          option (i,
+                  count <= 4 ? count : 8,
+                  fav == a ? i : -1,
+                  Pic::hiker + int (fav.kind))
+            .outfit = fav;
         }
-        if (count < 8 && !std::ranges::contains (s.m_favourites, a))
-          add (cell (grid, count, 4, 2), save, 0, Pic::plus).tint = { .66f,
-                                                                      .32f,
-                                                                      .22f };
+        if (!count)
+          add (grid, save, 0, Pic::plus).tint = { .66f, .32f, .22f };
         break;
       }
       case 0:
@@ -1500,7 +1641,7 @@ namespace moppe::game {
     };
     if (!t) {
       if (m_orbiting && !m_dragging && p.stage.contains (x, y) &&
-          m_tab != Tab::Vehicle && !a.tailored () &&
+          m_tab != Tab::Vehicle && m_tab != Tab::Market && !a.tailored () &&
           abs (x - p.stage.x - p.stage.w / 2) < p.stage.w * .27f) {
         if (y > p.stage.h * .8f && m_pack &&
             custom.vehicle.starting_vehicle == m_initial_vehicle)
@@ -1522,19 +1663,18 @@ namespace moppe::game {
       return act;
     switch (t->command) {
     case Panel::dress:
-      a.kind = AvatarKind::Hiker;
-      select (Tab::Avatar, t->value);
-      break;
-    case Panel::looks:
       select (Tab::Avatar, t->value);
       break;
     case Panel::ride:
-      select (Tab::Vehicle, 0);
+      select (Tab::Vehicle, t->value);
       break;
     case Panel::inventory:
-    case Panel::item:
       select (Tab::Backpack, t->value);
       break;
+    case Panel::market:
+      open_market ();
+      break;
+    case Panel::item:
     case Panel::row:
       select (m_tab, t->value);
       break;
@@ -1570,7 +1710,7 @@ namespace moppe::game {
       m_snow_time = seconds_t {};
       break;
     case Panel::primary:
-      return pocket ().action;
+      return handle_key (platform::Key::E, true, custom);
     case Panel::use:
       act.use = WheelAction::Kind (t->value);
       act.finished = true;
@@ -1646,7 +1786,9 @@ namespace moppe::game {
     const points_t h = std::max (1.f * u::pt, height);
     const auto fit = scalar_value (h / std::max (1.f * u::pt, stage.w));
     const auto vertical = scalar_value (h / std::max (1.f * u::pt, stage.h));
-    if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
+    if (m_tab == Tab::Backpack && m_row == wardrobe::rod)
+      avatar_dist = 4.95f * u::m;
+    else if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
       avatar_dist = 3.45f * u::m;
     else if ((m_tab == Tab::Backpack && m_row == wardrobe::skis) ||
              (m_previous_walker.runners.skiing () &&
@@ -1971,7 +2113,12 @@ namespace moppe::game {
     fill_rounded_rect (dl, p.paper, p.gap, cream, solid);
     if (!p.title.empty ()) {
       const auto& h = p.heading;
-      label (p.title, h.x + h.w / 2, h.y + h.h / 2, h.h * .78f, h.w * .9f, ink);
+      label (p.title,
+             h.x + h.w / 2,
+             h.y + h.h / 2,
+             std::min (24.f * u::pt, h.h * .78f),
+             h.w * .9f,
+             ink);
     }
     const auto* drag =
       m_press && m_dragging ? p.hit (m_press->x, m_press->y) : nullptr;
@@ -1993,6 +2140,29 @@ namespace moppe::game {
         fill_circle (dl, x, y, span / 2, hover ? white : brass, solid);
         fill_circle (
           dl, x, y, span / 2 - 2.f * u::pt, hover ? pine : ink, solid);
+        if (done && t.picture < 0) {
+          dl.color (cream);
+          const auto d = span * .18f;
+          for (int sign : { -1, 1 })
+            dl.line (points_value (x - d),
+                     points_value (y - d * sign),
+                     points_value (x + d),
+                     points_value (y + d * sign),
+                     3.f);
+          continue;
+        }
+      } else if (t.command == Panel::inactive && p.feet.contains (x, y) &&
+                 t.value != t.picture) {
+        image (t.value, x - span * 1.8f, y, span * .78f, white);
+        image (Picture::right, x - span * 1.1f, y, span * .42f, cream);
+        image (t.picture, x - span * .4f, y, span * .78f, white);
+        label (t.caption,
+               x + span * 1.08f,
+               y,
+               std::min (22.f * u::pt, span * .38f),
+               span * 2.f,
+               cream);
+        continue;
       } else if (t.selected || done) {
         fill_rounded_rect (dl,
                            r,
@@ -2006,7 +2176,7 @@ namespace moppe::game {
                            trim - 2.f * u::pt,
                            done ? DisplayColor { .14f, .48f, .36f } : brass,
                            solid);
-      } else if (!tab || hover) {
+      } else if (t.command != Panel::inactive && (!tab || hover)) {
         fill_rounded_rect (dl,
                            r,
                            trim,
@@ -2020,11 +2190,12 @@ namespace moppe::game {
                              solid);
       }
       const auto colour = (paper || t.selected) && !done ? ink : cream;
-      const auto tint = t.selected && !paper && t.tint == white &&
-                            t.command == Panel::row &&
-                            t.picture >= Picture::height
-                          ? ink
-                          : t.tint;
+      const auto tint =
+        t.selected && !paper && t.tint == white &&
+            (t.command == Panel::row || t.command == Panel::dress) &&
+            t.picture >= Picture::height
+          ? ink
+          : t.tint;
       if (t.outfit) {
         const auto& a = *t.outfit;
         if (a.tailored ())
@@ -2033,21 +2204,94 @@ namespace moppe::game {
           namespace palette = customization_palettes;
           image (denim,
                  x,
-                 y + span * .24f,
-                 span * .46f,
+                 y + span * .29f,
+                 span * .41f,
                  palette::trousers ()[a.trousers].colour);
           image (fabric,
                  x,
-                 y - span * .10f,
-                 span * .66f,
+                 y + span * .035f,
+                 span * .55f,
                  palette::jackets ()[a.jacket].colour);
-          const bool cap = a.hairstyle == HairStyle::Cap;
-          image (cap ? hat : Picture::haircuts + int (a.hairstyle),
-                 x - span * .22f,
-                 y - span * .29f,
-                 span * .42f,
-                 cap ? palette::caps ()[a.cap].colour : white);
+          // The haircut samples have a fixed face. Dress a tiny paper
+          // doll instead so a saved look keeps its own colours and glasses.
+          const auto head = y - span * .26f;
+          const auto hair_colour = palette::hairs ()[a.hair].colour;
+          if (a.neckerchief != Neckerchief::None)
+            image (kerchief,
+                   x,
+                   y - span * .09f,
+                   span * .24f,
+                   a.paint_for ("kerchief", white));
+          if (a.hairstyle == HairStyle::Tied)
+            fill_circle (dl,
+                         x - span * .07f,
+                         head - span * .16f,
+                         span * .073f,
+                         hair_colour,
+                         solid);
+          fill_circle (dl, x, head, span * .143f, hair_colour, solid);
+          fill_circle (
+            dl, x, head, span * .125f, palette::skins ()[a.skin].colour, solid);
+          if (a.hairstyle == HairStyle::Cap)
+            image (hat,
+                   x,
+                   head - span * .1f,
+                   span * .34f,
+                   palette::caps ()[a.cap].colour);
+          else if (a.hairstyle == HairStyle::Yule) {
+            fill_circle (dl,
+                         x,
+                         head - span * .105f,
+                         span * .12f,
+                         { .93f, .1f, .12f },
+                         solid);
+            fill_rounded_rect (
+              dl,
+              { x - span * .15f, head - span * .10f, span * .3f, span * .06f },
+              span * .03f,
+              white,
+              solid);
+          } else
+            image (
+              Picture::hair, x, head - span * .086f, span * .29f, hair_colour);
+          if (a.eyewear != Eyewear::Shades)
+            for (int side : { -1, 1 })
+              fill_circle (dl,
+                           x + side * span * .05f,
+                           head + span * .01f,
+                           span * .014f,
+                           ink,
+                           solid);
+          if (a.eyewear != Eyewear::None)
+            image (a.eyewear == Eyewear::Shades ? shades : glasses,
+                   x,
+                   head + span * .01f,
+                   span * .27f,
+                   white);
+          if (a.facial_hair == FacialHair::Moustache)
+            image (moustache, x, head + span * .079f, span * .16f, white);
+          else if (a.facial_hair != FacialHair::Shaven) {
+            const auto half =
+              span * (a.facial_hair == FacialHair::Beard ? .11f : .05f);
+            fill_rounded_rect (
+              dl,
+              { x - half, head + span * .06f, 2 * half, span * .09f },
+              span * .043f,
+              hair_colour,
+              solid);
+          }
         }
+      } else if (m_tab == Tab::Market && t.command == Panel::item) {
+        image (t.picture,
+               x,
+               y - r.h * .12f,
+               span * .88f,
+               white,
+               t.count < 0 ? .42f * opacity[one] : solid);
+        const auto b = std::min (span * .22f, 18.f * u::pt);
+        fill_circle (dl, x, y + r.h * .29f, b, ink, solid);
+        fill_circle (dl, x, y + r.h * .29f, b - 1.5f * u::pt, brass, solid);
+        label (t.caption, x, y + r.h * .29f, b * 1.14f, b * 1.6f, ink);
       } else if (t.caption.empty ()) {
         image (t.picture,
                x,
@@ -2063,8 +2307,13 @@ namespace moppe::game {
                r.w * .9f,
                colour);
       } else if (r.w >= r.h * 1.37f || done) {
-        const points_t size = std::min (22.f * u::pt, r.h * .37f);
-        const points_t icon = r.h * (done ? .44f : tab ? .57f : .72f);
+        const bool group = t.command == Panel::row;
+        const points_t size =
+          std::min ((group ? 17.f : 22.f) * u::pt, r.h * .37f);
+        const points_t icon = r.h * (done    ? .44f
+                                     : group ? .53f
+                                     : tab   ? .57f
+                                             : .72f);
         const points_t room = std::min (
           r.w - icon - (tab ? 15.f : 8.f) * u::pt,
           hud.font ()->measure (t.caption, ui_style (size, colour, solid)) *
@@ -2086,8 +2335,7 @@ namespace moppe::game {
         const points_t bx = r.x + r.w - b;
         const points_t by = t.caption.empty () ? r.y + r.h - b : r.y + b;
         fill_circle (dl, bx, by, b, ink, solid);
-        fill_circle (
-          dl, bx, by, b - 1.5f * u::pt, t.count > 0 ? brass : mint, solid);
+        fill_circle (dl, bx, by, b - 1.5f * u::pt, mint, solid);
         if (t.count > 0)
           label (std::to_string (t.count), bx, by, b * 1.2f, b * 1.6f, ink);
         else

@@ -332,6 +332,13 @@ MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   MOPPE_CHECK (!play.current ());
   MOPPE_CHECK (play.outcome ()->kind == Decision::camp);
   MOPPE_CHECK (play.outcome ()->act.verb == V::filter_water);
+
+  play.show (Backpack { .from_pocket = true }, held);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.current ()->title == "Porcini");
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (!play.current ());
+  MOPPE_CHECK (play.outcome ()->kind == Decision::return_to_pack);
 }
 
 MOPPE_TEST (a_close_up_reframes_at_the_same_camera_position) {

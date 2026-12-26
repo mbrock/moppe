@@ -556,6 +556,7 @@ namespace moppe {
                       bool plan = false,
                       std::optional<WheelAction::Kind> page = {});
       void pick_fruit (const Pack::Harvest& harvest);
+      void sell_one (Pack::Goods goods);
       void equip (WheelAction::Kind kind);
       void dismiss_wheel ();
       bool keep_sheet (Interaction::Observation fact);

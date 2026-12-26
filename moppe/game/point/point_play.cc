@@ -1088,6 +1088,47 @@ namespace moppe::game {
       ++basket.blueberries;
   }
 
+  // The illustrated stall and the controller's buyer dial both trade
+  // one real item. A stale offer never pays out.
+  void MoppeGame::sell_one (Pack::Goods goods) {
+    auto& basket = logic ().m_basket;
+    auto& creel = logic ().m_fishing.creel;
+    switch (goods) {
+    case Pack::mushroom: {
+      if (basket.used >= basket.picked.size ())
+        return;
+      const auto id = basket.picked[basket.used];
+      if (!m_mushrooms.has_site (id))
+        return;
+      auto& count = basket.count[int (m_mushrooms.site (id).kind)];
+      if (count <= 0)
+        return;
+      --count;
+      ++basket.used;
+      break;
+    }
+    case Pack::fish:
+      if (!creel.kept ())
+        return;
+      ++creel.used;
+      break;
+    case Pack::egg:
+    case Pack::apple:
+    case Pack::blueberries: {
+      auto& count = goods == Pack::egg     ? basket.eggs
+                    : goods == Pack::apple ? basket.apples
+                                           : basket.blueberries;
+      if (count <= 0)
+        return;
+      --count;
+      break;
+    }
+    case Pack::goods_count:
+      return;
+    }
+    logic ().m_coins += Pack::orders[goods].price;
+  }
+
   void MoppeGame::open_pack (bool pad,
                              bool plan,
                              std::optional<WheelAction::Kind> page) {
@@ -1108,7 +1149,7 @@ namespace moppe::game {
     }
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
-    m_interaction.show (Backpack { plan }, std::move (pack));
+    m_interaction.show (Backpack { plan, page.has_value () }, std::move (pack));
     if (page) {
       const auto root = m_interaction.current ();
       const auto option = std::ranges::find_if (
@@ -1230,49 +1271,15 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::return_to_pack:
+      return open_pack (false);
     case Decision::pick_fruit:
       if (choice.harvest)
         pick_fruit (*choice.harvest);
       return open_pack (pad, true);
-    case Decision::sell: {
-      auto& basket = logic ().m_basket;
-      auto& creel = logic ().m_fishing.creel;
-      switch (choice.goods) {
-      case Pack::mushroom: {
-        if (basket.used >= basket.picked.size ())
-          return open_pack (pad, true);
-        const auto id = basket.picked[basket.used];
-        if (!m_mushrooms.has_site (id))
-          return open_pack (pad, true);
-        auto& count = basket.count[int (m_mushrooms.site (id).kind)];
-        if (count <= 0)
-          return open_pack (pad, true);
-        --count;
-        ++basket.used;
-        break;
-      }
-      case Pack::fish:
-        if (!creel.kept ())
-          return open_pack (pad, true);
-        ++creel.used;
-        break;
-      case Pack::egg:
-      case Pack::apple:
-      case Pack::blueberries: {
-        auto& count = choice.goods == Pack::egg     ? basket.eggs
-                      : choice.goods == Pack::apple ? basket.apples
-                                                    : basket.blueberries;
-        if (count <= 0)
-          return open_pack (pad, true);
-        --count;
-        break;
-      }
-      case Pack::goods_count:
-        return open_pack (pad, true);
-      }
-      logic ().m_coins += Pack::orders[choice.goods].price;
+    case Decision::sell:
+      sell_one (choice.goods);
       return open_pack (pad, true);
-    }
     case Decision::haul:
       if (p.target && p.target->item)
         if (const auto* machine = std::get_if<Machine> (&*p.target->item)) {

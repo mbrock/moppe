@@ -54,6 +54,7 @@ namespace moppe::game {
   struct HungBed {};
   struct Backpack {
     bool plan = false;
+    bool from_pocket = false;
   };
   struct Directions;
   struct Signpost {
@@ -118,6 +119,8 @@ namespace moppe::game {
       bool operator== (const Harvest&) const = default;
     };
     std::optional<Harvest> harvest;
+    std::optional<Affordance> gather;
+    Canteen::State canteen = Canteen::State::empty;
     std::string contents, water, gear;
     std::vector<Affordance> actions;
     bool winter = false;
@@ -132,6 +135,7 @@ namespace moppe::game {
   struct Decision {
     enum Kind {
       cancel,
+      return_to_pack,
       sell,
       pick_fruit,
       use,

@@ -149,12 +149,14 @@ namespace moppe {
           pick_fruit (*action.harvest);
           open_pack (false);
         }
+        if (action.sale) {
+          sell_one (*action.sale);
+          open_customizer (false, CustomizerScreen::Tab::Market);
+        }
         if (action.use) {
           const auto use = *action.use;
           if (use == WheelAction::scan)
             start_scan (duration_t {});
-          else if (use == WheelAction::sell)
-            open_pack (false, true);
           else if (use == WheelAction::mail || use == WheelAction::basket ||
                    use == WheelAction::flame)
             open_pack (false, false, use);

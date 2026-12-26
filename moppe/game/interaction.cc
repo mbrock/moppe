@@ -421,7 +421,8 @@ namespace moppe::game {
                       : std::to_string (total) +
                           (total == 1 ? " ingredient" : " ingredients");
     using enum Canteen::State;
-    switch (state.m_canteen.state) {
+    pack.canteen = state.m_canteen.state;
+    switch (pack.canteen) {
     case empty:
       pack.water = "Canteen empty";
       break;
@@ -439,10 +440,17 @@ namespace moppe::game {
                 : session.walker ().skiing () ? "Touring skis"
                                               : "Hiking boots";
     pack.winter = winter_gear (session, ground).has_value ();
-    for (const auto& action : affordances (session, ground.surface (), &around))
-      if (!action.refused && camp_verb (action) &&
-          !(pack.winter && action.verb == Affordance::Verb::mount_pogo))
+    for (const auto& action :
+         affordances (session, ground.surface (), &around)) {
+      using enum Affordance::Verb;
+      if (action.refused)
+        continue;
+      if (action.verb == pick || action.verb == take_egg)
+        pack.gather = action;
+      else if (camp_verb (action) &&
+               !(pack.winter && action.verb == mount_pogo))
         pack.actions.push_back (action);
+    }
     return pack;
   }
 
@@ -1041,6 +1049,10 @@ namespace moppe::game {
           }
           if (page == camp || page == provisions || page == post ||
               (page == plan && !self->plan)) {
+            if (self->from_pocket) {
+              decision = Decision { .kind = Decision::return_to_pack };
+              break;
+            }
             page = pack_list;
             continue;
           }

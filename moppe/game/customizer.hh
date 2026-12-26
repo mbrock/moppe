@@ -28,7 +28,7 @@ namespace moppe::game {
   // straight to the showcase with MOPPE_CUSTOMIZER=1.
   class CustomizerScreen {
   public:
-    enum class Tab { Avatar, Vehicle, Backpack };
+    enum class Tab { Avatar, Vehicle, Backpack, Market };
 
     struct Action {
       bool consumed = false;
@@ -39,6 +39,7 @@ namespace moppe::game {
       std::optional<WheelAction::Kind> use;
       std::optional<Affordance> offer;
       std::optional<Pack::Harvest> harvest;
+      std::optional<Pack::Goods> sale;
     };
 
     bool open () const noexcept {
@@ -145,7 +146,8 @@ namespace moppe::game {
       const char* word;
       Action action { .consumed = true };
     };
-    Pocket pocket () const;
+    Pocket pocket (int item) const;
+    void open_market ();
     struct Panel;
     void remember (const AvatarCustomization& before);
 
