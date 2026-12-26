@@ -692,6 +692,13 @@ build, test, and change the code; read this when working on a feature.
   and the change in breathing begin when water reaches the stones.
   The canteen empties. Allow nine seconds between pours. Film the
   whole sequence with `tools/record /tmp/steam.mp4 steam --sound full`.
+- On foot, press `Enter` to open **Plan**, or choose **Plan** in the
+  backpack (`I`). You start each trip with zero coins. Choose a buyer to
+  see their request. Liv pays 2 coins for an egg, Otto 3 for a mushroom,
+  Finn 5 for a fish, Alva 4 for blueberries and Nils 3 for an apple.
+  Open Plan within five metres of an apple tree to pick an apple, or a
+  pine or spruce to gather blueberries. Each spot yields once per trip.
+  With the map enlarged, `Enter` still opens the atlas.
 - Picking a mushroom bends the hiker down and carries the cap into
   the basket. Edible caps in reach take priority over fly agarics. A
   warning never blocks a hammock or other nearby action. Picking a cap

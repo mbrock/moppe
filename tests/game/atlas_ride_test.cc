@@ -110,6 +110,69 @@ namespace moppe::test {
     MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
   }
 
+  MOPPE_TEST (plan_pays_only_for_items_sold) {
+    using platform::Key;
+    RecordingRenderer renderer;
+    auto app = loaded_game (renderer, true);
+    app->session ().start_on_foot ();
+    auto& state = app->logic ();
+    const auto tap = [&] (Key key) {
+      app->key (key, true);
+      app->key (key, false);
+      app->tick_simulation (1.f * u::s / 120.f);
+    };
+    state.m_basket.eggs = 1;
+    state.m_fishing.creel.fish.emplace_back ();
+    tap (Key::Enter);
+    tap (Key::Enter);
+    MOPPE_CHECK (state.m_coins == 0 && state.m_basket.eggs == 1);
+    tap (Key::Enter);
+    MOPPE_CHECK (state.m_coins == 2 && state.m_basket.eggs == 0);
+    MOPPE_CHECK (state.m_fishing.creel.kept () == 1);
+    tap (Key::Enter);
+    tap (Key::Enter);
+    MOPPE_CHECK (state.m_coins == 7 && state.m_fishing.creel.kept () == 0);
+    tap (Key::Enter);
+    tap (Key::Enter);
+    MOPPE_CHECK (state.m_coins == 7);
+
+    // A picked tree stays empty. Nearby non-fruit trees and an orchard
+    // beyond reach must not offer free fruit.
+    const auto ground = app->world_ground ();
+    mov::TrunkField trees;
+    const game::WorldGround wood { ground.world, ground.generated, trees };
+    const auto here = app->session ().subject_position ();
+    const auto tree =
+      [&] (meters_t distance, render::ForestSpecies kind, unsigned id) {
+        return mov::Trunk { .root =
+                              position (position_value (here) +
+                                        Vec3 (meters_value (distance), 0, 0)),
+                            .axis = unit_direction (Vec3 (0, 1, 0)),
+                            .height = 6.f * u::m,
+                            .radius = .2f * u::m,
+                            .tree_index = id,
+                            .species = std::uint8_t (kind),
+                            .tree_seed = id };
+      };
+    using enum render::ForestSpecies;
+    trees.set_trunks ({ tree (1.f * u::m, Oak, 1),
+                        tree (2.f * u::m, Pine, 2),
+                        tree (4.f * u::m, Apple, 3),
+                        tree (6.f * u::m, Apple, 4) },
+                      ground.period ());
+    const auto harvest = [&] {
+      return game::pack_for (app->session (), wood, app->surroundings ())
+        .harvest;
+    };
+    const auto berries = harvest ();
+    MOPPE_CHECK (berries && berries->goods == game::Pack::blueberries);
+    state.m_basket.harvested_trees.push_back (berries->tree);
+    const auto apple = harvest ();
+    MOPPE_CHECK (apple && apple->goods == game::Pack::apple);
+    state.m_basket.harvested_trees.push_back (apple->tree);
+    MOPPE_CHECK (!harvest ());
+  }
+
   MOPPE_TEST (custom_places_shape_the_playable_world) {
     using namespace game;
     RecordingRenderer renderer;

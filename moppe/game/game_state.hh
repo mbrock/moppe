@@ -174,6 +174,7 @@ namespace moppe::game {
     seconds_t m_wheelie_age = 10.0f * u::s;
     std::mt19937 m_fx_rng { 7 };
     Basket m_basket;
+    int m_coins = 0;
     Camp m_camp;
     SaunaRoom m_sauna;
     RigaPlay m_riga;

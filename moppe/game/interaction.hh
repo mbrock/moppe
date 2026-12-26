@@ -52,7 +52,9 @@ namespace moppe::game {
   };
   using TreeChoice = std::shared_ptr<const HammockTree>;
   struct HungBed {};
-  struct Backpack {};
+  struct Backpack {
+    bool plan = false;
+  };
   struct Directions;
   struct Signpost {
     std::size_t post;
@@ -94,6 +96,49 @@ namespace moppe::game {
       int plate;
     };
     std::vector<Item> items;
+    enum Goods { mushroom, egg, fish, blueberries, apple, goods_count };
+    struct Order {
+      const char* buyer;
+      const char* item;
+      const char* request;
+      const char* hint;
+      int price;
+    };
+    static constexpr Order orders[goods_count] {
+      { "Otto",
+        "Mushroom",
+        "One mushroom for my soup, please!",
+        "Pick an edible cap in the woods.",
+        3 },
+      { "Liv",
+        "Egg",
+        "I need an egg for my pancakes.",
+        "Check the nest boxes at a barn.",
+        2 },
+      { "Finn",
+        "Fish",
+        "Got a fish for my smokehouse?",
+        "Cast a line from the shore.",
+        5 },
+      { "Alva",
+        "Blueberries",
+        "I need blueberries for my jam!",
+        "Open Plan near a pine or spruce.",
+        4 },
+      { "Nils",
+        "Apple",
+        "One more apple and I can bake a pie.",
+        "Open Plan beside an apple tree.",
+        3 }
+    };
+    int coins = 0;
+    std::array<int, goods_count> stock {};
+    struct Harvest {
+      Goods goods;
+      std::uint32_t tree;
+      bool operator== (const Harvest&) const = default;
+    };
+    std::optional<Harvest> harvest;
     std::string contents, water, gear;
     std::vector<Affordance> actions;
     bool winter = false;
@@ -108,6 +153,8 @@ namespace moppe::game {
   struct Decision {
     enum Kind {
       cancel,
+      sell,
+      pick_fruit,
       use,
       haul,
       walk,
@@ -129,6 +176,8 @@ namespace moppe::game {
     std::shared_ptr<const PostedRoute> route {};
     HammockSite hammock {};
     SaunaIntent intent = SaunaIntent::none;
+    Pack::Goods goods = Pack::mushroom;
+    std::optional<Pack::Harvest> harvest {};
   };
 
   class Interaction {

@@ -551,7 +551,7 @@ namespace moppe {
                                                    const Affordance&,
                                                    position_t part) const;
       bool interaction_present () const;
-      void open_pack (bool pad);
+      void open_pack (bool pad, bool plan = false);
       void dismiss_wheel ();
       bool keep_sheet (Interaction::Observation fact);
       void finish_interaction (bool accept, bool depart = false);

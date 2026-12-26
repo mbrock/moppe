@@ -1870,9 +1870,11 @@ namespace moppe {
       }
 
       const Doing::Way way = logic ().m_doing.way;
-      if (k == Key::I && down && way == Doing::Way::foot && !map.open () &&
-          !m_way_back.active () && !logic ().m_on_moon) {
-        open_pack (pad);
+      const bool plan_key =
+        k == Key::Enter && !map.expanded () && !dialog_open ();
+      if ((k == Key::I || plan_key) && down && way == Doing::Way::foot &&
+          !map.open () && !m_way_back.active () && !logic ().m_on_moon) {
+        open_pack (pad, plan_key);
         return;
       }
       const auto gear = k == Key::B && down

@@ -27,7 +27,7 @@ namespace moppe::game {
   struct Basket {
     std::vector<std::uint32_t> picked;
     // How many of them, from the first, have left the basket for the
-    // pan. They stay picked: the ground does not grow them back.
+    // pan or a buyer. They stay picked: the ground does not grow them back.
     std::size_t used = 0;
     std::array<int, mushroom_kind_count> count {};
     // Simulation time of the last reach for a mushroom, for its little
@@ -41,6 +41,8 @@ namespace moppe::game {
 
     // Eggs from the barns' nest boxes (game/hens.hh), lying among them.
     int eggs = 0;
+    int blueberries = 0, apples = 0;
+    std::vector<std::uint32_t> harvested_trees;
 
     int total () const {
       int sum = 0;

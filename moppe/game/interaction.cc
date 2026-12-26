@@ -386,6 +386,27 @@ namespace moppe::game {
     const auto& basket = state.m_basket;
     const auto& creel = state.m_fishing.creel;
     Pack pack;
+    pack.coins = state.m_coins;
+    pack.stock = { basket.total (),
+                   basket.eggs,
+                   creel.kept (),
+                   basket.blueberries,
+                   basket.apples };
+    const auto here = session.subject_position ();
+    auto reach = 5.f * u::m;
+    for (const auto& tree : ground.trunks.gather (here, reach)) {
+      using enum render::ForestSpecies;
+      const auto species = static_cast<render::ForestSpecies> (tree.species);
+      const auto distance = (tree.root - here).magnitude ();
+      if (tree.tree_index == mov::Trunk::no_tree || distance > reach ||
+          (species != Apple && species != Pine && species != Conifer) ||
+          std::ranges::contains (basket.harvested_trees, tree.tree_seed))
+        continue;
+      reach = distance;
+      pack.harvest =
+        Pack::Harvest { species == Apple ? Pack::apple : Pack::blueberries,
+                        tree.tree_seed };
+    }
     for (int i = 0; i < mushroom_kind_count; ++i) {
       if (basket.count[i] <= 0)
         continue;
@@ -398,6 +419,12 @@ namespace moppe::game {
     if (basket.eggs)
       pack.items.push_back (
         { "Egg", std::to_string (basket.eggs) + " in the basket", -1 });
+    for (auto fruit : { Pack::blueberries, Pack::apple })
+      if (pack.stock[fruit])
+        pack.items.push_back (
+          { Pack::orders[fruit].item,
+            std::to_string (pack.stock[fruit]) + " in the basket",
+            -1 });
     std::array<int, fish_kind_count> fish {};
     std::array<meters_t, fish_kind_count> longest {};
     for (std::size_t n = creel.used; n < creel.fish.size (); ++n) {
@@ -417,12 +444,13 @@ namespace moppe::game {
                                 " cm" + (fish[i] > 1 ? " longest" : ""),
                               FieldGuide::plate (kind) });
     }
-    const auto total = basket.total () + basket.eggs + creel.kept ();
+    const auto total = basket.total () + basket.eggs + creel.kept () +
+                       basket.blueberries + basket.apples;
     pack.contents = total == 0
                       ? "The basket and creel are empty."
                       : std::to_string (total) +
                           (total == 1 ? " ingredient" : " ingredients") +
-                          " for the pan.";
+                          " in your pack.";
     using enum Canteen::State;
     switch (state.m_canteen.state) {
     case empty:
@@ -681,6 +709,8 @@ namespace moppe::game {
         dial,
         notes,
         pack_list,
+        plan,
+        buyer,
         provisions,
         camp,
         post,
@@ -697,6 +727,10 @@ namespace moppe::game {
         fill,
         walk,
         open_camp,
+        open_plan,
+        meet,
+        sell,
+        pick_fruit,
         browse,
         next,
         gear,
@@ -717,12 +751,12 @@ namespace moppe::game {
       const bool bank = water || std::holds_alternative<Scoop> (subject);
       auto* tree = std::get_if<HammockTree> (&subject);
       bool choose_tree = false;
-      const bool self = std::holds_alternative<Backpack> (subject);
+      const auto* self = std::get_if<Backpack> (&subject);
       const auto* sign = std::get_if<Signpost> (&subject);
       const auto* guide = sign ? sign->guide.get () : nullptr;
       Page page = guide && guide->path () ? footpath
                   : guide                 ? boards
-                  : self                  ? pack_list
+                  : self                  ? (self->plan ? plan : pack_list)
                   : primary               ? dial
                                           : notes;
       constexpr std::size_t page_size = 6;
@@ -730,6 +764,8 @@ namespace moppe::game {
       Directions::Way chosen;
       bool can_ride = false;
       std::size_t item = 0;
+      Pack::Goods goods = Pack::mushroom;
+      std::array<Pack::Goods, Pack::goods_count> buyers {};
       Letter selection = Letter::cork;
       while (!sign || (guide && !guide->ways.empty ())) {
         if (choose_tree) {
@@ -854,7 +890,44 @@ namespace moppe::game {
           add (pulse, "Scan the clearing");
           if (pack.letters)
             add (open_post, "Letters from Signe");
+          add (open_plan, "Plan   /   Sell items");
           break;
+        case plan: {
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "BACKPACK   /   PLAN";
+          sheet.title = std::to_string (pack.coins) + " coins";
+          sheet.copy = "Choose a buyer to see their order.";
+          sheet.detail = "BUYER   /   WANTED   /   IN PACK";
+          for (bool ready : { true, false })
+            for (int i = 0; i < Pack::goods_count; ++i) {
+              if ((pack.stock[i] > 0) != ready)
+                continue;
+              buyers[commands.size ()] = static_cast<Pack::Goods> (i);
+              const auto& order = Pack::orders[i];
+              add (meet,
+                   std::string (order.buyer) + "   /   " + order.item +
+                     "   /   " + std::to_string (pack.stock[i]));
+            }
+          if (pack.harvest)
+            add (pick_fruit,
+                 pack.harvest->goods == Pack::apple ? "Pick an apple"
+                                                    : "Pick blueberries");
+          break;
+        }
+        case buyer: {
+          const auto& order = Pack::orders[goods];
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section =
+            "PLAN   /   " + std::to_string (pack.coins) + " COINS";
+          sheet.title = order.buyer;
+          sheet.copy = order.request;
+          sheet.detail = order.hint;
+          if (pack.stock[goods])
+            add (sell,
+                 std::string ("Sell 1   /   +") + std::to_string (order.price) +
+                   " coins");
+          break;
+        }
         case post:
           sheet.form = ActionSheet::Form::pack;
           sheet.section = "BACKPACK   /   LETTERS";
@@ -937,6 +1010,10 @@ namespace moppe::game {
         }
         switch (commands.at (reply.index)) {
         case back:
+          if (page == buyer) {
+            page = plan;
+            continue;
+          }
           if (page == route) {
             page = boards;
             continue;
@@ -949,7 +1026,8 @@ namespace moppe::game {
             page = post;
             continue;
           }
-          if (page == camp || page == provisions || page == post) {
+          if (page == camp || page == provisions || page == post ||
+              (page == plan && !self->plan)) {
             page = pack_list;
             continue;
           }
@@ -977,6 +1055,20 @@ namespace moppe::game {
         case open_camp:
           page = camp;
           continue;
+        case open_plan:
+          page = plan;
+          continue;
+        case meet:
+          goods = buyers.at (reply.index);
+          page = buyer;
+          continue;
+        case sell:
+          decision = Decision { .kind = Decision::sell, .goods = goods };
+          break;
+        case pick_fruit:
+          decision =
+            Decision { .kind = Decision::pick_fruit, .harvest = pack.harvest };
+          break;
         case browse:
           page = provisions;
           continue;

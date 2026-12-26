@@ -1076,7 +1076,7 @@ namespace moppe::game {
     return true;
   }
 
-  void MoppeGame::open_pack (bool pad) {
+  void MoppeGame::open_pack (bool pad, bool plan) {
     auto& p = m_point;
     p.cancel_route ();
     p.target.reset ();
@@ -1086,7 +1086,7 @@ namespace moppe::game {
     m_letters.dismiss ();
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
-    m_interaction.show (Backpack {}, std::move (pack));
+    m_interaction.show (Backpack { plan }, std::move (pack));
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -1198,6 +1198,58 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::pick_fruit: {
+      const auto offer =
+        pack_for (session (), world_ground (), surroundings ()).harvest;
+      if (offer && offer == choice.harvest) {
+        auto& basket = logic ().m_basket;
+        basket.harvested_trees.push_back (offer->tree);
+        if (offer->goods == Pack::apple)
+          ++basket.apples;
+        else
+          ++basket.blueberries;
+      }
+      return open_pack (pad, true);
+    }
+    case Decision::sell: {
+      auto& basket = logic ().m_basket;
+      auto& creel = logic ().m_fishing.creel;
+      switch (choice.goods) {
+      case Pack::mushroom: {
+        if (basket.used >= basket.picked.size ())
+          return open_pack (pad, true);
+        const auto id = basket.picked[basket.used];
+        if (!m_mushrooms.has_site (id))
+          return open_pack (pad, true);
+        auto& count = basket.count[int (m_mushrooms.site (id).kind)];
+        if (count <= 0)
+          return open_pack (pad, true);
+        --count;
+        ++basket.used;
+        break;
+      }
+      case Pack::fish:
+        if (!creel.kept ())
+          return open_pack (pad, true);
+        ++creel.used;
+        break;
+      case Pack::egg:
+      case Pack::apple:
+      case Pack::blueberries: {
+        auto& count = choice.goods == Pack::egg     ? basket.eggs
+                      : choice.goods == Pack::apple ? basket.apples
+                                                    : basket.blueberries;
+        if (count <= 0)
+          return open_pack (pad, true);
+        --count;
+        break;
+      }
+      case Pack::goods_count:
+        return open_pack (pad, true);
+      }
+      logic ().m_coins += Pack::orders[choice.goods].price;
+      return open_pack (pad, true);
+    }
     case Decision::haul:
       if (p.target && p.target->item)
         if (const auto* machine = std::get_if<Machine> (&*p.target->item)) {
