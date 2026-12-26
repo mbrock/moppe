@@ -263,12 +263,10 @@ namespace moppe::nhal {
           [m_queue addResidencySet:layer.residencySet];
         }
 
-        // As on Vulkan, film shots can bring several full-detail walkers
-        // into one frame. The radar house and its live computer screen
-        // can exceed 16 MiB on the Mac even outside a recording.
-        constexpr auto play_mib = TARGET_OS_IPHONE ? 16u : 32u;
-        const auto arena_capacity =
-          (environment ("MOPPE_VIDEO") ? 96u : play_mib) << 20;
+        // Even the first trailhead frame on low can exceed 16 MiB.
+        // Film shots can bring several full-detail walkers into one frame.
+        const auto arena_capacity = (environment ("MOPPE_VIDEO") ? 96u : 32u)
+                                    << 20;
         for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
           m_allocators[i] = [m_device newCommandAllocator];
           m_arena_buffers[i] =

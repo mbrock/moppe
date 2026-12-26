@@ -409,24 +409,46 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
   view.depthStencilPixelFormat = MTLPixelFormatInvalid;
   view.sampleCount = 1;
+  view.paused = YES;
+  view.userInteractionEnabled = NO;
   vc.view = view;
-
-  moppe::render::Renderer* renderer =
-    moppe::nhal::create_renderer (
-      moppe::nhal::create_metal_device ((CAMetalLayer*)view.layer,
-                                        moppe::nhal::Format::bgra8_unorm),
-      moppe::nhal::world_shaders_metal (),
-      1.0f,
-      g_config.indirect)
-      .release ();
-  vc.renderer = renderer;
-  view.delegate = vc;
-
+  auto spinner = [[UIActivityIndicatorView alloc]
+    initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+  spinner.center = view.center;
+  spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
+                             UIViewAutoresizingFlexibleRightMargin |
+                             UIViewAutoresizingFlexibleTopMargin |
+                             UIViewAutoresizingFlexibleBottomMargin;
+  spinner.color = UIColor.whiteColor;
+  view.backgroundColor = UIColor.blackColor;
+  [view addSubview:spinner];
+  [spinner startAnimating];
   self.window.rootViewController = vc;
   [self.window makeKeyAndVisible];
 
-  g_game->setup (
-    *renderer, (int)view.drawableSize.width, (int)view.drawableSize.height);
+  // First-run shader compilation can outlast the scene creation watchdog.
+  // Configure the layer on the main thread, then compile off it.
+  __block auto device = moppe::nhal::create_metal_device (
+    (CAMetalLayer*)view.layer, moppe::nhal::Format::bgra8_unorm);
+  dispatch_async (dispatch_get_global_queue (QOS_CLASS_USER_INITIATED, 0), ^{
+    __block auto renderer =
+      moppe::nhal::create_renderer (std::move (device),
+                                    moppe::nhal::world_shaders_metal (),
+                                    1.0f,
+                                    g_config.indirect);
+    dispatch_async (dispatch_get_main_queue (), ^{
+      if (g_window.rootViewController != vc)
+        return;
+      vc.renderer = renderer.release ();
+      g_game->setup (*vc.renderer,
+                     (int)view.drawableSize.width,
+                     (int)view.drawableSize.height);
+      [spinner removeFromSuperview];
+      view.delegate = vc;
+      view.userInteractionEnabled = YES;
+      view.paused = NO;
+    });
+  });
 }
 
 - (void)sceneDidDisconnect:(UIScene*)scene {
