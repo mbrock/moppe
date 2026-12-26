@@ -1,10 +1,5 @@
-// iOS platform layer: UIKit + MTKView with two floating analog controls.
-// Landscape on phones; the iPad window can rotate and resize.
-//
-//   lower-left half                  walk + strafe on foot; steer +
-//                                    throttle/brake/reverse riding
-//   right half                       drag to look around
-//   buttons                          the HUD's current actions
+// UIKit + MTKView. Adventure gestures use the same pointer events as
+// web/touch.js. Direct control (e.g. flight) keeps the stick and look zones.
 
 #include <moppe/nhal/metal/metal_device.hh>
 #include <moppe/platform/input.hh>
@@ -12,15 +7,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #import <MetalKit/MetalKit.h>
 #import <UIKit/UIKit.h>
 
+using moppe::display_points;
 using moppe::platform::Config;
 using moppe::platform::ControlState;
 using moppe::platform::Game;
 using moppe::platform::Key;
 using moppe::platform::Offer;
+using moppe::platform::PointerButton;
+using TouchMode = Game::TouchMode;
 
 static Game* g_game = 0;
 static Config g_config;
@@ -40,12 +39,21 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 
 @interface MoppeTouchView : MTKView
 - (void)showOffers:(const std::vector<Offer>&)offers;
+- (void)syncTouchMode;
 @end
 
 @implementation MoppeTouchView {
   NSMutableDictionary<NSNumber*, UIButton*>* m_buttons;
   std::vector<Offer> m_offers;
+  UIButton* m_more;
+  TouchMode m_mode;
   UITouch* m_pointer_touch;
+  UITouch* m_second_touch;
+  CGPoint m_last;
+  CGFloat m_span;
+  NSTimeInterval m_started;
+  bool m_moved;
+  std::optional<PointerButton> m_held;
   UITouch* m_drive_touch;
   UITouch* m_look_touch;
   CGPoint m_drive_center;
@@ -82,6 +90,19 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     m_drive_base = [self controlLayerWithRadius:62 color:drive fill:0.08];
     m_drive_knob = [self controlLayerWithRadius:22 color:drive fill:0.28];
     m_buttons = [NSMutableDictionary dictionary];
+    UIButtonConfiguration* style =
+      [UIButtonConfiguration filledButtonConfiguration];
+    style.image = [UIImage systemImageNamed:@"ellipsis"];
+    style.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    style.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.72];
+    style.baseForegroundColor = UIColor.whiteColor;
+    m_more = [UIButton buttonWithConfiguration:style primaryAction:nil];
+    m_more.accessibilityLabel = @"More actions";
+    m_more.hidden = YES;
+    [m_more addTarget:self
+                action:@selector (toggleActions)
+      forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:m_more];
   }
   return self;
 }
@@ -95,6 +116,11 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   *x = (p.x - si.left) / w;
   *y = (p.y - si.top) / h;
   return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
+}
+
+- (void)toggleActions {
+  m_more.selected = !m_more.selected;
+  [self setNeedsLayout];
 }
 
 - (void)press:(UIButton*)button {
@@ -177,11 +203,24 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   const CGFloat gap = 8, height = 44;
   CGFloat right = CGRectGetMaxX (area), bottom = CGRectGetMaxY (area);
   CGFloat topRight = right, top = area.origin.y, column = 0;
+  m_more.hidden = m_mode != TouchMode::adventure;
+  if (!m_more.hidden) {
+    m_more.frame = CGRectMake (right - height, top, height, height);
+    topRight -= height + gap;
+  }
   for (UIView* child in self.subviews) {
-    if (![child isKindOfClass:UIButton.class])
+    if (child == m_more || ![child isKindOfClass:UIButton.class])
       continue;
     UIButton* button = (UIButton*)child;
     const Key key = Key (button.tag);
+    button.hidden = (m_mode == TouchMode::adventure && !m_more.selected) ||
+                    (m_mode == TouchMode::chart && key != Key::Escape) ||
+                    (m_mode == TouchMode::dialog && key != Key::Escape &&
+                     key != Key::Tab && key != Key::C);
+    if (button.hidden) {
+      [self releaseButton:button];
+      continue;
+    }
     const CGFloat width =
       std::clamp (button.intrinsicContentSize.width, 76., 210.);
     if (key == Key::C || key == Key::Cheat || key == Key::Escape ||
@@ -241,12 +280,71 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     CGPointMake (m_drive_center.x + dx * scale, m_drive_center.y - dy * scale);
 }
 
+- (void)pressPointer:(PointerButton)button {
+  m_held = button;
+  g_game->pointer_button (
+    button, true, display_points (m_last.x), display_points (m_last.y));
+}
+
+- (void)releasePointer {
+  if (m_held)
+    g_game->pointer_button (
+      *m_held, false, display_points (m_last.x), display_points (m_last.y));
+  m_held.reset ();
+  m_pointer_touch = m_second_touch = nil;
+}
+
+- (void)syncTouchMode {
+  const auto mode = g_game->touch_mode ();
+  if (mode == m_mode) {
+    // Sample the hold on frames and before the first drag. A busy run loop
+    // can deliver the drag before a delayed timer fires.
+    if (mode == TouchMode::adventure && m_pointer_touch && !m_moved &&
+        !m_held && CACurrentMediaTime () - m_started >= .35)
+      [self pressPointer:PointerButton::Primary];
+    return;
+  }
+  [self releasePointer];
+  if (m_drive_touch || m_look_touch) {
+    m_drive_touch = m_look_touch = nil;
+    m_drive_base.hidden = m_drive_knob.hidden = YES;
+    m_steer = m_drive = 0;
+    [self sendControls];
+  }
+  m_mode = mode;
+  m_more.selected = NO;
+  [self setNeedsLayout];
+}
+
+- (CGPoint)pointerCenter:(CGFloat*)span {
+  const CGPoint a = [m_pointer_touch locationInView:self];
+  if (!m_second_touch)
+    return a;
+  const CGPoint b = [m_second_touch locationInView:self];
+  *span = std::max (32., std::hypot (a.x - b.x, a.y - b.y));
+  return CGPointMake ((a.x + b.x) / 2, (a.y + b.y) / 2);
+}
+
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  [self syncTouchMode];
+  if (m_more.selected)
+    [self toggleActions];
   for (UITouch* t in touches) {
     const CGPoint p = [t locationInView:self];
-    if (g_game->touch_mode () != Game::TouchMode::direct) {
-      if (!m_pointer_touch)
-        m_pointer_touch = t;
+    if (m_mode != TouchMode::direct) {
+      UITouch* first = m_pointer_touch;
+      if (m_second_touch) {
+        [self releasePointer];
+        return;
+      }
+      [self releasePointer];
+      m_pointer_touch = first ?: t;
+      m_second_touch = first ? t : nil;
+      m_moved = first != nil;
+      m_last = [self pointerCenter:&m_span];
+      m_started = CACurrentMediaTime ();
+      if (first && m_mode == TouchMode::adventure)
+        [self pressPointer:PointerButton::Middle];
       continue;
     }
 
@@ -271,6 +369,47 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  [self syncTouchMode];
+  if (m_pointer_touch) {
+    CGFloat span = 0;
+    const CGPoint next = [self pointerCenter:&span];
+    const CGFloat dx = next.x - m_last.x, dy = next.y - m_last.y;
+    if (!m_moved && std::hypot (dx, dy) < 10)
+      return;
+    m_moved = true;
+    const auto scroll = [&] (CGFloat ticks) {
+      g_game->pointer_scroll (display_points (next.x),
+                              display_points (next.y),
+                              float (ticks) *
+                                moppe::wheel_travel[mp_units::one]);
+    };
+    if (m_mode == TouchMode::dialog) {
+      if (!m_second_touch && std::abs (dy) >= 40) {
+        scroll (std::copysign (1., dy));
+        m_last = next;
+      }
+      return;
+    }
+    if (m_second_touch) {
+      if (span != m_span)
+        scroll (std::log (span / m_span) / .13);
+      m_span = span;
+    } else if (!m_held) {
+      [self pressPointer:PointerButton::Secondary];
+    }
+    if (m_held) {
+      const auto gain =
+        m_held == PointerButton::Secondary && m_mode == TouchMode::adventure
+          ? 1.4
+          : 1.;
+      g_game->pointer_move (display_points (next.x),
+                            display_points (next.y),
+                            display_points (gain * dx),
+                            display_points (gain * dy));
+    }
+    m_last = next;
+    return;
+  }
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   bool changed = false;
@@ -281,7 +420,6 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     } else if (t == m_look_touch && g_game) {
       // Dragging on the right turns the head, as the mouse does on a Mac.
       const CGPoint p = [t locationInView:self];
-      using moppe::display_points;
       g_game->pointer_move (display_points (p.x),
                             display_points (p.y),
                             display_points (1.4f * (p.x - m_look_last.x)),
@@ -299,16 +437,12 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   for (UITouch* t in touches) {
-    if (t == m_pointer_touch) {
-      m_pointer_touch = nil;
-      if (t.phase == UITouchPhaseEnded) {
-        const CGPoint p = [t locationInView:self];
-        for (bool down : { true, false })
-          g_game->pointer_button (moppe::platform::PointerButton::Primary,
-                                  down,
-                                  moppe::display_points (p.x),
-                                  moppe::display_points (p.y));
-      }
+    if (t == m_pointer_touch || t == m_second_touch) {
+      // Defer taps until lift so camera gestures never set a destination.
+      if (t.phase == UITouchPhaseEnded && !m_moved && !m_held &&
+          m_mode == g_game->touch_mode ())
+        [self pressPointer:PointerButton::Primary];
+      [self releasePointer];
     } else if (t == m_drive_touch) {
       m_drive_touch = nil;
       m_steer = m_drive = 0;
@@ -365,6 +499,7 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
     g_game->tick (moppe::seconds (dt));
   self.renderer->offer_platform_drawable ((__bridge void*)view.currentDrawable);
   g_game->render (*self.renderer);
+  [(MoppeTouchView*)view syncTouchMode];
 }
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {

@@ -26,12 +26,21 @@ The app needs iPadOS 26 or newer and [Metal 4](https://support.apple.com/en-us/1
 
 These are hardware requirements, not performance results. The simulator
 doesn't implement the Metal 4 queue in Xcode 27.3. Test the oldest actual
-iPad first. Check cold launch, Begin, walking with the left thumb, looking
-with the right, Ride, getting off, suspending mid-ride and launching again.
+iPad first. Check cold launch, walking, riding, getting off, suspending
+mid-ride and launching again.
 Check peak memory in Xcode and frame pacing after several minutes of play.
 
-The native app targets 30 fps with low graphics and a one-pixel-per-point
-drawable. Both install scripts run `tools/bake-world 1024 play 123` on
+## Touch controls and graphics
+
+The native app starts in adventure mode. Tap the ground to walk, double-tap
+to run, or hold for a moment and drag to steer. Tap a vehicle and choose
+Ride. Drag to turn the camera, use two fingers to pan on foot and pinch to
+zoom. Tap **•••** for extra actions. Flight and other direct controls use
+the left thumb to steer and the right to look around.
+
+The native app keeps the low preset's effects but starts the 3D scene at
+one pixel per point. It can lower resolution to target 30 fps.
+Both install scripts run `tools/bake-world 1024 play 123` on
 the Mac. That keeps the 10 km square world but uses a quarter of the
 former 2048² grid cells. The app reads the finished world from its bundle
 without needing a network or a previous launch. `MOPPE_IOS_BAKED_WORLD`

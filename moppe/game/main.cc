@@ -48,7 +48,10 @@ int main (int argc, char** argv) {
   // Match the compact browser world even without a bundled cache.
   options.world.resolution = 1024;
   options.seed = 123;
+  options.point_controls = true;
   options.graphics = game::low_graphics_settings ();
+  // UIKit already limits the drawable to one pixel per point.
+  options.graphics.scene_scale = 1.f * scale_factor[one];
   options.graphics.target_frame_rate = 30.f * u::Hz;
 #endif
 #ifdef MOPPE_DEFAULT_APPLE_TV_GRAPHICS
