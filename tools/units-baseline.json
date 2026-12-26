@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 172,
+      "typed": 173,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.8,
       "files": 342,
-      "typed": 10547,
+      "typed": 10553,
       "raw_float": 50,
       "raw_vector": 78,
       "escapes": 4431
@@ -63,7 +63,7 @@
       "typed": 2055,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 683
+      "escapes": 684
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -84,7 +84,7 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1879,
+      "typed": 1881,
       "raw_float": 15,
       "raw_vector": 8,
       "escapes": 812
@@ -107,11 +107,11 @@
     },
     "Rivers, water & sediment": {
       "share": 99.1,
-      "files": 36,
-      "typed": 1608,
+      "files": 37,
+      "typed": 1615,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 347
+      "escapes": 350
     },
     "Roads & trails": {
       "share": 96.1,
@@ -124,26 +124,26 @@
     "Terrain & world generation": {
       "share": 94.3,
       "files": 82,
-      "typed": 3037,
+      "typed": 3048,
       "raw_float": 139,
       "raw_vector": 44,
-      "escapes": 891
+      "escapes": 900
     },
     "Tests": {
-      "share": 71.7,
+      "share": 71.8,
       "files": 197,
-      "typed": 3113,
+      "typed": 3117,
       "raw_float": 962,
       "raw_vector": 265,
-      "escapes": 2779
+      "escapes": 2781
     },
     "Vehicles & on-foot body": {
       "share": 92.1,
       "files": 68,
-      "typed": 4491,
-      "raw_float": 87,
+      "typed": 4488,
+      "raw_float": 86,
       "raw_vector": 299,
-      "escapes": 1635
+      "escapes": 1634
     }
   }
 }
