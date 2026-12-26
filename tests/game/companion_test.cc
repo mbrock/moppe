@@ -2648,3 +2648,28 @@ MOPPE_TEST (voice_only_reaches_established_players_and_stops_on_release) {
     MOPPE_CHECK (headset.heard == 1);
   }
 }
+
+MOPPE_TEST (tags_are_addressed_and_rate_limited) {
+  for (bool shared : { false, true }) {
+    MemoryHub hub ({ .shared_channel = shared });
+    const auto join = [&] (const char* name, std::uint64_t id) {
+      auto link = CompanionLink::attach (
+        hub.join (name), [&hub] () { return hub.now (); }, id);
+      link->set_world (7);
+      return link;
+    };
+    auto a = join ("a", 1), b = join ("b", 2), c = join ("c", 3);
+    std::vector<CompanionSnapshot> arrived;
+    MOPPE_CHECK (!a->tag_player (2));
+    for (auto* p : { a.get (), b.get (), c.get () })
+      p->send (companion_test_walker (12.f, 1.), hub.now ());
+    for (auto* p : { a.get (), b.get (), c.get () })
+      p->receive (arrived);
+    MOPPE_CHECK (a->tag_player (2) && !a->tag_player (2));
+    b->receive (arrived);
+    c->receive (arrived);
+    MOPPE_CHECK (b->tagged () && !c->tagged ());
+    hub.advance (1.6 * u::s);
+    MOPPE_CHECK (!b->tagged ());
+  }
+}

@@ -1,5 +1,6 @@
 #include <moppe/game/hud.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/game/target_range.hh>
 #include <moppe/render/screen.hh>
 #include <tests/test.hh>
 
@@ -378,4 +379,31 @@ MOPPE_TEST (only_the_visible_corner_chart_intercepts_a_walk_or_ride) {
   MOPPE_CHECK (!view.within_chart (140.f * u::pt, 410.f * u::pt));
   view.alpha = .05f * opacity[one];
   MOPPE_CHECK (!view.within_chart (90.f * u::pt, 360.f * u::pt));
+}
+
+MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {
+  game::TargetRange range;
+  range.width = 800.f * u::pt;
+  range.height = 500.f * u::pt;
+  range.aim = range.centre (0);
+  MOPPE_CHECK (!range.fire ());
+  range.equip ();
+  range.shields.push_back ({ range.aim, 20.f * u::pt });
+  MOPPE_CHECK (!range.fire () && range.shots == 0);
+  range.shields.clear ();
+  MOPPE_CHECK (range.fire () && range.down[0] && range.score == 25);
+  MOPPE_CHECK (!range.fire ());
+  range.tick (1.f * u::s);
+  range.aim = range.centre (6);
+  MOPPE_CHECK (range.fire () && !range.down[6]);
+  range.tick (1.f * u::s);
+  range.equip ();
+  range.shields.push_back ({ range.aim, 20.f * u::pt });
+  range.reset ();
+  MOPPE_CHECK (range.rocket && !range.fire ());
+  range.shields.clear ();
+  MOPPE_CHECK (range.fire () && range.flying && !range.down[6]);
+  range.tick (range.flight);
+  MOPPE_CHECK (range.down[5] && range.down[6] && range.down[7]);
+  MOPPE_CHECK (range.score == 15 && !range.flying);
 }

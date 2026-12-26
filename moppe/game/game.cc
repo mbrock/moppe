@@ -204,6 +204,11 @@ namespace moppe {
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       if (m_capture.editing_note ())
         return;
+      if (m_ready && m_heads_up.gallery.active) {
+        const auto inset = platform::safe_insets ();
+        m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
+        return;
+      }
       if (m_point.pad && (dx != points_t {} || dy != points_t {}))
         leave_pad ();
       move_pointer (x, y, dx, dy);
@@ -383,6 +388,14 @@ namespace moppe {
                                     points_t y) {
       if (m_capture.editing_note ())
         return;
+      if (m_ready && m_heads_up.gallery.active) {
+        if (down && button == platform::PointerButton::Primary) {
+          const auto inset = platform::safe_insets ();
+          m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
+          m_heads_up.gallery.fire ();
+        }
+        return;
+      }
       // In the right-handed world frame, AvatarSkeleton arm 1 (+cross(up, fwd))
       // is the hiker's left arm and arm 0 is the right arm.
       constexpr int left_hand = 1;
@@ -1679,6 +1692,36 @@ namespace moppe {
           m_skip_cinematic_requested = true;
         else if (k == Key::Escape && down)
           platform::request_quit ();
+        return;
+      }
+
+      auto& gallery = m_heads_up.gallery;
+      if (!pad && down && k == Key::Tab && m_live_input.shift_held () &&
+          (gallery.active ||
+           (!overlay_open () && !m_opening.active () &&
+            !logic ().m_sand.active && !logic ().m_game_over))) {
+        if (!gallery.active) {
+          m_live_input.clear ();
+          m_live_input.key (Key::Shift, true);
+          m_point.orbiting = false;
+          gallery.aim = { m_point.x, m_point.y };
+        }
+        gallery.equip ();
+        sync_pointer_capture ();
+        return;
+      }
+      if (gallery.active && k != Key::Screenshot && k != Key::Record) {
+        if (k == Key::Shift)
+          m_live_input.key (k, down, pad);
+        if (down && k == Key::R)
+          gallery.reset ();
+        if (down && k == Key::Space)
+          gallery.fire ();
+        if (down && k == Key::Escape) {
+          gallery.active = false;
+          m_live_input.clear ();
+          sync_pointer_capture ();
+        }
         return;
       }
 

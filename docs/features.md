@@ -1892,6 +1892,16 @@ build, test, and change the code; read this when working on a feature.
   follows a feeding pair as a skiff approaches, with sound. `sandpiper`
   follows a common sandpiper across the shallows with sound. Add `--audio`
   for the mix at the player's ears, even when the camera flies away.
+- Target range (`moppe/game/target_range.hh`). In play press Shift-Tab
+  to equip a rifle and again to switch between rifle and bazooka. Aim with
+  the mouse and click or press Space. The rifle scores 25 for a bullseye or
+  10 for an outer ring. A rocket bursts after a short flight, breaking
+  wooden crates and scoring 5 per prop. R resets the gallery. Escape puts
+  the weapon away. Herd animals and poultry have shields that block firing.
+  Multiplayer friends have gold rings. Tag them for 20 points at most once
+  per second per friend. They see a notice. Only the tag travels over the
+  network. The gallery props and scores are local, and shots never damage
+  players, wildlife or the landscape.
 - Animals (`moppe/game/animals.*`, drawn by `game/animal_render.*`;
   models `models/<species>.blend` from `tools/figure/animals.py`, the
   poultry from `tools/figure/hens.py`, `make animals`): North Swedish

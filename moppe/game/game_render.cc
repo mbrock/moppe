@@ -596,7 +596,8 @@ namespace moppe {
         }
         // Last in the native drawable. The hotspot includes the safe
         // insets already, even with a reduced scene render scale.
-        if (tip && !m_point.orbiting && draws_cursor () &&
+        if (!m_heads_up.gallery.active && tip && !m_point.orbiting &&
+            draws_cursor () &&
             (overlay_open () ||
              (frame.visibility.game_hud && !m_heads_up.hud.hidden ()))) {
           // A modal dial owns the pointer even above an actionable landmark.

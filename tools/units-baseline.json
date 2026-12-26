@@ -12,7 +12,7 @@
     "Companion / multiplayer": {
       "share": 98.4,
       "files": 12,
-      "typed": 310,
+      "typed": 312,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 126
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 342,
-      "typed": 10555,
+      "files": 343,
+      "typed": 10567,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4430
+      "escapes": 4431
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,10 +60,10 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2055,
+      "typed": 2060,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 684
+      "escapes": 687
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.6,
-      "files": 157,
-      "typed": 5534,
+      "files": 158,
+      "typed": 5544,
       "raw_float": 265,
       "raw_vector": 116,
-      "escapes": 2608
+      "escapes": 2620
     },
     "Rivers, water & sediment": {
       "share": 99.1,

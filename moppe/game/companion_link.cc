@@ -160,6 +160,8 @@ namespace moppe::game {
       std::uint32_t seen_fleet_mask = 0;
       std::uint32_t parking_marks = 0;
       std::optional<position_t> on_foot;
+      link_time_t tagged_at = link_time (-10);
+      std::optional<std::uint32_t> tag_sequence;
       std::optional<std::uint32_t> voice_sequence;
       std::optional<std::uint32_t> sauna_sequence;
       link_time_t pose_time = link_time (0);
@@ -182,6 +184,8 @@ namespace moppe::game {
     link_time_t last_intro = link_time (-1e9);
     std::vector<Peer> peers;
     SaunaPeers sauna;
+    link_time_t tagged_at = link_time (-10);
+    std::uint32_t tag_sequence = 0;
     std::uint32_t voice_sequence = 0;
     std::uint32_t sauna_sequence = 0;
     link_time_t hands_due = link_time (-1e9);
@@ -517,6 +521,29 @@ namespace moppe::game {
     }
   }
 
+  bool CompanionLink::tag_player (std::uint64_t player) {
+    auto& s = *m_state;
+    auto* peer = s.find_peer (player);
+    if (!peer || s.now () - peer->tagged_at < 1.0 * u::s)
+      return false;
+    peer->tagged_at = s.now ();
+    std::vector<std::uint8_t> bytes { 'M', 'O', 'P', 'T' };
+    wire::WireCodec<true> writer (bytes);
+    writer.field (s.world.tag);
+    writer.field (s.player);
+    writer.field (player);
+    writer.field (++s.tag_sequence);
+    if (s.transport->shared_channel ())
+      s.transport->broadcast (bytes);
+    else
+      s.transport->send_to (peer->endpoint, bytes);
+    return true;
+  }
+
+  bool CompanionLink::tagged () const {
+    return now () - m_state->tagged_at < 1.5 * u::s;
+  }
+
   void CompanionLink::receive (std::vector<CompanionSnapshot>& arrived) {
     State& state = *m_state;
     const link_time_t t = state.now ();
@@ -548,6 +575,25 @@ namespace moppe::game {
 
     state.sauna.incoming.clear ();
     for (const ReceivedDatagram& packet : incoming) {
+      if (packet.bytes.size () == 28 &&
+          std::memcmp (packet.bytes.data (), "MOPT", 4) == 0) {
+        wire::WireCodec<false> reader (std::span (packet.bytes).subspan (4));
+        std::uint32_t world, sequence;
+        std::uint64_t player, target;
+        reader.field (world);
+        reader.field (player);
+        reader.field (target);
+        reader.field (sequence);
+        auto* peer = state.find_peer (player);
+        if (target == state.player && world == state.world.tag && peer &&
+            peer->endpoint == packet.from &&
+            (!peer->tag_sequence ||
+             static_cast<std::int32_t> (sequence - *peer->tag_sequence) > 0)) {
+          peer->tag_sequence = sequence;
+          state.tagged_at = t;
+        }
+        continue;
+      }
       if (packet.bytes.size () >= 4 &&
           std::memcmp (packet.bytes.data (), "MOPA", 4) == 0) {
         constexpr std::size_t header = 4 + 4 + 8 + 4;
@@ -805,6 +851,7 @@ namespace moppe::game {
     state.world = world;
     state.world_set = true;
     state.peers.clear ();
+    state.tagged_at = link_time (-10);
     forget_sauna ();
     state.introduced.clear ();
     state.elsewhere = false;
