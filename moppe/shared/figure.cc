@@ -68,7 +68,8 @@ namespace moppe::game::figure {
     // A wash of colour in bind space. Let the triangle interpolate
     // it across the cheekbones. Multiplying the chosen swatch keeps
     // this independent of complexion and hair colour.
-    DisplayColor tint (const Vertex& v, std::string_view paint) {
+    DisplayColor
+    tint (const Vertex& v, std::string_view paint, blend_weight_t ridge) {
       const auto [x, y, z] = v.position;
       constexpr DisplayColor white { 1.f, 1.f, 1.f };
       // Light from the sky reaches the high planes of the collar,
@@ -110,9 +111,31 @@ namespace moppe::game::figure {
           blend_weight[one];
         return mix_display ({ .93f, .87f, .80f }, { 1.10f, 1.07f, 1.f }, sun);
       }
-      if (paint == "jacket" || paint == "denim") {
+      // Bleached fold crests and rubbed edges follow the rest mesh,
+      // so wear stays attached even when a sleeve or strap twists.
+      const auto wear = ridge.numerical_value_in (one);
+      if (paint == "jacket" || paint == "denim" || paint == "cap" ||
+          paint == "pack" || paint == "pack_dark" || paint == "bedroll" ||
+          paint == "strap" || paint == "jacket_dark" || paint == "denim_dark") {
+        const auto exposed = std::max (0.f, v.normal[1]);
+        const auto faded =
+          mix_display (white,
+                       { 1.26f, 1.21f, 1.16f },
+                       (.73f * wear + .27f * exposed) * blend_weight[one]);
         return mix_display (
-          white, { .67f, .68f, .78f }, down * blend_weight[one]);
+          faded, { .67f, .68f, .78f }, down * blend_weight[one]);
+      }
+      if ((paint == "leather" || paint == "welt" || paint == "sole") &&
+          y < .22f) {
+        const auto toe = smoothstep (.10f, .18f, z);
+        const auto scuff = std::max (.84f * wear, .56f * toe);
+        const auto rubbed = mix_display (
+          white, { 1.39f, 1.46f, 1.53f }, scuff * blend_weight[one]);
+        const auto soil =
+          1.f - smoothstep (
+                  .025f, .105f + .012f * std::sin (x * 147.f + z * 85.f), y);
+        return mix_display (
+          rubbed, { .68f, .61f, .52f }, soil * blend_weight[one]);
       }
       return white;
     }
@@ -227,11 +250,30 @@ namespace moppe::game::figure {
       throw std::runtime_error ("figure optics disagree with vertices");
     const auto& thickness = spatial::get<model_mesh::skin_thickness> (optics);
     const auto& gap = spatial::get<model_mesh::fibre_clearance> (optics);
+    // Signed bend across each edge. Only outward bends catch wear.
+    std::vector<blend_weight_t> ridges;
+    if (hiker) {
+      ridges.resize (verts.size ());
+      for (const auto& t : out.triangles) {
+        for (int j = 0; j < 3; ++j) {
+          const auto a = t.vertex[j], b = t.vertex[(j + 1) % 3];
+          const auto edge = positions[b].numerical_value_ref_in (u::m) -
+                            positions[a].numerical_value_ref_in (u::m);
+          const auto turn = normals[b].numerical_value_ref_in (one) -
+                            normals[a].numerical_value_ref_in (one);
+          const auto bend =
+            dot (edge, turn) / std::sqrt (dot (edge, edge) + .000004f);
+          const auto crest = smoothstep (.16f, 1.1f, bend) * blend_weight[one];
+          ridges[a] = std::max (ridges[a], crest);
+          ridges[b] = std::max (ridges[b], crest);
+        }
+      }
+    }
     out.tints.reserve (verts.size ());
     out.detail.reserve (verts.size ());
     for (std::size_t i = 0; i < verts.size (); ++i) {
       const auto name = names[out.paint_ids[i]];
-      out.tints.push_back (hiker ? tint (out.vertices[i], name)
+      out.tints.push_back (hiker ? tint (out.vertices[i], name, ridges[i])
                                  : DisplayColor (1.f, 1.f, 1.f));
       const auto kind = types[out.paint_ids[i]];
       auto patch = detail_at (out.vertices[i], kind);
