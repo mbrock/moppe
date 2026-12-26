@@ -41,7 +41,7 @@ namespace moppe::game {
                       : g.protected_at (g.aim) ? "Animal shield"
                       : !g.near                ? "G   Visit shooting range"
                       : clear                  ? "Range clear!   R   Reset"
-                              : "G   Firing line     R   Reset";
+                              : "Arrows   Aim     G   Line     R   Reset";
     const auto top = 14.f * u::pt;
     const auto label = std::string (name) + "     " + std::to_string (g.score) +
                        " pts     /     " + hint;

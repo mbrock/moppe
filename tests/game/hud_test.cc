@@ -436,9 +436,36 @@ MOPPE_TEST (range_aim_tracks_the_world_after_walking_sideways) {
   range.eye = position (Vec3 (2, 1, 0));
   MOPPE_CHECK (range.fire () && range.score == 0);
   range.tick (1.f * u::s);
-  range.aim.x -= 80.f * u::pt;
+  range.keys.left = true;
+  range.tick (.32f * u::s);
+  range.keys.left = false;
   MOPPE_CHECK (range.fire () && range.score == 25);
   range.reset ();
   range.near = false;
   MOPPE_CHECK (range.fire () && range.score == 0);
+}
+
+MOPPE_TEST (range_keyboard_aim_stops_at_edges_and_resets_on_equip) {
+  game::TargetRange range;
+  range.equip ();
+  range.width = 800.f * u::pt;
+  range.height = 500.f * u::pt;
+  range.aim = { 400.f * u::pt, 250.f * u::pt };
+  range.keys.right = range.keys.up = true;
+  range.tick (.2f * u::s);
+  MOPPE_CHECK (range.keyboard_aim);
+  MOPPE_CHECK (range.aim.x > 435.f * u::pt && range.aim.x < 436.f * u::pt);
+  MOPPE_CHECK (range.aim.y > 214.f * u::pt && range.aim.y < 215.f * u::pt);
+  range.keys = {};
+  const auto stopped = range.aim;
+  range.tick (1.f * u::s);
+  MOPPE_CHECK (range.aim.x == stopped.x && range.aim.y == stopped.y);
+  range.equip ();
+  range.keys.down = range.keys.left = true;
+  range.tick (5.f * u::s);
+  MOPPE_CHECK (range.rocket && range.aim.x == points_t {} &&
+               range.aim.y == range.height);
+  range.active = false;
+  range.equip ();
+  MOPPE_CHECK (!range.keys.left && !range.keys.down && !range.keyboard_aim);
 }

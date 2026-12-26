@@ -1897,8 +1897,9 @@ build, test, and change the code; read this when working on a feature.
   while equipped to travel to the firing line, marked Shooting range on
   the local map. The targets and crates stay in the clearing near the
   trailhead even when you put the gun away.
-  Walk with WASD, turn with the arrows and aim with
-  the mouse and click or press Space. The rifle scores 25 for a bullseye or
+  Use WASD to walk. Aim with the arrow keys or mouse.
+  Fire with Space or a click.
+  The rifle scores 25 for a bullseye or
   10 for an outer ring. A rocket bursts after a short flight, breaking
   wooden crates and scoring 5 per prop. R resets the gallery. Escape puts
   the weapon away. Herd animals and poultry have shields that block firing.

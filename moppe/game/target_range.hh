@@ -45,6 +45,10 @@ namespace moppe::game {
     seconds_t age = 2.f * u::s;
     static constexpr seconds_t flight = .32f * u::s;
     Point aim, impact;
+    struct AimKeys {
+      bool up = false, left = false, down = false, right = false;
+    } keys;
+    bool keyboard_aim = false;
     points_t width {}, height {};
     std::array<bool, 8> down {};
     std::array<bool, 8> broken {};
@@ -53,6 +57,8 @@ namespace moppe::game {
       if (active)
         rocket = !rocket;
       else {
+        keys = {};
+        keyboard_aim = false;
         active = true;
         rocket = false;
       }
@@ -187,6 +193,15 @@ namespace moppe::game {
     }
 
     void tick (seconds_t dt) {
+      const int dx = keys.right - keys.left;
+      const int dy = keys.down - keys.up;
+      if (active && (dx || dy) && width > points_t {} && height > points_t {}) {
+        keyboard_aim = true;
+        const auto step = std::min (width, height) * seconds_value (dt) *
+                          (dx && dy ? .70710678f : 1.f) * .5f;
+        aim.x = std::clamp (aim.x + dx * step, points_t {}, width);
+        aim.y = std::clamp (aim.y + dy * step, points_t {}, height);
+      }
       age += dt;
       if (flying && age >= flight)
         resolve ();

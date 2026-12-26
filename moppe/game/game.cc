@@ -206,7 +206,11 @@ namespace moppe {
         return;
       if (m_ready && m_heads_up.gallery.active) {
         const auto inset = platform::safe_insets ();
-        m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
+        auto& gallery = m_heads_up.gallery;
+        if (!gallery.keyboard_aim || dx != points_t {} || dy != points_t {}) {
+          gallery.keyboard_aim = false;
+          gallery.aim = { x - inset.left, y - inset.top };
+        }
         return;
       }
       if (m_point.pad && (dx != points_t {} || dy != points_t {}))
@@ -391,7 +395,8 @@ namespace moppe {
       if (m_ready && m_heads_up.gallery.active) {
         if (down && button == platform::PointerButton::Primary) {
           const auto inset = platform::safe_insets ();
-          m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
+          if (!m_heads_up.gallery.keyboard_aim)
+            m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
           m_heads_up.gallery.fire ();
         }
         return;
@@ -1696,24 +1701,44 @@ namespace moppe {
       }
 
       auto& gallery = m_heads_up.gallery;
+      const auto centre_aim = [&] {
+        gallery.keys = {};
+        gallery.keyboard_aim = true;
+        if (m_renderer) {
+          const auto inset = platform::safe_insets ();
+          gallery.width = display_points (m_renderer->width_pts ()) -
+                          inset.left - inset.right;
+          gallery.height = display_points (m_renderer->height_pts ()) -
+                           inset.top - inset.bottom;
+        }
+        gallery.aim = { gallery.width / 2.f, gallery.height / 2.f };
+      };
       if (!pad && down && k == Key::Tab && m_live_input.shift_held () &&
           (gallery.active ||
            (!overlay_open () && !m_opening.active () &&
             !logic ().m_sand.active && !logic ().m_game_over))) {
-        if (!gallery.active) {
+        const bool switching = gallery.active;
+        gallery.equip ();
+        if (!switching) {
           m_live_input.clear ();
           m_live_input.key (Key::Shift, true);
           m_point.orbiting = false;
-          gallery.aim = { m_point.x, m_point.y };
+          centre_aim ();
         }
-        gallery.equip ();
         sync_pointer_capture ();
         return;
       }
       if (gallery.active && k != Key::Screenshot && k != Key::Record) {
+        if (k == Key::Up)
+          gallery.keys.up = down;
+        if (k == Key::Down)
+          gallery.keys.down = down;
+        if (k == Key::Left)
+          gallery.keys.left = down;
+        if (k == Key::Right)
+          gallery.keys.right = down;
         if (k == Key::Shift || k == Key::W || k == Key::A || k == Key::S ||
-            k == Key::D || k == Key::Left || k == Key::Right || k == Key::Up ||
-            k == Key::Down)
+            k == Key::D)
           m_live_input.key (k, down, pad);
         if (down && k == Key::G && !logic ().m_on_moon) {
           session ().set_mode (Doing::on_foot ());
@@ -1727,7 +1752,7 @@ namespace moppe {
           m_live_input.clear ();
           session ().clear_controls ();
           session ().settle_camera (surface ());
-          gallery.aim = { gallery.width / 2.f, gallery.height / 2.f };
+          centre_aim ();
           sync_pointer_capture ();
           m_teleport_cut = true;
         }
