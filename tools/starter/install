@@ -1,0 +1,32 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+app="$HOME/Applications/Starter.app"
+res="$app/Contents/Resources"
+mkdir -p "$res" "$app/Contents/MacOS" build/Starter.iconset
+swift tools/starter/Icon.swift build/Starter.png
+for n in 16 32 128 256 512; do
+  for scale in 1 2; do
+    suffix=
+    if [ "$scale" = 2 ]; then suffix=@2x; fi
+    sips -Z "$((n*scale))" build/Starter.png \
+      --out "build/Starter.iconset/icon_${n}x$n$suffix.png" >/dev/null
+  done
+done
+iconutil -c icns build/Starter.iconset -o "$res/Starter.icns"
+cp moppe/platform/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png \
+  "$res/Moppe.png"
+cat > "$app/Contents/Info.plist" <<PLIST
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Starter</string>
+<key>CFBundleIdentifier</key><string>se.mbrock.Starter</string>
+<key>CFBundleName</key><string>Starter</string>
+<key>CFBundleIconFile</key><string>Starter</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+</dict></plist>
+PLIST
+swiftc -parse-as-library tools/starter/Starter.swift -o build/Starter
+mv build/Starter "$app/Contents/MacOS/"
+cp tools/starter/pull "$res/pull"
+codesign --force --sign - "$app"

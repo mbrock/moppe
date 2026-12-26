@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+changes=$(git status --porcelain)
+if [[ -z "$changes" ]]; then
+  exec git pull --ff-only
+fi
+
+tag="Starter $(uuidgen)"
+git stash push --include-untracked -m "$tag"
+saved=$(git rev-parse refs/stash)
+if [[ $(git log -1 --format=%s "$saved") != *"$tag" ]]; then
+  echo "Stash changed unexpectedly. Check git stash list before continuing."
+  exit 1
+fi
+status=0
+git pull --ff-only || status=$?
+if ! git stash apply --index "$saved"; then
+  echo "Local edits kept in stash $saved ($tag). Inspect git status."
+  exit 1
+fi
+if [[ $(git rev-parse refs/stash) = "$saved" ]]; then
+  git stash drop -q 'stash@{0}'
+fi
+if [[ $status = 0 ]]; then
+  echo "Pulled and restored local edits."
+else
+  echo "Pull failed. Local edits restored."
+fi
+exit "$status"
