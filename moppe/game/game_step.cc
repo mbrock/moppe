@@ -212,10 +212,9 @@ namespace moppe::game {
         session ().carry = {};
       m_point.gripping = m_point.pending_grab = false;
     }
-    if (logic ().m_doing != Doing::on_foot ()) {
-      m_live_input.point_hand (0, false);
-      m_live_input.point_hand (1, false);
-    }
+    if (logic ().m_doing != Doing::on_foot () || !plan.in_field () ||
+        overlay_open ())
+      m_live_input.clear_hands ();
     if (plan.pilot == Pilot::paused)
       return;
 

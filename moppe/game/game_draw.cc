@@ -365,7 +365,7 @@ namespace moppe {
       {
         const auto style =
           actors.preview_time.has_value ()
-            ? logic ().m_customization.avatar
+            ? m_customizer.preview_style (logic ().m_customization.avatar)
             : in_bath (m_company.dressed (logic ().m_customization.avatar),
                        logic ().m_riga.in_hot_room);
         const figure::ScopedAvatar guard (&style);
@@ -511,7 +511,7 @@ namespace moppe {
       const FrameActors& actors = frame.actors;
       const auto local_avatar =
         actors.preview_time.has_value ()
-          ? logic ().m_customization.avatar
+          ? m_customizer.preview_style (logic ().m_customization.avatar)
           : in_bath (m_company.dressed (logic ().m_customization.avatar),
                      logic ().m_riga.in_hot_room);
 
@@ -716,7 +716,8 @@ namespace moppe {
         rider = sand::rider (logic ().m_sand, *k);
       }
       for (const auto& item : session ().gear)
-        if ((item.centre () - frame.camera.position).magnitude () < 80.f * u::m)
+        if (!item.packed () &&
+            (item.centre () - frame.camera.position).magnitude () < 80.f * u::m)
           item.draw (m_world_dl.next ());
       const bool pointing_hand =
         actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||

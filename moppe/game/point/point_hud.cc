@@ -1150,14 +1150,20 @@ namespace moppe::game {
     };
     if (p.gripping || grab.load != Load::none) {
       m_cursor_cue = CursorCue::drag;
-      caption (p.x,
-               p.y,
-               2.f * lens.cx,
-               p.gripping                    ? "Release to put down"
-               : platform::touch_controls () ? "Hold to grab"
-               : p.pad                       ? "Hold A to grab"
-                                             : "Left + right to grab",
-               amber);
+      caption (
+        p.x,
+        p.y,
+        2.f * lens.cx,
+        p.gripping && !session ().carry.peer
+          ? (ui.adventure_button && ui.adventure_button->contains (p.x, p.y)
+               ? "Pack"
+             : platform::touch_controls () || p.pad ? "Drag to bag"
+                                                    : "I · Pack")
+        : p.gripping                  ? "Release to put down"
+        : platform::touch_controls () ? "Hold to grab"
+        : p.pad                       ? "Hold A to grab"
+                                      : "Left + right to grab",
+        amber);
     } else if (hit && hit->ride != RideTap::go) {
       // The stop affordance belongs under the pointer. The camera may
       // put the ground hit a long way behind the driver.

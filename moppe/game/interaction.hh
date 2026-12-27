@@ -7,6 +7,7 @@
 #include <moppe/game/letters.hh>
 #include <moppe/game/sauna_visit.hh>
 #include <moppe/render/forest_kinds.hh>
+#include <moppe/shared/walker_pose.hh>
 
 #include <memory>
 #include <optional>
@@ -126,6 +127,8 @@ namespace moppe::game {
     std::optional<Harvest> harvest;
     std::optional<Affordance> gather;
     Canteen::State canteen = Canteen::State::empty;
+    bool flashlight = false;
+    std::vector<Load> stored;
     std::string contents, water, gear;
     std::vector<Affordance> actions;
     bool winter = false;

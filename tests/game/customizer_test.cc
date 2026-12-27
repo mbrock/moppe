@@ -507,6 +507,14 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.dressed ().facial_hair == FacialHair::Shaven);
   MOPPE_CHECK (tap (Key::G).avatar_changed && clothes.avatar == outfit);
   screen.tick (.8f * u::s);
+  tap (Key::Up);
+  const auto leather = clothes.avatar.paint_for ("leather", {});
+  MOPPE_CHECK (tap (Key::Right).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.paint_for ("leather", {}) != leather);
+  tap (Key::Up);
+  const auto iris = clothes.avatar.paint_for ("iris", {});
+  MOPPE_CHECK (tap (Key::Right).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.paint_for ("iris", {}) != iris);
   for (int i = 0; i < 5; ++i) {
     tap (Key::Up);
     if (i == 2) {
@@ -583,7 +591,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
     MOPPE_CHECK (use.finished == where->winter);
     MOPPE_CHECK ((use.use == WheelAction::skis) == where->winter);
     if (!where->winter) {
-      click (300.f * u::pt, 110.f * u::pt);
+      click (250.f * u::pt, 110.f * u::pt);
       screen.stage_preview (frame, clothes.avatar, *where);
       MOPPE_CHECK (frame.actors.walker->rod.has_value ());
       const auto cast = tap (Key::E);
@@ -658,6 +666,32 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.jacket == 3);
   click (465.f * u::pt, 380.f * u::pt);
   MOPPE_CHECK (clothes.avatar.jacket == original_shirt);
+  screen.tick (.8f * u::s);
+  click (673.f * u::pt, 358.f * u::pt);
+  const auto boots = clothes.avatar.leather;
+  tap (Key::Right);
+  MOPPE_CHECK (clothes.avatar.leather != boots);
+  click (677.f * u::pt, 74.f * u::pt);
+  const auto eyes = clothes.avatar.eyes;
+  tap (Key::Right);
+  MOPPE_CHECK (clothes.avatar.eyes != eyes);
+  MOPPE_CHECK (screen.preview_style (clothes.avatar).eyewear == Eyewear::None);
+  MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
+  MOPPE_CHECK (tap (Key::X).finished);
+  screen.finish (session, ground, clothes);
+
+  pack.stored = { Load::pail, Load::stone };
+  screen.begin (session, ground, sun, clothes, false, Tab::Backpack, pack);
+  tap (Key::Left);
+  const auto lamp = tap (Key::E);
+  MOPPE_CHECK (lamp.finished && lamp.toggle_flashlight);
+  tap (Key::Down);
+  tap (Key::Down);
+  tap (Key::Down);
+  MOPPE_CHECK (tap (Key::E).put_down == Load::stone);
+  tap (Key::Left);
+  MOPPE_CHECK (tap (Key::E).put_down == Load::pail);
+  MOPPE_CHECK (tap (Key::X).tab_changed && screen.tab () == Tab::Avatar);
   screen.finish (session, ground, clothes);
 }
 

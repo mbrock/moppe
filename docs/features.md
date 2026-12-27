@@ -159,7 +159,7 @@ build, test, and change the code; read this when working on a feature.
   step with the D-pad. The bumpers change groups, `A` confirms and `B`
   backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
   and compatible MFi controllers use this layout.
-- Press `Y` in play to open **Dress**. Select a portrait or press
+- Press `X` or `Y` in play to open **Dress**. Select a portrait or press
   `G` to cycle through Hiker, Gardener,
   Santa Claus and Elf. Press Enter to play as the selected character.
   With Santa selected, press `C` to watch him summon a snowstorm
@@ -1091,7 +1091,7 @@ build, test, and change the code; read this when working on a feature.
     the route or centres the result. `Tab` sets the pin without moving the
     map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
     Right-clicking the atlas still teleports the player.
-- **Clock.** Press X to pin the in-game time on the HUD. Press X again
+- **Clock.** Press Shift+X to pin the time on the HUD. Press Shift+X again
   to unpin it. The clock still appears automatically when resting.
 - **Garage missions.** A new player has the motocross. Open the phone
   with C and move right to view badges. Existing badges carry over.

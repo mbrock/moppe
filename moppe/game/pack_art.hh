@@ -69,6 +69,13 @@ namespace moppe::game::wardrobe {
     palette,
     haircuts = 64,
     beards = 70,
-    builds = 74
+    builds = 74,
+    flashlight = 80,
+    pail,
+    log,
+    stone,
+    pot,
+    eye,
+    boot
   };
 }

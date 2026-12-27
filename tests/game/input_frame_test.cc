@@ -136,6 +136,33 @@ MOPPE_TEST (input_frame_adapter_maps_keyboard_controls_and_actions) {
   MOPPE_CHECK (!input.take_frame ().toggle_mount);
 }
 
+MOPPE_TEST (short_taps_stay_distinct_from_waves_and_mouse_signals) {
+  game::InputFrameAdapter input;
+  input.wave_key (1);
+  MOPPE_CHECK (!input.take_frame (.15f * u::s).wave[1]);
+  MOPPE_CHECK (input.tapped (1));
+  input.wave_key (0);
+  MOPPE_CHECK (!input.take_frame (.1f * u::s).wave[0]);
+  MOPPE_CHECK (input.take_frame (.12f * u::s).wave[0]);
+  MOPPE_CHECK (!input.tapped (0));
+  for (int hand : { 0, 1 }) {
+    input.clear ();
+    if (hand)
+      input.point_hand (1, true);
+    input.wave_key (hand);
+    if (!hand)
+      input.point_hand (1, true);
+    input.point_hand (1, false);
+    MOPPE_CHECK (!input.tapped (hand));
+    const auto sign = input.take_frame ();
+    MOPPE_CHECK (sign.signal && sign.wave[hand] && !sign.wave[1 - hand]);
+    MOPPE_CHECK (!input.take_frame ().signal);
+  }
+  input.key (platform::Key::Z, true);
+  MOPPE_CHECK (input.take_frame ().sit);
+  MOPPE_CHECK (!input.take_frame ().sit);
+}
+
 MOPPE_TEST (input_frame_adapter_maps_touch_and_cinematic_controls) {
   game::InputFrameAdapter input;
   input.controls ({ .steer = 1.4f * control_signal[one],

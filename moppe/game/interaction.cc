@@ -406,6 +406,10 @@ namespace moppe::game {
     const auto& creel = state.m_fishing.creel;
     Pack pack;
     pack.coins = state.m_coins;
+    pack.flashlight = state.m_flashlight;
+    for (const auto& item : session.gear)
+      if (item.packed ())
+        pack.stored.push_back (item.kind);
     pack.stock = { basket.total (),
                    basket.eggs,
                    creel.kept (),

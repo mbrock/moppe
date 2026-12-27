@@ -3289,8 +3289,14 @@ namespace moppe::game {
       }
       hud.draw (dl, text, hud_state, width, height);
       if (hud_state.adventure)
-        adventure_button = hud.draw_adventure_button (text, width)
-                             .translated (safe_insets.left, safe_insets.top);
+        adventure_button =
+          hud
+            .draw_adventure_button (dl,
+                                    text,
+                                    width,
+                                    w.session.carry.load != Load::none &&
+                                      !w.session.carry.peer)
+            .translated (safe_insets.left, safe_insets.top);
       const auto way = w.session.logic ().m_doing.way;
       if (!hud_state.adventure && !map.open () &&
           (way == Doing::Way::foot || way == Doing::Way::driving ||

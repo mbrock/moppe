@@ -238,12 +238,16 @@ namespace moppe::game {
     proportion_t m_garage_door_open = 1.0f * proportion[one];
     // Whether the player currently has their smartphone pulled out.
     bool m_holding_phone = false;
-    // Left (0) and right (1) hand pointing gestures on foot: smoothed blend
+    bool m_flashlight = false;
+    bool m_sitting = false;
+    proportion_t m_sit {};
+    // Right (0) and left (1) hand gestures on foot: smoothed blend
     // weight, brief tap-hold timer, last pressed state, and optional world
     // direction when pointing in cursor view.
     std::array<proportion_t, 2> m_point_hand {};
     std::array<seconds_t, 2> m_point_hold {};
     std::array<bool, 2> m_point_pressed {};
+    std::array<bool, 2> m_waving {};
     std::array<std::optional<direction_t>, 2> m_point_dir {};
     // Lunar mission state: visiting Mare Tranquillitatis in the NASA Shuttle.
     bool m_on_moon = false;

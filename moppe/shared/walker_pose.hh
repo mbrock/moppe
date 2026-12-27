@@ -72,8 +72,11 @@ namespace moppe::game {
     std::optional<CanteenPose> canteen;
     // Holding and viewing the smartphone to chat with a friend.
     bool holding_phone = false;
-    // Voluntary hand pointing (left = 0, right = 1): 0 at rest, 1 extended.
+    proportion_t sitting {};
+    bool flashlight = false;
+    // Voluntary gestures (right = 0, left = 1): 0 at rest, 1 extended.
     std::array<proportion_t, 2> point_hand {};
+    std::array<bool, 2> waving {};
     std::array<std::optional<direction_t>, 2> point_dir {};
     // A two-handed lift drawn locally. Keep networked loads and the
     // mushroom basket independent of the reaching motion.
@@ -85,6 +88,15 @@ namespace moppe::game {
     std::optional<Lift> lift;
     Carry carry;
     BodyPose body {};
+
+    direction_t beam () const {
+      const auto gaze = yawed (direction_value (heading), look_aside);
+      const auto pitch = std::clamp (radians_t (look_pitch) - .17f * u::rad,
+                                     -1.44f * u::rad,
+                                     1.35f * u::rad);
+      return unit_direction (gaze * libm::cos (pitch) +
+                             Vec3 (0, libm::sin (pitch), 0));
+    }
   };
 
   WalkerPose walker_pose (const Walker& walker,

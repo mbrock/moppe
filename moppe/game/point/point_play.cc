@@ -772,7 +772,8 @@ namespace moppe::game {
         result = { kind, peer, at - feet };
       };
     for (const auto& item : s.gear)
-      consider (item.kind, item.centre (), .20f * u::m);
+      if (!item.packed ())
+        consider (item.kind, item.centre (), .20f * u::m);
     for (const auto& peer : m_company.snapshots ()) {
       if (!peer.walker || peer.mode != Doing::on_foot () ||
           peer.lying_down () || peer.place_rest_load > proportion_t {} ||
@@ -797,12 +798,25 @@ namespace moppe::game {
     p.cancel_route ();
     p.target.reset ();
     p.last_click = -1.f * u::s;
-    for (int i : { 0, 1 })
-      m_live_input.point_hand (i, false);
+    m_live_input.clear_hands ();
     logic ().m_point_hold = {};
     logic ().m_point_hand = {};
+    logic ().m_waving = {};
     logic ().m_point_dir = {};
     session ().carry = target;
+  }
+
+  bool MoppeGame::stow_grip () {
+    auto& s = session ();
+    for (auto& item : s.gear) {
+      if (item.kind != s.carry.load)
+        continue;
+      b3Body_Disable (item.body);
+      s.carry = {};
+      m_point.gripping = false;
+      return true;
+    }
+    return false;
   }
 
   void MoppeGame::follow_grip (InputFrame& input, seconds_t dt) {
@@ -852,6 +866,9 @@ namespace moppe::game {
       input.boost = {};
     }
     input.point_hand = {};
+    if (!c.peer && m_heads_up.adventure_button &&
+        m_heads_up.adventure_button->contains (p.x, p.y))
+      return;
     if (SteeringState::manual_control (input, logic ().m_doing))
       return;
     // Drag on the plane through the feet. A still pointer above the

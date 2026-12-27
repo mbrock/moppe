@@ -24,7 +24,7 @@ namespace moppe::game {
   class GameSession;
   class Hud;
 
-  // Live 3D showcase opened with Y during play. Captures can go
+  // Live 3D showcase opened with X or Y during play. Captures can go
   // straight to the showcase with MOPPE_CUSTOMIZER=1.
   class CustomizerScreen {
   public:
@@ -41,6 +41,8 @@ namespace moppe::game {
       std::optional<Pack::Harvest> harvest;
       std::optional<Pack::Goods> sale;
       std::optional<Letter> letter;
+      bool toggle_flashlight = false;
+      Load put_down = Load::none;
     };
 
     bool open () const noexcept {
@@ -84,6 +86,7 @@ namespace moppe::game {
     bool snow_scene () const noexcept {
       return m_snow_time.has_value ();
     }
+    AvatarCustomization preview_style (AvatarCustomization style) const;
     // Only the preview turns its back to show the pack. The simulated
     // walker and peers keep their normal heading.
     void stage_preview (FrameView& frame,
@@ -161,6 +164,7 @@ namespace moppe::game {
     Look m_look = Look::Outfit;
     std::optional<Pack> m_pack;
     std::vector<int> m_links;
+    std::vector<int> m_stored;
     int m_card = 0;
     bool m_from_basket = false;
     std::optional<WheelAction::Kind> m_winter;

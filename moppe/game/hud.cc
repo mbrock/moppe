@@ -1485,7 +1485,7 @@ namespace moppe {
       dl.color (tint, opacity_value (alpha));
       dl.begin (render::Prim::Quads);
       const auto vertex = [&] (int i, int j) {
-        dl.uv ((pic % 8 + i) / 8.f, (pic / 8 + j) / 10.f);
+        dl.uv ((pic % 8 + i) / 8.f, (pic / 8 + j) / 11.f);
         dl.vertex (points_value (x + (i - .5f) * span),
                    points_value (y + (j - .5f) * span));
       };
@@ -3980,20 +3980,20 @@ namespace moppe {
                 { "M", "Expand or fold the map" },
                 { "Enter", "Open atlas, then search" },
                 { "Q", "Scan and inspect nearby" },
-                { "Y", "Avatar & Ride" },
+                { "X / Y", "Dress up & ride" },
                 { "C / I", "Phone or backpack" },
                 { "J", "Multiplayer" },
               } } } },
         { "Pointer",
           { { "LOOK & EXPLORE",
               {
-                { "L", "Switch to point controls" },
+                { "Q / E", "Hold to wave" },
                 { "Click", "Walk to a spot" },
                 { "Twice", "Run there" },
                 { "Right", "Drag to look around" },
                 { "Wheel", "Pull back or move closer" },
-                { "Q", "Click a name after a scan" },
-                { "I", "Open your backpack" },
+                { "L + R", "Grab with both buttons" },
+                { "I", "Pack held item or open bag" },
                 { "Hold", "Guide the hiker" },
               } },
             { "ON WHEELS",
@@ -4011,11 +4011,11 @@ namespace moppe {
           { { "CAMP & TRAIL",
               {
                 { "B", "Pogo, skates or skis" },
-                { "S", "Brake on skates or skis" },
+                { "Z", "Sit or stand" },
                 { "T", "Light or put out a fire" },
                 { "R", "Hammock between two trees" },
                 { "E", "Lie down or get up" },
-                { "E", "Pick mushrooms or eggs" },
+                { "K", "Flashlight" },
                 { "E", "Cast, then strike on a bite" },
                 { "E", "Cook, flip or eat by the fire" },
               } },
@@ -4226,13 +4226,23 @@ namespace moppe {
         draw_prompt (text, ride_key, "Begin", alpha, width, height);
     }
 
-    HudBox Hud::draw_adventure_button (render::TextList& text,
-                                       points_t width) const {
+    HudBox Hud::draw_adventure_button (render::DrawList& dl,
+                                       render::TextList& text,
+                                       points_t width,
+                                       bool packing) const {
       if (!m_shape)
         return {};
       const auto x = width - 38.f * u::pt, y = 38.f * u::pt;
       constexpr DisplayColor gold (1.f, .82f, .49f);
       constexpr DisplayColor pine (.06f, .14f, .16f);
+      if (packing) {
+        const render::ui::Overlay overlay (dl);
+        constexpr auto hit = 34.f * u::pt;
+        render::ui::fill_circle (dl, x, y, hit, pine, opaque);
+        render::ui::fill_circle (dl, x, y, hit - 3.f * u::pt, gold, opaque);
+        draw_picture (dl, wardrobe::pack, x, y, 54.f * u::pt);
+        return { x - hit, y - hit, x + hit, y + hit };
+      }
       place_shape (text, m_shape->shade, x, y, 25.f * u::pt, {}, gold, opaque);
       place_shape (text, m_shape->shade, x, y, 23.f * u::pt, {}, pine, opaque);
       place_shape (

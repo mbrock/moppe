@@ -20,7 +20,9 @@ namespace moppe::game {
   namespace {
     using Rect = render::ScreenRect;
 
-    constexpr int avatar_rows = 13;
+    constexpr int eyes_row = 13;
+    constexpr int leather_row = 14;
+    constexpr int avatar_rows = 15;
     constexpr auto look_count = outfit_count + 4;
     // Keep the existing outfit and swatch rows stable. The character
     // selector has its own row above the hiker wardrobe.
@@ -30,12 +32,12 @@ namespace moppe::game {
   }
 
   namespace wardrobe {
-    constexpr int tools[] { hammock, bottle, pan, rod, matches };
+    constexpr int tools[] { hammock, bottle, pan, rod, matches, flashlight };
     constexpr int travel[] { boots, pogo, skis, skates };
     constexpr int food[] { mushroom, eggs, fish, berries, apple };
     // Local offers have no wardrobe tile. Keep their index into the
     // original snapshot so two uses of one object stay distinct.
-    constexpr int nearby = 80;
+    constexpr int nearby = 88;
     constexpr int columns (int count) {
       return count <= 3 ? count : count <= 6 ? 3 : count <= 8 ? 4 : 5;
     }
@@ -350,7 +352,10 @@ namespace moppe::game {
     m_can_bounce = m_pack && session.can_mount_pogo ();
     const bool returning = m_tab != Tab::Avatar && m_tab != Tab::Vehicle;
     m_links.clear ();
+    m_stored.clear ();
     if (m_pack) {
+      for (auto load : m_pack->stored)
+        m_stored.push_back (wardrobe::pail + int (load) - int (Load::pail));
       if (m_pack->letters)
         m_links.push_back (wardrobe::mail);
       if (!m_pack->items.empty ())
@@ -379,6 +384,8 @@ namespace moppe::game {
     if (m_tab == Tab::Avatar || m_tab == Tab::Vehicle)
       m_row = m_tab == Tab::Avatar ? character_row : 0;
     else if (!returning || m_row >= wardrobe::nearby ||
+             (m_row >= wardrobe::pail &&
+              !std::ranges::contains (m_stored, m_row)) ||
              (m_row == wardrobe::basket && m_pack->items.empty ()) ||
              (m_row == wardrobe::mail && !m_pack->letters))
       m_row = wardrobe::hammock;
@@ -533,7 +540,7 @@ namespace moppe::game {
     const bool portrait =
       m_tab == Tab::Avatar &&
       (m_row == 1 || m_row == 2 || m_row == 3 ||
-       (m_row >= 10 && m_row < avatar_rows) || m_look == Look::Portrait);
+       (m_row >= 10 && m_row <= eyes_row) || m_look == Look::Portrait);
     const bool cloak =
       m_tab != Tab::Vehicle &&
       (m_look == Look::Back || (m_tab == Tab::Avatar && m_row == 7) ||
@@ -552,6 +559,14 @@ namespace moppe::game {
                               1.f * proportion[one]);
     m_tab_blend =
       m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
+  }
+
+  AvatarCustomization
+  CustomizerScreen::preview_style (AvatarCustomization style) const {
+    // Put the glasses back as soon as the player leaves the eye palette.
+    if (m_tab == Tab::Avatar && m_row == eyes_row)
+      style.eyewear = Eyewear::None;
+    return style;
   }
 
   void
@@ -577,6 +592,10 @@ namespace moppe::game {
     }
     if (!frame.actors.walker)
       return;
+    frame.actors.walker->sitting = {};
+    frame.actors.walker->point_hand = {};
+    frame.actors.walker->flashlight =
+      m_tab == Tab::Backpack && m_row == wardrobe::flashlight;
     frame.actors.walker->runners = m_previous_walker.runners;
     if (m_tab == Tab::Backpack && m_row <= wardrobe::skates) {
       using R = Walker::Runners;
@@ -595,6 +614,17 @@ namespace moppe::game {
                 (.29f * (1.f - m_detail.numerical_value_in (one)) +
                  2.50f * t * t * (3.f - 2.f * t)) *
                   u::rad);
+    if (m_tab == Tab::Avatar && m_row == eyes_row) {
+      // On a wide phone the lens is well to one side of the portrait.
+      // Face the lens at rest, while still allowing a drag to orbit.
+      const auto toward = frame.camera.position - m_hiker_pos;
+      if (toward.magnitude () > .001f * u::m)
+        frame.actors.walker->heading = rotate_y (
+          level_dir (direction_of (toward), m_showcase_fwd), -m_orbit_yaw);
+      frame.actors.walker->look_aside = {};
+      frame.actors.walker->look_pitch = {};
+      frame.actors.walker->adjusting_pack = {};
+    }
 
     if (m_tab == Tab::Backpack &&
         (m_row == wardrobe::rod || m_row == wardrobe::bottle)) {
@@ -663,8 +693,9 @@ namespace moppe::game {
       return at_height (plan (feet), y_of (feet) + 1.45f * u::m);
     if (m_tab == Tab::Backpack && m_row == wardrobe::pogo)
       return at_height (plan (feet), y_of (feet) + 1.14f * u::m);
+    const auto rise = m_tab == Tab::Avatar && m_row == eyes_row ? .76f : .61f;
     const meters_t height =
-      .92f * u::m + .61f * u::m * m_detail.numerical_value_in (one);
+      .92f * u::m + rise * u::m * m_detail.numerical_value_in (one);
     return at_height (plan (feet), y_of (feet) + height);
   }
 
@@ -737,6 +768,8 @@ namespace moppe::game {
           look.size = a.size;
           look.skin = a.skin;
           look.hair = a.hair;
+          look.eyes = a.eyes;
+          look.leather = a.leather;
           look.physique = a.physique;
           look.facial_hair = a.facial_hair;
           a = look;
@@ -792,6 +825,16 @@ namespace moppe::game {
         break;
       case 12:
         step_style (a.eyewear);
+        break;
+      case eyes_row:
+        a.eyes =
+          wrap_step (a.eyes, delta, customization_palettes::eyes ().size ());
+        act.avatar_changed = true;
+        break;
+      case leather_row:
+        a.leather = wrap_step (
+          a.leather, delta, customization_palettes::leathers ().size ());
+        act.avatar_changed = true;
         break;
       default:
         break;
@@ -851,6 +894,17 @@ namespace moppe::game {
         customization.avatar.kind == AvatarKind::Santa) {
       m_snow_time = seconds_t {};
       m_dragging = false;
+      return act;
+    }
+    if (key == Key::X && !m_startup) {
+      if (m_tab == Tab::Avatar)
+        act.finished = true;
+      else {
+        m_tab = Tab::Avatar;
+        m_row = character_row;
+        m_look = Look::Outfit;
+        act.tab_changed = true;
+      }
       return act;
     }
     if (key == Key::Tab) {
@@ -939,7 +993,9 @@ namespace moppe::game {
           return action;
       } else if (key == Key::Left || key == Key::Right || key == Key::Up ||
                  key == Key::Down) {
-        const std::span<const int> rows[] { tools, travel, food, m_links };
+        const std::span<const int> rows[] {
+          tools, travel, food, m_stored, m_links
+        };
         const auto* current = std::ranges::find_if (
           rows, [&] (auto row) { return std::ranges::contains (row, m_row); });
         if (current == std::end (rows))
@@ -950,8 +1006,11 @@ namespace moppe::game {
         if (m_tab == Tab::Market || key == Key::Left || key == Key::Right)
           m_row = (*current)[wrap_step (col, step, current->size ())];
         else {
-          const auto next =
-            rows[wrap_step (current - rows, step, std::size (rows))];
+          auto row = current - rows;
+          do {
+            row = wrap_step (row, step, std::size (rows));
+          } while (rows[row].empty ());
+          const auto next = rows[row];
           m_row = next[std::min (col, next.size () - 1)];
         }
       }
@@ -1066,6 +1125,18 @@ namespace moppe::game {
       return use (Pic::basket, "Basket", W::basket);
     if (item == Pic::market)
       return use (Pic::market, "Market", W::sell);
+    if (item == Pic::flashlight)
+      return {
+        item,
+        pack.flashlight ? "Switch off" : "Switch on",
+        { .consumed = true, .finished = true, .toggle_flashlight = true }
+      };
+    if (item >= Pic::pail && item <= Pic::pot)
+      return { item,
+               "Put down",
+               { .consumed = true,
+                 .finished = true,
+                 .put_down = Load (item - Pic::pail + int (Load::pail)) } };
     if (item >= wardrobe::nearby) {
       const auto& offer = pack.actions[item - wardrobe::nearby];
       return { item,
@@ -1353,7 +1424,8 @@ namespace moppe::game {
         } else if (index == Pic::mail || index == Pic::market ||
                    index == Pic::basket)
           button.caption = "Open";
-        auto stock = cell (grid, 1, 1, 3);
+        const int rows = s.m_stored.empty () ? 3 : 4;
+        auto stock = cell (grid, 1, 1, rows);
         if (stall) {
           add (cell (rail, 1, 2),
                inactive,
@@ -1380,11 +1452,15 @@ namespace moppe::game {
         }
         if (stall)
           return;
-        for (int i = 0; i < 5; ++i) {
+        constexpr int tool_count = std::size (wardrobe::tools);
+        for (int i = 0; i < tool_count; ++i) {
           const int tool = wardrobe::tools[i];
           const auto focus = s.pocket (tool);
-          add (cell (rail, i, 5), item, tool, tool, index == tool).ready =
-            focus.action.offer && focus.picture == tool;
+          auto& slot =
+            add (cell (rail, i, tool_count), item, tool, tool, index == tool);
+          slot.ready = focus.action.offer && focus.picture == tool;
+          if (tool == Pic::flashlight && pack.flashlight)
+            slot.count = 0;
         }
         const auto& runners = s.m_previous_walker.runners;
         const auto worn = runners.skating ()  ? Pic::skates
@@ -1393,7 +1469,7 @@ namespace moppe::game {
         const int count = std::size (wardrobe::travel);
         for (int i = 0; i < count; ++i) {
           const int gear = wardrobe::travel[i];
-          auto& slot = add (cell (cell (grid, 0, 1, 3), i, count),
+          auto& slot = add (cell (cell (grid, 0, 1, rows), i, count),
                             item,
                             gear,
                             gear,
@@ -1403,7 +1479,11 @@ namespace moppe::game {
           else
             slot.ready = s.pocket (gear).action.finished;
         }
-        const auto extra = cell (grid, 2, 1, 3);
+        for (int i = 0; i < int (s.m_stored.size ()); ++i) {
+          const int id = s.m_stored[i];
+          add (cell (cell (grid, 2, 1, rows), i, 4), item, id, id, index == id);
+        }
+        const auto extra = cell (grid, rows - 1, 1, rows);
         const int links = int (s.m_links.size ());
         for (int i = 0; i < links; ++i) {
           const int id = s.m_links[i];
@@ -1427,7 +1507,7 @@ namespace moppe::game {
                       { 3, Pic::scan } });
       else {
         const bool face =
-          index == 1 || index == 2 || (index >= 10 && index < album);
+          index == 1 || index == 2 || (index >= 10 && index <= eyes_row);
         const bool body =
           index < 0 || index == 9 || (a.tailored () && index == 0);
         const int groups = a.tailored () ? 2 : 4;
@@ -1468,6 +1548,7 @@ namespace moppe::game {
           categories ({ { 10, Pic::hair },
                         { 2, Pic::palette },
                         { 1, Pic::face },
+                        { eyes_row, Pic::eye },
                         { 11, Pic::moustache },
                         { 12, Pic::glasses } });
         else
@@ -1475,6 +1556,7 @@ namespace moppe::game {
                         { 3, Pic::cap },
                         { 4, Pic::shirt },
                         { 5, Pic::shorts },
+                        { leather_row, Pic::boots },
                         { 6, Pic::bag },
                         { 8, Pic::scarf },
                         { 7, Pic::kerchief } });
@@ -1652,6 +1734,12 @@ namespace moppe::game {
         option (1, 3, int (a.eyewear), Pic::glasses);
         option (2, 3, int (a.eyewear), Pic::shades);
         break;
+      case eyes_row:
+        dyes ("Eyes", colours::eyes (), a.eyes, Pic::eye);
+        break;
+      case leather_row:
+        dyes ("Boots", colours::leathers (), a.leather, Pic::boot);
+        break;
       }
     }
   };
@@ -1700,9 +1788,16 @@ namespace moppe::game {
       if (m_orbiting && !m_dragging && p.stage.contains (x, y) &&
           (m_tab == Tab::Avatar || m_tab == Tab::Backpack) && !a.tailored () &&
           abs (x - p.stage.x - p.stage.w / 2) < p.stage.w * .27f) {
-        if (y > p.stage.h * .8f && m_pack &&
-            custom.vehicle.starting_vehicle == m_initial_vehicle)
+        if (m_tab == Tab::Avatar && m_detail > .5f * proportion[one])
+          select (Tab::Avatar, y < p.stage.h * .22f ? 3 : eyes_row);
+        else if (m_tab == Tab::Avatar && y > p.stage.h * .8f)
+          select (Tab::Avatar, leather_row);
+        else if (y > p.stage.h * .8f && m_pack &&
+                 custom.vehicle.starting_vehicle == m_initial_vehicle)
           select (Tab::Backpack, wardrobe::boots);
+        else if (m_tab == Tab::Avatar && y > p.stage.h * .14f &&
+                 y < p.stage.h * .26f)
+          select (Tab::Avatar, eyes_row);
         else
           select (Tab::Avatar,
                   y < p.stage.h * .3f                   ? 3
@@ -1821,7 +1916,8 @@ namespace moppe::game {
     const proportion_t inv_blend = 1.0f * proportion[one] - blend;
     const position_t hiker_at = session.walker ().position ();
     auto avatar_focus = portrait_target (hiker_at);
-    if (customization.avatar.dressed ().hairstyle == HairStyle::Yule)
+    if (!(m_tab == Tab::Avatar && m_row == eyes_row) &&
+        customization.avatar.dressed ().hairstyle == HairStyle::Yule)
       avatar_focus = at_height (
         plan (hiker_at),
         y_of (avatar_focus) + .13f * u::m * m_detail.numerical_value_in (one));
@@ -1841,6 +1937,8 @@ namespace moppe::game {
 
     meters_t avatar_dist =
       2.87f * u::m - 1.89f * u::m * m_detail.numerical_value_in (one);
+    if (m_tab == Tab::Avatar && m_row == eyes_row)
+      avatar_dist -= .31f * u::m * m_detail.numerical_value_in (one);
     // Keep the boots and the near bumper inside the uncovered part
     // of the view when the control panel takes up half a phone screen.
     const auto stage = wardrobe::Layout (width, height).stage;
@@ -2130,6 +2228,24 @@ namespace moppe::game {
                             opacity_t alpha = 1.f * opacity[one]) {
       if (pic < 0) {
         fill_circle (dl, x, y, span * .41f, tint, alpha);
+        return;
+      }
+      if (pic == wardrobe::eye) {
+        fill_circle (dl, x, y, span * .42f, ink, alpha);
+        fill_circle (dl, x, y, span * .38f, { 1, 1, 1 }, alpha);
+        fill_circle (dl,
+                     x,
+                     y,
+                     span * .29f,
+                     tint == DisplayColor (1, 1, 1) ? pine : tint,
+                     alpha);
+        fill_circle (dl, x, y, span * .145f, ink, alpha);
+        fill_circle (dl,
+                     x - span * .087f,
+                     y - span * .12f,
+                     span * .075f,
+                     { 1, 1, 1 },
+                     alpha);
         return;
       }
       if (pic >= wardrobe::nearby) {

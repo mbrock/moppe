@@ -35,8 +35,12 @@ namespace moppe::game {
     radians_t look_pitch {};
     bool run = false;
     bool following_path = false;
-    // Left (0) and right (1) hand pointing held by the mouse buttons.
+    // Skeleton order: right (0), left (1). A mouse button with a wave
+    // key makes the two-arm up-and-out sign instead.
     std::array<bool, 2> point_hand {};
+    std::array<bool, 2> wave {};
+    bool signal = false;
+    bool sit = false;
   };
 
   inline float input_value (control_signal_t value) {

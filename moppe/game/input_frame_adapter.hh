@@ -42,6 +42,36 @@ namespace moppe::game {
     void point_hand (int side, bool down) {
       if (side == 0 || side == 1)
         m_point_hand[side] = down;
+      if (down && waving ())
+        signal ();
+    }
+
+    bool waving () const {
+      return m_wave[0] || m_wave[1];
+    }
+
+    // Short, unaccompanied presses still scan or interact. Remember a
+    // chord even if all its edges land between two simulation ticks.
+    void wave_key (int side) {
+      m_wave[side] = true;
+      if (m_point_hand[0] || m_point_hand[1])
+        signal ();
+      else if (m_wave[1 - side])
+        m_keys.wave = m_wave;
+    }
+
+    bool tapped (int side) {
+      const bool tap = m_wave[side] && !m_keys.wave[side];
+      m_wave[side] = false;
+      if (!waving ())
+        m_wave_age = {};
+      return tap;
+    }
+
+    void clear_hands () {
+      m_point_hand = m_wave = m_keys.wave = {};
+      m_keys.signal = false;
+      m_wave_age = {};
     }
 
     void key (platform::Key key, bool down, bool pad = false) {
@@ -126,6 +156,9 @@ namespace moppe::game {
       case Key::T:
         m_light_fire = m_light_fire || down;
         break;
+      case Key::Z:
+        m_keys.sit |= down;
+        break;
       default:
         break;
       }
@@ -201,6 +234,21 @@ namespace moppe::game {
       frame.look_pitch = m_look_pitch;
       frame.run = m_run;
       frame.point_hand = m_point_hand;
+      constexpr auto wave_delay = .20f * u::s;
+      if (waving ()) {
+        m_wave_age += dt;
+        if (m_wave_age >= wave_delay)
+          m_keys.wave = m_wave;
+      }
+      frame.wave = m_keys.wave;
+      frame.signal = m_keys.signal;
+      frame.sit = m_keys.sit;
+      m_keys.sit = false;
+      for (int i : { 0, 1 })
+        m_keys.wave[i] &= m_wave[i];
+      m_keys.signal &= m_point_hand[0] || m_point_hand[1];
+      if (!waving ())
+        m_keys.signal = false;
       m_look_yaw = radians_t {};
       m_look_pitch = radians_t {};
       m_use = false;
@@ -231,11 +279,16 @@ namespace moppe::game {
       m_look_rate_y = {};
       m_run = false;
       m_lean_back = false;
-      m_point_hand = {};
+      clear_hands ();
       m_combo = 0;
     }
 
   private:
+    void signal () {
+      m_keys.wave = m_wave;
+      m_keys.signal = true;
+    }
+
     void record_mount_combo (platform::Key key) {
       using platform::Key;
       static constexpr Key wanted[] = { Key::Seven, Key::Five, Key::R };
@@ -269,6 +322,8 @@ namespace moppe::game {
     bool m_run = false;
     bool m_lean_back = false;
     std::array<bool, 2> m_point_hand {};
+    std::array<bool, 2> m_wave {};
+    seconds_t m_wave_age {};
     int m_combo = 0;
   };
 }

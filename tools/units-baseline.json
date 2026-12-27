@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 172,
+      "typed": 173,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -15,7 +15,7 @@
       "typed": 310,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 126
+      "escapes": 127
     },
     "Developer tools & site": {
       "share": 73.9,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 343,
-      "typed": 10561,
+      "typed": 10569,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4433
+      "escapes": 4440
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,7 +60,7 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2062,
+      "typed": 2063,
       "raw_float": 145,
       "raw_vector": 6,
       "escapes": 674
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.6,
       "files": 157,
-      "typed": 5534,
+      "typed": 5540,
       "raw_float": 265,
       "raw_vector": 116,
-      "escapes": 2608
+      "escapes": 2614
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -135,15 +135,15 @@
       "typed": 3124,
       "raw_float": 962,
       "raw_vector": 265,
-      "escapes": 2781
+      "escapes": 2782
     },
     "Vehicles & on-foot body": {
       "share": 92.1,
       "files": 68,
-      "typed": 4488,
+      "typed": 4492,
       "raw_float": 86,
       "raw_vector": 299,
-      "escapes": 1634
+      "escapes": 1640
     }
   }
 }

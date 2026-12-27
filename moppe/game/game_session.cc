@@ -10,6 +10,7 @@
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/water_trailer.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/roads.hh>
 
@@ -395,17 +396,47 @@ namespace moppe::game {
       }
     }
 
-    void advance_point_hands (GameLogicState& logic,
-                              const InputFrame& input,
-                              seconds_t dt) {
+    void advance_gestures (GameSession& session,
+                           const InputFrame& input,
+                           seconds_t dt) {
+      auto& logic = session.logic ();
+      const auto& walker = session.walker ();
       constexpr seconds_t min_hold = 0.35f * u::s;
       constexpr seconds_t raise_tau = 0.08f * u::s;
       constexpr seconds_t lower_tau = 0.13f * u::s;
       const bool allowed = logic.m_doing == Doing::on_foot () &&
                            !logic.m_camp.resting && !logic.m_sauna.busy () &&
-                           !logic.m_sand.active;
+                           !logic.m_sand.active && !session.carry.carried_by &&
+                           session.carry.load == Load::none;
+      if (input.sit)
+        logic.m_sitting = !logic.m_sitting;
+      if (!allowed || !walker.grounded () || walker.on_runners () ||
+          input.drive != control_signal_t {} ||
+          input.turn != control_signal_t {} || input.boost > proportion_t {} ||
+          input.use || input.light_fire || input.hang_hammock ||
+          logic.m_camp.pan.on || logic.m_fire_hose ||
+          logic.m_riga.yard.sliding || logic.m_riga.yard.pushing ||
+          session.hauling () || line_out (logic.m_fishing.line))
+        logic.m_sitting = false;
+      constexpr auto sit_down = .58f * u::s, stand_up = .32f * u::s;
+      const auto step =
+        scalar_value (dt / (logic.m_sitting ? sit_down : -stand_up));
+      logic.m_sit = std::clamp (logic.m_sit + step * proportion[one],
+                                proportion_t {},
+                                1.f * proportion[one]);
       for (int i = 0; i < 2; ++i) {
-        const bool down = allowed && input.point_hand[i];
+        const bool down =
+          allowed && (input.point_hand[i] || input.wave[i] || input.signal);
+        if (down) {
+          logic.m_waving[i] = input.wave[i] && !input.signal;
+          if (input.signal) {
+            const auto up = Vec3 (0, 1, 0);
+            const auto left = cross (up, direction_value (walker.facing ()));
+            logic.m_point_dir[i] =
+              unit_direction (input.wave[i] ? (i ? left : -left) : up);
+          } else if (input.wave[i])
+            logic.m_point_dir[i].reset ();
+        }
         if (down && !logic.m_point_pressed[i])
           logic.m_point_hold[i] = min_hold;
         logic.m_point_pressed[i] = down;
@@ -425,6 +456,7 @@ namespace moppe::game {
           (target - logic.m_point_hand[i]) * alpha.numerical_value_in (one);
         if (!active && logic.m_point_hand[i] < 0.002f * proportion[one]) {
           logic.m_point_hand[i] = proportion_t {};
+          logic.m_waving[i] = false;
           logic.m_point_dir[i].reset ();
         }
       }
@@ -751,6 +783,9 @@ namespace moppe::game {
       m_logic.m_point_hold = {};
       m_logic.m_point_pressed = {};
       m_logic.m_point_dir = {};
+      m_logic.m_waving = {};
+      m_logic.m_sitting = false;
+      m_logic.m_sit = {};
     }
     if (!on_foot)
       m_walker.stow_runners ();
@@ -877,7 +912,7 @@ namespace moppe::game {
                     static_cast<int> (Machine::nasa_shuttle));
     if (logic.m_on_moon) {
       apply_input_frame (session, surface, input);
-      advance_point_hands (logic, input, dt);
+      advance_gestures (session, input, dt);
       shuttle.set_trunks (trunks);
       shuttle.set_parked (logic.m_doing !=
                           Doing::driving (Machine::nasa_shuttle));
@@ -967,7 +1002,7 @@ namespace moppe::game {
     session_detail::update_boat_landing (world, surface, session, water);
 
     apply_input_frame (session, surface, input);
-    advance_point_hands (logic, input, dt);
+    advance_gestures (session, input, dt);
     session_detail::tend_haul (session, dt);
     session_detail::tend_sling (session, dt);
 

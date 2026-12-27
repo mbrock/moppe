@@ -26,6 +26,18 @@ the hiker and riding. A manual adjustment has priority over a scenic
 move. At the edge of the frame the camera can follow again. The same
 boom still handles walls, looking around and entering buildings.
 
+## Wave, sit and dress up
+
+Hold **Q** to wave with the left hand, **E** with the right, or both
+to wave with both hands. Add a left click to point out to that side
+with the other arm overhead. Quick taps still scan (**Q**) or use (**E**).
+Press **Z** to sit. Press it again or start walking to stand up.
+
+**X** opens Dress. On the Hiker, pick **Face** and the eye to try a
+new eye colour, or **Clothes** and the boots for leather colours.
+**K** switches the flashlight on the shoulder strap on or off. You can
+also pick the flashlight in the top row of the backpack.
+
 ## Carry something on foot
 
 Stand close to the red pail, log or stone at the start, or the blue
@@ -33,6 +45,11 @@ coffee pot at the sauna grill. Hold **left and right mouse buttons**
 together over it, in either order. Drag to walk, or use the movement
 keys. Release either button to let go. On a touchscreen, hold still
 until you lift the object, then drag. With the gamepad cursor, hold A.
+
+To keep the object, drag it onto the backpack in the upper right and
+release, or press **I** while holding it. Open the backpack with **I**,
+choose the object and select **Put down**. The original object drops in
+front of you. Loose objects stay in this play session.
 
 You can also scoop up a nearby companion. Move or jump to wriggle free.
 Both players see the lift. Each player simulates their own loose objects:

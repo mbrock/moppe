@@ -468,7 +468,10 @@ namespace moppe {
       // Notes that `key` (by its name; none offers nothing) does `action`
       // just now.
       void offer (const std::string& key, const std::string& action);
-      HudBox draw_adventure_button (render::TextList&, points_t width) const;
+      HudBox draw_adventure_button (render::DrawList&,
+                                    render::TextList&,
+                                    points_t width,
+                                    bool packing) const;
 
       // A centred key-and-action prompt at the bottom of the frame, as
       // used in play; the cinematic reuses it for its ride prompt.

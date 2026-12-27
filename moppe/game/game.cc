@@ -8,6 +8,7 @@
 #include <moppe/game/water_trailer.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/shared/model_mesh.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -143,6 +144,12 @@ namespace moppe {
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
+        if (action.toggle_flashlight)
+          logic ().m_flashlight = !logic ().m_flashlight;
+        if (action.put_down != Load::none)
+          for (auto& item : session ().gear)
+            if (item.kind == action.put_down)
+              item.put_down (session ().walker (), world_ground ().trunks);
         if (action.offer)
           take_offer (*action.offer);
         if (action.harvest) {
@@ -397,6 +404,9 @@ namespace moppe {
       m_point.mouse_time = m_point.age;
       if (!down && button != platform::PointerButton::Middle) {
         if (m_point.gripping) {
+          if (m_ready && m_heads_up.adventure_button &&
+              m_heads_up.adventure_button->contains (x, y) && stow_grip ())
+            return;
           m_point.gripping = false;
           if (m_ready)
             session ().carry = {};
@@ -619,6 +629,14 @@ namespace moppe {
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && map_button (button, down, x, y))
         return;
+      if (down && m_live_input.waving () && !overlay_open () &&
+          button != platform::PointerButton::Middle && !m_point.gripping &&
+          !m_point.pending_grab && !m_point.orbiting) {
+        m_live_input.point_hand (
+          button == platform::PointerButton::Primary ? left_hand : right_hand,
+          true);
+        return;
+      }
       if (down && m_ready && button == platform::PointerButton::Primary &&
           !overlay_open () && !m_opening.active () && !logic ().m_game_over &&
           logic ().m_riga.water.armed () && !logic ().m_riga.water.gesture) {
@@ -1854,6 +1872,47 @@ namespace moppe {
           m_interaction.withdraw ();
       }
 
+      // A bite, a hot pan and an airborne parachute cannot wait for
+      // key-up. The gamepad and touch buttons have no wave keys either.
+      const bool free = play_plan ().in_field () && !overlay_open () &&
+                        logic ().m_doing == Doing::on_foot () &&
+                        !logic ().m_camp.resting && !logic ().m_sauna.busy () &&
+                        !m_point.gripping && !m_point.pending_grab &&
+                        !session ().carry.carried_by;
+      if (!pad && (k == Key::Q || k == Key::E)) {
+        const int side = k == Key::Q ? 1 : 0;
+        if (!down) {
+          if (m_live_input.tapped (side) && free) {
+            if (k == Key::Q)
+              start_scan (duration_t {});
+            else
+              m_live_input.key (Key::E, true);
+          }
+        } else if (free && !platform::touch_controls () &&
+                   !session ().walker ().on_runners () &&
+                   session ().walker ().grounded () && !logic ().m_on_moon &&
+                   !logic ().m_camp.pan.on &&
+                   !line_out (logic ().m_fishing.line) &&
+                   !logic ().m_fire_hose && !session ().hauling () &&
+                   !logic ().m_riga.water.armed () && !m_interaction.trees ()) {
+          if (m_point.pull.held) {
+            m_point.cancel_route ();
+            m_point.target.reset ();
+          }
+          m_live_input.wave_key (side);
+          return;
+        }
+      }
+      if (free && down && k == Key::K && !logic ().m_on_moon) {
+        logic ().m_flashlight = !logic ().m_flashlight;
+        return;
+      }
+      if (free && down && k == Key::Z) {
+        m_point.cancel_route ();
+        m_point.target.reset ();
+        m_live_input.key (k, true);
+        return;
+      }
       if (k == Key::Q && down && !m_heads_up.multiplayer_open &&
           logic ().m_doing == Doing::on_foot () && !logic ().m_camp.resting) {
         start_scan (duration_t {});
@@ -1928,15 +1987,14 @@ namespace moppe {
           return;
         }
       }
-      if (k == Key::X && down && !m_heads_up.multiplayer_open &&
-          !m_heads_up.map.open ()) {
+      if (k == Key::X && down && m_live_input.shift_held () &&
+          !m_heads_up.multiplayer_open && !m_heads_up.map.open ()) {
         m_heads_up.hud.toggle_clock ();
         return;
       }
 
-      // Y opens the Avatar & Vehicle Customizer anytime during play.
-      if (k == Key::Y && down && !m_heads_up.multiplayer_open &&
-          !m_heads_up.wheel.open ()) {
+      if ((k == Key::X || k == Key::Y) && down &&
+          !m_heads_up.multiplayer_open && !m_heads_up.wheel.open ()) {
         open_customizer (false);
         return;
       }
@@ -2017,6 +2075,8 @@ namespace moppe {
         k == Key::Enter && !map.expanded () && !dialog_open ();
       if ((k == Key::I || plan_key) && down && way == Doing::Way::foot &&
           !map.open () && !m_way_back.active () && !logic ().m_on_moon) {
+        if (m_point.gripping && k == Key::I && stow_grip ())
+          return;
         open_pack (pad, { .plan = plan_key });
         return;
       }
@@ -2148,7 +2208,8 @@ namespace moppe {
         return;
       }
 
-      m_live_input.key (k, down, pad);
+      if (k != Key::Z)
+        m_live_input.key (k, down, pad);
     }
 
     void MoppeGame::text_input (const char* utf8) {

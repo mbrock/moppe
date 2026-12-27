@@ -580,8 +580,7 @@ namespace moppe::game {
           moved (k.neck, look_up, 0.15f * u::m), look_fwd, 0.015f * u::m);
       }
 
-      // Voluntary hand pointing (left = 0, right = 1): raise and extend the
-      // free arm along the gaze or cursor direction with the index finger out.
+      // Waves and points share the reach envelope and free-hand rules.
       for (int i = 0; i < 2; ++i) {
         if (walker.point_hand[i] <= proportion_t {})
           continue;
@@ -603,6 +602,28 @@ namespace moppe::game {
           std::clamp (walker.point_hand[i].numerical_value_in (one), 0.f, 1.f) *
           blend_weight[one];
         const int side = i == 0 ? -1 : 1;
+        if (walker.waving[i]) {
+          // The elbow stays wide while the open palm rocks above the ear.
+          const auto outward = i ? chest_right : -chest_right;
+          const auto beat =
+            time * (11.f * u::rad / u::s) + side * .32f * u::rad;
+          const auto swing = .52f * libm::sin (beat) * u::rad;
+          const auto fingers = tilted (chest_up, outward, swing);
+          const auto wrist =
+            moved (k.shoulder[i],
+                   along (outward, (.264f + .124f * libm::sin (beat)) * u::m) +
+                     along (chest_up, .354f * u::m) +
+                     along (chest_forward, .13f * u::m));
+          const HandPose palm_out { fingers, -chest_forward };
+          grasp (k,
+                 i,
+                 moved (wrist, palm (palm_out)),
+                 palm_out,
+                 direction_value (outward) - direction_value (chest_up),
+                 weight);
+          k.relax[i] += weight;
+          continue;
+        }
         const direction_t aim_raw = [&] {
           if (walker.point_dir[i])
             return *walker.point_dir[i];
@@ -1963,6 +1984,10 @@ namespace moppe::game {
                       scaled ((walker.lift ? -.065f : -.14f) * u::m, stoop) +
                         scaled (.09f * u::m, tend)));
 
+    const auto sit = ease (0.f * part, 1.f * part, walker.sitting);
+    if (sit > blend_weight_t {})
+      k.pelvis = mix (k.pelvis, moved (walker.position, up, .127f * u::m), sit);
+
     // Keep moving through the apex. How far the leg comes forward
     // follows the travel direction, so a backward takeoff doesn't
     // have to swap the two knees in mid-air.
@@ -1995,11 +2020,21 @@ namespace moppe::game {
       // A planted foot counter-rotates through a turn. Keep the knee
       // closer to the direction of the hip so the knees don't
       // sweep across one another when the boots point inwards.
-      const Vec3 pole =
-        direction_value (leg_way) * .75f +
-        direction_value (sole_way[i]) * .25f +
-        direction_value (leg_side) *
-          (side * (.15f + .62f * tend.numerical_value_in (one)));
+      Vec3 pole = direction_value (leg_way) * .75f +
+                  direction_value (sole_way[i]) * .25f +
+                  direction_value (leg_side) *
+                    (side * (.15f + .62f * tend.numerical_value_in (one)));
+      if (sit > blend_weight_t {}) {
+        // Slide the heels out along the slope and rest on them, toes up.
+        const auto boot = moved (walker.position,
+                                 along (right, side * .17f * u::m) +
+                                   along (forward, (i ? .68f : .52f) * u::m));
+        k.ankle[i] = mix (k.ankle[i],
+                          at_height (plan (boot), ground (boot) + .117f * u::m),
+                          sit);
+        pitch[i] = mix (pitch[i], .91f * u::rad, sit);
+        pole += direction_value (up) * (2.f * sit.numerical_value_in (one));
+      }
       k.knee[i] = bend (k.hip[i], k.ankle[i], size::thigh, size::shin, pole);
 
       direction_t sole = tilted (sole_way[i], sole_up[i], pitch[i]);
@@ -2452,6 +2487,19 @@ namespace moppe::game {
              { -up, -right },
              -direction_value (right) - direction_value (forward),
              stoop);
+    }
+    if (sit > blend_weight_t {}) {
+      for (int i : { 0, 1 }) {
+        const auto out = i ? right : -right;
+        grasp (k,
+               i,
+               moved (k.knee[i],
+                      along (up, .081f * u::m) + along (out, .064f * u::m)),
+               { forward, up },
+               direction_value (out) - direction_value (forward),
+               sit);
+        k.relax[i] += .85f * sit;
+      }
     }
     hold_equipment (k, walker, chest_right, time, carrying_basket);
     if (walker.lift || walker.carry.load != Load::none) {
