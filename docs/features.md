@@ -1220,9 +1220,12 @@ build, test, and change the code; read this when working on a feature.
   passes through (`MOPPE_WEATHER=mist tools/record ...`). The game
   records itself (`MOPPE_VIDEO=<file>`, with `MOPPE_VIDEO_SECONDS`,
   `_START`, `_FPS`, `_SPEED`, `_HEIGHT`; `moppe/shared/video.hh`): the
-  world advances a sixtieth of a second per rendered frame and the
-  frames go down a pipe to ffmpeg, so the video is even however fast the
-  machine is. Add `--audio` for the game's own mix at 48 kHz. The
+  world advances in steps of a sixtieth of a second and the frames go down
+  a pipe to ffmpeg, so the video is even however fast the machine is. Only
+  the frames the video keeps are drawn: a 30 fps take has the motion blur
+  of a game running at 30 fps and costs about half as much as a 60 fps
+  one. A take driven by `--control` draws every step, because its taps
+  are timed by drawn frames. Add `--audio` for the game's own mix at 48 kHz. The
   recorder leaves the playback device closed, advances the mixer by
   800 stereo samples per simulation frame, and includes the sound
   between images even at 30 fps. It mixes the whole pre-roll at 60 Hz

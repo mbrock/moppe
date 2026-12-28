@@ -151,19 +151,12 @@ namespace moppe::game {
       aim_pad (interval);
     keep_company (interval);
 
-    // A video advances exactly one 60 Hz frame of world time per rendered
-    // frame, so recorded motion is even however slowly the frames are
-    // written.
+    // A video advances the world in exact 60 Hz steps, however slowly the
+    // frames are written, so recorded motion is even. The steps whose
+    // picture it does not keep go by without being drawn.
     if (m_capture.video_planned ()) {
       m_simulation_clock.reset ();
-      // The time a video lets pass before it begins is not looked at,
-      // so it goes by many steps to a drawn frame, until two seconds
-      // before the first frame taken, which gives the picture's
-      // history time to settle.
-      // A remote control's taps are timed by drawn frames, so a
-      // driven video keeps to one step each.
-      const int steps = m_capture.video_steps (
-        moppe::environment ("MOPPE_CONTROL_FILE") != nullptr);
+      const int steps = m_capture.video_steps ();
       for (int step = 0; step < steps; ++step)
         tick_simulation (seconds (1.0f / 60.0f));
       m_capture.skip_video_frames (steps - 1);

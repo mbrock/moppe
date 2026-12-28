@@ -5,8 +5,8 @@
 # With ~/.config/moppe/media-root, bare names go to dated external Recordings.
 # Use ./name.mp4 for an explicit local file.
 #
-# The game records itself (MOPPE_VIDEO, moppe/shared/video.hh): it steps the
-# world a sixtieth of a second per rendered frame and pipes the frames to
+# The game records itself (MOPPE_VIDEO, moppe/shared/video.hh): it moves the
+# world in steps of a sixtieth of a second and pipes the frames to
 # ffmpeg, so the video is even and repeatable however fast the machine is.
 # macOS captures use a hidden Metal window and share one recording slot.
 # On Linux a headless gamescope supplies a screen of the size asked for.
