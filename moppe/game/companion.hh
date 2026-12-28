@@ -128,6 +128,11 @@ namespace moppe::game {
     bool sling_hooked = false;
     Machine sling_load = Machine::caddy;
     bool sling_taut = false;
+    // Hanging from their helicopter's line or their crane's.
+    bool slung (Machine machine) const {
+      return (sling_hooked && sling_load == machine) ||
+             equip.crane_truck.load == machine;
+    }
     // Deployed helicopter firefighting water bucket, if hanging from the hook.
     std::optional<HeliBucketSnapshot> heli_bucket;
     // Fishing rod at the boat's helm, when casting from the boat.

@@ -31,6 +31,7 @@ namespace moppe::game {
     case police_car:
     case school_bus:
     case rally_car:
+    case crane_truck:
       return 3;
     case helicopter:
     case plane:

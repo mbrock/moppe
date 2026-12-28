@@ -132,8 +132,9 @@ namespace moppe::game {
     }
 
     scale_factor_t vehicle_scale (Machine machine) const noexcept {
-      return machine == Machine::school_bus ? 1.f * scale_factor[one]
-                                            : scale ();
+      return machine == Machine::school_bus || machine == Machine::crane_truck
+               ? 1.f * scale_factor[one]
+               : scale ();
     }
 
     static AvatarCustomization for_season (Season season) noexcept;

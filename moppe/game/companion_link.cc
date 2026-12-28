@@ -244,6 +244,8 @@ namespace moppe::game {
         mask |= (1u << static_cast<unsigned> (*driven));
       if (snapshot.sling_hooked)
         mask |= (1u << static_cast<unsigned> (snapshot.sling_load));
+      if (const auto load = snapshot.equip.crane_truck.load)
+        mask |= (1u << static_cast<unsigned> (*load));
       for_each_machine_across (
         [&] (Machine m, const auto& now_pose, const auto& prev_pose) {
           if (link_impl::pose_changed (now_pose, prev_pose))

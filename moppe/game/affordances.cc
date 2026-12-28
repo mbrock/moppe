@@ -1,6 +1,7 @@
 // One reckoning of what each button does just now (affordances.hh).
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/market.hh>
@@ -384,6 +385,43 @@ namespace moppe::game {
                             .button = Button::hammock,
                             .prompted = false });
             }
+          }
+        }
+        if (doing == Doing::driving (Machine::crane_truck)) {
+          const CraneTruckEquip& crane = logic.m_equip.crane_truck;
+          if (crane.load) {
+            // Prompted once it stands on the ground and the rope is slack.
+            list.offer ({ .verb = Verb::let_load_go,
+                          .button = Button::mount,
+                          .prompted = crane.stretch <= 0.0f * u::m,
+                          .machine = *crane.load });
+          } else if (const auto beside = crane_load_within_reach (session)) {
+            if (crane_can_lift (session, *beside))
+              list.offer ({ .verb = Verb::hook,
+                            .button = Button::mount,
+                            .machine = *beside });
+            else
+              // Only said: the mount key still climbs down.
+              list.offer (
+                { .verb = Verb::hook, .refused = true, .machine = *beside });
+          }
+          if (crane.rigged) {
+            list.offer ({ .verb = Verb::crane_lower,
+                          .button = Button::use,
+                          .prompted = false });
+            if (!crane.load)
+              list.offer ({ .verb = Verb::crane_pack_up,
+                            .button = Button::hammock,
+                            .prompted = false });
+          } else {
+            if (can_set_up_crane (session))
+              list.offer ({ .verb = Verb::crane_set_up,
+                            .button = Button::use,
+                            .prompted = false });
+            list.offer ({ .verb = Verb::toggle_lights,
+                          .button = Button::hammock,
+                          .prompted = false,
+                          .machine = Machine::crane_truck });
           }
         }
         if (doing == Doing::driving (Machine::harvester)) {
@@ -796,7 +834,16 @@ namespace moppe::game {
       let_load_go (session);
       return;
     case Verb::hook:
-      hook_load (session, a.machine);
+      if (session.logic ().m_doing == Doing::driving (Machine::crane_truck))
+        hook_crane_load (session, a.machine);
+      else
+        hook_load (session, a.machine);
+      return;
+    case Verb::crane_set_up:
+      session.logic ().m_equip.crane_truck.rigged = true;
+      return;
+    case Verb::crane_pack_up:
+      session.logic ().m_equip.crane_truck.rigged = false;
       return;
     case Verb::deploy_bucket:
       deploy_heli_bucket (session);
@@ -812,6 +859,7 @@ namespace moppe::game {
     case Verb::rally_turbo:
     case Verb::garbage_compact:
     case Verb::timber_crane:
+    case Verb::crane_lower:
     case Verb::plane_smoke:
     case Verb::monster_nitro:
     case Verb::ice_cream_party:
@@ -846,6 +894,10 @@ namespace moppe::game {
       case Machine::school_bus:
         session.logic ().m_equip.school_bus_lights =
           !session.logic ().m_equip.school_bus_lights;
+        return;
+      case Machine::crane_truck:
+        session.logic ().m_equip.crane_truck.lights_on =
+          !session.logic ().m_equip.crane_truck.lights_on;
         return;
       case Machine::fire_truck:
         session.logic ().m_equip.fire_truck.lights_on =

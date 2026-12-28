@@ -282,7 +282,8 @@ namespace moppe::game {
                     .blob = &blob,
                     .surface = &surface,
                     .equip = player.equip,
-                    .vehicle_style = player.vehicle_style },
+                    .vehicle_style = player.vehicle_style,
+                    .sling = player.sling ? &*player.sling : nullptr },
                   *player.fleet,
                   player.riders,
                   player.owner_slot);
@@ -486,6 +487,11 @@ namespace moppe::game {
                                      player.equip->timber_truck,
                                      frame.camera.position,
                                      frame.environment.time);
+        render_crane_truck_beacons (r,
+                                    player.fleet->crane_truck,
+                                    player.equip->crane_truck,
+                                    frame.camera.position,
+                                    frame.environment.time);
         render_plane_glows (r,
                             player.fleet->plane,
                             player.equip->plane,

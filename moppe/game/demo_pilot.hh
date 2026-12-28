@@ -43,7 +43,14 @@ namespace moppe::game {
                              seconds_t t,
                              bool boat);
 
+    // MOPPE_DEMO=crane picks the jeep up behind the crane truck, swings it
+    // round and sets it down in front.
+    InputFrame crane (GameSession& session);
+
     DemoOptions m_options;
+
+    enum class CraneJob { fetch, lift, swing, lower, pack_up };
+    CraneJob m_crane_job = CraneJob::fetch;
 
     // MOPPE_DEMO=wheelie's last reading of the bike's pitch.
     radians_t m_pitch {};

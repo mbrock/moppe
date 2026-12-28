@@ -147,6 +147,7 @@ namespace moppe::game {
           e.harvester.lights_on = false;
           e.garbage_truck.lights_on = false;
           e.school_bus_lights = false;
+          e.crane_truck.lights_on = false;
           e.timber_truck.lights_on = false;
           e.monster_truck.lights_on = false;
           e.ice_cream_truck.lights_on = false;
@@ -188,6 +189,8 @@ namespace moppe::game {
           render_garbage_truck (s, pose, who, equip.garbage_truck, base);
         else if (machine == Machine::school_bus)
           render_school_bus (s, pose, who, base);
+        else if (machine == Machine::crane_truck)
+          render_crane_truck (s, pose, who, equip.crane_truck, base);
         else if (machine == Machine::timber_truck)
           render_timber_truck (s, pose, who, equip.timber_truck, base);
         else if (machine == Machine::monster_truck)
@@ -304,7 +307,7 @@ namespace moppe::game {
     for_each_machine (display, [&] (Machine m, auto& pose) {
       if (retired_vehicle (m))
         return;
-      const int x = (2 * index++ - 18) * 500;
+      const int x = (2 * index++ - 19) * 500;
       {
         render::DrawList::Object shelf (dl);
         dl.mult (frame);
@@ -326,7 +329,7 @@ namespace moppe::game {
       const scale_factor_t k =
         (unlock_badges (m) == 4 ? .023f
          : m == Machine::school_bus || m == Machine::tractor ||
-             m == Machine::fire_truck
+             m == Machine::fire_truck || m == Machine::crane_truck
            ? .073f
          : m == Machine::bike || m == Machine::mountain_bike ||
              m == Machine::long_john

@@ -16,7 +16,8 @@ namespace moppe::game {
     constexpr WheelAction road[] { bike,      jeep,      caddy,        pickup,
                                    rally_car, long_john, mountain_bike };
     constexpr WheelAction work[] { tractor,         fire_truck, police_car,
-                                   ice_cream_truck, snowmobile, school_bus };
+                                   ice_cream_truck, snowmobile, school_bus,
+                                   crane_truck };
     constexpr WheelAction travel[] { helicopter,   plane,   spaceship,
                                      nasa_shuttle, jet_ski, boat };
     constexpr std::span<const WheelAction> pages[ActionWheel::page_count] {

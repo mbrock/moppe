@@ -5,6 +5,7 @@
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
+#include <moppe/game/crane_truck_model.hh>
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/garbage_truck_model.hh>
@@ -109,6 +110,10 @@ namespace moppe::game {
         return { school_bus_model::headlight_l,
                  school_bus_model::taillight_l,
                  e.school_bus_lights };
+      case Machine::crane_truck:
+        return { crane_truck_model::headlight_l,
+                 crane_truck_model::taillight_l,
+                 e.crane_truck.lights_on };
       case Machine::garbage_truck:
         return { garbage_truck_model::headlight_l,
                  garbage_truck_model::taillight_l,

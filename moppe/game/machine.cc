@@ -738,6 +738,20 @@ namespace moppe::game {
         bus.map_colour = { 1.f, .65f, .02f };
         return bus;
       }();
+      MachineKind crane_truck = [&] {
+        auto crane = garbage_truck;
+        crane.name = "the crane truck";
+        crane.take = "Drive the crane truck";
+        crane.at_hand = "Crane truck within reach";
+        crane.map_colour = { .96f, .36f, .03f };
+        crane.mark_height = 3.9f * u::m;
+        crane.driver_mark = 3.9f * u::m;
+        crane.view.pivot_height = 2.3f * u::m;
+        crane.view.distance = 12.8f * u::m;
+        crane.snow.tail_z = -3.5f * u::m;
+        crane.capture_camera.distance = 12.0f * u::m;
+        return crane;
+      }();
       MachineKind timber_truck {
         .name = "the timber truck",
         .take = "Drive the timber truck",

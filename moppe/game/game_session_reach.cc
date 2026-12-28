@@ -204,7 +204,7 @@ namespace moppe::game {
         logic.m_doing != Doing::on_foot () || logic.m_haul.active ||
         logic.m_fire_hose || logic.m_on_moon ||
         (logic.m_jeep_in_pickup && machine == Machine::jeep) ||
-        (logic.m_sling.hooked && logic.m_sling.load == machine))
+        logic.slung (machine))
       return false;
     const MachineBody body = session.machine_body (machine);
     const position_t feet = session.walker ().position ();
@@ -528,6 +528,7 @@ namespace moppe::game {
 
   void let_load_go (GameSession& session) {
     session.logic ().m_sling.hooked = false;
+    session.logic ().m_equip.crane_truck.load.reset ();
   }
 
   void deploy_heli_bucket (GameSession& session) {
@@ -631,8 +632,7 @@ namespace moppe::game {
     if (m_logic.m_equip.water_cargo.boat || m_logic.m_jeep_in_pickup ||
         m_logic.m_fire_hose)
       return false;
-    if (m_logic.m_sling.hooked && (m_logic.m_sling.load == Machine::jeep ||
-                                   m_logic.m_sling.load == Machine::pickup))
+    if (m_logic.slung (Machine::jeep) || m_logic.slung (Machine::pickup))
       return false;
     const position_t bed =
       m_fleet.pickup.point (displacement (Vec3 (0.0f, 0.36f, -1.52f)));
@@ -708,6 +708,12 @@ namespace moppe::game {
     return nearest;
   }
 
+  bool GameSession::can_be_slung (Machine machine) const {
+    return unlocked (machine) && !retired_vehicle (machine) &&
+           !m_logic.m_equip.water_cargo.carries (machine) &&
+           !(m_logic.m_jeep_in_pickup && machine == Machine::jeep);
+  }
+
   std::optional<Machine> GameSession::hook_within_reach () const {
     if (m_logic.m_doing != Doing::driving (Machine::helicopter) ||
         m_logic.m_sling.hooked || m_fleet.helicopter.altitude () < 2.0f * u::m)
@@ -717,10 +723,7 @@ namespace moppe::game {
     meters_t best = 1e30f * u::m;
     for (int i = 0; i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
-      if (!unlocked (machine) ||
-          m_logic.m_equip.water_cargo.carries (machine) ||
-          retired_vehicle (machine) || machine == Machine::helicopter ||
-          (m_logic.m_jeep_in_pickup && machine == Machine::jeep))
+      if (machine == Machine::helicopter || !can_be_slung (machine))
         continue;
       const position_t ring =
         machine_body (machine).point (machine_kind (machine).ring);

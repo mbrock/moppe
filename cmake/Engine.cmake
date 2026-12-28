@@ -104,6 +104,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/game/surroundings.cc
   moppe/game/rescue.cc
   moppe/game/sling.cc
+  moppe/game/crane_truck.cc
   moppe/game/stars.cc
   moppe/game/dust.cc
   moppe/game/snow.cc

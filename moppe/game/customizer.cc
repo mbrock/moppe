@@ -119,6 +119,7 @@ namespace moppe::game {
     meters_t vehicle_showcase_distance (Machine machine) noexcept {
       switch (machine) {
       case Machine::school_bus:
+      case Machine::crane_truck:
       case Machine::fire_truck:
       case Machine::harvester:
       case Machine::helicopter:
@@ -149,6 +150,7 @@ namespace moppe::game {
     meters_t vehicle_showcase_offset_right (Machine machine) noexcept {
       switch (machine) {
       case Machine::school_bus:
+      case Machine::crane_truck:
       case Machine::fire_truck:
       case Machine::harvester:
       case Machine::helicopter:

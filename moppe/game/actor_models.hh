@@ -8,6 +8,7 @@
 #include <moppe/game/boat_model.hh>
 #include <moppe/game/chick_model.hh>
 #include <moppe/game/cow_model.hh>
+#include <moppe/game/crane_truck_model.hh>
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/harvester_model.hh>
@@ -58,6 +59,7 @@ namespace moppe::game::model_mesh {
     roe_deer_model::body,      pig_model::body,
     hen_model::body,           rooster_model::body,
     chick_model::head,         school_bus_model::body,
+    crane_truck_model::body,
   };
 }
 

@@ -1,3 +1,4 @@
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
@@ -1111,6 +1112,94 @@ MOPPE_TEST (the_helicopter_hooks_the_machine_it_hovers_over) {
   MOPPE_CHECK (position_value (session.tractor ().position ())[1] < 12.0f);
   MOPPE_CHECK (session.helicopter ().altitude ().numerical_value_in (u::m) >
                5.0f);
+}
+
+MOPPE_TEST (the_crane_truck_lifts_a_jeep_round_and_sets_it_down) {
+  using namespace moppe;
+
+  map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
+    65, 65, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    moppe::terrain::surface_elevation_point (10.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (256, 20, 256));
+  world.resolution = static_cast<int> (surface.domain ().width ());
+  world.water_level = 0 * u::m;
+
+  const seconds_t step = seconds (1.0f / 60.0f);
+  game::GameSession session (world, surface);
+  const game::GameLogicState& logic = session.logic ();
+  const auto& crane = logic.m_equip.crane_truck;
+  const auto run = [&] (game::InputFrame input, seconds_t held) {
+    for (int i = 0; i < static_cast<int> (seconds_value (held) * 60.0f); ++i) {
+      game::advance_game_session (world, surface, session, input, step);
+      input.toggle_mount = input.use = input.hang_hammock = false;
+    }
+  };
+  const auto height = [&] (game::Machine machine) {
+    return y_of (session.machine_body (machine).position);
+  };
+
+  session.crane_truck ().place (position (Vec3 (128, 10, 128)),
+                                unit_direction (Vec3 (0, 0, 1)));
+  // Off to the truck's left, level with its turntable at z = 126.3.
+  session.jeep ().place (position (Vec3 (134, 10, 126.3f)),
+                         unit_direction (Vec3 (0, 0, 1)));
+  session.set_mode (game::Doing::driving (game::Machine::crane_truck));
+  run ({}, seconds (2.0f));
+  const meters_t jeep_stood = height (game::Machine::jeep);
+  const position_t truck_stood = session.crane_truck ().position ();
+
+  // Set up, the levers move the crane and not the truck. Steering left
+  // brings the boom round over the left side.
+  run ({ .use = true }, seconds (5.0f));
+  MOPPE_CHECK (game::operating_crane (session));
+  for (int i = 0; i < 900 && radians_value (crane.slew) < 1.5f; ++i)
+    run ({ .turn = -1.0f * control_signal[one] }, seconds (1.0f / 30.0f));
+  run ({}, seconds (2.0f));
+  for (int i = 0; i < 900 && x_of (game::crane_hook (session)) < 133.9f * u::m;
+       ++i)
+    run ({ .drive = 1.0f * control_signal[one] }, seconds (1.0f / 30.0f));
+  MOPPE_CHECK (!game::crane_load_within_reach (session));
+  for (int i = 0; i < 900 && !game::crane_load_within_reach (session); ++i)
+    run ({ .run = true }, seconds (1.0f / 30.0f));
+  run ({ .run = true }, seconds (0.5f));
+  MOPPE_CHECK (game::crane_load_within_reach (session) == game::Machine::jeep);
+
+  run ({ .toggle_mount = true }, seconds (0.1f));
+  MOPPE_CHECK (crane.load == game::Machine::jeep);
+  MOPPE_CHECK (logic.m_doing ==
+               game::Doing::driving (game::Machine::crane_truck));
+  run ({ .boost = 1.0f * proportion[one] }, seconds (3.0f));
+  MOPPE_CHECK (height (game::Machine::jeep) > jeep_stood + 1.5f * u::m);
+
+  // Steering right carries it back over the front of the truck, which
+  // has not moved.
+  for (int i = 0; i < 900 && radians_value (crane.slew) > 0.13f; ++i)
+    run ({ .turn = 1.0f * control_signal[one] }, seconds (1.0f / 30.0f));
+  run ({}, seconds (6.0f));
+  const position_t carried = session.jeep ().position ();
+  MOPPE_CHECK (abs (x_of (carried) - 128.0f * u::m) < 1.5f * u::m);
+  MOPPE_CHECK (z_of (carried) > 131.0f * u::m);
+  MOPPE_CHECK ((session.crane_truck ().position () - truck_stood).magnitude () <
+               0.2f * u::m);
+
+  // Out past the bumper and down, it stands on its wheels again.
+  run ({ .drive = 1.0f * control_signal[one] }, seconds (5.0f));
+  run ({ .run = true }, seconds (6.0f));
+  MOPPE_CHECK (crane.stretch < 0.0f * u::m);
+  run ({ .toggle_mount = true }, seconds (1.0f));
+  MOPPE_CHECK (!crane.load);
+  MOPPE_CHECK (abs (height (game::Machine::jeep) - jeep_stood) < 0.15f * u::m);
+  MOPPE_CHECK (direction_value (session.jeep ().up ())[1] > 0.95f);
+
+  // Packed up, it is a truck again.
+  run ({ .hang_hammock = true }, seconds (14.0f));
+  MOPPE_CHECK (!crane.working ());
+  run ({ .drive = -1.0f * control_signal[one] }, seconds (3.0f));
+  MOPPE_CHECK (z_of (session.crane_truck ().position ()) < 126.0f * u::m);
 }
 
 MOPPE_TEST (the_tractor_is_driven_off_and_climbed_down_from) {

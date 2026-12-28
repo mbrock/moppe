@@ -18,7 +18,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 41;
+      constexpr std::uint8_t wire_version = 42;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -592,6 +592,19 @@ namespace moppe::game {
                         equip.water_cargo.boat,
                         equip.water_cargo.ski,
                         equip.water_cargo.bike);
+        if (mask & (1u << static_cast<unsigned> (Machine::crane_truck))) {
+          auto& crane = equip.crane_truck;
+          bool loaded = crane.load.has_value ();
+          io.bit_flags (crane.lights_on, crane.rigged, loaded);
+          io.clamped (crane.raised, unit_lo, unit_hi);
+          io.clamped (crane.reach, unit_lo, unit_hi);
+          io.wrapped_angle_i16 (crane.slew);
+          io.clamped (
+            crane.line, CraneTruckEquip::stowed_line, CraneTruckEquip::rope);
+          io.optional_if (loaded, crane.load, [] (auto& sub, auto& load) {
+            sub.enum_byte (load, machine_count);
+          });
+        }
       }
 
       void visit_glider (auto& io, auto& g, bool bike_attached) {

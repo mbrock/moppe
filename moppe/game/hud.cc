@@ -1108,6 +1108,21 @@ namespace moppe {
           wheel (-7.5f, -3.f, 3.4f, 1.8f);
           wheel (7.5f, -3.f, 3.4f, 1.8f);
           break;
+        case Machine::crane_truck:
+          // Cab and deck, the turntable's cabin, and the boom raised over
+          // the cab with its hook.
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 6.4f },
+                     { 6.5f, 6.4f },
+                     { 6.5f, 1.6f },
+                     { -12, 1.6f } });
+          polygon ({ { -10, 1.6f }, { -4, 1.6f }, { -5, 6.0f }, { -10, 6 } });
+          stroke ({ -9, 6.0f }, { 12, 12.5f }, 2.2f);
+          stroke ({ 12, 12.5f }, { 12, 9.0f }, 1.2f);
+          wheel (-7.5f, -3.0f, 3.4f, 1.8f);
+          wheel (7.8f, -3.0f, 3.4f, 1.8f);
+          break;
         case Machine::garbage_truck:
           // Forward cab + tall compactor box + sloped rear hopper.
           polygon ({ { -12, -1 },

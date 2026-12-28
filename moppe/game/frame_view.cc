@@ -643,6 +643,18 @@ namespace moppe::game {
         sling.legs[i] = body.point (legs[i]);
       sling.taut = logic.m_sling.stretch > -0.05f * u::m;
       result.actors.sling = sling;
+    } else if (const auto load = logic.m_equip.crane_truck.load) {
+      // The crane draws its own rope down to the hook, which holds the
+      // ring.
+      const MachineBody body = input.session.machine_body (*load);
+      const MachineKind& kind = machine_kind (*load);
+      SlingPose sling;
+      sling.ring = body.point (kind.ring);
+      sling.hook = sling.ring;
+      for (std::size_t i = 0; i < kind.legs.size (); ++i)
+        sling.legs[i] = body.point (kind.legs[i]);
+      sling.taut = true;
+      result.actors.sling = sling;
     }
     if (logic.m_doing == Doing::gliding ()) {
       result.actors.glider = glider_pose (input.session.glider ());
@@ -906,6 +918,7 @@ namespace moppe::game {
       case Machine::pickup:
       case Machine::garbage_truck:
       case Machine::school_bus:
+      case Machine::crane_truck:
       case Machine::timber_truck:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:

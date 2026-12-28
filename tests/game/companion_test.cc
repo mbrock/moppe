@@ -1796,6 +1796,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   src.walker.reset ();
   const std::uint32_t special_mask =
     (1u << static_cast<unsigned> (Machine::school_bus)) |
+    (1u << static_cast<unsigned> (Machine::crane_truck)) |
     (1u << static_cast<unsigned> (Machine::garbage_truck)) |
     (1u << static_cast<unsigned> (Machine::timber_truck)) |
     (1u << static_cast<unsigned> (Machine::plane)) |
@@ -1805,6 +1806,15 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   src.fleet_mask = special_mask;
 
   src.equip.school_bus_lights = false;
+  src.equip.crane_truck = {
+    .lights_on = false,
+    .rigged = true,
+    .raised = 0.75f * proportion[one],
+    .slew = -2.4f * u::rad,
+    .reach = 0.4f * proportion[one],
+    .line = 6.5f * u::m,
+    .load = Machine::jeep,
+  };
   src.equip.water_cargo = { true, true, true };
   src.equip.garbage_truck = {
     .lights_on = false,
@@ -1844,6 +1854,15 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   merge_fleet_equip (merged, decoded->equip, decoded->fleet_mask);
 
   MOPPE_CHECK (!merged.school_bus_lights);
+  MOPPE_CHECK (!merged.crane_truck.lights_on);
+  MOPPE_CHECK (merged.crane_truck.rigged);
+  MOPPE_CHECK_NEAR (
+    merged.crane_truck.raised.numerical_value_in (one), 0.75f, 1e-3f);
+  MOPPE_CHECK_NEAR (radians_value (merged.crane_truck.slew), -2.4f, 1e-3f);
+  MOPPE_CHECK_NEAR (
+    merged.crane_truck.reach.numerical_value_in (one), 0.4f, 1e-3f);
+  MOPPE_CHECK_NEAR (meters_value (merged.crane_truck.line), 6.5f, 1e-3f);
+  MOPPE_CHECK (merged.crane_truck.load == Machine::jeep);
   MOPPE_CHECK (merged.water_cargo == src.equip.water_cargo);
   MOPPE_CHECK (!merged.garbage_truck.lights_on);
   MOPPE_CHECK (merged.garbage_truck.compacting);
@@ -1943,6 +1962,8 @@ MOPPE_TEST (changed_equip_mask_detects_all_special_vehicles) {
              [] (FleetEquip& e) { e.police_car.beacons = true; });
   check_bit (Machine::school_bus,
              [] (FleetEquip& e) { e.school_bus_lights = false; });
+  check_bit (Machine::crane_truck,
+             [] (FleetEquip& e) { e.crane_truck.load = Machine::jeep; });
   check_bit (Machine::garbage_truck,
              [] (FleetEquip& e) { e.garbage_truck.compacting = true; });
   check_bit (Machine::timber_truck,
