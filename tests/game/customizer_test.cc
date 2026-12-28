@@ -557,6 +557,22 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
   MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
 
+  // From the first outfit, wrap left to the hiking kit.
+  const auto saved = clothes;
+  clothes.avatar = {};
+  clothes.avatar.skin = 2;
+  screen.begin (session, ground, sun, clothes, false);
+  tap (Key::Down);
+  tap (Key::Down);
+  MOPPE_CHECK (tap (Key::Left).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.kind == AvatarKind::Hiker);
+  MOPPE_CHECK (clothes.avatar.nearest_outfit () == Outfit::pine_jacket);
+  MOPPE_CHECK (clothes.avatar.skin == 2);
+  MOPPE_CHECK (clothes.avatar.cloak == Cloak::Rust);
+  MOPPE_CHECK (clothes.avatar.neckerchief == Neckerchief::Honey);
+  screen.finish (session, ground, clothes);
+  clothes = saved;
+
   // Previewing skis on grass must not equip them, even if the same
   // pocket would work on snow. A cast belongs to the original bank.
   Pack pack;
