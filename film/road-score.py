@@ -348,6 +348,33 @@ class Score(Studio):
           self.fabric(shot.start + i / 3, .43, .008, -.72 * pan)
     self.bike(0, shots[-1].end, True, views, 0, gain=.045)
 
+  def nysno(self):
+    # Twelve bars. High felt notes fall one at a time onto the crystals.
+    # The pulse arrives with the skis on bar five, runs under the Ripa
+    # and is gone before the sun is. End on the open chord of the title.
+    self.landscape('ea', [3, 4], [0, 2], [0, 0], 'mist')
+    self.bar = 0
+    self.phrase([(.5, 71, 2.6, .74), (3, 78, 1.8, .66), (4.52, 76, 2, .8),
+                 (6.51, 83, 1.3, .7), (7.26, 80, 1.6, .58)], .066, 'glass')
+    self.bar = 2
+    self.phrase([(0, 85, 1.2, .54), (1.01, 78, 2.2, .62),
+                 (2.5, 68, 3, .86), (5.5, 71, 1.9, .73)], .068)
+    self.landscape('cb', [5, 6], [3, 5], [0, 0], 'mist')
+    self.lift(2.6, 71, .062)
+    self.phrase([(0, 68, 1.42, 1), (1.5, 71, .46, .83), (2, 76, 2.2, .95),
+                 (4.52, 73, 1.37, .82), (6, 71, 1.9, .84),
+                 (8, 76, 1.41, 1), (9.5, 78, 1.2, .91), (11, 80, 2.5, 1),
+                 (13.5, 78, .44, .7), (14, 71, 1.8, .82)], .074, 'glass')
+    self.landscape('eacb', [8, 8, 9, 9], [8, 8, 9, 8], [7, 8, 9, 8], 'race')
+    self.phrase([(0, 73, 2.6, .9), (3, 71, 1.4, .68), (5, 68, 2.2, .76),
+                 (7.5, 66, 1.4, .57)], .072, 'reed')
+    self.landscape('ac', [7, 5], [5, 3], [2, 0], 'mist')
+    self.phrase([(1, 64, 1.4, .72), (2.5, 71, 2, .7), (4, 76, 3.6, .9)],
+                .073)
+    for i, note in enumerate((40, 52, 59, 64, 71, 78)):
+      self.nylon(self.now(4) + .047 * i, note, 3, .046, .18 * (i - 2))
+    self.landscape('be', [5, 5], [2, 2], [0, 0], 'mist')
+
   def lastlight(self):
     # Eighteen bars. The three notes on the strap grow into the line
     # over the pass. Let the soles and the ladle keep time until then.
@@ -721,9 +748,9 @@ def render(book, cut, path, layer, game_layout='wide'):
     frames += count
   mix = Score(frames / FPS, cut == 'journey',
               book.get('score') == 'homeward', cut == 'utflykt')
-  if book.get('score') == 'lastlight':
+  if book.get('score') in ('lastlight', 'nysno'):
     if layer != 'effects':
-      mix.lastlight()
+      getattr(mix, book['score'])()
     if layer != 'music':
       mix.lastlight_sound(shots, book, cut, path.parent / game_layout)
   elif book.get('score') == 'nordan':

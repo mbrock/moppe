@@ -143,6 +143,8 @@ def pointer_script(commands, reference, window):
 def recipe(book, name, layout, lighting=None):
   take = book["take"][name]
   window, _, height = SIZES[layout]
+  # A 1x display needs a window with every pixel of the picture.
+  window = book.get(layout + "_window", window)
   env = {**book.get("env", {}), "VIDEO_HEIGHT": str(height),
          **take.get("env", {})}
   if lighting:
