@@ -158,8 +158,8 @@ namespace moppe::nhal::world {
     void draw_hud (const render::DrawList& list) override;
     void request_screenshot (const std::string& path,
                              std::string metadata = {}) override;
-    void request_frame (
-      std::function<void (const render::FramePixels&)> sink) override;
+    void
+    request_frame (std::function<void (render::FramePixels)> sink) override;
     void end_frame () override;
 
     void reset_temporal_state () override;

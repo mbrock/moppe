@@ -7,6 +7,8 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/parallel.hh>
+#include <moppe/profile.hh>
 #include <moppe/shared/riga_model.hh>
 #include <moppe/shared/waterworks.hh>
 #include <moppe/terrain/drainage.hh>
@@ -1420,12 +1422,14 @@ namespace moppe::game {
     std::optional<HolaSite> ranch (const Survey& s,
                                    const terrain::RoadNetwork& roads,
                                    std::uint32_t seed) {
+      MOPPE_PROFILE_ZONE ("startup.hola");
       struct Lot {
         Basis b;
         meters_t road_z, cost;
       };
       std::vector<Lot> lots, frontages;
-      const auto consider = [&] (Basis b, meters_t road_z) {
+      const auto rate = [&] (Lot l) -> std::optional<Lot> {
+        const auto& b = l.b;
         const Plot pad { b, {}, {}, 27.f * m, 22.f * m };
         // Match the gate rather than the centre so the graded pad never
         // ends in a step on the walk from the parking bay.
@@ -1441,8 +1445,23 @@ namespace moppe::game {
                                 s.land.water (p) < h - .3f * m;
                        }) ||
             s.depth (gate) >= meters_t {} || !s.room (pad))
-          return;
-        lots.push_back ({ b, road_z, cost - outlook (s, b, h, 12, 14) });
+          return {};
+        l.cost = cost - outlook (s, b, h, 12, 14);
+        return l;
+      };
+      // Most of the search is here, over tens of thousands of gates. They
+      // are rated side by side and kept in the order they were found, so
+      // the choice does not depend on the number of threads.
+      const auto consider = [&] (std::span<const Lot> candidates) {
+        std::vector<std::optional<Lot>> rated (candidates.size ());
+        parallel_chunks (
+          candidates.size (), 32, [&] (std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i)
+              rated[i] = rate (candidates[i]);
+          });
+        for (const auto& l : rated)
+          if (l)
+            lots.push_back (*l);
       };
       const auto height = [&] (const Lot& l) {
         return s.land.ground (l.b.point ({}, 23.f * m));
@@ -1477,9 +1496,12 @@ namespace moppe::game {
         std::ranges::stable_sort (lots, by_cost);
         const auto best =
           std::span (lots).first (std::min<std::size_t> (lots.size (), 48));
-        for (auto& l : best)
-          l.cost += outlook (s, l.b, height (l), 12, 14) -
-                    outlook (s, l.b, height (l), 36, 40);
+        parallel_chunks (
+          best.size (), 1, [&] (std::size_t begin, std::size_t end) {
+            for (auto& l : best.subspan (begin, end - begin))
+              l.cost += outlook (s, l.b, height (l), 12, 14) -
+                        outlook (s, l.b, height (l), 36, 40);
+          });
         std::ranges::stable_sort (best, by_cost);
         for (const auto& l : lots) {
           site = approach (l);
@@ -1507,24 +1529,25 @@ namespace moppe::game {
             const auto z = 31.f * m + lane.half_width + lane.shoulder;
             const auto normal = side (lane.direction);
             for (auto f : { normal, -normal }) {
-              const Basis b { p - along (f, z), f };
-              frontages.push_back ({ b, z, {} });
-              consider (b, z);
+              frontages.push_back ({ { p - along (f, z), f }, z, {} });
             }
           }
           next -= run;
         }
       }
+      consider (frontages);
       settle ();
       if (!site) {
         // Without a road the gate may turn any way. Survey the whole map
         // coarsely, then shift and turn the finest few until the pools
         // face their view squarely.
         lots.clear ();
+        std::vector<Lot> fields;
         s.inland (seed, [&] (plan_position_t p) {
           for (int k = 0; k < 8; ++k)
-            consider ({ p, heading (k, 8) }, {});
+            fields.push_back ({ { p, heading (k, 8) }, {}, {} });
         });
+        consider (fields);
         std::ranges::stable_sort (lots, by_cost);
         const auto pitch = std::max (
           22.f * m, std::max (x_of (s.land.period), z_of (s.land.period)) / 72);
@@ -1537,16 +1560,19 @@ namespace moppe::game {
               }))
             spots.push_back (l.b.origin);
         }
+        fields.clear ();
         for (const auto spot : spots)
           for (int i = -3; i <= 3; ++i)
             for (int j = -3; j <= 3; ++j)
               for (int k = 0; k < 16; ++k)
-                consider (
-                  { terrain::wrap (
-                      spot + plan_displacement (i * pitch / 6, j * pitch / 6),
-                      s.land.period),
-                    heading (k, 16) },
-                  {});
+                fields.push_back (
+                  { { terrain::wrap (
+                        spot + plan_displacement (i * pitch / 6, j * pitch / 6),
+                        s.land.period),
+                      heading (k, 16) },
+                    {},
+                    {} });
+        consider (fields);
         settle ();
       }
       const auto* layout = environment ("MOPPE_HOLA");
@@ -1604,47 +1630,59 @@ namespace moppe::game {
           edges.push_back (l);
         }
         std::ranges::stable_sort (edges, by_cost);
-        auto best = infinity;
+        // Fit a lodge to each of the best frontages, at three angles. The
+        // first of the cheapest wins, as if they were tried in turn.
+        struct Trial {
+          Basis b;
+          std::optional<HolaSite> site;
+          meters_t cost = infinity;
+        };
         const auto shortlist =
           std::span (edges).first (std::min<std::size_t> (96, edges.size ()));
-        for (const auto& l : shortlist) {
-          for (const int turn : { 0, -1, 1 }) {
-            const auto b = l.b.bend (displacement ({}, {}, 23.f * m),
-                                     turn * .18f * grade[one]);
-            if (!outside (b.origin, reach) ||
-                (turn && (s.distance_between (common.origin, b.origin) >
-                            neighbourhood ||
-                          !dry_walk (s, common.origin, b.origin))) ||
-                !s.room ({ b, {}, 4.f * m, 22.f * m, 17.f * m }))
-              continue;
-            auto trial = approach ({ b, l.road_z, {} });
-            if (!trial)
-              continue;
-            auto cost = terraces (s, b, *trial, true);
-            if (cost == infinity)
-              continue;
-            const auto& pier = trial->terraces->pier;
-            if (!std::ranges::all_of (pier, [&] (position_t p) {
-                  return outside (plan (p), 3.f * m);
-                }))
-              continue;
-            // Replace the coarse shore estimate with the actual walk.
-            cost += l.cost;
-            if (s.depth (l.b.point (-5.f * m, -63.f * m)) < .9f * m)
-              cost -= missing_pier;
-            if (pier.empty ())
-              cost += missing_pier;
-            if (cost < best) {
-              best = cost;
-              trial->terraces->common =
-                common.frame ({}, s.land.ground (common.origin));
-              site = std::move (trial);
-              chosen->basis = b;
-            }
-          }
-        }
-        if (best == infinity)
+        constexpr std::array turns { 0, -1, 1 };
+        std::vector<Trial> trials (shortlist.size () * turns.size ());
+        const auto fit = [&] (const Lot& l, int turn, Trial& out) {
+          const auto b = l.b.bend (displacement ({}, {}, 23.f * m),
+                                   turn * .18f * grade[one]);
+          if (!outside (b.origin, reach) ||
+              (turn &&
+               (s.distance_between (common.origin, b.origin) > neighbourhood ||
+                !dry_walk (s, common.origin, b.origin))) ||
+              !s.room ({ b, {}, 4.f * m, 22.f * m, 17.f * m }))
+            return;
+          auto trial = approach ({ b, l.road_z, {} });
+          if (!trial)
+            return;
+          auto cost = terraces (s, b, *trial, true);
+          if (cost == infinity)
+            return;
+          const auto& pier = trial->terraces->pier;
+          if (!std::ranges::all_of (pier, [&] (position_t p) {
+                return outside (plan (p), 3.f * m);
+              }))
+            return;
+          // Replace the coarse shore estimate with the actual walk.
+          cost += l.cost;
+          if (s.depth (l.b.point (-5.f * m, -63.f * m)) < .9f * m)
+            cost -= missing_pier;
+          if (pier.empty ())
+            cost += missing_pier;
+          out = { b, std::move (trial), cost };
+        };
+        parallel_chunks (
+          trials.size (), 1, [&] (std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i)
+              fit (shortlist[i / turns.size ()],
+                   turns[i % turns.size ()],
+                   trials[i]);
+          });
+        const auto best = std::ranges::min_element (trials, {}, &Trial::cost);
+        if (best == trials.end () || best->cost == infinity)
           return {};
+        site = std::move (best->site);
+        site->terraces->common =
+          common.frame ({}, s.land.ground (common.origin));
+        chosen->basis = best->b;
       }
       if (site) {
         const auto& pad = *chosen;

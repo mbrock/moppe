@@ -18,7 +18,7 @@ namespace moppe::nhal::core {
 
     void request_screenshot (const std::string& path,
                              std::string metadata = {});
-    void request_frame (std::function<void (const render::FramePixels&)> sink);
+    void request_frame (std::function<void (render::FramePixels)> sink);
 
     // Ends the device's frame, first handing any screenshot or frame asked
     // for to its file or sink.
@@ -36,7 +36,7 @@ namespace moppe::nhal::core {
     FrameContext& m_frame;
     std::string m_screenshot;
     std::string m_metadata;
-    std::function<void (const render::FramePixels&)> m_frame_sink;
+    std::function<void (render::FramePixels)> m_frame_sink;
   };
 }
 

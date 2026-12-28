@@ -18,7 +18,9 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/profile.hh>
 #include <moppe/shared/farm_model.hh>
 #include <moppe/shared/model_mesh.hh>
 #include <moppe/shared/tiled_texture.hh>
@@ -2488,7 +2490,8 @@ namespace moppe::game {
   void PlacesLandscape::rebuild (render::Renderer& renderer,
                                  const PlacesPlan& plan,
                                  const PlaceGround& ground,
-                                 StructureShading* shading) {
+                                 StructureShading* shading,
+                                 WorkCache* work) {
     using namespace places_parts;
     m_shading.reset ();
     m_pieces.clear ();
@@ -2686,26 +2689,64 @@ namespace moppe::game {
       if (!lettering.empty ())
         m_market_boards = renderer.create_world_text (lettering);
     }
-    for (const Jetty& stage : plan.stages) {
-      if (stage.fitted) {
-        render::DrawList dl;
-        const bool yard =
-          plan.boatyard && stage.fitted == plan.boatyard->jetty.fitted;
-        if (yard)
-          draw_work_bay (dl,
-                         *plan.boatyard,
+    // A large land has a pier on every lake, each joined plank by plank.
+    // Draw them side by side, then set them out in their planned order.
+    struct Pier {
+      render::DrawList dl;
+      std::vector<render::GroundContact> contacts;
+      std::vector<mov::SolidBox> floors;
+      std::vector<mov::Trunk> colliders;
+      std::vector<position_t> lanterns, pendants;
+    };
+    const auto working_berth = [&] (const Jetty& stage) {
+      return plan.boatyard && stage.fitted == plan.boatyard->jetty.fitted;
+    };
+    WorkCache forgetful;
+    std::vector<Pier> piers (plan.stages.size ());
+    {
+      MOPPE_PROFILE_ZONE ("startup.draw_piers");
+      parallel_chunks (
+        piers.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i) {
+            const Jetty& stage = plan.stages[i];
+            if (!stage.fitted)
+              continue;
+            Pier pier;
+            if (working_berth (stage))
+              draw_work_bay (pier.dl,
+                             *plan.boatyard,
+                             { m_timber.get (), m_fieldstone.get () },
+                             m_materials.folded_sheet.get (),
+                             pier.contacts,
+                             pier.floors,
+                             pier.pendants);
+            draw_brygga (pier.dl,
+                         stage,
                          { m_timber.get (), m_fieldstone.get () },
-                         m_materials.folded_sheet.get (),
-                         m_contacts,
-                         m_floors,
-                         m_pendants);
-        draw_brygga (dl,
-                     stage,
-                     { m_timber.get (), m_fieldstone.get () },
-                     m_contacts,
-                     m_floors,
-                     m_colliders,
-                     m_harbor_lanterns);
+                         pier.contacts,
+                         pier.floors,
+                         pier.colliders,
+                         pier.lanterns,
+                         work ? *work : forgetful);
+            piers[i] = std::move (pier);
+          }
+        });
+    }
+    MOPPE_PROFILE_ZONE ("startup.set_out_places");
+    for (std::size_t i = 0; i < plan.stages.size (); ++i) {
+      const Jetty& stage = plan.stages[i];
+      if (stage.fitted) {
+        const Pier pier = std::move (piers[i]);
+        const render::DrawList& dl = pier.dl;
+        const bool yard = working_berth (stage);
+        const auto add = [] (auto& all, const auto& some) {
+          all.insert (all.end (), some.begin (), some.end ());
+        };
+        add (m_contacts, pier.contacts);
+        add (m_floors, pier.floors);
+        add (m_colliders, pier.colliders);
+        add (m_harbor_lanterns, pier.lanterns);
+        add (m_pendants, pier.pendants);
         m_pieces.push_back ({
           .mesh = renderer.create_mesh (dl),
           .origin = stage.root,

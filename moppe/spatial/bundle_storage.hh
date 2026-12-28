@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <istream>
 #include <iterator>
 #include <limits>
@@ -871,6 +872,19 @@ namespace moppe::spatial {
                      ArrowArray& array,
                      ArrowError& error);
 
+    // Multiplying by a power of two is exact, as ldexp is, and the compiler
+    // can do several values at a time.
+    template <typename Value>
+    void decode_fixed16 (const Fixed16& grid,
+                         std::span<const std::uint16_t> codes,
+                         Value* out) {
+      const double step = grid.step ();
+      const auto origin = static_cast<double> (grid.origin);
+      for (const std::uint16_t code : codes)
+        *out++ = value_from_representation<Value> (
+          static_cast<value_rep<Value>> ((origin + code) * step));
+    }
+
     template <typename Value>
     bool fill_column (LargeVector<Value>& column,
                       std::size_t count,
@@ -947,10 +961,7 @@ namespace moppe::spatial {
               count * sizeof (std::uint16_t)) {
           const auto* codes =
             static_cast<const std::uint16_t*> (view.buffer_views[1].data.data);
-          const Fixed16 grid = fixed[0];
-          for (std::size_t row = 0; row < count; ++row)
-            column[row] =
-              value_from_representation<Value> (grid.decode (codes[row]));
+          decode_fixed16 (fixed[0], std::span (codes, count), column.data ());
           return true;
         }
       }
@@ -967,6 +978,89 @@ namespace moppe::spatial {
                   ArrowIpcMessageType type,
                   std::span<const std::uint8_t>& bytes,
                   ArrowError& error);
+
+    // Keeps nanoarrow from unpacking a column into memory of its own, only
+    // for it to be copied out again. For a large world that was a gigabyte
+    // of fresh pages at every start. The column unpacks itself in place.
+    class HeldBuffers {
+    public:
+      ArrowIpcDecompressor decompressor ();
+
+      void clear () {
+        m_held.clear ();
+      }
+
+      // Unpacks the buffer meant for `place` into `out`, which it must fill.
+      bool unpack (const void* place, void* out, std::size_t size) const;
+
+      // The same buffer as a run of 16-bit codes, a stretch at a time.
+      bool unpack_codes (
+        const void* place,
+        std::size_t count,
+        const std::function<void (std::span<const std::uint16_t>)>& take) const;
+
+      // Unpacks every buffer where nanoarrow meant it to go.
+      bool settle () const;
+
+    private:
+      struct Held {
+        std::span<const std::uint8_t> packed;
+        std::uint8_t* place;
+        std::size_t size;
+      };
+      const Held* find (const void* place) const;
+
+      std::vector<Held> m_held;
+    };
+
+    // fill_column for a column whose buffers are still held.
+    template <typename Value>
+    bool fill_held_column (LargeVector<Value>& column,
+                           std::size_t count,
+                           const ArrowArrayView& view,
+                           const ColumnGrid& fixed,
+                           const HeldBuffers& held) {
+      using Rep = value_rep<Value>;
+      const auto whole = [&] (const ArrowArrayView& leaf, std::size_t bytes) {
+        return count > 0 && leaf.offset == 0 && leaf.null_count == 0 &&
+               leaf.buffer_views[0].size_bytes == 0 &&
+               leaf.buffer_views[1].size_bytes ==
+                 static_cast<std::int64_t> (bytes);
+      };
+      const auto place = [] (const ArrowArrayView& leaf) {
+        return leaf.buffer_views[1].data.data;
+      };
+      if constexpr (FixedScalarColumn<Value>)
+        if (fixed.size () == 1 &&
+            whole (view, count * sizeof (std::uint16_t))) {
+          column.resize (count);
+          Value* out = column.data ();
+          return held.unpack_codes (
+            place (view), count, [&] (std::span<const std::uint16_t> codes) {
+              decode_fixed16 (fixed[0], codes, out);
+              out += codes.size ();
+            });
+        }
+      if constexpr (std::is_trivially_copyable_v<Value> &&
+                    !std::same_as<Rep, bool>) {
+        const std::size_t bytes = count * sizeof (Value);
+        const ArrowArrayView* leaf = &view;
+        bool same = fixed.empty () && view.offset == 0 && view.null_count == 0;
+        if constexpr (ArrowVector<Rep>) {
+          same =
+            same && !std::same_as<typename Rep::value_type, bool> &&
+            sizeof (Value) == Rep::extent * sizeof (typename Rep::value_type) &&
+            view.buffer_views[0].size_bytes == 0 && view.n_children > 0;
+          leaf = same ? view.children[0] : leaf;
+        } else if constexpr (ArrowScalar<Rep>)
+          same = same && sizeof (Value) == sizeof (Rep);
+        if (same && whole (*leaf, bytes)) {
+          column.resize (count);
+          return held.unpack (place (*leaf), column.data (), bytes);
+        }
+      }
+      return held.settle () && fill_column (column, count, view, fixed);
+    }
 
     class MappedReadOnlyFile {
     public:
@@ -1103,8 +1197,12 @@ namespace moppe::spatial {
                                        std::uint64_t column_mask) {
       ArrowError error;
       ArrowErrorInit (&error);
+      detail::HeldBuffers held;
       nanoarrow::ipc::UniqueDecoder decoder;
       if (!detail::ok (ArrowIpcDecoderInit (decoder.get ())))
+        return { std::nullopt, true };
+      auto hold = held.decompressor ();
+      if (!detail::ok (ArrowIpcDecoderSetDecompressor (decoder.get (), &hold)))
         return { std::nullopt, true };
 
       std::span<const std::uint8_t> remaining { data, size };
@@ -1153,6 +1251,7 @@ namespace moppe::spatial {
               return true;
             detail::UniqueArray array;
             detail::UniqueArrayView view;
+            held.clear ();
             return detail::ok (ArrowIpcDecoderDecodeArray (
                      decoder.get (),
                      body_view,
@@ -1163,10 +1262,11 @@ namespace moppe::spatial {
                    array->length ==
                      static_cast<std::int64_t> (bundle.size ()) &&
                    detail::view_batch (view, child, *array.get (), error) &&
-                   detail::fill_column (get<Column> (bundle),
-                                        bundle.size (),
-                                        *view.get (),
-                                        col_grids[Column]);
+                   detail::fill_held_column (get<Column> (bundle),
+                                             bundle.size (),
+                                             *view.get (),
+                                             col_grids[Column],
+                                             held);
           });
         if (!loaded)
           return { std::nullopt, false };

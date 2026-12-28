@@ -72,7 +72,8 @@ namespace moppe {
       I,
       U,
       X,
-      Z
+      Z,
+      K
     };
 
     struct Config {

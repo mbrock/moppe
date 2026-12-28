@@ -507,6 +507,14 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.dressed ().facial_hair == FacialHair::Shaven);
   MOPPE_CHECK (tap (Key::G).avatar_changed && clothes.avatar == outfit);
   screen.tick (.8f * u::s);
+  tap (Key::Up);
+  const auto leather = clothes.avatar.paint_for ("leather", {});
+  MOPPE_CHECK (tap (Key::Right).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.paint_for ("leather", {}) != leather);
+  tap (Key::Up);
+  const auto iris = clothes.avatar.paint_for ("iris", {});
+  MOPPE_CHECK (tap (Key::Right).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.paint_for ("iris", {}) != iris);
   for (int i = 0; i < 5; ++i) {
     tap (Key::Up);
     if (i == 2) {
@@ -574,16 +582,18 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
                   false,
                   CustomizerScreen::Tab::Backpack,
                   pack);
-    click (220.f * u::pt, 374.f * u::pt);
+    click (265.f * u::pt, 176.f * u::pt);
     frame.actors.walker = walker_pose (session.walker ());
     screen.stage_preview (frame, clothes.avatar, *where);
     MOPPE_CHECK (frame.actors.walker->runners.skiing ());
     MOPPE_CHECK (!session.walker ().skiing ());
-    const auto use = click (210.f * u::pt, 237.f * u::pt);
+    const auto use = click (210.f * u::pt, 374.f * u::pt);
     MOPPE_CHECK (use.finished == where->winter);
     MOPPE_CHECK ((use.use == WheelAction::skis) == where->winter);
     if (!where->winter) {
-      click (300.f * u::pt, 110.f * u::pt);
+      click (250.f * u::pt, 110.f * u::pt);
+      screen.stage_preview (frame, clothes.avatar, *where);
+      MOPPE_CHECK (frame.actors.walker->rod.has_value ());
       const auto cast = tap (Key::E);
       MOPPE_CHECK (cast.finished && cast.offer &&
                    cast.offer->same_offer (pack.actions.front ()));
@@ -592,8 +602,61 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
     MOPPE_CHECK (session.walker ().position () == base);
   }
 
+  // Browsing a held item never sells it. Empty slots show where to
+  // find it, even while a different item is ready to collect.
+  pack.stock[Pack::fish] = 2;
+  pack.gather = Affordance { .verb = Affordance::Verb::take_egg };
+  using Tab = CustomizerScreen::Tab;
+  screen.begin (session, ground, sun, clothes, false, Tab::Backpack, pack);
+  click (135.f * u::pt, 240.f * u::pt);
+  const auto egg = tap (Key::E);
+  MOPPE_CHECK (egg.offer && egg.offer->verb == Affordance::Verb::take_egg);
+  click (220.f * u::pt, 240.f * u::pt);
+  MOPPE_CHECK (!click (210.f * u::pt, 374.f * u::pt).finished);
+  MOPPE_CHECK (screen.tab () == Tab::Market);
+  tap (Key::Right);
+  MOPPE_CHECK (!tap (Key::E).finished);
+  tap (Key::Left);
+  MOPPE_CHECK (click (210.f * u::pt, 374.f * u::pt).sale == Pack::fish);
+  click (95.f * u::pt, 110.f * u::pt);
+  MOPPE_CHECK (screen.tab () == Tab::Backpack);
+  MOPPE_CHECK (click (875.f * u::pt, 40.f * u::pt).finished);
+  screen.finish (session, ground, clothes);
+
+  // A letter opens its own story. The basket takes the selected kind
+  // to the right stall, and Back retraces both steps without a sale.
+  pack.letters = Letters ().read ();
+  pack.items = { { "Egg", Pack::egg, 1 }, { "Perch", Pack::fish, 2 } };
+  pack.stock[Pack::egg] = 1;
+  pack.actions.push_back ({ .verb = Affordance::Verb::sit_bench });
+  screen.begin (session, ground, sun, clothes, false, Tab::Backpack, pack);
+  click (75.f * u::pt, 302.f * u::pt);
+  MOPPE_CHECK (screen.tab () == Tab::Letters);
+  const auto dawn = click (108.f * u::pt, 280.f * u::pt);
+  MOPPE_CHECK (dawn.finished && dawn.letter == Letter::dawn);
+  screen.finish (session, ground, clothes);
+  screen.begin (session, ground, sun, clothes, false, Tab::Letters, pack);
+  MOPPE_CHECK (tap (Key::E).letter == Letter::dawn);
+  tap (Key::Escape);
+  tap (Key::Right);
+  tap (Key::E);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  click (310.f * u::pt, 252.f * u::pt);
+  MOPPE_CHECK (!tap (Key::E).finished && screen.tab () == Tab::Market);
+  MOPPE_CHECK (tap (Key::E).sale == Pack::fish);
+  click (95.f * u::pt, 110.f * u::pt);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  tap (Key::Escape);
+  MOPPE_CHECK (screen.tab () == Tab::Backpack);
+  tap (Key::E);
+  MOPPE_CHECK (screen.tab () == Tab::Basket);
+  tap (Key::Escape);
+  const auto sit = click (365.f * u::pt, 302.f * u::pt);
+  MOPPE_CHECK (sit.offer && sit.offer->same_offer (pack.actions.back ()));
+  screen.finish (session, ground, clothes);
+
   screen.begin (session, ground, sun, clothes, false);
-  click (72.f * u::pt, 50.f * u::pt);
+  click (165.f * u::pt, 374.f * u::pt);
   const auto original_shirt = clothes.avatar.jacket;
   press (true, 295.f * u::pt, 200.f * u::pt);
   screen.handle_pointer_move (
@@ -603,6 +666,32 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.jacket == 3);
   click (465.f * u::pt, 380.f * u::pt);
   MOPPE_CHECK (clothes.avatar.jacket == original_shirt);
+  screen.tick (.8f * u::s);
+  click (673.f * u::pt, 358.f * u::pt);
+  const auto boots = clothes.avatar.leather;
+  tap (Key::Right);
+  MOPPE_CHECK (clothes.avatar.leather != boots);
+  click (677.f * u::pt, 74.f * u::pt);
+  const auto eyes = clothes.avatar.eyes;
+  tap (Key::Right);
+  MOPPE_CHECK (clothes.avatar.eyes != eyes);
+  MOPPE_CHECK (screen.preview_style (clothes.avatar).eyewear == Eyewear::None);
+  MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
+  MOPPE_CHECK (tap (Key::X).finished);
+  screen.finish (session, ground, clothes);
+
+  pack.stored = { Load::pail, Load::stone };
+  screen.begin (session, ground, sun, clothes, false, Tab::Backpack, pack);
+  tap (Key::Left);
+  const auto lamp = tap (Key::E);
+  MOPPE_CHECK (lamp.finished && lamp.toggle_flashlight);
+  tap (Key::Down);
+  tap (Key::Down);
+  tap (Key::Down);
+  MOPPE_CHECK (tap (Key::E).put_down == Load::stone);
+  tap (Key::Left);
+  MOPPE_CHECK (tap (Key::E).put_down == Load::pail);
+  MOPPE_CHECK (tap (Key::X).tab_changed && screen.tab () == Tab::Avatar);
   screen.finish (session, ground, clothes);
 }
 

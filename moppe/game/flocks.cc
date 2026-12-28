@@ -8,6 +8,8 @@
 #include <moppe/game/waterfowl.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
+#include <moppe/profile.hh>
 #include <moppe/runtime/decision.hh>
 #include <moppe/shared/building_render.hh>
 #include <moppe/spatial/geometry.hh>
@@ -80,6 +82,7 @@ namespace moppe::game::sky {
                              const ForestLandscape& forest,
                              position_t home,
                              unsigned seed) {
+    MOPPE_PROFILE_ZONE ("startup.settle_birds");
     std::vector<Flock> out;
     std::mt19937 rng (seed ^ 0xb17d5u);
     const auto add = [&] (Site site,
@@ -283,15 +286,18 @@ namespace moppe::game::sky {
       out.back ().outward = fraction () * 2.f * PI * u::rad;
     }
     settle_mallards (out, places, land, home, seed);
-    eagle::settle (out, land, ground, forest, seed);
+    {
+      MOPPE_PROFILE_ZONE ("startup.settle_eagles");
+      eagle::settle (out, land, ground, forest, seed);
+    }
     rng = resident_rng;
     // Work from the clearing inwards. gather_trunks gives whole tiles,
     // including the trees on the other side of a wrap seam.
-    const auto tit_territory = [&] (position_t edge) {
+    constexpr meters_t reach = 38.f * u::m;
+    const auto tit_territory = [&] (position_t edge,
+                                    const std::vector<mov::Trunk>& stand) {
       using Tree = render::ForestSpecies;
-      constexpr meters_t reach = 38.f * u::m;
       constexpr meters_t feeding_height = 1.65f * u::m;
-      const auto stand = forest.gather_trunks (edge, reach + 8.f * u::m);
       std::vector<const mov::Trunk*> candidates;
       for (const auto& tree : stand) {
         const auto species = static_cast<Tree> (tree.species);
@@ -338,17 +344,30 @@ namespace moppe::game::sky {
         }
       }
     };
-    const auto residents = out.size ();
-    tit_territory (home);
+    std::vector<position_t> edges { home };
     for (const auto& farm : places.layout.farms)
       if (farm.kept && !farm.buildings.empty ())
-        tit_territory (farm.buildings.front ().at);
+        edges.push_back (farm.buildings.front ().at);
     for (const auto& stop : places.bus.stops ())
-      tit_territory (
+      edges.push_back (
         stop.sign.point_for (terrain::world_origin, home, land.period ()));
-    for (std::size_t i = 0; i < residents; ++i)
-      if (out[i].site == Site::tree)
-        tit_territory (out[i].centre);
+    for (const auto& flock : out)
+      if (flock.site == Site::tree)
+        edges.push_back (flock.centre);
+    // Planting the trees round each edge is nearly all of the work, and
+    // needs no order. The pairs choose among them in turn.
+    std::vector<std::vector<mov::Trunk>> stands (edges.size ());
+    {
+      ForestLandscape::TrunkPlans plans;
+      parallel_chunks (
+        edges.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            stands[i] =
+              forest.gather_trunks (edges[i], reach + 8.f * u::m, &plans);
+        });
+    }
+    for (std::size_t i = 0; i < edges.size (); ++i)
+      tit_territory (edges[i], stands[i]);
     return out;
   }
 

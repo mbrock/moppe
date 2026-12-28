@@ -2559,6 +2559,9 @@ MOPPE_TEST (wriggling_free_vetoes_the_same_held_grab) {
 MOPPE_TEST (companions_see_left_and_right_hand_pointing) {
   auto a = companion_test_walker (1.f, 0.);
   a.walker->point_hand = { .8f * proportion[one], .4f * proportion[one] };
+  a.walker->waving[1] = true;
+  a.walker->sitting = .74f * proportion[one];
+  a.walker->flashlight = true;
   a.walker->point_dir[0] = unit_direction (normalized (Vec3 (-.5f, .2f, .8f)));
   auto b = decode (encode (a));
   MOPPE_CHECK (b && b->walker);
@@ -2570,6 +2573,9 @@ MOPPE_TEST (companions_see_left_and_right_hand_pointing) {
     b->walker->point_hand[1].numerical_value_in (one), .4f, .005f);
   MOPPE_CHECK (b->walker->point_dir[0].has_value ());
   MOPPE_CHECK (!b->walker->point_dir[1].has_value ());
+  MOPPE_CHECK (b->walker->waving[1] && !b->walker->waving[0]);
+  MOPPE_CHECK (b->walker->flashlight);
+  MOPPE_CHECK_NEAR (b->walker->sitting.numerical_value_in (one), .74f, .017f);
   MOPPE_CHECK (dot (direction_value (*b->walker->point_dir[0]),
                     direction_value (*a.walker->point_dir[0])) > .999f);
   b->walker->point_hand = { 0.f * proportion[one], 1.f * proportion[one] };

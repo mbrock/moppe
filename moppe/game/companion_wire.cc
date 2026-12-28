@@ -146,7 +146,13 @@ namespace moppe::game {
                bit (s.walker && s.walker->swimming, walker_swimming) |
                bit (s.walker && s.walker->runners.equipped (),
                     walker_on_runners) |
-               bit (s.walker && s.walker->runners.stop_left, walker_stop_left) |
+               bit (s.walker &&
+                      (s.walker->runners.equipped ()
+                         ? s.walker->runners.stop_left
+                         : s.walker->waving[0] || s.walker->waving[1] ||
+                             s.walker->sitting > unit_lo ||
+                             s.walker->flashlight),
+                    walker_stop_left) |
                bit (s.walker && s.walker->rope_end, walker_has_rope) |
                bit (s.walker && s.walker->rod, walker_has_rod) |
                bit (s.helm_rod.has_value (), has_helm_rod) |
@@ -659,6 +665,23 @@ namespace moppe::game {
                           ((action >> 4) / 15.f) * proportion[one],
                           (flags & walker_stop_left) != 0 };
             w.adjusting_pack = {};
+          }
+        } else if (flags & walker_stop_left) {
+          // Off runners the stop side is unused. Signal a gesture in
+          // place of the idle strap tug without changing packet length.
+          std::uint8_t gesture = 0;
+          if constexpr (io.is_writer) {
+            const auto sit = std::clamp (w.sitting, unit_lo, unit_hi);
+            gesture =
+              (w.waving[0] ? 1 : 0) | (w.waving[1] ? 2 : 0) |
+              (w.flashlight ? 4 : 0) |
+              (int (std::lround (31 * sit.numerical_value_in (one))) << 3);
+          }
+          io.field (gesture);
+          if constexpr (io.is_reader) {
+            w.waving = { bool (gesture & 1), bool (gesture & 2) };
+            w.flashlight = gesture & 4;
+            w.sitting = ((gesture >> 3) / 31.f) * proportion[one];
           }
         } else
           io.unit_u8 (w.adjusting_pack);

@@ -159,7 +159,7 @@ build, test, and change the code; read this when working on a feature.
   step with the D-pad. The bumpers change groups, `A` confirms and `B`
   backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
   and compatible MFi controllers use this layout.
-- Press `Y` in play to open **Looks**. Select a portrait or press
+- Press `X` or `Y` in play to open **Dress**. Select a portrait or press
   `G` to cycle through Hiker, Gardener,
   Santa Claus and Elf. Press Enter to play as the selected character.
   With Santa selected, press `C` to watch him summon a snowstorm
@@ -179,7 +179,7 @@ build, test, and change the code; read this when working on a feature.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
   All four Hiker looks are available year-round under **Outfits**.
   Switching characters keeps the hiker's wardrobe and skin tone.
-  Under **Looks**, **Size** steps through Tiny (1/8), Small (1/2),
+  Under **Who**, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
   camera, figure and personal fleet change together. Shared transport
   and the school bus stay full size. Steps, jumps, stride and collision
@@ -193,10 +193,11 @@ build, test, and change the code; read this when working on a feature.
   and the hiker's clothing choices. For captures set
   `MOPPE_AVATAR=gardener` or `MOPPE_AVATAR=hiker`.
   The separate [Dārzs garden planner](garden.md) opens with Gardener.
-- **Dress** opens the hiker's clothes. Tap a garment or drag it onto
+- In **Dress**, choose the hiker, then **Clothes** or **Face**.
+  Tap a garment or drag it onto
   the figure. Drag the figure to turn, tap the die to shuffle, or use
   the curved arrow to undo. The heart keeps up to eight favourites in
-  **Looks** for this session. **Ride** opens the vehicle and paint choices.
+  **Saved** for this session. **Ride** opens the vehicle and paint choices.
   For the hiker, use up and down to pick a row, left and right to
   change it and `R` for a random look. Skin, hair, cap, facial hair and
   eyewear bring the camera close. The backpack turns the hiker round.
@@ -233,12 +234,17 @@ build, test, and change the code; read this when working on a feature.
   Click the hiker or press `I` on foot to open the pack. Tap an item or
   use arrows to preview it. The gold action (`E`) uses it where you were
   standing. A snowy hill or frozen lake shows where other gear works.
-  The green triangle goes back to play without equipping a preview.
+  A gold triangle marks gear you can use here, a green check what you
+  wear. The bottom row opens Letters, Basket and Market. A nearby seat
+  adds **Sit** there. Basket appears after your first find. Pick a picture
+  to see the species and count, then **Market** for its buyer. Only
+  **Sell 1** trades anything. Back retraces your steps.
+  The top-right × goes back to play without equipping a preview.
   A controller, a line in the water or a load in hand keeps the dial.
   Click open water for **Cast** or **Fill canteen**. The hiker
   walks to a bank if needed. Shallows can still fill an empty bottle.
   Click the float when it dives or click **Strike!** at the bottom.
-  Choose **Camp** in the pack to light a fire. Bring fish, eggs or
+  Choose the matches in the pack to light a fire. Bring fish, eggs or
   mushrooms and click a fire or lit beacon for **Cook**. Click the pan
   to turn the food, then to eat. From farther away, inspect the meal
   or walk back to the pan. Click a bare trunk and choose **Hang hammock**.
@@ -700,8 +706,9 @@ build, test, and change the code; read this when working on a feature.
   The canteen empties. Allow nine seconds between pours. Film the
   whole sequence with `tools/record /tmp/steam.mp4 steam --sound full`.
 - On foot, press `Enter` to open the market, or choose **Market** in the
-  backpack (`I`). You start each trip with zero coins. Choose a buyer to
-  see their request. Liv pays 2 coins for an egg, Otto 3 for a mushroom,
+  backpack (`I`). You start each trip with zero coins. In the pack,
+  choose a picture to see the buyer and price. **Sell 1** trades one
+  item. Liv pays 2 coins for an egg, Otto 3 for a mushroom,
   Finn 5 for a fish, Alva 4 for blueberries and Nils 3 for an apple.
   Open the pack within five metres of an apple tree to pick an apple, or a
   pine or spruce to gather blueberries. Each spot yields once per trip.
@@ -709,7 +716,8 @@ build, test, and change the code; read this when working on a feature.
 - Picking a mushroom bends the hiker down and carries the cap into
   the basket. Edible caps in reach take priority over fly agarics. A
   warning never blocks a hammock or other nearby action. Picking a cap
-  or landing a fish briefly shows its field-guide illustration. The
+  or landing a fish briefly shows its field-guide illustration. Tap the
+  basket count to see the haul, including eggs, fruit and fish. The
   twelve plates in `game/field_guide.cc` come from the in-game models.
 - Supper: on foot within a couple of steps of a burning fire (one's
   own or the other player's) with mushrooms in the basket, `E` sets a
@@ -721,7 +729,9 @@ build, test, and change the code; read this when working on a feature.
   and eats. Eggs from a barn's nest boxes (`Basket::eggs`) fry too,
   after a fish and before the mushrooms (`Pan::eggs`), and mend as much
   as a mushroom each. The camera pushes in as the cook sets down the
-  pan. Between 2.8 and 5.35 seconds, tap `E` (pad `A`) to turn the fish,
+  pan. The pan button shows cooking progress and turns gold when it's
+  time to **Flip**, **Toss** or **Shake**. Between 2.8 and 5.35 seconds,
+  tap it or press `E` (pad `A`) to turn the fish,
   toss the mushrooms or shake the eggs. Leave it and the cook does it
   automatically. Move, look about or use `Tab` to leave the shot early.
   The food keeps cooking, so you can return later. In multiplayer
@@ -734,11 +744,14 @@ build, test, and change the code; read this when working on a feature.
   usual fire slot, so lighting it moves your fire from any previous camp.
   `tools/record OUT.mp4 grill` uses the radial menu for both actions at dusk.
 - Fishing (`moppe/shared/fishing.*`): on foot facing open water at least
-  a third of a metre deep within eleven metres, `E` (controller `A`)
+  a third of a metre deep within eleven metres, **Cast** (`E`, pad `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the
   water, drifting with a river's current, until a fish nibbles and then
-  takes it under: `E` then strikes, and the fish is fought in, lifted
+  takes it under: **Reel in** turns gold and shows **Strike!** for
+  1.4 seconds. Tap it or press `E` and the fish is fought in, lifted
   out, and goes in the creel; wait a moment too long and it gets away.
+  At drinking water, the canteen beside **Cast** offers **Fill**,
+  **Filter** and **Drink** in turn.
   `E` while waiting winds the line in, as does walking off. What bites
   follows the water: perch, roach, and pike in lakes, arctic char in
   the high ones, brown trout and grayling in running water, herring and
@@ -1078,7 +1091,7 @@ build, test, and change the code; read this when working on a feature.
     the route or centres the result. `Tab` sets the pin without moving the
     map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
     Right-clicking the atlas still teleports the player.
-- **Clock.** Press X to pin the in-game time on the HUD. Press X again
+- **Clock.** Press Shift+X to pin the time on the HUD. Press Shift+X again
   to unpin it. The clock still appears automatically when resting.
 - **Garage missions.** A new player has the motocross. Open the phone
   with C and move right to view badges. Existing badges carry over.
@@ -1134,7 +1147,8 @@ build, test, and change the code; read this when working on a feature.
   world goes straight from the labelled coast sketch to its saved terrain.
   On a fresh build the mountains rise as the solver advances. The compass
   points north in the current view. The camera finds the named trailhead
-  as the roads appear. Only measured stages show percentages.
+  as the roads appear. Only measured stages show percentages. Setting
+  out the finished world works in 16 ms stretches between its frames.
   Set `MOPPE_SURVEY=0` for the low-rate sky. `MOPPE_SURVEY_CAPTURE` is a
   file prefix for individual loading frames with elapsed milliseconds.
   For example, from a macOS build with a fresh temporary cache, run
@@ -1206,15 +1220,26 @@ build, test, and change the code; read this when working on a feature.
   passes through (`MOPPE_WEATHER=mist tools/record ...`). The game
   records itself (`MOPPE_VIDEO=<file>`, with `MOPPE_VIDEO_SECONDS`,
   `_START`, `_FPS`, `_SPEED`, `_HEIGHT`; `moppe/shared/video.hh`): the
-  world advances a sixtieth of a second per rendered frame and the
-  frames go down a pipe to ffmpeg, so the video is even however fast the
-  machine is. Add `--audio` for the game's own mix at 48 kHz. The
+  world advances in steps of a sixtieth of a second and the frames go down
+  a pipe to ffmpeg, so the video is even however fast the machine is. Only
+  the frames the video keeps are drawn: a 30 fps take has the motion blur
+  of a game running at 30 fps and costs about half as much as a 60 fps
+  one. A take driven by `--control` draws every step, because its taps
+  are timed by drawn frames. Add `--audio` for the game's own mix at 48 kHz. The
   recorder leaves the playback device closed, advances the mixer by
   800 stereo samples per simulation frame, and includes the sound
-  between images even at 30 fps. It runs the whole pre-roll at 60 Hz
-  so a cut into a horn keeps its echo. Time-lapse speeds up the audio
-  too, raising its pitch. The final MP4 carries AAC over the original
-  H.264 video. No microphone or system sound is involved.
+  between images even at 30 fps. It mixes the whole pre-roll at 60 Hz
+  so a cut into a horn keeps its echo, but draws only one frame in
+  twenty of it until two seconds before the take. Time-lapse speeds up
+  the audio too, raising its pitch. The final MP4 carries AAC over the
+  original H.264 video. No microphone or system sound is involved.
+
+  The GPU, the game and the encoder work at once: a frame reaches the
+  recorder when the GPU completes it, and a thread of its own feeds
+  ffmpeg. The game waits only when the encoder is eight frames behind.
+  A slow take is therefore short of GPU, of the game's own thread, or of
+  the encoder. `MOPPE_NHAL_TIMINGS=1` gives the GPU's share and
+  `MOPPE_HITCH_MS=2` the zones of the game's thread, loading included.
 
   On an M5 it records some forty frames a second at 1080p
   (frames leave the HDR drawable through a lookup table, and the time
@@ -2155,10 +2180,12 @@ build, test, and change the code; read this when working on a feature.
   from the world's fields: turf, heath and stony fell above it, forest
   litter, soil, cobbles, sand along the water and silt on its bed, bedded
   rock, the trail, and snow on the highest level ground. There the powder
-  settles into shallow wind-shaped drifts and rounds off the crowns of
-  boulders, leaving their cleaved sides exposed. Small ice facets glint
-  in direct sunlight, fading into the sheen as they get too small to
-  resolve. Neither the snow nor its tracks rewrite the generated land.
+  settles into wind-shaped drifts and rounds off the crowns of boulders,
+  leaving their cleaved sides exposed. Look along the drifts towards a
+  low sun. Light soaks through the crests, the hollows turn blue and
+  single crystals flash as you pass. On the high fells loose snow streams
+  over the crust in ribbons. Neither the snow nor its tracks rewrite the
+  generated land.
   At walking height look for individual birch leaves and straw on the
   moss, dark earth under its lip, chalky lichen in granite fissures and
   pale ash flecked with charcoal after fire. The [material atlas](nhal.md)
@@ -2232,8 +2259,9 @@ build, test, and change the code; read this when working on a feature.
   kind. A held sun keeps the drifting sky. The NHAL renderer draws the
   mist and rain, from a drizzle at 1 up to a downpour at 2.5. As the
   camera climbs, drops give way to snow near the alpine freeze line.
-  Flakes drift in the wind and flutter independently. This is a visual
-  effect and does not change snow depth or traction. Try
+  Flakes drift in the wind, blaze when you look towards the sun and
+  flash as they turn. This is a visual effect and does not change snow
+  depth or traction. Try
   `MOPPE_WEATHER=storm tools/record /tmp/flurry.mp4 skate` or
   `MOPPE_WEATHER=rain tools/record /tmp/powder.mp4 ski`.
 - Cumulus grows in a layer from 1.35 to 3.35 km. Weather, lobes and

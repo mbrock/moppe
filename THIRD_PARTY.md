@@ -21,6 +21,9 @@ you fetch at build time.
 - The [C++ Wisp port](nxt/src/wisp/) is covered by Moppe’s CC0 dedication.
   The [benchmark programs copied from upstream](nxt/bench/wisp/README.md)
   retain their [original terms](nxt/bench/wisp/COPYING).
+- The [snow material](moppe/renderer/shaders/world/terrain-snow.lisp) reworks
+  techniques from the snow in [wobble-fx](https://github.com/dxu/wobble-fx)
+  (MIT, © 2026 dxu).
 
 ## Fonts, photographs and papers
 

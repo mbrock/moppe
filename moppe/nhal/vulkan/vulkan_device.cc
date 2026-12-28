@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -415,7 +416,8 @@ namespace moppe::nhal {
             VkCommandBuffer cb = begin_setup ();
             const VkBufferCopy region { 0, 0, copy_bytes };
             vkCmdCopyBuffer (cb, staging.buffer, row.buffer, 1, &region);
-            finish_setup ();
+            barrier (cb);
+            finish_setup (std::move (staging));
           }
         }
         name (VK_OBJECT_TYPE_BUFFER, std::uint64_t (row.buffer), desc.label);
@@ -532,7 +534,7 @@ namespace moppe::nhal {
                                 1,
                                 &region);
         barrier (cb, { { &t, resting_layout (t), false } });
-        finish_setup ();
+        finish_setup (std::move (staging));
       }
 
       Pipeline
@@ -707,7 +709,7 @@ namespace moppe::nhal {
       void destroy (Buffer buffer) override {
         Retired r;
         r.buffer = m_buffers.take (buffer);
-        m_retired.retire (m_serial, std::move (r));
+        retire (std::move (r));
       }
 
       void destroy (Texture texture) override {
@@ -716,13 +718,13 @@ namespace moppe::nhal {
         r.image = row.image;
         r.view = row.view;
         r.memory = row.memory;
-        m_retired.retire (m_serial, std::move (r));
+        retire (std::move (r));
       }
 
       void destroy (Pipeline pipeline) override {
         Retired r;
         r.pipeline = m_pipelines.take (pipeline).pipeline;
-        m_retired.retire (m_serial, std::move (r));
+        retire (std::move (r));
       }
 
       // -- the drawable -----------------------------------------------
@@ -1286,6 +1288,10 @@ namespace moppe::nhal {
       void wait_idle () override {
         // Recording can throw. Only a successful submit signals the timeline.
         wait_for (m_submitted);
+        if (!m_setups.empty ()) {
+          check (vkQueueWaitIdle (m_queue), "wait for setup");
+          recycle_setups (std::numeric_limits<std::uint64_t>::max ());
+        }
         collect ();
         report_memory ();
         // The SDL host drains the device but leaves it alive at exit.
@@ -1338,6 +1344,13 @@ namespace moppe::nhal {
         VkTextureRow* texture;
         VkImageLayout layout;
         bool discard;
+      };
+
+      // An upload the queue holds, done once frame `serial` completes.
+      struct Setup {
+        std::uint64_t serial;
+        VkCommandBuffer commands;
+        VkBufferRow staging;
       };
 
       struct PendingCapture {
@@ -1920,14 +1933,6 @@ namespace moppe::nhal {
                      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         check (vkCreateCommandPool (m_device, &pool, nullptr, &m_setup_pool),
                "setup pool");
-        VkCommandBufferAllocateInfo info {
-          VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
-        };
-        info.commandPool = m_setup_pool;
-        info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        info.commandBufferCount = 1;
-        check (vkAllocateCommandBuffers (m_device, &info, &m_setup),
-               "setup command buffer");
         const VkFenceCreateInfo fence { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
         check (vkCreateFence (m_device, &fence, nullptr, &m_setup_fence),
                "setup fence");
@@ -2367,7 +2372,20 @@ namespace moppe::nhal {
       }
 
       VkCommandBuffer begin_setup () {
-        check (vkResetCommandBuffer (m_setup, 0), "reset setup");
+        if (m_idle_setups.empty ()) {
+          VkCommandBufferAllocateInfo info {
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+          };
+          info.commandPool = m_setup_pool;
+          info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+          info.commandBufferCount = 1;
+          check (vkAllocateCommandBuffers (m_device, &info, &m_setup),
+                 "setup command buffer");
+        } else {
+          m_setup = m_idle_setups.back ();
+          m_idle_setups.pop_back ();
+          check (vkResetCommandBuffer (m_setup, 0), "reset setup");
+        }
         VkCommandBufferBeginInfo begin {
           VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
         };
@@ -2376,15 +2394,26 @@ namespace moppe::nhal {
         return m_setup;
       }
 
-      // Setup copies run on their own command buffer and finish before
-      // returning, after whatever the queue already holds.
-      void finish_setup () {
+      // Setup copies run on their own command buffer, after whatever the
+      // queue already holds and before the next frame. An upload hands over
+      // its staging memory and returns at once, so a texture rewritten
+      // every frame does not drain the GPU. The next frame to complete
+      // proves the copy done. Past the budget, and for a readback, wait.
+      void finish_setup (VkBufferRow staging = {}) {
+        constexpr VkDeviceSize budget = 32u << 20;
         check (vkEndCommandBuffer (m_setup), "end setup");
+        const bool wait =
+          !staging.buffer || m_setup_bytes + staging.size > budget;
         VkSubmitInfo submit { VK_STRUCTURE_TYPE_SUBMIT_INFO };
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &m_setup;
-        check (vkQueueSubmit (m_queue, 1, &submit, m_setup_fence),
+        check (vkQueueSubmit (
+                 m_queue, 1, &submit, wait ? m_setup_fence : VK_NULL_HANDLE),
                "setup submit");
+        m_setup_bytes += staging.size;
+        m_setups.push_back ({ m_submitted + 1, m_setup, std::move (staging) });
+        if (!wait)
+          return;
         check (vkWaitForFences (m_device,
                                 1,
                                 &m_setup_fence,
@@ -2392,6 +2421,15 @@ namespace moppe::nhal {
                                 std::numeric_limits<std::uint64_t>::max ()),
                "setup wait");
         vkResetFences (m_device, 1, &m_setup_fence);
+        recycle_setups (std::numeric_limits<std::uint64_t>::max ());
+      }
+
+      void recycle_setups (std::uint64_t completed) {
+        while (!m_setups.empty () && m_setups.front ().serial <= completed) {
+          m_setup_bytes -= m_setups.front ().staging.size;
+          m_idle_setups.push_back (m_setups.front ().commands);
+          m_setups.pop_front ();
+        }
       }
 
       // -- layouts and bindings ---------------------------------------
@@ -2913,8 +2951,15 @@ namespace moppe::nhal {
                                   std::to_string (int (result)) + ")");
       }
 
+      // A setup copy still in flight can write what is being destroyed.
+      void retire (Retired r) {
+        m_retired.retire (m_setups.empty () ? m_serial : m_submitted + 1,
+                          std::move (r));
+      }
+
       void collect () {
         const std::uint64_t done = completed ();
+        recycle_setups (done);
         m_retired.collect (done, [&] (Retired& r) { release (r); });
         trim_pages ();
         resolve_timings (done);
@@ -2939,6 +2984,7 @@ namespace moppe::nhal {
       void collect_all () {
         m_retired.collect (std::numeric_limits<std::uint64_t>::max (),
                            [&] (Retired& r) { release (r); });
+        recycle_setups (std::numeric_limits<std::uint64_t>::max ());
         m_captures.clear ();
       }
 
@@ -3015,6 +3061,9 @@ namespace moppe::nhal {
       VkCommandPool m_setup_pool = VK_NULL_HANDLE;
       VkCommandBuffer m_setup = VK_NULL_HANDLE;
       VkFence m_setup_fence = VK_NULL_HANDLE;
+      std::deque<Setup> m_setups;
+      std::vector<VkCommandBuffer> m_idle_setups;
+      VkDeviceSize m_setup_bytes = 0;
       std::array<VkSampler, standard_samplers> m_samplers {};
 
       VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;

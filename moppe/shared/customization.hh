@@ -81,6 +81,8 @@ namespace moppe::game {
     std::size_t preset = 0;
     std::size_t skin = 1;
     std::size_t hair = 1;
+    std::size_t eyes = 0;
+    std::size_t leather = 0;
     std::size_t cap = 0;
     std::size_t jacket = 0;
     std::size_t trousers = 0;
@@ -141,7 +143,7 @@ namespace moppe::game {
     void randomize (std::uint32_t seed) noexcept;
 
     // Colour for one named figure material (`figure::colour_names`), or
-    // `fallback` for materials that stay fixed (eyes, buckles, straps, soles).
+    // `fallback` for materials that stay fixed (buckles, straps, soles).
     DisplayColor paint_for (std::string_view slot,
                             DisplayColor fallback) const noexcept;
 
@@ -199,6 +201,8 @@ namespace moppe::game {
 
   namespace customization_palettes {
     std::span<const SwatchOption> skins () noexcept;
+    std::span<const SwatchOption> eyes () noexcept;
+    std::span<const SwatchOption> leathers () noexcept;
     std::span<const SwatchOption> hairs () noexcept;
     std::span<const SwatchOption> caps () noexcept;
     std::span<const SwatchOption> jackets () noexcept;

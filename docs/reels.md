@@ -31,6 +31,20 @@ tools/reel film/nordan.toml --check
 tools/reel-feedback film/nordan.toml
 ```
 
+[Nysnö](../film/nysno.toml) spends 32 seconds in new snow, from first
+light on the fells to the northern lights. Its five still views are in
+two shot files, one for each size of map. Record the takes on a machine
+with ray queries. `wide_window` gives them a full 1920x1080 window, which
+a 1x display such as `chapel`'s needs. The score mixes in the game's own
+sound from the takes.
+
+```sh
+tools/reel film/nysno.toml --layout wide --lighting mesh
+uv run film/road-score.py --book film/nysno.toml
+tools/reel film/nysno.toml --layout wide --lighting mesh --rescore \
+  --audio build/nysno/nysno.wav
+```
+
 [The second trip](../film/homeward.toml) opens with 32 seconds of
 continuous play. Follow the Caddy across the bridge, step out and walk
 into the woods. The long cut runs 2 minutes 48 seconds. It gives the

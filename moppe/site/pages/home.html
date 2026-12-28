@@ -14,6 +14,11 @@
       </label>
       <small class="worlds">10 × 10 km in your browser <span>·</span>
         <a href="#download">80 × 80 km on desktop</a></small>
+      <div class="vistas row" hidden>
+        <span aria-live="polite">Sunrise on the river</span>
+        <button aria-label="Previous landscape">←</button>
+        <button aria-label="Next landscape">→</button>
+      </div>
     </div>
   </section>
   <dialog aria-label="Moppe trailer">
@@ -22,6 +27,45 @@
       src="https://github.com/mbrock/moppe/releases/download/website-media/moppe-2026-12.mp4"
       aria-label="Moppe gameplay with music: a ride through the forest, a ferry crossing and an evening at the sauna"></video>
   </dialog>
+  <section class="wrap outing rides">
+    <div>
+      <h2>Pick a ride</h2>
+      <p>Open the vehicle wheel with the backtick key. You can go straight
+        to a machine or set out on foot to find it.</p>
+      <div class="picker" role="group" aria-label="Vehicles" hidden>
+        <button aria-pressed="true" value="bike">MX 17</button>
+        <button aria-pressed="false" value="snowmobile">Ripa 440</button>
+        <button aria-pressed="false" value="ferry">Björkö</button>
+        <button aria-pressed="false" value="plane">Bush plane</button>
+      </div>
+      <div class="tips" aria-live="polite">
+        <p>Hold Space to fire the jump jets on the motocross bike.
+          Tilt the thrust with W and S to clear the treetops.</p>
+        <p hidden>Head for the broadest snowfield on the mountain.
+          Look back as you turn to see the track throw up a fan of powder.</p>
+        <p hidden>Press B in the wheel to go to Sundvik. Walk out onto
+          the jetty and press F to board the ferry to Björkön.</p>
+        <p hidden>Look for a runway on the valley floor. Climb out of
+          the valley and follow the river back to town.</p>
+      </div>
+    </div>
+    <img src="screenshots/vehicles/bike.jpg" alt="The MX 17 motocross bike">
+  </section>
+  <section class="rail">
+    <div class="wrap outing">
+      <img loading="lazy" src="screenshots/train.jpg"
+        alt="A passenger on the platform beside the red train">
+      <div>
+        <h2>A window seat</h2>
+        <p>The red line on your map runs all the way around the world.
+          Take the train from Sundköping to Ålstad Central, or stay on
+          for the whole loop.</p>
+        <p>Press <kbd>&#96;</kbd> then <kbd>T</kbd> to reach the station.
+          Press <kbd>F</kbd> to board and <kbd>Tab</kbd> twice to sit
+          by the window.</p>
+      </div>
+    </div>
+  </section>
   <section class="wrap" id="screenshots">
     <div class="row"><h2>Screenshots</h2>
       <button aria-label="Previous screenshots">←</button>
@@ -40,6 +84,17 @@
   </section>
   <section class="wrap">
     <div class="row"><h2>Library</h2><a href="library.html">Browse all →</a></div>
+    <div class="features picks">
+      <a href="wiki/ruska.html"><img loading="lazy"
+        src="screenshots/flowers.jpg" alt="">Why a birch turns gold from the top
+        <small>Move through autumn one leaf at a time.</small></a>
+      <a href="wiki/skates.html"><img loading="lazy"
+        src="screenshots/skate.jpg" alt="">Why a fast skater turns wide
+        <small>Give two skaters a second to turn.</small></a>
+      <a href="wiki/moon.html"><img loading="lazy"
+        src="screenshots/river.jpg" alt="">The dark half of the moon
+        <small>Find the new moon by the stars it hides.</small></a>
+    </div>
     <div class="features">
       <a href="docs/light/README.html"><img loading="lazy" src="docs/light/gold.jpg" alt="">Look at What the Light Did Now</a>
       <a href="docs/landscapes/README.html"><img loading="lazy" src="docs/landscapes/photos/01-35695254.jpg" alt="">Landscape references<small>Photograph by Tiia Monto · Credits and licence →</small></a>

@@ -7,6 +7,7 @@
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/mesh_primitives.hh>
 
 #include <algorithm>
 #include <array>
@@ -669,6 +670,44 @@ namespace moppe::game {
     draw.translate (walker.position);
     draw.scale (figure::ScopedAvatar::wearer ().scale ());
     figure::draw (draw, k, outfit);
+    if (walker.flashlight) {
+      // Clip the lamp to the strap so either hand can still wave or lift.
+      using namespace mesh_primitives;
+      const auto axis = direction_value (walker.beam ());
+      const auto side = normalized (cross (Vec3 (0, 1, 0), axis));
+      const auto clip =
+        k.shoulder[1] + as_move (along (k.chest_forward, .135f * u::m) -
+                                 along (k.chest_up, .085f * u::m) +
+                                 (k.shoulder[0] - k.shoulder[1]) * .21f);
+      draw.push ();
+      draw.mult (
+        Mat4::basis (side, cross (axis, side), axis, position_value (clip)));
+      constexpr auto mm = .001f * u::m;
+      constexpr DisplayColor rubber { .075f, .12f, .14f };
+      emit_cyl_z (draw,
+                  m0,
+                  m0,
+                  -65 * mm,
+                  34 * mm,
+                  29 * mm,
+                  29 * mm,
+                  14,
+                  { .98f, .56f, .08f },
+                  rubber);
+      emit_cyl_z (
+        draw, m0, m0, 32 * mm, 72 * mm, 29 * mm, 45 * mm, 14, rubber, rubber);
+      emit_cyl_z (draw,
+                  m0,
+                  m0,
+                  72 * mm,
+                  74 * mm,
+                  39 * mm,
+                  39 * mm,
+                  14,
+                  rubber,
+                  { 1.f, 1.f, .82f });
+      draw.pop ();
+    }
     if (k.skis)
       draw_poles (draw, k);
     const bool filtering = k.canteen && k.canteen->cartridge.has_value ();

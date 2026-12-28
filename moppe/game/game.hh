@@ -193,7 +193,8 @@ namespace moppe {
 
       ParkingLot parking_lot () {
         return { session (),    world_ground (),  m_places.layout,
-                 m_trunk_field, m_spawn_position, &m_places.base };
+                 m_trunk_field, m_spawn_position, &m_places.base,
+                 &m_work };
       }
 
       // MOPPE_DEMO=forest: park the bike in the forest's densest conifer
@@ -470,6 +471,8 @@ namespace moppe {
       BoulderLandscape m_boulders;
       // What stands at the ends of the roads, and what lives there.
       WorldPlaces m_places;
+      // Slow results of setting this world out, kept between launches.
+      WorkCache m_work;
       void visit_riga (WheelAction::Kind place);
       void visit_sauna (bool film = false);
       void step_sauna (InputFrame& input, seconds_t dt);
@@ -552,10 +555,9 @@ namespace moppe {
                                                    const Affordance&,
                                                    position_t part) const;
       bool interaction_present () const;
-      void open_pack (bool pad,
-                      bool plan = false,
-                      std::optional<WheelAction::Kind> page = {});
+      void open_pack (bool pad, Backpack page = {});
       void pick_fruit (const Pack::Harvest& harvest);
+      void sell_one (Pack::Goods goods);
       void equip (WheelAction::Kind kind);
       void dismiss_wheel ();
       bool keep_sheet (Interaction::Observation fact);
@@ -574,6 +576,7 @@ namespace moppe {
       point_hand_aim (const std::optional<PointTarget>& hit) const;
       Carry grab_target () const;
       void grab (Carry target);
+      bool stow_grip ();
       void follow_grip (InputFrame&, seconds_t);
       std::optional<Hud::PromptHit> pointed_prompt () const;
       void take_offer (const Affordance& offered);

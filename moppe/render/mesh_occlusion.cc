@@ -37,36 +37,17 @@ namespace moppe::render {
     auto& runs = source.m_runs;
     if (!std::isfinite (meters_value (reach)) || reach <= 0.0f * u::m)
       return;
-    // A fixed slot per structure bounds disk use across seeds. Hash only
-    // inputs to this bake, never pointers or padding. Version the seed
-    // whenever the sampling scheme changes. A partial write is a miss.
-    m_key = 0xcbf29ce484222325ULL ^ 1;
-    const auto mix = [&] (std::uint32_t lane) {
-      m_key = (m_key ^ lane) * 0x100000001b3ULL;
-    };
+    // A fixed slot per structure bounds disk use across seeds. A partial
+    // write is a miss.
     if (!m_slot.empty ()) {
-      mix (std::bit_cast<std::uint32_t> (meters_value (reach)));
-      mix (static_cast<std::uint32_t> (vertices.size ()));
-      for (const auto& run : runs) {
-        if (!run.state.opaque ())
-          continue;
-        mix (run.first);
-        mix (run.count);
-        for (const Vertex& v :
-             std::span (vertices).subspan (run.first, run.count)) {
-          for (const auto lane : { v.px, v.py, v.pz, v.nx, v.ny, v.nz })
-            mix (std::bit_cast<std::uint32_t> (lane));
-          mix (v.lit && (v.surface.a & 128));
-        }
-      }
+      m_key = digest (source, reach);
       std::ifstream in (m_slot, std::ios::binary);
       std::uint64_t stored {};
       if (in.read (reinterpret_cast<char*> (&stored), sizeof stored) &&
           stored == m_key) {
         std::vector<std::uint8_t> bytes (vertices.size ());
         if (in.read (reinterpret_cast<char*> (bytes.data ()), bytes.size ())) {
-          for (std::size_t i = 0; i < bytes.size (); ++i)
-            vertices[i].wind = std::max (vertices[i].wind, bytes[i]);
+          darken (source, bytes);
           return;
         }
       }
@@ -199,18 +180,54 @@ namespace moppe::render {
       throw std::logic_error ("unanswered occlusion probes");
     if (m_darkness.empty ())
       return;
-    auto& vertices = m_source.m_vertices;
+    const auto darkness = bytes ();
     if (!m_slot.empty ()) {
-      std::vector<std::uint8_t> bytes (vertices.size ());
-      for (const auto& [vertex, sample] : m_receivers)
-        bytes[vertex] = m_darkness[sample];
       std::ofstream out (m_slot, std::ios::binary);
       out.write (reinterpret_cast<const char*> (&m_key), sizeof m_key);
-      out.write (reinterpret_cast<const char*> (bytes.data ()), bytes.size ());
+      out.write (reinterpret_cast<const char*> (darkness.data ()),
+                 darkness.size ());
     }
+    darken (m_source, darkness);
+  }
+
+  // Hash only inputs to the bake, never pointers or padding. Version the
+  // seed whenever the sampling scheme changes.
+  std::uint64_t DrawList::Occlusion::digest (const DrawList& source,
+                                             meters_t reach) {
+    std::uint64_t key = 0xcbf29ce484222325ULL ^ 1;
+    const auto mix = [&] (std::uint32_t lane) {
+      key = (key ^ lane) * 0x100000001b3ULL;
+    };
+    const auto& vertices = source.m_vertices;
+    mix (std::bit_cast<std::uint32_t> (meters_value (reach)));
+    mix (static_cast<std::uint32_t> (vertices.size ()));
+    for (const auto& run : source.m_runs) {
+      if (!run.state.opaque ())
+        continue;
+      mix (run.first);
+      mix (run.count);
+      for (const Vertex& v :
+           std::span (vertices).subspan (run.first, run.count)) {
+        for (const auto lane : { v.px, v.py, v.pz, v.nx, v.ny, v.nz })
+          mix (std::bit_cast<std::uint32_t> (lane));
+        mix (v.lit && (v.surface.a & 128));
+      }
+    }
+    return key;
+  }
+
+  std::vector<std::uint8_t> DrawList::Occlusion::bytes () const {
+    std::vector<std::uint8_t> bytes (m_source.m_vertices.size ());
     for (const auto& [vertex, sample] : m_receivers)
-      vertices[vertex].wind =
-        std::max (vertices[vertex].wind, m_darkness[sample]);
+      bytes[vertex] = m_darkness[sample];
+    return bytes;
+  }
+
+  void DrawList::Occlusion::darken (DrawList& source,
+                                    std::span<const std::uint8_t> bytes) {
+    auto& vertices = source.m_vertices;
+    for (std::size_t i = 0; i < std::min (bytes.size (), vertices.size ()); ++i)
+      vertices[i].wind = std::max (vertices[i].wind, bytes[i]);
   }
 
   // Both ends are the same build. The message contains no texture ids,

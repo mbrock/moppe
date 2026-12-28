@@ -109,8 +109,8 @@ namespace moppe::nhal::core {
     m_metadata = std::move (metadata);
   }
 
-  void CapturePass::request_frame (
-    std::function<void (const render::FramePixels&)> sink) {
+  void
+  CapturePass::request_frame (std::function<void (render::FramePixels)> sink) {
     m_frame_sink = std::move (sink);
   }
 
@@ -177,8 +177,8 @@ namespace moppe::nhal::core {
 
   void CapturePass::end_device_frame () {
     Device& device = m_frame.device ();
-    const bool capturing = !m_screenshot.empty () || m_frame_sink;
-    if (capturing) {
+    const bool still = !m_screenshot.empty ();
+    if (still || m_frame_sink) {
       const render::Viewport view = m_frame.viewport_pixels ();
       const CaptureRegion region { view.x, view.y, view.width, view.height };
       device.capture_region (
@@ -198,9 +198,7 @@ namespace moppe::nhal::core {
           const CaptureRegion slice = can_crop ? region : CaptureRegion {};
           const std::uint32_t out_w = can_crop ? region.width : capture.width;
           const std::uint32_t out_h = can_crop ? region.height : capture.height;
-          const std::vector<std::uint8_t> rgb = capture_rgb (capture, slice);
-          if (sink)
-            sink ({ int (out_w), int (out_h), rgb });
+          std::vector<std::uint8_t> rgb = capture_rgb (capture, slice);
           if (!path.empty ()) {
             if (write_png (path, out_w, out_h, rgb, metadata))
               std::cerr << "moppe: wrote " << path << std::endl;
@@ -208,13 +206,17 @@ namespace moppe::nhal::core {
               std::cerr << "moppe: failed to write " << path << ": "
                         << std::strerror (errno) << std::endl;
           }
+          if (sink)
+            sink ({ int (out_w), int (out_h), std::move (rgb) });
         });
       m_screenshot.clear ();
       m_frame_sink = nullptr;
     }
     m_frame.queue ().end ();
-    // A capture host may exit immediately after the requested frame.
-    if (capturing)
+    // A capture host may exit immediately after the requested still. A
+    // video's frames follow as they complete, so the GPU never waits for
+    // the encoder.
+    if (still)
       device.wait_idle ();
   }
 }

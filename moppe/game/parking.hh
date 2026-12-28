@@ -27,6 +27,8 @@ namespace moppe::game {
     const mov::TrunkField& trunks;
     position_t spawn;
     const TrailheadBasePlan* base = nullptr;
+    // Where the slow searches keep what they found, for the next launch.
+    WorkCache* work = nullptr;
   };
 
   class Parking {

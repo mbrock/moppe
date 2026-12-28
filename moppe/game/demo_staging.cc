@@ -194,8 +194,6 @@ namespace moppe::game {
       c.state = Canteen::State::filtering;
       c.filter_started = logic.m_total_time - 1.6 * si::second;
       c.filter_progress = 0.58f * proportion[one];
-      c.note = Canteen::Note::filtering_started;
-      c.note_time = logic.m_total_time;
       logic.m_cam_mode = CAM_FRONT;
       session.settle_camera (stage.ground.surface ());
     }

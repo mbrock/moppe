@@ -1022,8 +1022,6 @@ namespace moppe::game {
     canteen.state = Canteen::State::raw;
     canteen.source = *source;
     canteen.filter_progress = 0.0f * proportion[one];
-    canteen.note = Canteen::Note::took_water;
-    canteen.note_time = logic.m_total_time;
   }
 
   void filter_water (GameSession& session) {
@@ -1034,8 +1032,6 @@ namespace moppe::game {
     canteen.state = Canteen::State::filtering;
     canteen.filter_started = logic.m_total_time;
     canteen.filter_progress = 0.0f * proportion[one];
-    canteen.note = Canteen::Note::filtering_started;
-    canteen.note_time = logic.m_total_time;
   }
 
   void tend_canteen (GameSession& session) {
@@ -1054,8 +1050,6 @@ namespace moppe::game {
     if (elapsed >= Canteen::filter_duration) {
       canteen.state = Canteen::State::filtered;
       canteen.filter_progress = 1.0f * proportion[one];
-      canteen.note = Canteen::Note::filtered_ready;
-      canteen.note_time = logic.m_total_time;
     }
   }
 
@@ -1067,8 +1061,6 @@ namespace moppe::game {
     canteen.state = Canteen::State::empty;
     canteen.filter_progress = 0.0f * proportion[one];
     canteen.drank_time = logic.m_total_time;
-    canteen.note = Canteen::Note::drank_water;
-    canteen.note_time = logic.m_total_time;
     ++canteen.drinks_taken;
     logic.m_body.relieve (.42f * proportion[one]);
     logic.m_health =
@@ -1466,7 +1458,6 @@ namespace moppe::game {
     auto& logic = session.logic ();
     auto& camp = logic.m_camp;
     logic.m_canteen.state = Canteen::State::empty;
-    logic.m_canteen.note = Canteen::Note::none;
     camp.steam_time = logic.m_total_time;
     camp.steam_contact =
       camp.steam_time + duration_t (pour_release + pour_flight);

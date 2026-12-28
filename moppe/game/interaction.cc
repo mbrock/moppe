@@ -26,67 +26,108 @@ namespace moppe::game {
         word[0] += 'A' - 'a';
       return word;
     }
+  }
 
-    // Only offers the player can actually perform go on the camp page.
-    const char* camp_verb (const Affordance& act) {
-      using enum Affordance::Verb;
-      using M = Affordance::Moment;
-      switch (act.verb) {
-      case tend_line:
-        return act.moment == M::strike ? "Strike!"
-               : act.moment == M::wind ? "Reel in"
-                                       : nullptr;
-      case get_up:
-        return act.button == Button::use ? "Get up" : nullptr;
-      case lift_plank:
-        return "Pick up the plank";
-      case lower_plank:
-        return "Put the plank down";
-      case load_plank:
-        return "Stow the plank";
-      case unload_plank:
-        return "Take the plank ashore";
-      case return_plank:
-        return "Return the plank";
-      case mend_pier:
-        return "Fit the last plank";
-      case sit_bench:
-        return "Sit on the bench";
-      case steam_stones:
-        return "Steam the stones";
-      case rest_shelter:
-        return act.object ? "Sleep in bed" : "Rest in the shelter";
-      case light_fire:
-        return "Light a fire";
-      case douse_fire:
-        return "Put out the fire";
-      case cook:
-        return act.moment == M::eat     ? "Eat supper"
-               : act.moment == M::burnt ? "Eat it anyway"
-               : act.moment == M::turn  ? "Turn the pan"
-               : act.moment == M::busy  ? nullptr
-                                        : "Cook over the fire";
-      case hang_hammock:
-        return "Hang the hammock";
-      case take_down_hammock:
-        return "Pack up the hammock";
-      case lie_down:
-        return "Lie down";
-      case take_water:
-        return "Fill the canteen";
-      case filter_water:
-        return "Filter the water";
-      case drink_water:
-        return "Drink from the canteen";
-      case cast:
-        return "Cast";
-      case mount_pogo:
-        return "Pogo stick";
-      default:
-        return nullptr;
-      }
+  // Only offers the player can actually perform go on the camp page.
+  const char* camp_verb (const Affordance& act) {
+    using enum Affordance::Verb;
+    using M = Affordance::Moment;
+    switch (act.verb) {
+    case tend_line:
+      return act.moment == M::strike ? "Strike!"
+             : act.moment == M::wind ? "Reel in"
+                                     : nullptr;
+    case get_up:
+      return act.button == Button::use ? "Get up" : nullptr;
+    case lift_plank:
+      return "Pick up the plank";
+    case lower_plank:
+      return "Put the plank down";
+    case load_plank:
+      return "Stow the plank";
+    case unload_plank:
+      return "Take the plank ashore";
+    case return_plank:
+      return "Return the plank";
+    case mend_pier:
+      return "Fit the last plank";
+    case sit_bench:
+      return "Sit";
+    case steam_stones:
+      return "Steam";
+    case rest_shelter:
+      return act.object ? "Sleep" : "Rest";
+    case light_fire:
+      return "Light a fire";
+    case douse_fire:
+      return "Put out the fire";
+    case cook:
+      return act.moment == M::eat     ? "Eat supper"
+             : act.moment == M::burnt ? "Eat it anyway"
+             : act.moment == M::turn  ? "Turn the pan"
+             : act.moment == M::busy  ? nullptr
+                                      : "Cook over the fire";
+    case hang_hammock:
+      return "Hang the hammock";
+    case take_down_hammock:
+      return "Pack up the hammock";
+    case lie_down:
+      return "Lie down";
+    case take_water:
+      return "Fill the canteen";
+    case filter_water:
+      return "Filter the water";
+    case drink_water:
+      return "Drink from the canteen";
+    case cast:
+      return "Cast";
+    case mount_pogo:
+      return "Pogo stick";
+    default:
+      return nullptr;
     }
+  }
 
+  WheelAction::Kind camp_icon (const Affordance& act) {
+    using enum Affordance::Verb;
+    using W = WheelAction;
+    switch (act.verb) {
+    case pick:
+      return W::mushroom;
+    case take_egg:
+      return W::egg;
+    case cast:
+    case tend_line:
+      return W::cast_line;
+    case get_up:
+      return W::approach;
+    case sit_bench:
+      return W::chair;
+    case steam_stones:
+    case douse_fire:
+      return W::ladle;
+    case rest_shelter:
+    case lie_down:
+      return W::rest;
+    case light_fire:
+      return W::flame;
+    case cook:
+      return W::skillet;
+    case hang_hammock:
+    case take_down_hammock:
+      return W::hammock;
+    case take_water:
+    case filter_water:
+    case drink_water:
+      return W::canteen;
+    case mount_pogo:
+      return W::pogo;
+    default:
+      return W::log;
+    }
+  }
+
+  namespace {
     // The shared field guide is also the vocabulary for Q and the pack.
     const char* habitat (MushroomKind kind) {
       using enum MushroomKind;
@@ -349,6 +390,14 @@ namespace moppe::game {
     return at;
   }
 
+  std::string Pack::Item::measurement () const {
+    if (goods != fish)
+      return {};
+    const auto cm = std::lround (meters_value (longest) * 100.f);
+    return "   /   " + std::to_string (cm) + " cm" +
+           (count > 1 ? " longest" : "");
+  }
+
   Pack pack_for (const GameSession& session,
                  const WorldGround& ground,
                  const Surroundings& around) {
@@ -357,6 +406,10 @@ namespace moppe::game {
     const auto& creel = state.m_fishing.creel;
     Pack pack;
     pack.coins = state.m_coins;
+    pack.flashlight = state.m_flashlight;
+    for (const auto& item : session.gear)
+      if (item.packed ())
+        pack.stored.push_back (item.kind);
     pack.stock = { basket.total (),
                    basket.eggs,
                    creel.kept (),
@@ -381,20 +434,15 @@ namespace moppe::game {
       if (basket.count[i] <= 0)
         continue;
       const auto kind = static_cast<MushroomKind> (i);
-      pack.items.push_back (
-        { first_capital (mushroom_name (kind)),
-          std::to_string (basket.count[i]) + " in the basket",
-          FieldGuide::plate (kind) });
+      pack.items.push_back ({ first_capital (mushroom_name (kind)),
+                              Pack::mushroom,
+                              basket.count[i],
+                              FieldGuide::plate (kind) });
     }
-    if (basket.eggs)
-      pack.items.push_back (
-        { "Egg", std::to_string (basket.eggs) + " in the basket", -1 });
-    for (auto fruit : { Pack::blueberries, Pack::apple })
-      if (pack.stock[fruit])
+    for (auto goods : { Pack::egg, Pack::blueberries, Pack::apple })
+      if (pack.stock[goods])
         pack.items.push_back (
-          { Pack::orders[fruit].item,
-            std::to_string (pack.stock[fruit]) + " in the basket",
-            -1 });
+          { Pack::orders[goods].item, goods, pack.stock[goods] });
     std::array<int, fish_kind_count> fish {};
     std::array<meters_t, fish_kind_count> longest {};
     for (std::size_t n = creel.used; n < creel.fish.size (); ++n) {
@@ -407,12 +455,11 @@ namespace moppe::game {
       if (!fish[i])
         continue;
       const auto kind = static_cast<FishKind> (i);
-      const auto cm = std::lround (meters_value (longest[i]) * 100.f);
       pack.items.push_back ({ first_capital (fish_name (kind)),
-                              std::to_string (fish[i]) +
-                                " in the creel   /   " + std::to_string (cm) +
-                                " cm" + (fish[i] > 1 ? " longest" : ""),
-                              FieldGuide::plate (kind) });
+                              Pack::fish,
+                              fish[i],
+                              FieldGuide::plate (kind),
+                              longest[i] });
     }
     const auto total = basket.total () + basket.eggs + creel.kept () +
                        basket.blueberries + basket.apples;
@@ -421,7 +468,8 @@ namespace moppe::game {
                       : std::to_string (total) +
                           (total == 1 ? " ingredient" : " ingredients");
     using enum Canteen::State;
-    switch (state.m_canteen.state) {
+    pack.canteen = state.m_canteen.state;
+    switch (pack.canteen) {
     case empty:
       pack.water = "Canteen empty";
       break;
@@ -439,10 +487,17 @@ namespace moppe::game {
                 : session.walker ().skiing () ? "Touring skis"
                                               : "Hiking boots";
     pack.winter = winter_gear (session, ground).has_value ();
-    for (const auto& action : affordances (session, ground.surface (), &around))
-      if (!action.refused && camp_verb (action) &&
-          !(pack.winter && action.verb == Affordance::Verb::mount_pogo))
+    for (const auto& action :
+         affordances (session, ground.surface (), &around)) {
+      using enum Affordance::Verb;
+      if (action.refused)
+        continue;
+      if (action.verb == pick || action.verb == take_egg)
+        pack.gather = action;
+      else if (camp_verb (action) &&
+               !(pack.winter && action.verb == mount_pogo))
         pack.actions.push_back (action);
+    }
     return pack;
   }
 
@@ -736,6 +791,11 @@ namespace moppe::game {
       Pack::Goods goods = Pack::mushroom;
       std::array<Pack::Goods, Pack::goods_count> buyers {};
       Letter selection = Letter::cork;
+      if (self && self->letter && pack.letters) {
+        selection = *self->letter;
+        page = letter;
+      } else if (self && self->basket && !pack.items.empty ())
+        page = provisions;
       while (!sign || (guide && !guide->ways.empty ())) {
         if (choose_tree) {
           // The dial has retired. The same rules still guard the
@@ -774,12 +834,13 @@ namespace moppe::game {
         case notes:
           sheet = field_notes (subject);
           if (primary)
-            add (use, primary_word (*primary, subject));
+            add (use, primary_word (*primary, subject), *primary);
           if (water && water->fill)
-            add (fill, "Fill canteen");
+            add (fill, "Fill canteen", WheelAction::canteen);
           if (std::holds_alternative<Machine> (subject))
-            add (haul, WheelAction (WheelAction::haul).name ());
-          add (walk, "Walk over");
+            add (
+              haul, WheelAction (WheelAction::haul).name (), WheelAction::haul);
+          add (walk, "Walk over", WheelAction::approach);
           break;
         case footpath:
           chosen = guide->path ();
@@ -922,10 +983,10 @@ namespace moppe::game {
           sheet.reply = page.reply;
           sheet.detail = page.next;
           if (page.carried)
-            add (file, "Put the letter back");
+            add (file, "Put back", WheelAction::mail);
           else {
-            add (film, "Carry with close-ups");
-            add (follow, "Carry without close-ups");
+            add (film, "Carry with close-ups", WheelAction::view);
+            add (follow, "Carry without close-ups", WheelAction::pack);
           }
           break;
         }
@@ -935,7 +996,10 @@ namespace moppe::game {
           sheet.section = "PROVISIONS   /   " + std::to_string (item + 1) +
                           " OF " + std::to_string (pack.items.size ());
           sheet.title = held.name;
-          sheet.copy = held.detail;
+          sheet.copy =
+            std::to_string (held.count) +
+            (held.goods == Pack::fish ? " in the creel" : " in the basket") +
+            held.measurement ();
           if (held.plate >= 0)
             sheet.plate = held.plate;
           if (pack.items.size () > 1)
@@ -946,53 +1010,8 @@ namespace moppe::game {
           sheet.form = ActionSheet::Form::kit;
           sheet.section = "TRAIL KIT";
           sheet.title = "Camp";
-          for (const auto& action : pack.actions) {
-            using enum Affordance::Verb;
-            auto icon = WheelAction::log;
-            switch (action.verb) {
-            case cast:
-            case tend_line:
-              icon = WheelAction::cast_line;
-              break;
-            case get_up:
-              icon = WheelAction::approach;
-              break;
-            case sit_bench:
-              icon = WheelAction::chair;
-              break;
-            case steam_stones:
-              icon = WheelAction::ladle;
-              break;
-            case rest_shelter:
-            case lie_down:
-              icon = WheelAction::rest;
-              break;
-            case light_fire:
-              icon = WheelAction::flame;
-              break;
-            case douse_fire:
-              icon = WheelAction::ladle;
-              break;
-            case cook:
-              icon = WheelAction::skillet;
-              break;
-            case hang_hammock:
-            case take_down_hammock:
-              icon = WheelAction::hammock;
-              break;
-            case take_water:
-            case filter_water:
-            case drink_water:
-              icon = WheelAction::canteen;
-              break;
-            case mount_pogo:
-              icon = WheelAction::pogo;
-              break;
-            default:
-              break; // Carrying or fitting a plank.
-            }
-            add (act, camp_verb (action), icon);
-          }
+          for (const auto& action : pack.actions)
+            add (act, camp_verb (action), camp_icon (action));
           break;
         }
         if (page != dial && page != pack_list)
@@ -1036,6 +1055,10 @@ namespace moppe::game {
             continue;
           }
           if (page == letter) {
+            if (self->letter) {
+              decision = Decision { .kind = Decision::return_to_pack };
+              break;
+            }
             page = post;
             continue;
           }

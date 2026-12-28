@@ -3,6 +3,7 @@
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/mov/boat.hh>
+#include <moppe/render/mesh_occlusion.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/shared/building_render.hh>
 #include <moppe/shared/mesh_primitives.hh>
@@ -516,7 +517,8 @@ namespace moppe::game {
                     std::vector<render::GroundContact>& contacts,
                     std::vector<mov::SolidBox>& floors,
                     std::vector<mov::Trunk>& obstacles,
-                    std::vector<position_t>& lights) {
+                    std::vector<position_t>& lights,
+                    WorkCache& work) {
     const auto& p = *pier.fitted;
     dl.lit (true);
     dl.fogged (true);
@@ -525,7 +527,16 @@ namespace moppe::game {
     brygga::boards (dl, p, materials);
     brygga::head (dl, pier, materials, obstacles, lights);
     dl.batch_static_materials ();
-    dl.bake_ambient_occlusion (.53f * u::m);
+    // One thread for each pier, as there are hundreds to share out.
+    constexpr auto reach = .53f * u::m;
+    using Occlusion = render::DrawList::Occlusion;
+    WorkKey key ("pier shade", 1);
+    key.mix (Occlusion::digest (dl, reach));
+    Occlusion::darken (dl, work.recall_bytes (key, [&] {
+      Occlusion bake (dl, reach, {});
+      bake.trace (false);
+      return bake.bytes ();
+    }));
     const auto half = p.floor_length () / 2;
     const auto thick = carpentry::Brygga::plank / 2;
     floors.push_back ({

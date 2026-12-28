@@ -28,9 +28,11 @@ The native app starts in adventure mode. Tap the ground to walk, double-tap
 to run, or hold for a moment and drag to steer. Tap a vehicle and choose
 Ride. Drag to turn the camera, use two fingers to pan on foot and pinch to
 zoom. Tap the gold mountain for the adventure wheel. Open **Backpack**
-or tap the hiker on foot. Choose gear along the bottom, then tap the gold
-action to use it. **Dress** lets you tap or drag clothes onto the hiker.
-Tap the green triangle to return to play. **Rides** on the adventure
+or tap the hiker on foot. Tap gear to try it out. The bottom of the pack
+shows a gold action or a picture of where the gear works. Choose
+**Market** to sell food one item at a time. In **Dress**, pick the hiker
+and tap **Clothes** or **Face**. Tap or drag a choice onto the hiker.
+Tap the top-right × to return to play. **Rides** on the adventure
 wheel opens the fleet.
 Flight and other direct controls use
 the left thumb to steer and the right to look around.

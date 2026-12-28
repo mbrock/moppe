@@ -174,6 +174,24 @@ namespace moppe {
           m_lunar_realm.prepare_meshes (r, m_heads_up.hud.font ());
         }
         m_scene_lights.reset (m_places.bus.buses ());
+        if (selected.scene != PlayScene::customizer && frame.actors.walker &&
+            frame.actors.walker->flashlight) {
+          const auto& w = *frame.actors.walker;
+          const auto size = avatar.scale ().numerical_value_in (one);
+          const auto height =
+            (1.35f - .82f * w.sitting.numerical_value_in (one)) * u::m;
+          const auto side = unit_direction (
+            cross (Vec3 (0, 1, 0), direction_value (w.heading)));
+          const auto clip = displacement (meters_t {}, height, meters_t {}) +
+                            along (side, .12f * u::m) +
+                            along (w.heading, .24f * u::m);
+          m_scene_lights.add ({ .source = w.position + as_move (clip * size),
+                                .axis = w.beam (),
+                                .reach = 26.f * u::m,
+                                .color = { 1.f, .95f, .78f },
+                                .shape = render::LocalLight::Shape::full,
+                                .lens = false });
+        }
         const auto& camp = logic ().m_camp;
         m_scene_lights.add_fire (
           frame, camp.hearth, fire_burn (camp, logic ().m_total_time));
@@ -431,6 +449,10 @@ namespace moppe {
         }
         params.contacts = feet;
         params.contact_view = view;
+      }
+      if (m_capture.pass_unseen (m_atmosphere)) {
+        finish_streaming ();
+        return;
       }
       bool drawing;
       {

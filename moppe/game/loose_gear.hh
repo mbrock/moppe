@@ -19,6 +19,10 @@ namespace moppe::game {
 
     LooseGear (Load, b3WorldId, const map::SurfaceGeometry&, position_t);
     position_t centre () const;
+    bool packed () const {
+      return !b3Body_IsEnabled (body);
+    }
+    void put_down (const Walker&, const mov::TrunkField&);
     void prepare (const mov::TrunkField*, const Walker&, Carry&);
     void draw (render::DrawList&) const;
   };

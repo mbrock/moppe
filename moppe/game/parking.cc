@@ -6,6 +6,7 @@
 #include <moppe/game/parking.hh>
 #include <moppe/game/school.hh>
 #include <moppe/game/trailhead_start.hh>
+#include <moppe/game/world_cache.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/helicopter.hh>
 #include <moppe/parallel.hh>
@@ -13,9 +14,11 @@
 #include <moppe/terrain/river.hh>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <string_view>
+#include <vector>
 
 namespace moppe::game {
   namespace {
@@ -36,6 +39,25 @@ namespace moppe::game {
     toward (const direction_t& way, const direction_t& other, float share) {
       const Vec3 sum = direction_value (way) + direction_value (other) * share;
       return length2 (sum) > 1e-10f ? unit_direction (normalized (sum)) : way;
+    }
+
+    // The land and water as a search across the whole world reads them:
+    // the finished world, and its ground as graded by the building sites.
+    // The finer tiles over it follow from that ground, but arrive in their
+    // own time. The patch at the spawn is always there, and changes
+    // whenever the way they are refined does.
+    void mix_ground (WorkKey& key, const ParkingLot& lot) {
+      const auto& ground = lot.ground;
+      key.mix (ground.generated.world_tag ())
+        .mix (world_cache_version ())
+        .mix (meters_value (ground.world.water_level))
+        .mix (std::span (
+          spatial::get<terrain::surface_elevation> (ground.surface ())));
+      for (int z = -8; z <= 8; ++z)
+        for (int x = -8; x <= 8; ++x)
+          key.mix (terrain::surface_elevation_value (ground.elevation (
+            plan (lot.spawn) +
+            plan_displacement (x * 1.7f * u::m, z * 1.7f * u::m))));
     }
 
     // The open ground nearest `want`.
@@ -440,73 +462,119 @@ namespace moppe::game {
       return run;
     };
 
-    bool found_snow = false;
-    scale_factor_t best_score = -1e9f * scale_factor[one];
-    proportion_t best_snow {};
-    auto pick = plan (lot.spawn);
-    auto heading = unit_direction (Vec3 (0, 0, 1));
-    for (int z = 0; z < samples; ++z)
-      for (int x = 0; x < samples; ++x) {
-        const auto p = plan_position (domain.period_x () * x / samples,
-                                      domain.period_z () * z / samples);
-        const proportion_t snow_here = lot.ground.snow_cover (p);
-        if (snow_here < min_spawn_snow)
-          continue;
-        if (!lot.ground.open (p, 4.0f * u::m, 1.3f * u::m))
-          continue;
-        const auto h = meters_t (lot.ground.elevation (p).delta_from_zero ());
-        // Measure 2D contiguous riding area across three rings (45/100/180 m)
-        // so broad kalfjäll plateaus win over isolated summit spurs.
-        scale_factor_t area_score =
-          snow_here.numerical_value_in (one) * scale_factor[one];
-        for (const meters_t ring :
-             { 45.0f * u::m, 100.0f * u::m, 180.0f * u::m }) {
-          for (int k = 0; k < 8; ++k) {
-            const radians_t a = k * (PI / 4.0f) * u::rad;
-            const plan_position_t q =
-              p +
-              along (plan_unit_direction (Vec2 (std::cos (radians_value (a)),
-                                                std::sin (radians_value (a)))),
-                     ring);
-            if (lot.ground.water_depth (q) > terrain::ElevationChange {} &&
-                !lot.ground.frozen_water (q))
-              continue;
-            const proportion_t sq = lot.ground.snow_cover (q);
-            if (sq < min_run_snow)
-              continue;
-            const terrain::SurfaceElevation surface_q =
-              lot.ground.frozen_water (q) ? lot.ground.still_water (q)
-                                          : lot.ground.elevation (q);
-            const meters_t hq (surface_q.delta_from_zero ());
-            if (abs (hq - h) > 0.28f * ring)
-              continue;
-            area_score += sq.numerical_value_in (one) * scale_factor[one];
+    struct Spot {
+      scale_factor_t score = -1e9f * scale_factor[one];
+      proportion_t snow {};
+      plan_position_t at {};
+      direction_t heading = unit_direction (Vec3 (0, 0, 1));
+    };
+    const auto search = [&] {
+      // Each row keeps its first best spot, and the rows are then compared
+      // in order. Sharing the best score so far only skips spots that could
+      // not win, so the choice is the same on any number of threads.
+      std::vector<Spot> rows (samples);
+      std::atomic<scale_factor_t> best_score = Spot {}.score;
+      const auto survey_row = [&] (int z) {
+        Spot& best = rows[z];
+        for (int x = 0; x < samples; ++x) {
+          const auto p = plan_position (domain.period_x () * x / samples,
+                                        domain.period_z () * z / samples);
+          const proportion_t snow_here = lot.ground.snow_cover (p);
+          if (snow_here < min_spawn_snow)
+            continue;
+          if (!lot.ground.open (p, 4.0f * u::m, 1.3f * u::m))
+            continue;
+          const auto h = meters_t (lot.ground.elevation (p).delta_from_zero ());
+          // Measure 2D contiguous riding area across three rings (45/100/180 m)
+          // so broad kalfjäll plateaus win over isolated summit spurs.
+          scale_factor_t area_score =
+            snow_here.numerical_value_in (one) * scale_factor[one];
+          for (const meters_t ring :
+               { 45.0f * u::m, 100.0f * u::m, 180.0f * u::m }) {
+            for (int k = 0; k < 8; ++k) {
+              const radians_t a = k * (PI / 4.0f) * u::rad;
+              const plan_position_t q =
+                p + along (
+                      plan_unit_direction (Vec2 (std::cos (radians_value (a)),
+                                                 std::sin (radians_value (a)))),
+                      ring);
+              if (lot.ground.water_depth (q) > terrain::ElevationChange {} &&
+                  !lot.ground.frozen_water (q))
+                continue;
+              const proportion_t sq = lot.ground.snow_cover (q);
+              if (sq < min_run_snow)
+                continue;
+              const terrain::SurfaceElevation surface_q =
+                lot.ground.frozen_water (q) ? lot.ground.still_water (q)
+                                            : lot.ground.elevation (q);
+              const meters_t hq (surface_q.delta_from_zero ());
+              if (abs (hq - h) > 0.28f * ring)
+                continue;
+              area_score += sq.numerical_value_in (one) * scale_factor[one];
+            }
+          }
+          // Quick upper-bound prune before casting 16 launch rays.
+          if (area_score + 18.0f * scale_factor[one] <= best_score.load ())
+            continue;
+          scale_factor_t best_ray = -1.0f * scale_factor[one];
+          direction_t ray_heading = best.heading;
+          for (int bearing = 0; bearing < 16; ++bearing) {
+            const radians_t a = bearing * (PI / 8.0f) * u::rad;
+            const auto way = plan_unit_direction (Vec2 (
+              std::cos (radians_value (a)), std::sin (radians_value (a))));
+            const scale_factor_t ray = heading_score (p, h, way);
+            if (ray > best_ray) {
+              best_ray = ray;
+              ray_heading = heading_along (along (way, 1.0f * u::m));
+            }
+          }
+          const scale_factor_t total = area_score + 1.5f * best_ray;
+          if (total > best.score) {
+            best = { total, snow_here, p, ray_heading };
+            auto seen = best_score.load ();
+            while (total > seen &&
+                   !best_score.compare_exchange_weak (seen, total))
+              ;
           }
         }
-        // Quick upper-bound prune before casting 16 launch rays.
-        if (area_score + 18.0f * scale_factor[one] <= best_score)
-          continue;
-        scale_factor_t best_ray = -1.0f * scale_factor[one];
-        direction_t ray_heading = heading;
-        for (int bearing = 0; bearing < 16; ++bearing) {
-          const radians_t a = bearing * (PI / 8.0f) * u::rad;
-          const auto way = plan_unit_direction (
-            Vec2 (std::cos (radians_value (a)), std::sin (radians_value (a))));
-          const scale_factor_t ray = heading_score (p, h, way);
-          if (ray > best_ray) {
-            best_ray = ray;
-            ray_heading = heading_along (along (way, 1.0f * u::m));
-          }
-        }
-        const scale_factor_t total = area_score + 1.5f * best_ray;
-        if (total > best_score) {
-          best_score = total;
-          best_snow = snow_here;
-          pick = p;
-          heading = ray_heading;
-          found_snow = true;
-        }
-      }
+      };
+      parallel_chunks (samples, 1, [&] (std::size_t begin, std::size_t end) {
+        for (auto z = begin; z < end; ++z)
+          survey_row (static_cast<int> (z));
+      });
+      return *std::ranges::max_element (rows, {}, &Spot::score);
+    };
+    WorkKey key ("snowmobile spot", 1);
+    mix_ground (key, lot);
+    key.mix (lot.trunks.digest ())
+      .mix (lot.ground.winter)
+      .mix (meters_value (lot.ground.land_relief));
+    for (std::size_t i = 0; i < lot.ground.snow_melt.count; ++i) {
+      const auto& patch = lot.ground.snow_melt.patches[i];
+      key.mix (meters_value (x_of (patch.center)))
+        .mix (meters_value (z_of (patch.center)))
+        .mix (meters_value (patch.radius));
+    }
+    WorkCache forgetful;
+    const auto kept = (lot.work ? *lot.work : forgetful).recall<7> (key, [&] {
+      const Spot spot = search ();
+      const Vec3& way = direction_value (spot.heading);
+      return std::array { spot.score.numerical_value_in (one),
+                          spot.snow.numerical_value_in (one),
+                          meters_value (x_of (spot.at)),
+                          meters_value (z_of (spot.at)),
+                          way[0],
+                          way[1],
+                          way[2] };
+    });
+    const Spot best { kept[0] * scale_factor[one],
+                      kept[1] * proportion[one],
+                      plan_position (kept[2] * u::m, kept[3] * u::m),
+                      unit_direction (Vec3 (kept[4], kept[5], kept[6])) };
+    const bool found_snow = best.score > Spot {}.score;
+    proportion_t best_snow = best.snow;
+    auto pick = found_snow ? best.at : plan (lot.spawn);
+    const auto heading = best.heading;
 
     // Fallback for low/synthetic worlds without a snow line: highest gentle
     // shelf with open room ahead.
@@ -845,30 +913,57 @@ namespace moppe::game {
     // Visit far rings in batches. Reduce in the original ring and angle
     // order, so the chosen berth is independent of the worker count. If
     // no sea berth is available, the nearest lake is already known.
-    std::optional<Berth> best;
-    constexpr int rings = 800;
-    constexpr int batch = 80;
-    for (int first = 0; first < rings; first += batch) {
-      std::array<std::optional<Berth>, batch> found;
-      const int count = std::min (batch, rings - first);
-      parallel_chunks (count, 4, [&] (std::size_t begin, std::size_t end) {
-        for (auto k = begin; k < end; ++k)
-          found[k] = search (first + int (k));
-      });
-      for (const auto& berth : found) {
-        if (!berth)
-          continue;
-        if (!best || (prefer_sea && berth->coast))
-          best = berth;
-        if (!prefer_sea || best->coast)
+    const auto survey = [&] {
+      std::optional<Berth> best;
+      constexpr int rings = 800;
+      constexpr int batch = 80;
+      for (int first = 0; first < rings; first += batch) {
+        std::array<std::optional<Berth>, batch> found;
+        const int count = std::min (batch, rings - first);
+        parallel_chunks (count, 4, [&] (std::size_t begin, std::size_t end) {
+          for (auto k = begin; k < end; ++k)
+            found[k] = search (first + int (k));
+        });
+        for (const auto& berth : found) {
+          if (!berth)
+            continue;
+          if (!best || (prefer_sea && berth->coast))
+            best = berth;
+          if (!prefer_sea || best->coast)
+            break;
+        }
+        if (best && (!prefer_sea || best->coast))
           break;
       }
-      if (best && (!prefer_sea || best->coast))
-        break;
-    }
-    if (!best)
+      return best;
+    };
+    WorkKey key ("boat berth", 1);
+    mix_ground (key, lot);
+    const Vec3& spawn = position_value (lot.spawn);
+    key.mix (spawn[0]).mix (spawn[1]).mix (spawn[2]).mix (prefer_sea);
+    // Whether there is any berth, whether it is on the coast, and the berth.
+    WorkCache forgetful;
+    const auto kept = (lot.work ? *lot.work : forgetful).recall<11> (key, [&] {
+      std::array<float, 11> out {};
+      if (const auto found = survey ()) {
+        out[0] = 1;
+        out[1] = found->coast;
+        const Vec3 parts[] { position_value (found->shore),
+                             position_value (found->at),
+                             direction_value (found->out) };
+        for (int i = 0; i < 9; ++i)
+          out[2 + i] = parts[i / 3][i % 3];
+      }
+      return out;
+    });
+    if (!kept[0])
       return false;
-    const auto& [shore, at, out, coast] = *best;
+    const bool coast = kept[1] != 0;
+    const auto part = [&kept] (int i) {
+      return Vec3 (kept[i], kept[i + 1], kept[i + 2]);
+    };
+    const auto shore = position (part (2)), at = position (part (5));
+    const auto out = unit_direction (part (8));
     const auto further = moved (shore, along (out, 9.f * u::m));
     const auto moor = outward && depth_at (further) > .7f * u::m ? further : at;
     auto& boat = lot.session.boat ();

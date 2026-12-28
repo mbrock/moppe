@@ -612,7 +612,7 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::request_frame (
-    std::function<void (const render::FramePixels&)> sink) {
+    std::function<void (render::FramePixels)> sink) {
     m_capture.request_frame (std::move (sink));
   }
 

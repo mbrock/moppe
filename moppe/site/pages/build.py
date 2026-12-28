@@ -23,10 +23,11 @@ markdown = MarkdownIt().enable(['table', 'strikethrough'])
 template = (source / 'page.html').read_text()
 
 
-def write(path, title, body, style=''):
+def write(path, title, body, style='', head=''):
     root = '../' * (len(path.parts) - 1) or './'
     page = template.replace('@title', escape(title)).replace('@style', style)
-    page = page.replace('@root', root).replace('@body', body)
+    page = page.replace('@head', head.rstrip()).replace('@root', root)
+    page = page.replace('@body', body)
     (out / path).parent.mkdir(parents=True, exist_ok=True)
     (out / path).write_text(page)
 
@@ -139,7 +140,7 @@ for path in files:
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
     gallery.write_text(gallery.read_text().replace('.md"', '.html"'))
-for name in ('site.css', 'site.js', 'demo.js'):
+for name in ('site.css', 'site.js', 'demo.js', 'share.jpg'):
     shutil.copy(source / name, out)
 
 reel = (source / 'reel.html').read_text()
@@ -171,4 +172,5 @@ write(Path('library.html'), 'Library · Moppe', f'''
     {sections}</main>''')
 gallery = 'https://raw.githubusercontent.com/mbrock/moppe/showcase'
 home = (source / 'home.html').read_text().replace('@gallery', gallery)
-write(Path('index.html'), 'Moppe', home, 'home')
+write(Path('index.html'), 'Moppe', home, 'home',
+      (source / 'home-head.html').read_text())

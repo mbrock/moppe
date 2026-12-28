@@ -1342,6 +1342,22 @@
                         (vec3 0.0 (- 0.51 (* 1.03 lip)) 0.0)
                         (* -0.128 bump)
                         (* -0.047 (swizzle b :xzy))) round))
+         ;; The cap has the same crystals as the ground around it.
+         ;; Look at them along the cap's own axis, so none stretch. A cap
+         ;; turns away faster than the ground, so its grain blurs sooner.
+         (side (abs round))
+         (over (> (swizzle side :y) 0.62))
+         (cap-u (if (or over (> (swizzle side :z) (swizzle side :x)))
+                    (vec3 1.0 0.0 0.0) (vec3 0.0 0.0 1.0)))
+         (cap-v (if over (vec3 0.0 0.0 1.0) (vec3 0.0 1.0 0.0)))
+         (cap-phase (stone-phase relative eye))
+         (snow-phase (vec2 (dot cap-phase cap-u) (dot cap-phase cap-v)))
+         (crystals (only-where (> top 0.01) (vec3 0.0 0.0 1.0)
+                     (+ (snow-grain snow-phase area)
+                        (vec3 (snow-crust snow-phase area) 0.0))))
+         (powder-n (- powder-n (* 0.8 (- 1.0 (smoothstep 0.007 0.026 area))
+                                      (+ (* cap-u (swizzle crystals :x))
+                                         (* cap-v (swizzle crystals :y))))))
          (n (boulder-normal (mix n powder-n top) sn))
          ;; At the foot the same drift turns up the face. The wet
          ;; edge remains level where the bank gives way to water.
@@ -1435,10 +1451,11 @@
                         (expt (clamp (- 1.0 (max (dot n view) 0.0)) 0.0 1.0)
                               2.2)
                         moss-mask (- 1.0 cap) visibility 0.60))
+         (powder-round (mix sn0 round 0.75))
          (crevice-ao (- 1.0 (* 0.48 crack (- 1.0 moss-mask) (- 1.0 cap))))
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
-                               lambert visibility overcast))
+                               lambert visibility overcast 1.0))
          (foot-ao (if wayside (mix 0.67 1.0 contact)
                       (mix (mix 0.58 0.22 near-bed) 0.96 contact)))
          (ao (* (mix foot-ao
@@ -1456,8 +1473,9 @@
                    (ground-fill (* indirect tint) sun-light
                                 (swizzle sky-sun :y) (* facing lit) h-lit
                                 0.90 (swizzle bed-n :y) cap 1.0 0.0))))
-         (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
-                     (* fill ao (swizzle response :xyz))
+         (diffuse (+ (* sun-light (snow-response-sun response) crevice-ao)
+                     (* (snow-skylight fill cap) ao
+                        (snow-response-sky response))
                      (lamp-light lamp lamp-color world-position n)))
          (tilt (stone-hit-tilt skin))
          (polish (max (max quartz-lens (stone-hit-polish skin))
@@ -1476,6 +1494,12 @@
                                    (swizzle world-gi :w) overcast 0.0))
          (shaded
            (+ moss-sheen
+              (* (swizzle sun-specular :xyz) 3.2
+                 (snow-flash snow-phase area
+                             (vec2 (dot dx cap-u) (dot dx cap-v))
+                             (vec2 (dot dy cap-u) (dot dy cap-v))
+                             top 0.0 visibility overcast powder-round light
+                             view))
               (if (> rock-mode 0.5)
                   (swizzle
                     (material-light surface (vec4 0.0 seen 0.0 0.0)

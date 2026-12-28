@@ -1,0 +1,101 @@
+# New snow. Twelve bars at 90 BPM, from first light on the fells to
+# the northern lights over the lake. No dialogue or credits.
+game = ["--seed", "123", "--terrain-resolution", "4096",
+        "--render-scale", "1", "--graphics-quality", "cinematic"]
+wide_window = "1920x1080"
+env = { HUD = "none", WEATHER = "clear", DAY = "0", SEASON = "winter" }
+sound = "game"
+score = "nysno"
+brand = true
+
+[take.dawn]
+scene = "opening"
+game = ["--world-size", "80"]
+clock = 6.9
+seconds = 6
+env = { OPENING = "film/nysno-fell.shots" }
+
+[take.crystals]
+scene = "opening"
+game = ["--world-size", "80"]
+clock = 6.95
+start = 7
+seconds = 5
+env = { OPENING = "film/nysno-fell.shots" }
+
+[take.lake]
+scene = "opening"
+game = ["--world-size", "10"]
+clock = 15.2
+seconds = 6
+env = { OPENING = "film/nysno-wood.shots" }
+
+[take.tuck]
+scene = "ski"
+game = ["--world-size", "80"]
+clock = 16.0
+seconds = 11
+
+[take.carve]
+scene = "ski"
+game = ["--world-size", "80"]
+clock = 16.0
+seconds = 11
+env = { WALK_CAMERA = "side" }
+
+[take.ripa]
+scene = "snowmobile"
+game = ["--world-size", "80"]
+clock = 16.3
+start = 3
+seconds = 8
+env = { RIDE_CAMERA = "orbit", RIDE_CAMERA_ANGLE = "130", RIDE_CAMERA_DISTANCE = "6" }
+
+[take.furrow]
+scene = "snowmobile"
+game = ["--world-size", "80"]
+clock = 16.3
+start = 3
+seconds = 8
+env = { RIDE_CAMERA = "drone" }
+
+[take.gold]
+scene = "opening"
+game = ["--world-size", "80"]
+clock = 16.62
+start = 13
+seconds = 6
+env = { OPENING = "film/nysno-fell.shots" }
+
+[take.cabin]
+scene = "opening"
+game = ["--world-size", "10"]
+clock = 20.5
+start = 7
+seconds = 5
+env = { OPENING = "film/nysno-wood.shots", WEATHER = "rain" }
+
+[take.aurora]
+scene = "opening"
+game = ["--world-size", "10"]
+clock = 19.5
+start = 13
+seconds = 7
+env = { OPENING = "film/nysno-wood.shots" }
+
+[cut.nysno]
+title = "Nysnö"
+end_title = true
+shots = [
+  ["dawn",     0.5, 4],
+  ["crystals", 0.5, 2.666667],
+  ["lake",     0.5, 4],
+  ["tuck",     4.2, 2.666667],
+  ["carve",    6.6, 2.666667],
+  ["ripa",     0.1, 2],
+  ["ripa",     4.0, 2],
+  ["furrow",   5.2, 1.333333],
+  ["gold",     0.5, 3.333333],
+  ["cabin",    0.5, 2.666667],
+  ["aurora",   0.7, 4.666667],
+]

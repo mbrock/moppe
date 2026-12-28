@@ -116,17 +116,43 @@
                   (max (swizzle relief :y) 1.0))))
     (* 0.18 (smoothstep 0.44 0.68 rise))))
 
-;;; Alpine rime catches the upper crown. In winter the snow reaches
-;;; lower boughs and piles up on the sloping sides of the branches.
-(define-shader-function crown-frost (winter world normal ao relief)
+;;; How far the bough under this pixel lies open to the sky, from 1 when
+;;; seen from above to -1 when seen from below. Crown normals bulge like a
+;;; ball and cannot tell. Slopes come from the clip position, which stays
+;;; exact far out on the map. DX and DY are its derivatives.
+(define-shader-function bough-face (dx dy right up forward to-eye)
+  (let* ((face (cross3 (+ (* right (swizzle dx :x)) (* up (swizzle dx :y))
+                          (* forward (swizzle dx :w)))
+                       (+ (* right (swizzle dy :x)) (* up (swizzle dy :y))
+                          (* forward (swizzle dy :w)))))
+         (tilt (/ (swizzle face :y) (max 1.0e-12 (sqrt (dot face face))))))
+    (if (< (dot face to-eye) 0.0) (- 0.0 tilt) tilt)))
+
+;;; Alpine rime catches the upper crown. In winter every bough carries
+;;; its own load, heaped on whatever faces the sky and worn through
+;;; where the twigs spring back. The clumps are fixed in the world. FACE
+;;; is how far the bough itself opens to the sky, so its underside stays
+;;; green all the way up the tree.
+(define-shader-function crown-frost (winter world normal ao relief face)
   (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
                   (max (swizzle relief :y) 1.0)))
-         (alt (max winter (smoothstep 0.68 0.86 rise)))
-         (up-face (smoothstep (mix 0.34 0.02 winter) (mix 0.82 0.68 winter)
-                              (swizzle normal :y)))
-         (top-catch (smoothstep (mix 0.55 0.32 winter)
-                                (mix 0.92 0.80 winter) ao)))
-    (* alt up-face top-catch (mix 0.45 0.92 winter))))
+         (rime (* 0.45 (smoothstep 0.68 0.86 rise)
+                  (smoothstep 0.34 0.82 (swizzle normal :y))
+                  (smoothstep 0.55 0.92 ao)))
+         (load
+           (only-where (> winter 0.0) 0.0
+             (let* ((at (+ (swizzle world :xz)
+                           (* (swizzle world :y) (vec2 0.61 0.83))))
+                    ;; Leaves hide how regular these waves are.
+                    (heap (* (sin (* 4.1 (swizzle at :x)))
+                             (sin (* 3.7 (swizzle at :y)))))
+                    (twig (sin (dot at (vec2 13.7 17.9)))))
+               (* 0.95
+                  (smoothstep -0.04 0.30
+                    (+ 0.12 (mix (swizzle normal :y) face 0.44)
+                       (* 0.20 heap)
+                       (* 0.09 twig) (* 0.30 (- ao 0.6)))))))))
+    (mix rime load winter)))
 
 ;;; Shared foliage optical finish across 3D trees and far canopy: waxy cuticle
 ;;; sheen, warm backlit leaf transmission (amplified at golden hour), grazing
@@ -1337,6 +1363,8 @@
          ;; until after alpha cutout rejects empty card pixels.
          (duv-dx (derivative-x bark))
          (duv-dy (derivative-y bark))
+         (here-dx (derivative-x here))
+         (here-dy (derivative-y here))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -1438,13 +1466,17 @@
                                                                 relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (frost (crown-frost (swizzle ambient :w) world-position n ao relief))
+           (frost (crown-frost (swizzle ambient :w) world-position n ao relief
+                               (bough-face here-dx here-dy
+                                           (swizzle view-right :xyz)
+                                           (swizzle view-up :xyz)
+                                           (swizzle view-forward :xyz)
+                                           to-eye)))
            (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
-                                     (* indirect occlusion
-                                        (mix (vec3 1.0 1.0 1.0)
-                                             (vec3 0.88 0.96 1.12) frost))
+                                     (* occlusion
+                                        (snow-skylight indirect frost))
                                      (lamp-light lamp lamp-color
                                                  world-position n))))
            (accent (foliage-accent surface-lit sun-light
@@ -1758,6 +1790,8 @@
          (uv (swizzle spray :xy))
          (dx (derivative-x uv))
          (dy (derivative-y uv))
+         (here-dx (derivative-x here))
+         (here-dy (derivative-y here))
          (blade (only-where (> weight 0.01) (vec4 0.8 0.5 0.0 1.0)
                   (sample-level foliage-atlas linear-repeat
                                 uv (max 3.0 (spray-mip dx dy))))))
@@ -1808,16 +1842,20 @@
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
            (frost (* foliage (crown-frost (swizzle ambient :w)
-                                          world-position n ao relief)))
+                                          world-position n ao relief
+                                          (bough-face here-dx here-dy
+                                                      (swizzle view-right :xyz)
+                                                      (swizzle view-up :xyz)
+                                                      (swizzle view-forward :xyz)
+                                                      to-eye))))
            (detail (+ 0.49 (* 0.35 (swizzle blade :x))
                         (* 0.45 (swizzle blade :w))))
            (surface (* albedo (mix 1.0 detail weight)))
            (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
-                                     (* indirect occlusion
-                                        (mix (vec3 1.0 1.0 1.0)
-                                             (vec3 0.88 0.96 1.12) frost)))))
+                                     (* occlusion
+                                        (snow-skylight indirect frost)))))
            (accent (foliage-accent surface-lit sun-light (swizzle ambient :xyz)
                                    light view n visibility ao foliage frost
                                    0.0)))
@@ -1859,7 +1897,9 @@
                  (horizon-b :texture-2d :binding 12)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((eye (swizzle camera-position :xyz))
+  (let* ((here-dx (derivative-x here))
+         (here-dy (derivative-y here))
+         (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
          (focal-scale (frame-focal-scale view-right))
@@ -1908,13 +1948,17 @@
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
            (frost (* foliage (crown-frost (swizzle ambient :w)
-                                          world-position n ao relief)))
+                                          world-position n ao relief
+                                          (bough-face here-dx here-dy
+                                                      (swizzle view-right :xyz)
+                                                      (swizzle view-up :xyz)
+                                                      (swizzle view-forward :xyz)
+                                                      to-eye))))
            (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
-                                     (* indirect occlusion
-                                        (mix (vec3 1.0 1.0 1.0)
-                                             (vec3 0.88 0.96 1.12) frost)))))
+                                     (* occlusion
+                                        (snow-skylight indirect frost)))))
            (accent (foliage-accent surface-lit sun-light (swizzle ambient :xyz)
                                    light view n visibility ao foliage frost
                                    0.0)))

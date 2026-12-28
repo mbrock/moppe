@@ -2203,9 +2203,8 @@ namespace moppe::game {
     });
   }
 
-  std::vector<mov::Trunk>
-  ForestLandscape::gather_trunks (const position_t& centre,
-                                  meters_t reach) const {
+  std::vector<mov::Trunk> ForestLandscape::gather_trunks (
+    const position_t& centre, meters_t reach, TrunkPlans* plans) const {
     std::vector<mov::Trunk> out;
     if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
       return out;
@@ -2224,24 +2223,40 @@ namespace moppe::game {
       std::floor (((z_of (at) + reach) / tile_d).numerical_value_in (one)));
     std::vector<render::ForestInstance> scratch_inst;
     std::vector<mov::Trunk> scratch_trunks;
+    const auto trunks_of = [&] (int x,
+                                int z) -> const std::vector<mov::Trunk>& {
+      const auto id =
+        (std::uint64_t (std::uint32_t (x)) << 32) | std::uint32_t (z);
+      if (plans) {
+        const std::lock_guard lock (plans->mutex);
+        if (const auto it = plans->tiles.find (id); it != plans->tiles.end ())
+          return it->second;
+      }
+      plan_forest_tile (m_ctx,
+                        m_autumn,
+                        m_tiles_x,
+                        m_tiles_z,
+                        x,
+                        z,
+                        m_felled_ids,
+                        scratch_inst,
+                        &scratch_trunks);
+      if (!plans)
+        return scratch_trunks;
+      const std::lock_guard lock (plans->mutex);
+      return plans->tiles.try_emplace (id, std::move (scratch_trunks))
+        .first->second;
+    };
     for (int tz = z0; tz <= z1; ++tz) {
       const int wz = terrain::wrap_index (tz, m_tiles_z);
       const meters_t off_z = static_cast<float> (tz - wz) * tile_d;
       for (int tx = x0; tx <= x1; ++tx) {
         const int wx = terrain::wrap_index (tx, m_tiles_x);
         const meters_t off_x = static_cast<float> (tx - wx) * tile_w;
-        plan_forest_tile (m_ctx,
-                          m_autumn,
-                          m_tiles_x,
-                          m_tiles_z,
-                          wx,
-                          wz,
-                          m_felled_ids,
-                          scratch_inst,
-                          &scratch_trunks);
+        const auto& trunks = trunks_of (wx, wz);
         const displacement_t shift = displacement (
           Vec3 (meters_value (off_x), 0.0f, meters_value (off_z)));
-        for (mov::Trunk& tr : scratch_trunks) {
+        for (mov::Trunk tr : trunks) {
           tr.root += quantity_cast<isq::position_vector> (shift);
           out.push_back (tr);
         }

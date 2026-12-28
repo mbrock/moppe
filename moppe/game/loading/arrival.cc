@@ -28,6 +28,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -44,6 +45,10 @@
 namespace moppe {
   namespace game {
     namespace {
+      // How long the loading screen waits on a job before it looks at the
+      // clock again. A job that ends sooner is taken up at once.
+      constexpr std::chrono::milliseconds job_wait { 2 };
+
       // While a CPU stage owns its inputs the host only presents the
       // survey. A cancelled arrival joins the job before the borrowed
       // world is released. Threadless hosts run the same work inline.
@@ -67,8 +72,7 @@ namespace moppe {
         bool pending () const {
 #if !MOPPE_THREADLESS
           return result.valid () &&
-                 result.wait_for (std::chrono::seconds::zero ()) !=
-                   std::future_status::ready;
+                 result.wait_for (job_wait) != std::future_status::ready;
 #else
           return false;
 #endif
@@ -138,7 +142,11 @@ namespace moppe {
 
     void MoppeGame::advance_arrival () {
       // A missed drawable must not strand the world. Recording renderers
-      // and the static sky path can do the whole setup in one turn.
+      // and the static sky path can do the whole setup in one turn. The
+      // survey shares it out, and many stages take well under a
+      // millisecond, so each frame of it does a good stretch of work.
+      using Clock = std::chrono::steady_clock;
+      const auto enough = Clock::now () + std::chrono::milliseconds (16);
       while (m_arrival) {
         MOPPE_PROFILE_ZONE ("startup.activate");
         auto& caption = m_arrival->caption;
@@ -151,7 +159,8 @@ namespace moppe {
           activate_completed_world (std::move (m_arrival->pending));
         if (!m_arrival->pump (*this))
           m_arrival.reset ();
-        if (MOPPE_THREADLESS || m_loading.surveying ())
+        if (MOPPE_THREADLESS ||
+            (m_loading.surveying () && Clock::now () >= enough))
           break;
       }
     }
@@ -160,6 +169,12 @@ namespace moppe {
       co_await m_arrival->announce ("Finding a trailhead",
                                     "Reading the water and the slopes");
       m_company_world_tag = generated_world ().world_tag ();
+      {
+        std::ostringstream file;
+        file << "work-" << std::hex << std::setw (8) << std::setfill ('0')
+             << m_company_world_tag << ".bin";
+        m_work.open (platform::cache_path (file.str ()));
+      }
       const WorldSummary summary = this_world_summary ();
       std::cerr << "moppe: world: seed=" << summary.seed << ' '
                 << terrain::profile_id (recipe ().generation_profile ()) << ' '
@@ -185,7 +200,10 @@ namespace moppe {
                             seed = recipe ().seed ().value,
                             names = std::span (m_place_names),
                             spawn = m_spawn_position,
-                            routes = std::span (m_route_place_names)] {
+                            routes = std::span (m_route_place_names),
+                            hitch_ms = profile::hitch_ms] {
+        // Report the planner's zones too, from whichever thread it runs on.
+        profile::hitch_ms = hitch_ms;
         return WorldLayout (ground, seed, names, spawn, routes);
       };
       co_await m_arrival->announce ("Marking out the villages",
@@ -204,8 +222,7 @@ namespace moppe {
       m_places.install (lay_out (), session ());
 #else
       while (m_loading.surveying () &&
-             layout_job.wait_for (std::chrono::seconds::zero ()) !=
-               std::future_status::ready)
+             layout_job.wait_for (job_wait) != std::future_status::ready)
         co_await m_arrival->announce ("Marking out the villages",
                                       "Farms, shelters and wayside stops");
       m_places.install (layout_job.get (), session ());
@@ -543,13 +560,15 @@ namespace moppe {
       // colliders are already complete when the animals come out.
       StructureShading shading;
       {
+        ForestLandscape::TrunkPlans plans;
         auto sites = m_places.begin_build (
           m_renderer,
           world_ground (),
-          [this] (const position_t& near, meters_t reach) {
-            return m_forest.gather_trunks (near, reach);
+          [this, &plans] (const position_t& near, meters_t reach) {
+            return m_forest.gather_trunks (near, reach, &plans);
           },
-          &shading);
+          &shading,
+          &m_work);
         while (!sites.advance ())
           co_await m_arrival->announce ("Raising the roofs",
                                         "Houses, bridges and railway stations");
@@ -728,6 +747,7 @@ namespace moppe {
                         session (),
                         m_home_base_position,
                         m_spawn_position);
+      m_work.save ();
       if (m_renderer)
         while (!shading.poll (r, !m_loading.surveying ()))
           co_await m_arrival->announce ("Light and shadow",

@@ -34,6 +34,12 @@ namespace moppe::render {
     void trace (bool parallel = true);
     void apply ();
 
+    // For a bake kept elsewhere: a hash of everything it reads, and its
+    // darkness, one byte for each vertex of the recording.
+    static std::uint64_t digest (const DrawList& source, meters_t reach);
+    std::vector<std::uint8_t> bytes () const;
+    static void darken (DrawList& source, std::span<const std::uint8_t> bytes);
+
     std::vector<char> request (std::size_t piece) const;
     static std::vector<std::uint8_t> answer (std::span<const char> request);
     bool accept (std::size_t piece, std::span<const std::uint8_t> result);

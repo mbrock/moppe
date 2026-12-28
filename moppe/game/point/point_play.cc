@@ -772,7 +772,8 @@ namespace moppe::game {
         result = { kind, peer, at - feet };
       };
     for (const auto& item : s.gear)
-      consider (item.kind, item.centre (), .20f * u::m);
+      if (!item.packed ())
+        consider (item.kind, item.centre (), .20f * u::m);
     for (const auto& peer : m_company.snapshots ()) {
       if (!peer.walker || peer.mode != Doing::on_foot () ||
           peer.lying_down () || peer.place_rest_load > proportion_t {} ||
@@ -797,12 +798,25 @@ namespace moppe::game {
     p.cancel_route ();
     p.target.reset ();
     p.last_click = -1.f * u::s;
-    for (int i : { 0, 1 })
-      m_live_input.point_hand (i, false);
+    m_live_input.clear_hands ();
     logic ().m_point_hold = {};
     logic ().m_point_hand = {};
+    logic ().m_waving = {};
     logic ().m_point_dir = {};
     session ().carry = target;
+  }
+
+  bool MoppeGame::stow_grip () {
+    auto& s = session ();
+    for (auto& item : s.gear) {
+      if (item.kind != s.carry.load)
+        continue;
+      b3Body_Disable (item.body);
+      s.carry = {};
+      m_point.gripping = false;
+      return true;
+    }
+    return false;
   }
 
   void MoppeGame::follow_grip (InputFrame& input, seconds_t dt) {
@@ -852,6 +866,9 @@ namespace moppe::game {
       input.boost = {};
     }
     input.point_hand = {};
+    if (!c.peer && m_heads_up.adventure_button &&
+        m_heads_up.adventure_button->contains (p.x, p.y))
+      return;
     if (SteeringState::manual_control (input, logic ().m_doing))
       return;
     // Drag on the plane through the feet. A still pointer above the
@@ -1088,9 +1105,48 @@ namespace moppe::game {
       ++basket.blueberries;
   }
 
-  void MoppeGame::open_pack (bool pad,
-                             bool plan,
-                             std::optional<WheelAction::Kind> page) {
+  // The illustrated stall and the controller's buyer dial both trade
+  // one real item. A stale offer never pays out.
+  void MoppeGame::sell_one (Pack::Goods goods) {
+    auto& basket = logic ().m_basket;
+    auto& creel = logic ().m_fishing.creel;
+    switch (goods) {
+    case Pack::mushroom: {
+      if (basket.used >= basket.picked.size ())
+        return;
+      const auto id = basket.picked[basket.used];
+      if (!m_mushrooms.has_site (id))
+        return;
+      auto& count = basket.count[int (m_mushrooms.site (id).kind)];
+      if (count <= 0)
+        return;
+      --count;
+      ++basket.used;
+      break;
+    }
+    case Pack::fish:
+      if (!creel.kept ())
+        return;
+      ++creel.used;
+      break;
+    case Pack::egg:
+    case Pack::apple:
+    case Pack::blueberries: {
+      auto& count = goods == Pack::egg     ? basket.eggs
+                    : goods == Pack::apple ? basket.apples
+                                           : basket.blueberries;
+      if (count <= 0)
+        return;
+      --count;
+      break;
+    }
+    case Pack::goods_count:
+      return;
+    }
+    logic ().m_coins += Pack::orders[goods].price;
+  }
+
+  void MoppeGame::open_pack (bool pad, Backpack page) {
     auto& p = m_point;
     p.cancel_route ();
     p.target.reset ();
@@ -1100,22 +1156,16 @@ namespace moppe::game {
     m_letters.dismiss ();
     // Keep the stick-driven dial for controllers and for activities
     // that already own the pose (sleeping, fishing, carrying a load).
-    if (!pad && !plan && !page && !logic ().m_camp.resting &&
+    if (!pad && !page.plan && !page.letter && !logic ().m_camp.resting &&
         !line_out (logic ().m_fishing.line) && !logic ().m_haul.active &&
         session ().carry.load == Load::none && !logic ().m_on_moon) {
-      open_customizer (false, CustomizerScreen::Tab::Backpack);
+      using Tab = CustomizerScreen::Tab;
+      open_customizer (false, page.basket ? Tab::Basket : Tab::Backpack);
       return;
     }
     auto pack = pack_for (session (), world_ground (), surroundings ());
     pack.letters = m_letters.read ();
-    m_interaction.show (Backpack { plan }, std::move (pack));
-    if (page) {
-      const auto root = m_interaction.current ();
-      const auto option = std::ranges::find_if (
-        root->options, [&] (auto& o) { return o.icon.kind == *page; });
-      if (option != root->options.end ())
-        m_interaction.answer (root, int (option - root->options.begin ()));
-    }
+    m_interaction.show (page, std::move (pack));
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -1230,49 +1280,15 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::return_to_pack:
+      return open_customizer (false, CustomizerScreen::Tab::Letters);
     case Decision::pick_fruit:
       if (choice.harvest)
         pick_fruit (*choice.harvest);
-      return open_pack (pad, true);
-    case Decision::sell: {
-      auto& basket = logic ().m_basket;
-      auto& creel = logic ().m_fishing.creel;
-      switch (choice.goods) {
-      case Pack::mushroom: {
-        if (basket.used >= basket.picked.size ())
-          return open_pack (pad, true);
-        const auto id = basket.picked[basket.used];
-        if (!m_mushrooms.has_site (id))
-          return open_pack (pad, true);
-        auto& count = basket.count[int (m_mushrooms.site (id).kind)];
-        if (count <= 0)
-          return open_pack (pad, true);
-        --count;
-        ++basket.used;
-        break;
-      }
-      case Pack::fish:
-        if (!creel.kept ())
-          return open_pack (pad, true);
-        ++creel.used;
-        break;
-      case Pack::egg:
-      case Pack::apple:
-      case Pack::blueberries: {
-        auto& count = choice.goods == Pack::egg     ? basket.eggs
-                      : choice.goods == Pack::apple ? basket.apples
-                                                    : basket.blueberries;
-        if (count <= 0)
-          return open_pack (pad, true);
-        --count;
-        break;
-      }
-      case Pack::goods_count:
-        return open_pack (pad, true);
-      }
-      logic ().m_coins += Pack::orders[choice.goods].price;
-      return open_pack (pad, true);
-    }
+      return open_pack (pad, { .plan = true });
+    case Decision::sell:
+      sell_one (choice.goods);
+      return open_pack (pad, { .plan = true });
     case Decision::haul:
       if (p.target && p.target->item)
         if (const auto* machine = std::get_if<Machine> (&*p.target->item)) {
@@ -1762,7 +1778,9 @@ namespace moppe::game {
       return;
     }
     if (const auto prompt = pointed_prompt ()) {
-      if (prompt->sauna_use)
+      if (prompt->basket)
+        open_pack (false, { .basket = true });
+      else if (prompt->sauna_use)
         sauna_key (platform::Key::E, false);
       else if (prompt->action) {
         p.cancel_route ();

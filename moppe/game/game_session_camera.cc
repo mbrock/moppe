@@ -60,16 +60,23 @@ namespace moppe::game {
   CameraRig GameSession::camera_rig () const {
     CameraRig rig;
     switch (m_logic.m_doing.way) {
-    case Doing::Way::foot:
+    case Doing::Way::foot: {
       rig.eye = m_walker.eye_position ();
+      const auto sit =
+        band (proportion_t {}, 1.f * proportion[one], m_logic.m_sit);
+      const auto drop =
+        .82f * u::m * sit.numerical_value_in (one) *
+        m_logic.m_customization.avatar.scale ().numerical_value_in (one);
+      rig.eye = at_height (plan (rig.eye), y_of (rig.eye) - drop);
       rig.ahead = m_walker.heading ();
       // Lower the chase camera with the skating crouch. Stay close
       // enough to read the feet as the boom extends during a sprint.
-      rig.pivot = m_walker.position () +
-                  quantity_cast<isq::position_vector> (displacement (
-                    meters_t {},
-                    (m_walker.on_runners () ? 1.04f : 1.35f) * u::m,
-                    meters_t {}));
+      rig.pivot =
+        m_walker.position () +
+        quantity_cast<isq::position_vector> (displacement (
+          meters_t {},
+          (m_walker.on_runners () ? 1.04f : 1.35f) * u::m - .76f * drop,
+          meters_t {}));
       rig.velocity = m_walker.velocity ();
       rig.distance = (m_walker.skiing ()    ? 3.96f
                       : m_walker.skating () ? 3.10f
@@ -81,6 +88,7 @@ namespace moppe::game {
                                              : 10.f) *
                       u::deg;
       break;
+    }
     case Doing::Way::glider:
       rig.eye = moppe::position (position_value (m_glider.position ()) -
                                  Vec3 (0, 0.75f, 0));

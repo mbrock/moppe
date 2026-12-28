@@ -15,6 +15,23 @@ namespace moppe::game {
       { "Deep Umber", { 0.34f, 0.21f, 0.14f } },
     } };
 
+    constexpr std::array<SwatchOption, 6> eye_swatches { {
+      { "Hazel", { .47f, .35f, .165f } },
+      { "Walnut", { .29f, .14f, .08f } },
+      { "Pine", { .08f, .54f, .30f } },
+      { "Lake", { .08f, .48f, .89f } },
+      { "Silver", { .57f, .71f, .76f } },
+      { "Violet", { .62f, .29f, .87f } },
+    } };
+    constexpr std::array<SwatchOption, 6> leather_swatches { {
+      { "Chestnut", { .39f, .265f, .17f } },
+      { "Charcoal", { .15f, .15f, .18f } },
+      { "Cherry", { .76f, .14f, .11f } },
+      { "Mustard", { .94f, .63f, .13f } },
+      { "Spruce", { .11f, .41f, .34f } },
+      { "Ocean", { .13f, .31f, .62f } },
+    } };
+
     constexpr std::array<SwatchOption, 8> hair_swatches { {
       { "Nordic Blonde", { 0.86f, 0.72f, 0.44f } },
       { "Honey Brown", { 0.62f, 0.47f, 0.31f } },
@@ -268,6 +285,8 @@ namespace moppe::game {
     pick (eyewear);
     pick (neckerchief);
     pick (cloak);
+    eyes = next_hash (s) % eye_swatches.size ();
+    leather = next_hash (s) % leather_swatches.size ();
     preset = static_cast<std::size_t> (nearest_outfit ());
   }
 
@@ -323,6 +342,10 @@ namespace moppe::game {
       return slot == "kerchief" ? cloth
                                 : shade (cloth, .71f * scale_factor[one]);
     }
+    if (slot == "iris" && eyes != 0)
+      return eye_swatches[eyes % eye_swatches.size ()].colour;
+    if (slot == "leather" && leather != 0)
+      return leather_swatches[leather % leather_swatches.size ()].colour;
     if (slot == "skin")
       return skin_c;
     if (slot == "nose")
@@ -402,6 +425,12 @@ namespace moppe::game {
   }
 
   namespace customization_palettes {
+    std::span<const SwatchOption> eyes () noexcept {
+      return eye_swatches;
+    }
+    std::span<const SwatchOption> leathers () noexcept {
+      return leather_swatches;
+    }
     std::span<const SwatchOption> skins () noexcept {
       return skin_swatches;
     }

@@ -43,10 +43,34 @@ namespace moppe::game {
     return position (mov::from_b3 (b3Body_GetPosition (body)));
   }
 
+  void LooseGear::put_down (const Walker& walker,
+                            const mov::TrunkField& trunks) {
+    if (!packed ())
+      return;
+    // Release from waist height. Shorten the reach at a wall rather than
+    // teleporting a packed object to the other side of it. Set it off to
+    // one side so the hiker doesn't hide it from the chase camera.
+    const auto waist = along (mesh_primitives::world_up, .85f * u::m);
+    const auto side = unit_direction (
+      cross (Vec3 (0, 1, 0), direction_value (walker.facing ())));
+    const auto reach =
+      along (walker.facing (), .75f * u::m) - along (side, .72f * u::m);
+    const auto clear =
+      trunks.cast_mover (walker.position (), waist, waist, .34f * u::m, reach);
+    const auto at =
+      walker.position () + quantity_cast<isq::position_vector> (
+                             waist + reach * clear.numerical_value_in (one));
+    b3Body_SetTransform (body, mov::world_point (at), b3Quat_identity);
+    b3Body_Enable (body);
+    b3Body_SetLinearVelocity (body, {});
+    b3Body_SetAngularVelocity (body, {});
+    b3Body_SetAwake (body, true);
+  }
+
   void LooseGear::prepare (const mov::TrunkField* trunks,
                            const Walker& walker,
                            Carry& carry) {
-    if (carry.load != kind && !b3Body_IsAwake (body))
+    if (packed () || (carry.load != kind && !b3Body_IsAwake (body)))
       return;
     patch->recentre (
       b3Body_GetWorld (body), trunks, position_value (centre ()));

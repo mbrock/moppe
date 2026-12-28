@@ -180,6 +180,10 @@ namespace moppe {
       [[nodiscard]] std::uint64_t box_revision () const noexcept;
 
       [[nodiscard]] std::size_t trunk_count () const noexcept;
+
+      // Where the trunks stand and how thick they are, whatever order they
+      // arrived in.
+      [[nodiscard]] std::uint64_t digest () const;
       [[nodiscard]] std::size_t resident_cells () const noexcept;
 
     private:

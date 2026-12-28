@@ -314,7 +314,7 @@ MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   using V = Affordance::Verb;
   Interaction play;
   Pack held;
-  held.items = { { "Porcini", "One", 9 }, { "Egg", "Three", -1 } };
+  held.items = { { "Porcini", Pack::mushroom, 1, 9 }, { "Egg", Pack::egg, 3 } };
   held.actions = { { .verb = V::cook }, { .verb = V::filter_water } };
   play.show (Backpack {}, held);
   MOPPE_CHECK (play.answer (play.current (), 0));
@@ -387,6 +387,12 @@ MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
   MOPPE_CHECK (play.outcome ()->kind == Decision::carry);
   MOPPE_CHECK (play.outcome ()->letter == Letter::cork);
   MOPPE_CHECK (play.outcome ()->reading == Reading::quiet);
+
+  play.show (Backpack { .letter = Letter::dawn }, held);
+  MOPPE_CHECK (play.current ()->letter == Letter::dawn);
+  answer (2);
+  MOPPE_CHECK (!play.current ());
+  MOPPE_CHECK (play.outcome ()->kind == Decision::return_to_pack);
 
   auto& page = held.letters->at (int (Letter::pan));
   page.reply = "Still warm.";
@@ -490,6 +496,8 @@ MOPPE_TEST (the_canteen_still_works_on_a_bank_too_shallow_to_cast) {
   MOPPE_CHECK (dial->options[1].icon.kind == WheelAction::canteen);
   MOPPE_CHECK (play.answer (dial, 2));
   const auto notes = play.current ();
+  MOPPE_CHECK (notes->options[0].icon.kind == WheelAction::cast_line);
+  MOPPE_CHECK (notes->options[1].icon.kind == WheelAction::canteen);
   MOPPE_CHECK (!play.answer (dial, 0));
   MOPPE_CHECK (play.answer (notes, 1));
   MOPPE_CHECK (play.outcome ()->kind == Decision::fill);
@@ -697,6 +705,48 @@ MOPPE_TEST (a_bench_clock_only_accepts_holds_while_shown) {
     draw ();
     MOPPE_CHECK (!hit (-56.f * u::pt));
   }
+}
+
+MOPPE_TEST (shore_and_pan_controls_follow_the_live_offer) {
+  using namespace game;
+  using V = Affordance::Verb;
+  using M = Affordance::Moment;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  HudState state;
+  state.on_foot = state.adventure = true;
+  state.fish_total = 2;
+  state.frame_time = .1f * u::s;
+  const auto draw = [&] (Affordance a, const char* label) {
+    state.prompt_act = a;
+    state.prompt_key = a.button;
+    state.prompt_keyed = state.prompt_unkeyed = label;
+    render::DrawList dl;
+    render::TextList text;
+    hud.draw (dl, text, state, 912.f * u::pt, 420.f * u::pt);
+  };
+  const auto hit = [&] (int x) {
+    return hud.prompt_hit (x * u::pt, 374.f * u::pt);
+  };
+  state.shore_cast = Affordance { .verb = V::cast, .button = Button::use };
+  draw ({ .verb = V::take_water, .button = Button::hammock }, "Fill");
+  MOPPE_CHECK (hit (380) && hit (380)->action &&
+               hit (380)->action->same_offer (*state.shore_cast));
+  MOPPE_CHECK (hit (530) && hit (530)->action &&
+               hit (530)->action->verb == V::take_water);
+  MOPPE_CHECK (hit (865) && hit (865)->basket);
+  draw ({ .verb = V::filter_water, .moment = M::busy }, "Filtering");
+  MOPPE_CHECK (hit (380) && hit (380)->action);
+  MOPPE_CHECK (hit (530) && !hit (530)->action);
+  state.shore_cast.reset ();
+  state.fish_total = 0;
+  draw ({ .verb = V::cook, .moment = M::busy }, "Frying");
+  MOPPE_CHECK (!hit (330) && !hit (865));
+  MOPPE_CHECK (hit (456) && !hit (456)->action);
+  draw ({ .verb = V::cook, .button = Button::use, .moment = M::turn }, "Toss");
+  MOPPE_CHECK (hit (456) && hit (456)->action &&
+               hit (456)->action->moment == M::turn);
 }
 
 MOPPE_TEST (portrait_mushroom_prompt_clears_the_basket_and_chart) {

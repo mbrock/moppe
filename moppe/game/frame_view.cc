@@ -384,8 +384,12 @@ namespace moppe::game {
     pose.holding_phone = logic.m_holding_phone;
     if (logic.m_doing == Doing::on_foot ()) {
       pose.carry = session.carry;
+      pose.sitting = logic.m_sit;
+      pose.flashlight = logic.m_flashlight && !logic.m_camp.resting &&
+                        !pose.swimming && !logic.m_on_moon;
       if (!pose.carry.carried_by && pose.carry.load == Load::none) {
         pose.point_hand = logic.m_point_hand;
+        pose.waving = logic.m_waving;
         pose.point_dir = logic.m_point_dir;
       }
     }

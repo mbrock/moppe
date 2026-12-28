@@ -95,8 +95,11 @@ namespace moppe::game {
       bool focused;
       ui::Rect& target;
       const PostedRoute* board;
+      bool illustrated;
+      bool roomy;
       ui::Measure measure (const ui::Context& context, ui::Width w) const {
-        return ui::space ({}, (board ? 2.06 : 1.61) * ln).measure (context, w);
+        return ui::space ({}, (board || roomy ? 2.06 : 1.61) * ln)
+          .measure (context, w);
       }
       void paint (const ui::Context& ctx) const {
         target = ctx.clip;
@@ -117,10 +120,12 @@ namespace moppe::game {
             .paint (ctx);
           return;
         }
-        ui::padding (ui::Insets::symmetric (1.1 * ch, .31 * ln),
-                     ui::row (.55 * ch,
-                              ui::grow_width (ui::text (name, style)),
-                              ui::text (focused ? ">" : "", style)))
+        ui::padding (
+          ui::Insets::symmetric ((illustrated ? 3.5 : 1.1) * ch,
+                                 (roomy ? .53 : .31) * ln),
+          ui::row (.55 * ch,
+                   ui::grow_width (ui::text (name, style)),
+                   ui::text (focused && !illustrated ? ">" : "", style)))
           .paint (ctx);
       }
     };
@@ -263,6 +268,7 @@ namespace moppe::game {
     std::weak_ptr<const ActionSheet> source;
     int focus;
     bool compact;
+    bool roomy;
     ui::Frame frame;
     ui::Rect plate {};
     std::vector<ui::Rect> targets;
@@ -286,13 +292,18 @@ namespace moppe::game {
       run.resize (sketch->line.points.size ());
     std::vector<ButtonRow> rows;
     rows.reserve (targets.size ());
+    const auto letter = sheet.letter.has_value ();
+    // Short activity pages can spend the spare space on finger-sized rows.
+    roomy = sheet.form == ActionSheet::Form::notes && !letter &&
+            targets.size () <= 4 && !sheet.preview (focus);
     for (int i = 0; i < int (targets.size ()); ++i)
       rows.push_back ({ sheet.options[i].label,
                         i == wheel.index (),
                         targets[i],
-                        sheet.options[i].board.get () });
+                        sheet.options[i].board.get (),
+                        sheet.options[i].icon.kind != WheelAction::row,
+                        roomy });
     SlugMetrics metrics (font);
-    const auto letter = sheet.letter.has_value ();
     const auto accent = letter ? rust : gold;
     const auto header = ui::column (
       .13 * ln,
@@ -347,9 +358,8 @@ namespace moppe::game {
     // Leave the boards in view while paging through the routes. Reclaim
     // empty copy lines before reducing the size of the type and tap areas.
     const bool above_sign = portrait && !pack && (post || sketch);
-    const bool compact = above_sign && post;
-
     const auto letter = sheet.letter.has_value ();
+    const bool compact = (above_sign && post) || (letter && h < 560.f * u::pt);
     if (!m_page || wheel.sheet () != m_page->source.lock () ||
         m_page->focus != wheel.index () || m_page->compact != compact)
       m_page.reset (
@@ -364,11 +374,12 @@ namespace moppe::game {
     const auto height = frame.size.h;
     const auto available = (portrait ? .89f : pack ? .53f : .45f) * w;
     const auto room = (above_sign ? .54f : .871f) * h;
+    const auto design_height = (m_page->roomy ? 384.f : 493.f) * u::pt;
     const auto scale =
       std::min ({ 1.27f,
                   scalar_value (available / (float (width.count ()) * cell)),
                   scalar_value (room / (float (height.count ()) * line)),
-                  scalar_value (h / (493.f * u::pt)) });
+                  scalar_value (h / design_height) });
     Paper page { {}, {}, scale * scale_factor[one] };
     const auto cx = (pack || portrait ? .5f : .706f) * w;
     const auto cy = (above_sign ? .324f : !pack && portrait ? .37f : .49f) * h;
@@ -482,6 +493,14 @@ namespace moppe::game {
         const auto [l, t, r, b] = bounds;
         Compass { curves, l + 19.5f * pt, .5f * (t + b), pt }.needle (
           *board, i == wheel.index ());
+      } else if (sheet.options[i].icon.kind != WheelAction::row) {
+        const auto [l, t, r, b] = bounds;
+        draw_action (text,
+                     sheet.options[i].icon,
+                     l + 17.f * pt,
+                     .5f * (t + b),
+                     21.f * pt,
+                     tint (i == wheel.index () ? ink : vellum));
       }
     }
     dl.state (render::DrawState ());

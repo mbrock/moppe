@@ -442,7 +442,7 @@ moppe_component(moppe-surface moppe/map/surface.cc ${MOPPE_TERRAIN_SOURCES})
 target_link_libraries(moppe-surface PUBLIC moppe-formation)
 moppe_component(moppe-refinement moppe/terrain/fine_terrain_cache.cc)
 target_link_libraries(moppe-refinement PUBLIC moppe-surface)
-moppe_component(moppe-files moppe/file_output.cc)
+moppe_component(moppe-files moppe/file_output.cc moppe/work_cache.cc)
 moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
 target_link_libraries(moppe-world PUBLIC moppe-refinement moppe-files)
 

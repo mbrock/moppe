@@ -6,16 +6,18 @@
 // ffmpeg that encodes H.264 into an MP4. ffmpeg is the one on PATH -- the
 // development shell has it -- or the one MOPPE_FFMPEG names; without one,
 // or on a platform that cannot start a program, nothing is recorded.
+//
+// The GPU, the game and the encoder all work at once. A frame reaches the
+// recording a little after it was asked for, and its own thread feeds the
+// pipe. The game waits only when the encoder falls several frames behind.
 
 #include <moppe/render/renderer.hh>
 
-#include <cstdio>
 #include <memory>
 #include <string>
 
 namespace moppe::game {
   struct Soundscape;
-  class Soundtrack;
   enum class SoundtrackMix;
 
   class VideoRecorder {
@@ -32,33 +34,20 @@ namespace moppe::game {
     // A companion WAV follows the encoder clock. Start it after begin,
     // before the first image. Silent captures need no mixer.
     void soundtrack (const std::string& path, SoundtrackMix mix);
+    // One more frame of it, the one being drawn. A frame of another size
+    // than the first ends the recording.
     void request (render::Renderer&, const Soundscape&);
-    // One more frame of it; a frame of another size than the first ends
-    // the recording.
-    void add (const render::FramePixels& frame);
-    // Ends the recording and waits for the file to be complete.
+    // Ends the recording. The file is complete once the frames asked for
+    // have arrived, which Renderer::finish_frames makes sure of.
     void finish ();
 
-    bool recording () const {
-      return m_recording;
-    }
-    int frames () const {
-      return m_frames;
-    }
-    const std::string& path () const {
-      return m_path;
-    }
+    bool recording () const;
+    // The frames asked for so far.
+    int frames () const;
 
   private:
-    std::string m_path;
-    int m_fps = 30;
-    int m_scaled_height = 0;
-    bool m_recording = false;
-    std::unique_ptr<Soundtrack> m_audio;
-    std::FILE* m_pipe = nullptr;
-    int m_width = 0;
-    int m_height = 0;
-    int m_frames = 0;
+    struct Take;
+    std::shared_ptr<Take> m_take;
   };
 }
 

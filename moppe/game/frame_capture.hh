@@ -13,6 +13,7 @@
 #include <moppe/shared/atmosphere.hh>
 #include <moppe/shared/video.hh>
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -54,6 +55,8 @@ namespace moppe::game {
       int speed = 1;
       int height = 0;
       bool audio = false;
+      // A remote control's taps are timed by drawn frames.
+      bool driven = false;
     };
 
     // Whether the launch takes the still named on its command line.
@@ -84,10 +87,15 @@ namespace moppe::game {
     }
 
     // How many 1/60 s steps of the world this drawn frame stands for in a
-    // planned video: many while the time before it begins goes by
-    // unseen, until two seconds before its first frame, and one after.
-    // `driven`, a remote control's taps are timed by frames, so one each.
-    int video_steps (bool driven) const;
+    // planned video: two in a 30 fps take, and many while the time before
+    // it begins goes by unseen.
+    int video_steps () const;
+
+    // Lets a frame of a recorded mix go by without a picture, because the
+    // video does not keep it. The mix needs every step on its own, so
+    // video_steps leaves it one. Returns false when this frame must be
+    // drawn.
+    bool pass_unseen (platform::Audio& source);
 
     // Counts the frames a planned video's steps stood for beyond one.
     void skip_video_frames (int frames) noexcept {
@@ -137,6 +145,25 @@ namespace moppe::game {
 
   private:
     static std::optional<VideoPlan> plan_video ();
+
+    // How many of the world's steps one of the video's frames spans.
+    static int video_stride (const VideoPlan& plan) noexcept {
+#ifdef __EMSCRIPTEN__
+      // The page samples its canvas itself.
+      if (plan.path == "canvas" && plan.speed == 1)
+        return 1;
+#endif
+      return 60 / plan.fps * plan.speed;
+    }
+
+    // Whether a planned video draws the world after `index` steps.
+    bool draws_video_frame (int index) const;
+
+    // The plan's first frame, counted in the world's steps.
+    int first_video_frame () const {
+      return static_cast<int> (
+        std::lround (seconds_value (m_video_plan->start) * 60.0f));
+    }
 
     // Hands this frame to the video being recorded, if it is one of the
     // frames the video takes.

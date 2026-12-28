@@ -782,8 +782,6 @@ namespace moppe::game::riga {
       bottle.state = Canteen::State::filtered;
       bottle.source = Waters::running;
       bottle.filter_progress = full;
-      bottle.note = Canteen::Note::filtered_ready;
-      bottle.note_time = now;
       break;
     }
     case A::water:
