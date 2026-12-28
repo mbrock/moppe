@@ -57,11 +57,11 @@ namespace moppe::game {
     return terrain::surface_elevation_point (*best);
   }
 
-  std::span<const TrailBridge> TrailBridges::lay (const terrain::Road& road,
-                                                  const Ground& bank,
-                                                  const Water& stream) {
+  std::vector<TrailBridge> TrailBridges::survey (const terrain::Road& road,
+                                                 const Ground& bank,
+                                                 const Water& stream) const {
     constexpr auto m = u::m;
-    const auto begin = m_spans.size ();
+    std::vector<TrailBridge> spans;
     const auto& path = road.points;
     const auto known = [&] (std::size_t i) {
       return std::ranges::any_of (road.bridges, [=] (const auto& b) {
@@ -130,20 +130,21 @@ namespace moppe::game {
           walked += len / cuts;
         }
       }
-      if (span.bays.empty ())
-        continue;
-      const auto k = m_spans.size ();
-      for (const auto& bay : span.bays) {
-        for (auto dz : { -TrailBridge::half_width, TrailBridge::half_width }) {
-          for (auto q : { bay.from, bay.to }) {
-            auto& bin = m_rows[row (z_of (q) + dz)];
-            if (bin.empty () || bin.back () != k)
-              bin.push_back (k);
-          }
-        }
-      }
-      m_spans.push_back (std::move (span));
+      if (!span.bays.empty ())
+        spans.push_back (std::move (span));
     }
-    return std::span<const TrailBridge> (m_spans).subspan (begin);
+    return spans;
+  }
+
+  void TrailBridges::add (TrailBridge span) {
+    const auto k = m_spans.size ();
+    for (const auto& bay : span.bays)
+      for (auto dz : { -TrailBridge::half_width, TrailBridge::half_width })
+        for (auto q : { bay.from, bay.to }) {
+          auto& bin = m_rows[row (z_of (q) + dz)];
+          if (bin.empty () || bin.back () != k)
+            bin.push_back (k);
+        }
+    m_spans.push_back (std::move (span));
   }
 }

@@ -108,7 +108,10 @@ deck's turn. The host can redraw the relief, quit or resize between stages.
 Native builds compute the village and railway layout in
 parallel with the water crossings. The coroutine owns the future and joins
 it before releasing the world, even when interrupted. Threadless hosts run
-the same plan inline. The chart painter keeps its map and cache key
+the same plan inline. Each road's bridges, culverts and markers are
+recorded by a builder of its own, side by side with other roads'. Those
+builders never touch the renderer. The owner uploads and files their
+meshes in road order. The chart painter keeps its map and cache key
 in the coroutine across rows. The last row or a complete cache hit
 releases the sheet to the HUD. Bog boardwalks wait for the layout. Their planks
 stop at the edges of clearings and the starting yard, even if a single

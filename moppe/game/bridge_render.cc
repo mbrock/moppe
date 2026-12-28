@@ -3,6 +3,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/parallel.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/shared/tiled_texture.hh>
 #include <moppe/shared/walker.hh>
@@ -19,7 +20,10 @@
 #include <cstdint>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <optional>
+#include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,8 +53,8 @@ namespace moppe::game {
                            .48f * proportion[one] };
       SectionFinish paint { Detail::Solid, {}, .57f * proportion[one] };
 
-      CrossingMaterials (render::Renderer& renderer, render::DrawList& dl) {
-        if (const auto* sheet = render::structural_detail (renderer)) {
+      CrossingMaterials (const render::Texture* sheet, render::DrawList& dl) {
+        if (sheet) {
           dl.set_texture (sheet);
           concrete.detail = Detail::Concrete;
           zinc.detail = Detail::Zinc;
@@ -495,7 +499,8 @@ namespace moppe::game {
                       .86f * proportion[one],
                       0.0f * proportion[one],
                       0.0f * proportion[one]);
-      const CrossingMaterials sheet (renderer, solid);
+      const CrossingMaterials sheet (render::structural_detail (renderer),
+                                     solid);
       start_deck (timber, tile);
       solid.begin (render::Prim::Triangles);
       const auto finish = [&] (Finish f) {
@@ -551,9 +556,10 @@ namespace moppe::game {
     }
   };
 
-  // One bake shares a variation seed and diagnostic counts. Keep the road
-  // traversal order stable: each mesh consumes the seed left by its
-  // predecessor.
+  // Roads are recorded side by side, each by a builder of its own that
+  // writes to a surface of its own. One more gathers them in road order.
+  // Within a road each mesh consumes the variation seed left by its
+  // predecessor, so keep that order stable.
   struct BridgeSurface::Builder {
     using Finish = FineParts::Finish;
     BridgeSurface& out;
@@ -562,6 +568,11 @@ namespace moppe::game {
     const terrain::RoadSurface& road_surface;
     StreamWaterQuery stream_water;
     std::vector<TrailBlaze>* blazes = nullptr;
+    // Recording workers must not touch the renderer. They fetch no texture
+    // and leave their meshes here, one for each bridge in `out`.
+    const render::Texture* detail_sheet = render::structural_detail (renderer);
+    std::vector<render::IndexedMesh>* held = nullptr;
+    std::vector<TrailBridge> spans {};
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
     // The finer members draw their own variation, so adding them leaves
@@ -572,9 +583,50 @@ namespace moppe::game {
     // the time spent recording them.
     std::size_t far_bytes = 0, near_bytes = 0;
     std::chrono::steady_clock::duration spent {};
-    bool logged_hw = false, logged_ft = false, logged_bw = false,
-         logged_tr = false, logged_cr = false, logged_trail = false,
-         logged_culvert = false;
+    bool logged_bw = false;
+    // The first of each kind, or every one when traced, to aim a camera at.
+    enum Kind { Highway, Country, Track, Path, Footbridge, Culvert, kinds };
+    std::array<std::string, kinds> notes {};
+
+    static bool traced () {
+      return environment ("MOPPE_BRIDGE_TRACE") != nullptr;
+    }
+
+    render::MeshPtr hold (render::IndexedMesh mesh) {
+      held->push_back (std::move (mesh));
+      return {};
+    }
+
+    // Upload what a road's own builder recorded and file it after the rest.
+    void gather (Builder& road) {
+      auto& from = road.out;
+      for (std::size_t i = 0; i < road.held->size (); ++i)
+        if (const auto& mesh = (*road.held)[i]; !mesh.vertices.empty ())
+          from.m_bridges[i].mesh = renderer.create_indexed_mesh (mesh);
+      std::ranges::move (from.m_bridges, std::back_inserter (out.m_bridges));
+      std::ranges::move (from.m_footings, std::back_inserter (out.m_footings));
+      std::ranges::move (from.m_lanterns, std::back_inserter (out.m_lanterns));
+      std::ranges::move (*road.blazes, std::back_inserter (*blazes));
+      for (auto& span : road.spans)
+        out.m_trails->add (std::move (span));
+      out.m_footing_reach =
+        std::max (out.m_footing_reach, from.m_footing_reach);
+      out.m_bridge_count += from.m_bridge_count;
+      out.m_furniture_count += from.m_furniture_count;
+      out.m_culvert_count += from.m_culvert_count;
+      hw_bridges += road.hw_bridges;
+      cr_bridges += road.cr_bridges;
+      ft_bridges += road.ft_bridges;
+      tr_bridges += road.tr_bridges;
+      far_bytes += road.far_bytes;
+      near_bytes += road.near_bytes;
+      spent += road.spent;
+      for (int kind = 0; kind < kinds; ++kind)
+        if (notes[kind].empty () || (traced () && kind != Culvert)) {
+          notes[kind] += road.notes[kind];
+          std::cerr << road.notes[kind];
+        }
+    }
 
     // At is relative to the mesh origin, at the top of the solid.
     // The local contact grid stores the eye's nearest periodic image.
@@ -727,11 +779,11 @@ namespace moppe::game {
     // Share the corners of each face and upload, counting the bytes.
     render::MeshPtr upload (render::DrawList& dl, std::size_t& bytes) {
       if (dl.empty ())
-        return {};
-      const auto mesh = render::index_mesh (dl);
+        return hold ({});
+      auto mesh = render::index_mesh (dl);
       bytes += mesh.vertices.size () * sizeof (render::Vertex) +
                mesh.indices.size () * (mesh.vertices.size () < 65536 ? 2 : 4);
-      return renderer.create_indexed_mesh (mesh);
+      return hold (std::move (mesh));
     }
 
     std::shared_ptr<const FineParts> keep (FineParts&& fine) {
@@ -925,7 +977,7 @@ namespace moppe::game {
                      (is_highway ? 0.82f : 0.9f) * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
-        const CrossingMaterials sheet (renderer, dl);
+        const CrossingMaterials sheet (detail_sheet, dl);
         render::DrawList deck;
         start_deck (deck, out.m_timber.get ());
         FineParts fine;
@@ -1765,38 +1817,35 @@ namespace moppe::game {
                                    (is_highway ? 650.f : 420.f) * u::m });
         spent += std::chrono::steady_clock::now () - started;
         ++out.m_bridge_count;
-        // Name the first of each kind, or every one when traced, with
-        // the bearing of its span for aiming a camera at its side.
-        const auto& first_logged = is_highway ? logged_hw
-                                   : is_track ? logged_ft
-                                   : is_foot  ? logged_trail
-                                              : logged_cr;
-        if (!first_logged || environment ("MOPPE_BRIDGE_TRACE")) {
+        // With the bearing of its span, to see it from the side.
+        auto& note = notes[is_highway ? Highway
+                           : is_track ? Track
+                           : is_foot  ? Path
+                                      : Country];
+        if (note.empty () || traced ()) {
+          std::ostringstream line;
           const auto way = plan (at (last)) - plan (origin);
           const auto middle = at ((first + last) / 2);
-          std::cerr << "moppe: bridges: a "
-                    << (is_highway ? "highway"
-                        : is_track ? "forest track"
-                        : is_foot  ? "trail"
-                                   : "country road")
-                    << " bridge at " << meters_value (x_of (centre)) << " "
-                    << position_value (origin)[1] << " "
-                    << meters_value (z_of (centre)) << " (span "
-                    << meters_value (span) << " m, bearing "
-                    << std::atan2 (meters_value (x_of (way)),
-                                   meters_value (z_of (way))) *
-                         57.29578f
-                    << ", ground " << meters_value (lowest (plan (middle)));
+          line << "moppe: bridges: a "
+               << (is_highway ? "highway"
+                   : is_track ? "forest track"
+                   : is_foot  ? "trail"
+                              : "country road")
+               << " bridge at " << meters_value (x_of (centre)) << " "
+               << position_value (origin)[1] << " "
+               << meters_value (z_of (centre)) << " (span "
+               << meters_value (span) << " m, bearing "
+               << std::atan2 (meters_value (x_of (way)),
+                              meters_value (z_of (way))) *
+                    57.29578f
+               << ", ground " << meters_value (lowest (plan (middle)));
           if (stream_water)
             if (const auto water =
                   stream_water (into_period (plan (middle), out.m_period)))
-              std::cerr << ", water " << meters_value (*water);
-          std::cerr << ")" << std::endl;
+              line << ", water " << meters_value (*water);
+          line << ")\n";
+          note += line.str ();
         }
-        (is_highway ? logged_hw
-         : is_track ? logged_ft
-         : is_foot  ? logged_trail
-                    : logged_cr) = true;
         if (is_highway)
           ++hw_bridges;
         else if (is_track)
@@ -1810,7 +1859,8 @@ namespace moppe::game {
 
     void add_footbridges (const terrain::Road& road) {
       const auto bank = [&] (plan_position_t p) { return road_ground (p); };
-      for (const auto& bridge : out.m_trails->lay (road, bank, stream_water)) {
+      spans = out.m_trails->survey (road, bank, stream_water);
+      for (const auto& bridge : spans) {
         const auto started = std::chrono::steady_clock::now ();
         const plan_position_t origin_p = bridge.bays.front ().from;
         const plan_position_t centre = into_period (origin_p, out.m_period);
@@ -2067,18 +2117,19 @@ namespace moppe::game {
         dl.end ();
         dl.append (deck);
         if (!dl.empty ()) {
-          if (!logged_tr || environment ("MOPPE_BRIDGE_TRACE")) {
-            logged_tr = true;
+          if (notes[Footbridge].empty () || traced ()) {
+            std::ostringstream line;
             const auto way = bridge.bays.back ().to - origin_p;
-            std::cerr << "moppe: bridges: a footbridge at "
-                      << meters_value (x_of (centre)) << " "
-                      << meters_value (bridge.crest) << " "
-                      << meters_value (z_of (centre)) << " (span "
-                      << meters_value (bridge.length) << " m, bearing "
-                      << std::atan2 (meters_value (x_of (way)),
-                                     meters_value (z_of (way))) *
-                           57.29578f
-                      << ")" << std::endl;
+            line << "moppe: bridges: a footbridge at "
+                 << meters_value (x_of (centre)) << " "
+                 << meters_value (bridge.crest) << " "
+                 << meters_value (z_of (centre)) << " (span "
+                 << meters_value (bridge.length) << " m, bearing "
+                 << std::atan2 (meters_value (x_of (way)),
+                                meters_value (z_of (way))) *
+                      57.29578f
+                 << ")\n";
+            notes[Footbridge] += line.str ();
           }
           const auto mesh = upload (dl, far_bytes);
           near_bytes += fine.bytes ();
@@ -2331,7 +2382,7 @@ namespace moppe::game {
           return;
         dl.end ();
         if (!dl.empty ()) {
-          out.m_bridges.push_back ({ renderer.create_mesh (dl),
+          out.m_bridges.push_back ({ hold (render::index_mesh (dl)),
                                      into_period (chunk_origin, out.m_period),
                                      chunk_reach + radius });
           ++out.m_furniture_count;
@@ -2518,7 +2569,7 @@ namespace moppe::game {
         render::DrawList dl;
         dl.lit (true);
         dl.fogged (true);
-        const CrossingMaterials sheet (renderer, dl);
+        const CrossingMaterials sheet (detail_sheet, dl);
         dl.begin (render::Prim::Triangles);
         meters_t logged_toe = toe_min;
         int logged_sgn = 1;
@@ -2740,19 +2791,20 @@ namespace moppe::game {
         }
         dl.end ();
         if (!dl.empty ()) {
-          if (!logged_culvert && diam >= 0.8f * u::m) {
-            logged_culvert = true;
-            std::cerr << "moppe: bridges: a culvert at "
-                      << meters_value (x_of (centre)) << ' '
-                      << meters_value (inv_y + 0.5f * diam) << ' '
-                      << meters_value (z_of (centre)) << " (diam "
-                      << meters_value (diam) << " m, side "
-                      << direction_value (side)[0] * logged_sgn << ' '
-                      << direction_value (side)[2] * logged_sgn << ", toe "
-                      << meters_value (logged_toe) << " m)\n";
+          if (notes[Culvert].empty () && diam >= 0.8f * u::m) {
+            std::ostringstream line;
+            line << "moppe: bridges: a culvert at "
+                 << meters_value (x_of (centre)) << ' '
+                 << meters_value (inv_y + 0.5f * diam) << ' '
+                 << meters_value (z_of (centre)) << " (diam "
+                 << meters_value (diam) << " m, side "
+                 << direction_value (side)[0] * logged_sgn << ' '
+                 << direction_value (side)[2] * logged_sgn << ", toe "
+                 << meters_value (logged_toe) << " m)\n";
+            notes[Culvert] = line.str ();
           }
           out.m_bridges.push_back (
-            { renderer.create_mesh (dl), centre, 360.0f * u::m });
+            { hold (render::index_mesh (dl)), centre, 360.0f * u::m });
           ++out.m_culvert_count;
         }
       }
@@ -2979,8 +3031,44 @@ namespace moppe::game {
     std::vector<TrailBlaze> standalone;
     Builder builder { *this,        renderer,     surface,
                       road_surface, stream_water, later ? later : &standalone };
-    for (std::size_t i = 0; i < roads.roads.size (); ++i) {
-      builder.add_road (i, roads.roads[i]);
+    struct Recorded {
+      BridgeSurface surface;
+      std::vector<render::IndexedMesh> meshes;
+      std::vector<TrailBlaze> blazes;
+      std::optional<Builder> builder;
+    };
+    // A batch at a time, so the survey keeps moving and only a few roads'
+    // meshes wait to be uploaded.
+    const auto batch = 8 * parallel_width ();
+    for (std::size_t first = 0; first < roads.roads.size (); first += batch) {
+      std::vector<Recorded> recorded (
+        std::min (batch, roads.roads.size () - first));
+      parallel_chunks (
+        recorded.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto k = begin; k < end; ++k) {
+            const auto index = first + k;
+            const auto variation =
+              static_cast<std::uint32_t> (index) * 0x9e3779b9U;
+            auto& road = recorded[k];
+            road.surface.m_period = m_period;
+            road.surface.m_timber = m_timber;
+            road.surface.m_trails = m_trails;
+            road.builder.emplace (
+              Builder { .out = road.surface,
+                        .renderer = renderer,
+                        .surface = surface,
+                        .road_surface = road_surface,
+                        .stream_water = stream_water,
+                        .blazes = &road.blazes,
+                        .detail_sheet = builder.detail_sheet,
+                        .held = &road.meshes,
+                        .seed = variation,
+                        .detail_seed = variation + 0x5eed });
+            road.builder->add_road (index, roads.roads[index]);
+          }
+        });
+      for (auto& road : recorded)
+        builder.gather (*road.builder);
       co_await std::suspend_always {};
     }
     for (const auto& run : runs)
@@ -3140,7 +3228,7 @@ namespace moppe::game {
     };
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     render::DrawList dl;
-    const CrossingMaterials coating (renderer, dl);
+    const CrossingMaterials coating (render::structural_detail (renderer), dl);
     const auto beam_span = [&] (render::DrawList& dl,
                                 const displacement_t& a,
                                 const direction_t& oa,

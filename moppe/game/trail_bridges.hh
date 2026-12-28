@@ -4,7 +4,6 @@
 
 #include <functional>
 #include <optional>
-#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -32,9 +31,12 @@ namespace moppe::game {
 
     explicit TrailBridges (plan_extent_t period);
 
-    // Return the new spans, valid until the next road is surveyed.
-    std::span<const TrailBridge>
-    lay (const terrain::Road&, const Ground& bank, const Water& stream);
+    // The spans a road needs. Roads can be surveyed side by side and
+    // their spans added in order afterwards.
+    std::vector<TrailBridge> survey (const terrain::Road&,
+                                     const Ground& bank,
+                                     const Water& stream) const;
+    void add (TrailBridge span);
     std::optional<terrain::SurfaceElevation> floor (plan_position_t at) const;
 
   private:
