@@ -85,6 +85,41 @@ MOPPE_TEST (nearby_companions_meet_open_palms_only_when_both_wave) {
   }
 }
 
+MOPPE_TEST (companion_cameras_follow_players_and_cycle_back_home) {
+  auto a = companion_test_walker (1.f, 1.);
+  a.camera = { a.walker->position,
+               unit_direction (Vec3 (1, 0, 0)),
+               unit_direction (Vec3 (0, 0, 1)),
+               52.f * u::deg,
+               true };
+  const auto decoded = decode (encode (a));
+  MOPPE_CHECK (decoded && decoded->camera.helmet);
+  MOPPE_CHECK (decoded->camera.lens == a.camera.lens);
+  MOPPE_CHECK (direction_value (decoded->camera.up)[2] > .99f);
+  MOPPE_CHECK (direction_value (decoded->camera.forward)[0] > .99f);
+  auto b = a;
+  b.sent = link_time (1.04);
+  b.camera.eye = position (Vec3 (3, 20, 30));
+  const auto middle = blend (*decoded, b, .5f * blend_weight[one]);
+  MOPPE_CHECK_NEAR (position_value (middle.camera.eye)[0], 2.f, .01f);
+  Companionship party;
+  party.cycle_camera ();
+  MOPPE_CHECK (!party.watched ());
+  b.player = 8;
+  party.active = { a, CompanionSnapshot {}, b };
+  party.cycle_camera ();
+  MOPPE_CHECK (party.watched () && party.watched ()->player == 7);
+  party.cycle_camera ();
+  MOPPE_CHECK (party.watched () && party.watched ()->player == 8);
+  party.cycle_camera ();
+  MOPPE_CHECK (!party.watched ());
+  party.cycle_camera ();
+  party.active.erase (party.active.begin ());
+  MOPPE_CHECK (!party.watched ());
+  party.forget ();
+  MOPPE_CHECK (!party.watching);
+}
+
 MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   CompanionSnapshot sent = companion_test_walker (12.5f, 4.0);
   sent.sequence = 99;

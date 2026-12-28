@@ -445,7 +445,7 @@ namespace moppe::game {
     // Hard landings rotate only the reading of the riding camera.  The camera
     // body stays where simulation placed it, and cinematics/inspection views
     // are explicitly stable reference views.
-    if (input.scene == FrameSceneMode::Gameplay &&
+    if (!input.spectator && input.scene == FrameSceneMode::Gameplay &&
         logic.m_shake > 0.005f * u::deg) {
       const position_t& camera = result.camera.position;
       const meters_t ground =
@@ -499,7 +499,8 @@ namespace moppe::game {
     // At a driver's eye a 15 cm near plane cuts through the headliner,
     // shoulders and side window on a glance across the cabin. Reversed
     // depth lets us bring it inside the eye's clearance in first person.
-    if (!cinematic && logic.m_cam_mode == CAM_HELMET && !input.reveal_player)
+    if (input.spectator ||
+        (!cinematic && logic.m_cam_mode == CAM_HELMET && !input.reveal_player))
       result.camera.near_plane = .04f * u::m;
     if (!cinematic)
       result.camera.near_plane *= std::min (

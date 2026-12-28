@@ -197,6 +197,27 @@ namespace moppe::game {
     return true;
   }
 
+  const CompanionSnapshot* Companionship::watched () const {
+    if (watching)
+      for (const auto& peer : active)
+        if (peer.player == watching && peer.camera.lens > degrees_t {})
+          return &peer;
+    return nullptr;
+  }
+
+  void Companionship::cycle_camera () {
+    bool next = !watching;
+    for (const auto& peer : active) {
+      if (next && peer.camera.lens > degrees_t {}) {
+        watching = peer.player;
+        return;
+      }
+      if (peer.player == watching)
+        next = true;
+    }
+    watching = 0;
+  }
+
   void Companionship::disconnect () {
     link.reset ();
     target_address.clear ();
@@ -1089,6 +1110,7 @@ namespace moppe::game {
     if (!link->due ())
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
+    mine.camera = local_camera;
     mine.parking_marks = parking_marks;
     const std::uint32_t seq = snapshots_sent++;
     const std::vector<std::uint32_t>& picked = session.logic ().m_basket.picked;
@@ -1244,7 +1266,7 @@ namespace moppe::game {
         who.passenger = outfit;
         who.passenger_avatar = &local;
         who.passenger_body = logic.m_body.pose ();
-        who.passenger_headless = logic.m_cam_mode == CAM_HELMET;
+        who.passenger_headless = !watching && logic.m_cam_mode == CAM_HELMET;
       }
       for (const RemotePeer& other : peers) {
         if (!other.snapshot || other.player == peer.player)
@@ -1256,7 +1278,8 @@ namespace moppe::game {
           who.passenger = other.outfit;
           who.passenger_avatar = other.avatar ();
           who.passenger_body = {};
-          who.passenger_headless = false;
+          who.passenger_headless =
+            watching == other.player && other.snapshot->camera.helmet;
         }
       }
 
@@ -1306,7 +1329,8 @@ namespace moppe::game {
         .avatar_style = peer.avatar (),
         .vehicle_style =
           peer.customization ? &peer.customization->vehicle : nullptr,
-        .headless = false,
+        .headless = watching == peer.player && theirs.camera.helmet,
+        .hide_walker = watching == peer.player && theirs.camera.helmet,
         .indoors = companionship_parts::bathing (theirs, bath),
         .fleet = &theirs.fleet,
         .riders = riders,

@@ -109,6 +109,40 @@ namespace moppe {
         m_point.view = frame.camera;
         frame = compose_frame_view (input);
       }
+      // Broadcast our own view even when both players watch each other.
+      const bool playable = selected.in_field () && !logic ().m_on_moon &&
+                            !logic ().m_sand.active && !m_point.sauna_camera;
+      const auto& local = frame.camera;
+      m_company.local_camera =
+        playable ? CompanionCamera { local.position,
+                                     local.frame_forward,
+                                     local.up,
+                                     local.field_of_view,
+                                     frame.actors.helmet_camera }
+                 : CompanionCamera {};
+      if (!playable || overlay_open ())
+        m_company.watching = 0;
+      if (const auto* peer = m_company.watched ()) {
+        const auto& cam = peer->camera;
+        const auto forward = direction_value (cam.forward);
+        auto up = direction_value (cam.up);
+        if (length (cross (forward, up)) < .01f)
+          up = std::abs (forward[1]) < .9f ? Vec3 (0, 1, 0) : Vec3 (1, 0, 0);
+        input.selected_camera = {
+          .position = cam.eye,
+          .forward = cam.forward,
+          .view = Mat4::look_at (Vec3 (), forward, up) *
+                  Mat4::translation (-position_value (cam.eye)),
+          .field_of_view = cam.lens,
+        };
+        input.capture_field_of_view = cam.lens;
+        input.reveal_player = true;
+        input.hide_player = false;
+        input.spectator = true;
+        frame = compose_frame_view (input);
+      } else {
+        m_company.watching = 0;
+      }
       const bool on_moon = logic ().m_on_moon;
       if (!on_moon && m_places.shore && m_places.shore->jetty)
         frame.actors.plank =
@@ -158,7 +192,8 @@ namespace moppe {
                            frame.actors.camera_mode == CAM_CHASE &&
                            !input.capture_field_of_view && !input.hide_player &&
                            !input.reveal_player;
-        if (m_boarding.follow (input.selected_camera, chase)) {
+        if (!input.spectator &&
+            m_boarding.follow (input.selected_camera, chase)) {
           // Both normal camera endpoints clear the ground, but the
           // intervening arc can cross the uphill bank of a road cut.
           auto& eye = input.selected_camera;
@@ -268,8 +303,10 @@ namespace moppe {
       FrameWorkers::Batch batch (m_stream_workers);
       const bool opening_cut = m_opening.take_cut ();
       if (opening_cut || m_rescue_cutscene.take_cut () || teleport_cut ||
-          story_cut || m_point.sauna_camera != prior_camera)
+          story_cut || m_point.sauna_camera != prior_camera ||
+          m_last_watched != m_company.watching)
         r.reset_temporal_state ();
+      m_last_watched = m_company.watching;
       if (!on_moon) {
         // The rescue camera can stream while the script drives. Returning
         // control still primes the player's ground and nearby obstacles.
@@ -319,8 +356,8 @@ namespace moppe {
         }
         {
           MOPPE_PROFILE_ZONE ("stream.mushrooms");
-          const bool by_camera =
-            m_studio.camera_active () || selected.scene == PlayScene::opening;
+          const bool by_camera = input.spectator || m_studio.camera_active () ||
+                                 selected.scene == PlayScene::opening;
           m_mushrooms.update_streaming (
             by_camera ? frame.camera.position : session ().subject_position (),
             prime || opening_cut);
@@ -593,7 +630,10 @@ namespace moppe {
         }
         draw_effect_layers (r, frame);
       }
-      if (m_phone.camera ()) {
+      if (input.spectator) {
+        m_scan.clear_tags ();
+        m_heads_up.draw (r, hud_world (), m_opening, frame);
+      } else if (m_phone.camera ()) {
         auto& dl = m_heads_up.dl;
         auto& text = m_heads_up.text;
         dl.clear ();

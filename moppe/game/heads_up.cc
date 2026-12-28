@@ -3112,6 +3112,34 @@ namespace moppe::game {
       r.height_pts () - (int)in_points (safe_insets.top + safe_insets.bottom);
     const points_t width = static_cast<float> (hud_width) * u::pt;
     const points_t height = static_cast<float> (hud_height) * u::pt;
+    if (const auto* peer = w.company.watched ()) {
+      const auto i = peer - w.company.snapshots ().data ();
+      const std::string label = std::string ("Watching ") +
+                                outfit_name (w.company.active_outfits[i]) +
+                                "   Cmd+X  Next    Esc  Return";
+      if (const auto* font = hud.font ()) {
+        const render::ui::Overlay overlay (dl);
+        const auto size = std::min (16.f * u::pt, width / 25.f);
+        const auto half =
+          .5f * font->measure (label, { .size = points_value (size) }) * u::pt +
+          size;
+        const auto mid = width / 2.f;
+        dl.color (.015f, .045f, .055f, .82f);
+        render::ui::rounded (
+          dl, { mid - half, size, mid + half, size * 3.2f }, size);
+        font->draw (text,
+                    points_value (mid),
+                    points_value (size * 2.45f),
+                    label,
+                    { .size = points_value (size) },
+                    render::TextAlign::Center);
+        text.translate (in_points (safe_insets.left),
+                        in_points (safe_insets.top));
+        r.draw_hud_text (text);
+        r.draw_hud (dl);
+      }
+      return;
+    }
     // An open menu must remain usable even during the bus flyover or
     // with scenery-only capture switches enabled.
     const auto& mode = w.session.logic ().m_doing;

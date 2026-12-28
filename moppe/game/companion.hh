@@ -84,6 +84,15 @@ namespace moppe::game {
     meters_t hang = 0.0f * u::m;
   };
 
+  // A zero lens means the sender has no gameplay view yet.
+  struct CompanionCamera {
+    position_t eye {};
+    direction_t forward = unit_direction (Vec3 (0, 0, 1));
+    direction_t up = unit_direction (Vec3 (0, 1, 0));
+    degrees_t lens {};
+    bool helmet = false;
+  };
+
   // How one player looks at one moment, as told to the others.
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
@@ -98,6 +107,7 @@ namespace moppe::game {
     // two different worlds.
     std::uint32_t world = 0;
     WorldSummary world_info {};
+    CompanionCamera camera {};
     // Their hour of the day, counted on from the first midnight; before
     // it (negative) when their day does not turn.
     clock_time_t day_hours = clock_time (0.0);

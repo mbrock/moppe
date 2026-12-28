@@ -671,7 +671,8 @@ namespace moppe {
           Riders& who = riders[static_cast<std::size_t> (*seat)];
           who.passenger = peer.outfit;
           who.passenger_avatar = peer.avatar ();
-          who.passenger_headless = false;
+          who.passenger_headless =
+            m_company.watching == peer.player && peer.snapshot->camera.helmet;
         }
       }
 

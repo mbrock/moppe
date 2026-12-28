@@ -75,7 +75,8 @@ namespace moppe {
       Z,
       K,
       Control,
-      O
+      O,
+      CycleCamera
     };
 
     struct Config {

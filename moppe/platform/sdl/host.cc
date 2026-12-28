@@ -986,6 +986,12 @@ namespace moppe::platform {
             break;
           }
 #endif
+          if (down && !text_input_active && event.key.key == SDLK_X &&
+              (event.key.mod & SDL_KMOD_GUI)) {
+            m_game.key (Key::CycleCamera, true);
+            m_game.key (Key::CycleCamera, false);
+            break;
+          }
           const Key k = map_key (event.key);
           if (k == Key::Unknown)
             break;

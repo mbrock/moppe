@@ -395,6 +395,10 @@ namespace moppe {
                                     points_t y) {
       if (m_capture.editing_note ())
         return;
+      if (m_company.watching && down) {
+        m_company.watching = 0;
+        return;
+      }
       // In the right-handed world frame, AvatarSkeleton arm 1 (+cross(up, fwd))
       // is the hiker's left arm and arm 0 is the right arm.
       constexpr int left_hand = 1;
@@ -1711,6 +1715,22 @@ namespace moppe {
         else if (k == Key::Escape && down)
           platform::request_quit ();
         return;
+      }
+
+      if (k == Key::CycleCamera) {
+        if (down && play_plan ().in_field () && !overlay_open ()) {
+          const bool starting = !m_company.watching;
+          m_company.cycle_camera ();
+          if (starting && !m_company.watching)
+            open_multiplayer_menu ();
+        }
+        return;
+      }
+      if (down && m_company.watching && k != Key::Screenshot &&
+          k != Key::Record) {
+        m_company.watching = 0;
+        if (k == Key::Escape)
+          return;
       }
 
       if (logic ().m_sand.active && k != Key::Screenshot && k != Key::Record) {
