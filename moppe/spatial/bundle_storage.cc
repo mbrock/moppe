@@ -1,6 +1,10 @@
 #include <moppe/spatial/bundle_storage.hh>
 
+#include <algorithm>
 #include <charconv>
+#include <cstring>
+#include <functional>
+#include <memory>
 #include <zstd.h>
 
 #if defined(MOPPE_SPATIAL_USE_MMAP)
@@ -410,6 +414,95 @@ namespace moppe::spatial::detail {
     const auto result = arrow_buffer_view (bytes.data () + header, body);
     bytes = bytes.subspan (header + body);
     return result;
+  }
+
+  ArrowIpcDecompressor HeldBuffers::decompressor () {
+    ArrowIpcDecompressor hold {};
+    hold.decompress_add = [] (ArrowIpcDecompressor* self,
+                              ArrowIpcCompressionType type,
+                              ArrowBufferView packed,
+                              std::uint8_t* place,
+                              std::int64_t size,
+                              ArrowError*) -> ArrowErrorCode {
+      if (type != NANOARROW_IPC_COMPRESSION_TYPE_ZSTD || size < 0)
+        return ENOTSUP;
+      try {
+        static_cast<HeldBuffers*> (self->private_data)
+          ->m_held.push_back (
+            { { packed.data.as_uint8,
+                static_cast<std::size_t> (packed.size_bytes) },
+              place,
+              static_cast<std::size_t> (size) });
+      } catch (...) {
+        return ENOMEM;
+      }
+      return NANOARROW_OK;
+    };
+    hold.decompress_wait =
+      [] (ArrowIpcDecompressor*, std::int64_t, ArrowError*) -> ArrowErrorCode {
+      return NANOARROW_OK;
+    };
+    hold.release = [] (ArrowIpcDecompressor* self) { self->release = nullptr; };
+    hold.private_data = this;
+    return hold;
+  }
+
+  const HeldBuffers::Held* HeldBuffers::find (const void* place) const {
+    const auto it = std::ranges::find (m_held, place, &Held::place);
+    return it == m_held.end () ? nullptr : &*it;
+  }
+
+  bool
+  HeldBuffers::unpack (const void* place, void* out, std::size_t size) const {
+    const Held* held = find (place);
+    // A buffer that would not shrink was stored as it is.
+    if (!held) {
+      std::memcpy (out, place, size);
+      return true;
+    }
+    return held->size == size &&
+           ZSTD_decompress (
+             out, size, held->packed.data (), held->packed.size ()) == size;
+  }
+
+  bool HeldBuffers::unpack_codes (
+    const void* place,
+    std::size_t count,
+    const std::function<void (std::span<const std::uint16_t>)>& take) const {
+    const Held* held = find (place);
+    if (!held) {
+      take ({ static_cast<const std::uint16_t*> (place), count });
+      return true;
+    }
+    if (held->size != count * sizeof (std::uint16_t))
+      return false;
+    std::unique_ptr<ZSTD_DCtx, decltype (&ZSTD_freeDCtx)> context (
+      ZSTD_createDCtx (), ZSTD_freeDCtx);
+    if (!context)
+      return false;
+    std::vector<std::uint16_t> codes (1 << 16);
+    ZSTD_inBuffer input { held->packed.data (), held->packed.size (), 0 };
+    std::size_t left = count;
+    while (left > 0) {
+      const std::size_t want = std::min (left, codes.size ());
+      ZSTD_outBuffer output { codes.data (), want * sizeof (std::uint16_t), 0 };
+      while (output.pos < output.size) {
+        const auto before = std::pair (input.pos, output.pos);
+        if (ZSTD_isError (
+              ZSTD_decompressStream (context.get (), &output, &input)) ||
+            before == std::pair (input.pos, output.pos))
+          return false;
+      }
+      take ({ codes.data (), want });
+      left -= want;
+    }
+    return true;
+  }
+
+  bool HeldBuffers::settle () const {
+    return std::ranges::all_of (m_held, [this] (const Held& held) {
+      return unpack (held.place, held.place, held.size);
+    });
   }
 
   MappedReadOnlyFile::MappedReadOnlyFile (const std::filesystem::path& path) {

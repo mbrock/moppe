@@ -227,6 +227,63 @@ namespace moppe::game {
       return std::nullopt;
     }
 
+    // One field read as a task per column. The largest file holds sixteen
+    // compressed columns, and decoding them in turn took as long as all of
+    // the other files together. `on_ready` runs on the thread that places
+    // the last column.
+    template <typename Bundle>
+    class FieldRead {
+    public:
+      FieldRead (std::filesystem::path path,
+                 const terrain::TerrainDomain& domain)
+          : m_path (std::move (path)), m_field (Bundle::unallocated (domain)) {}
+
+      void plan (std::vector<std::function<void ()>>& tasks,
+                 std::uint64_t column_mask = ~std::uint64_t { 0 },
+                 std::function<void (const Bundle&)> on_ready = {}) {
+        m_on_ready = std::move (on_ready);
+        static_assert (Bundle::column_count < 64);
+        column_mask &= (std::uint64_t { 1 } << Bundle::column_count) - 1;
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+        m_left = std::popcount (column_mask);
+        for (auto rest = column_mask; rest; rest &= rest - 1)
+          tasks.emplace_back ([this, column = rest & -rest] { read (column); });
+#else
+        // Without a mapping each read would decode the whole stream.
+        m_left = 1;
+        tasks.emplace_back ([this, column_mask] { read (column_mask); });
+#endif
+      }
+
+      // The finished field, or nothing if any column failed.
+      std::optional<Bundle> take () {
+        if (m_left != 0 || m_failed)
+          return std::nullopt;
+        return std::move (m_field);
+      }
+
+    private:
+      void read (std::uint64_t columns) {
+        if (auto part = read_field<Bundle> (m_path, m_field.domain (), columns))
+          [&]<std::size_t... I> (std::index_sequence<I...>) {
+            ((columns >> I & 1 ? void (spatial::get<I> (m_field) =
+                                         std::move (spatial::get<I> (*part)))
+                               : void ()),
+             ...);
+          }(std::make_index_sequence<Bundle::column_count> {});
+        else
+          m_failed = true;
+        if (--m_left == 0 && !m_failed && m_on_ready)
+          m_on_ready (m_field);
+      }
+
+      std::filesystem::path m_path;
+      Bundle m_field;
+      std::function<void (const Bundle&)> m_on_ready;
+      std::atomic<int> m_left = 0;
+      std::atomic<bool> m_failed = false;
+    };
+
     class BinaryWriter {
     public:
       explicit BinaryWriter (const std::filesystem::path& path)
@@ -1271,13 +1328,16 @@ namespace moppe::game {
     const std::string forest_path =
       file_in (directory, "forest-plan.bin").string ();
 
-    std::optional<map::SurfaceGeometry> surface;
     static_assert (alignof (std::optional<ForestPlan>) >= alignof (ForestPlan));
     std::optional<ForestPlan> forest;
     std::optional<terrain::FloodSurface> flood_surface;
     std::optional<terrain::DrainageReadings> drainage_readings;
-    std::optional<terrain::WaterSheets> water;
-    std::optional<map::SurfaceReadings> readings;
+    FieldRead<map::SurfaceGeometry> surface_read (
+      file_in (directory, "surface.arrows"), domain);
+    FieldRead<map::SurfaceReadings> readings_read (
+      file_in (directory, "readings.arrows"), domain);
+    FieldRead<terrain::WaterSheets> water_read (
+      file_in (directory, "water.arrows"), domain);
     std::optional<terrain::TrailUseMap> trail_use;
 
     terrain::FloodField flood {
@@ -1305,27 +1365,9 @@ namespace moppe::game {
              drainage.receiver.size () == cells;
     };
 
-    // Order largest files first so dynamic work-stealing balances load well.
+    // The dynamic queue balances the load best when what cannot be split
+    // starts first.
     std::vector<std::function<void ()>> load_tasks;
-    load_tasks.reserve (play_only ? 5 : 8);
-    load_tasks.emplace_back ([&] {
-      readings = read_field<map::SurfaceReadings> (
-        file_in (directory, "readings.arrows"),
-        domain,
-        play_only ? play_readings_mask : ~std::uint64_t { 0 });
-    });
-    load_tasks.emplace_back ([&] {
-      surface = read_field<map::SurfaceGeometry> (
-        file_in (directory, "surface.arrows"),
-        domain,
-        play_only ? play_surface_mask : ~std::uint64_t { 0 });
-      if (surface && on_surface)
-        on_surface (*surface);
-    });
-    load_tasks.emplace_back ([&] {
-      water = read_field<terrain::WaterSheets> (
-        file_in (directory, "water.arrows"), domain);
-    });
     load_tasks.emplace_back ([&] {
       topology_ok =
         read_flood (topology, flood, cells, play_only) &&
@@ -1374,8 +1416,17 @@ namespace moppe::game {
           forest_path, forest_seed, forest_period (domain));
       });
     }
+    surface_read.plan (load_tasks,
+                       play_only ? play_surface_mask : ~std::uint64_t { 0 },
+                       on_surface);
+    readings_read.plan (load_tasks,
+                        play_only ? play_readings_mask : ~std::uint64_t { 0 });
+    water_read.plan (load_tasks);
     run_tasks_parallel (load_tasks);
 
+    auto surface = surface_read.take ();
+    auto readings = readings_read.take ();
+    auto water = water_read.take ();
     if (!surface)
       return rejected ("surface.arrows");
     log_memory_phase ("cache.surface");

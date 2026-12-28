@@ -454,6 +454,40 @@ MOPPE_TEST (compressed_arrow_preserves_bits_and_skips_unselected_frames) {
   std::filesystem::remove (path);
 }
 
+// A mapped file unpacks each column in place, in stretches of 65536 codes.
+// The stream reader goes through nanoarrow and has to agree with it.
+MOPPE_TEST (compressed_fixed_columns_read_the_same_from_file_and_stream) {
+  using Mixed = spatial::Bundle<StoredRing, StoredDirection, StoredDensity>;
+  constexpr std::size_t count = 65536 * 2 + 77;
+  Mixed bundle (StoredRing { count });
+  auto& densities = spatial::get<stored_density> (bundle);
+  auto& directions = spatial::get<stored_direction> (bundle);
+  for (std::size_t i = 0; i < count; ++i) {
+    const float x = float (i * 7919 % 4096) / 4096.f - .25f;
+    densities[i] = x * stored_density[one];
+    directions[i] =
+      StoredDirection (Vec3 { x, -x, 2 * x }, StoredDirection::reference);
+  }
+  const auto path =
+    std::filesystem::temp_directory_path () / "moppe-packed-columns.arrows";
+  for (const auto floats :
+       { spatial::FloatStorage::fixed_point, spatial::FloatStorage::plain }) {
+    std::stringstream stream (std::ios::in | std::ios::out | std::ios::binary);
+    spatial::write_bundle (stream, bundle, floats, spatial::Compression::zstd);
+    {
+      std::ofstream out (path, std::ios::binary);
+      out << stream.str ();
+    }
+    const auto streamed = spatial::read_bundle<Mixed> (stream);
+    const auto mapped = spatial::read_bundle_file<Mixed> (path);
+    MOPPE_CHECK (streamed.has_value () && mapped.has_value ());
+    MOPPE_CHECK (spatial::get<stored_density> (*mapped) == densities);
+    MOPPE_CHECK (spatial::get<stored_density> (*streamed) == densities);
+    MOPPE_CHECK (spatial::get<stored_direction> (*mapped) == directions);
+  }
+  std::filesystem::remove (path);
+}
+
 MOPPE_TEST (fixed16_rejects_nan_columns_without_mutating_or_corrupting) {
   const float nan = std::numeric_limits<float>::quiet_NaN ();
   const std::array<float, 3> with_nan { 0.0f, nan, 1.0f };
