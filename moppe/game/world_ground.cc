@@ -1,3 +1,4 @@
+#include <moppe/game/hiking.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -199,6 +200,82 @@ namespace moppe::game {
              0.63f * part, 0.79f * part, rise + 0.06f * lee + 0.13f * shelter) *
            band (0.55f * part, 0.78f * part, support).numerical_value_in (one) *
            cover;
+  }
+
+  AvatarCustomization Hiking::kit (AvatarCustomization look) {
+    look.kind = AvatarKind::Hiker;
+    look.preset = preset;
+    look.hairstyle = HairStyle::Cap;
+    look.cap = 4; // Terracotta
+    look.jacket = static_cast<std::size_t> (Outfit::pine_jacket);
+    look.trousers = 3; // Sand khaki
+    look.pack = 0;     // Olive canvas and a rolled orange blanket
+    look.neckerchief = Neckerchief::Honey;
+    look.cloak = Cloak::Rust;
+    return look;
+  }
+
+  void Hiking::step (const WorldGround& ground,
+                     position_t feet,
+                     velocity_t velocity,
+                     seconds_t dt) {
+    const auto here = plan (feet);
+    const auto relief = std::max (ground.land_relief, 1.f * u::m);
+    const auto rise = [&] (plan_position_t p) {
+      return quantity_cast<isq::length> (
+               ground.elevation (p).delta_from_zero ()) -
+             ground.world.water_level;
+    };
+    // Stay dressed through bare patches, trails and small dips.
+    if (m_high) {
+      if (rise (here) < .48f * relief) {
+        *this = {};
+        return;
+      }
+    } else {
+      const auto snowy = [&] (plan_position_t p) {
+        return rise (p) >= .60f * relief &&
+               ground.water_depth (p) <= terrain::ElevationChange {} &&
+               ground.snow_cover (p) > .25f * proportion[one];
+      };
+      // Look along actual travel, even when backing up or strafing.
+      const auto motion = plan (velocity_value (velocity));
+      const auto speed = length (motion) * u::m / u::s;
+      if (!snowy (here)) {
+        if (speed < .1f * u::m / u::s || rise (here) < .48f * relief)
+          return;
+        const auto way = plan_unit_direction (motion / speed_value (speed));
+        const auto ahead =
+          std::clamp (speed * 1.6f * u::s, 4.f * u::m, 16.f * u::m);
+        if (!snowy (here + along (way, ahead)) &&
+            !snowy (here + along (way, ahead * .5f)))
+          return;
+      }
+      m_high = true;
+    }
+    m_age = std::min (m_age + dt, 1.4f * u::s);
+  }
+
+  AvatarCustomization Hiking::worn (const AvatarCustomization& base) const {
+    if (m_manual || m_age < .42f * u::s ||
+        (!base.tailored () && base.preset == preset))
+      return base;
+    auto look = kit (base);
+    // The jacket and pack land first. The cloak follows the shoulder lift.
+    if (m_age < .72f * u::s)
+      look.cloak = Cloak::None;
+    return look;
+  }
+
+  proportion_t Hiking::strap_pull () const {
+    if (m_manual)
+      return {};
+    return std::clamp (
+             std::min (scalar_value (m_age / (.6f * u::s)),
+                       scalar_value ((1.4f * u::s - m_age) / (.7f * u::s))),
+             0.f,
+             1.f) *
+           proportion[one];
   }
 
   bool WorldGround::open (const plan_position_t& at,

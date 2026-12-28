@@ -162,7 +162,7 @@ namespace moppe {
           logic ().m_total_time,
           &ground,
           basket.used < basket.picked.size (),
-          !m_company.dressed (logic ().m_customization.avatar).gardener ());
+          !m_company.dressed (logic ().worn_avatar ()).gardener ());
         // Aiming, authored shots and first person keep their own lens.
         const bool chase = selected.scene == PlayScene::field &&
                            frame.actors.camera_mode == CAM_CHASE &&

@@ -12,6 +12,7 @@
 #include <moppe/game/flocks.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/hiking.hh>
 #include <moppe/game/hospitality.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
@@ -234,6 +235,10 @@ namespace moppe::game {
     bool m_hose_spray_armed = true;
     std::vector<FelledTree> m_felled_trees;
     PlayerCustomization m_customization {};
+    Hiking m_hiking {};
+    AvatarCustomization worn_avatar () const {
+      return m_hiking.worn (m_customization.avatar);
+    }
     // Trailhead fire-station roll-up bay door opening (0 = closed, 1 = open).
     proportion_t m_garage_door_open = 1.0f * proportion[one];
     // Whether the player currently has their smartphone pulled out.

@@ -180,6 +180,10 @@ build, test, and change the code; read this when working on a feature.
   All four Hiker looks are available year-round under **Outfits**.
   The last tile, **Hiking**, pairs a pine jacket and sand trousers with
   a terracotta cap, honey scarf, rust cloak and olive pack.
+  On foot near alpine snow, the hiker reaches for the straps and pulls
+  on this outfit as the pack settles. The previous look returns below
+  the mountains. Choosing clothes in Dress overrides the automatic change
+  for the rest of that climb. Winter snow in town does not trigger it.
   Switching characters keeps the hiker's wardrobe and skin tone.
   Under **Who**, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The

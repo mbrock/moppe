@@ -527,6 +527,14 @@ namespace moppe::game {
                             nearby.visitors (),
                             &around);
     m_company.carry_along (session (), input, dt, m_trunk_field);
+    const auto& hiker = session ().walker ();
+    if (logic ().m_doing == Doing::on_foot () && hiker.grounded () &&
+        !session ().carry.carried_by && !logic ().m_camp.resting &&
+        !logic ().m_sauna.busy () && !playing_sand && !m_customizer.open ()) {
+      logic ().m_hiking.step (floor, hiker.position (), hiker.velocity (), dt);
+      if (m_company.link)
+        m_company.prefer (logic ().worn_avatar ().nearest_outfit ());
+    }
     if (const auto& day = m_places.layout.market;
         day && !day->neighbours.empty ()) {
       const auto& player = session ().walker ();
