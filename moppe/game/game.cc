@@ -126,15 +126,17 @@ namespace moppe {
                           startup,
                           tab,
                           std::move (pack));
-      m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
+      m_company.prefer (logic ().worn_avatar ().nearest_outfit ());
       sync_pointer_capture ();
       m_teleport_cut = true;
     }
 
     void MoppeGame::apply_customizer_action (
       const CustomizerScreen::Action& action) {
-      if (action.avatar_changed)
+      if (action.avatar_changed) {
+        logic ().m_hiking.choose_manually ();
         m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
+      }
       if (action.vehicle_changed)
         m_customizer.stage_vehicle (
           session (),

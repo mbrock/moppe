@@ -325,6 +325,7 @@ namespace moppe::game {
       };
     }
     mine.customization = state.m_customization;
+    mine.customization->avatar = state.worn_avatar ();
     mine.bus_clock = bus_time (state);
     if (state.m_doing == Doing::driving (Machine::boat))
       mine.helm_rod =
@@ -1251,7 +1252,7 @@ namespace moppe::game {
                             const map::SurfaceGeometry& surface,
                             const WorldGround& ground,
                             const HighFives& greetings) {
-    const auto local = dressed (logic.m_customization.avatar);
+    const auto local = dressed (logic.worn_avatar ());
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
         continue;

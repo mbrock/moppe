@@ -2,6 +2,7 @@
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bike_model.hh>
+#include <moppe/game/companionship.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
@@ -444,6 +445,41 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   session.walker ().spawn (base, sun);
   MOPPE_CHECK (session.walker ().can_ski (winter.surface (),
                                           winter.snow_cover (plan (base))));
+  // Walk from a thawed patch towards snow. The same winter cover down
+  // in the valley must not change the player's chosen clothes.
+  {
+    auto alpine = winter;
+    alpine.land_relief = 45.f * u::m;
+    alpine.snow_melt.add (base, 3.f * u::m);
+    MOPPE_CHECK (alpine.snow_cover (plan (base)) == proportion_t {});
+    auto& climb = session.logic ().m_hiking;
+    const auto original = session.logic ().m_customization.avatar;
+    const auto pace = velocity (Vec3 (0, 0, 3));
+    climb.step (winter, base, pace, 2.f * u::s);
+    climb.step (alpine, base, {}, 2.f * u::s);
+    MOPPE_CHECK (session.logic ().worn_avatar () == original);
+    climb.step (alpine, base, pace, .3f * u::s);
+    MOPPE_CHECK (climb.strap_pull () > proportion_t {});
+    MOPPE_CHECK (session.logic ().worn_avatar () == original);
+    climb.step (alpine, base, pace, .32f * u::s);
+    const auto peer = Companionship::snapshot_of (session, {}, false);
+    MOPPE_CHECK (peer.walker &&
+                 peer.walker->adjusting_pack > .99f * proportion[one]);
+    MOPPE_CHECK (peer.customization &&
+                 peer.customization->avatar.preset == Hiking::preset);
+    MOPPE_CHECK (peer.customization->avatar.cloak == Cloak::None);
+    climb.step (alpine, base, pace, 1.f * u::s);
+    MOPPE_CHECK (session.logic ().worn_avatar () == Hiking::kit (original));
+    MOPPE_CHECK (session.logic ().m_customization.avatar == original);
+    MOPPE_CHECK (climb.strap_pull () == proportion_t {});
+    climb.step (winter, base, pace, .1f * u::s);
+    MOPPE_CHECK (session.logic ().worn_avatar () == original);
+    climb.step (alpine, base, pace, 2.f * u::s);
+    climb.choose_manually ();
+    climb.step (alpine, base, pace, 2.f * u::s);
+    MOPPE_CHECK (session.logic ().worn_avatar () == original);
+    climb.step (winter, base, pace, .1f * u::s);
+  }
   CustomizerScreen screen;
   PlayerCustomization clothes;
   const auto parked = session.pickup ().position ();

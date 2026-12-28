@@ -4,6 +4,7 @@
 #include <moppe/game/coins.hh>
 #include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/hiking.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/pack_art.hh>
 #include <moppe/gfx/mat4.hh>
@@ -24,22 +25,14 @@ namespace moppe::game {
     constexpr int eyes_row = 13;
     constexpr int leather_row = 14;
     constexpr int avatar_rows = 15;
-    constexpr auto hiking = outfit_count + 4;
+    constexpr auto hiking = Hiking::preset;
     constexpr auto look_count = hiking + 1;
 
     AvatarCustomization wardrobe_look (std::size_t index) {
       if (index < outfit_count)
         return AvatarCustomization::from_outfit (Outfit (index));
-      if (index == hiking) {
-        auto look = AvatarCustomization::from_outfit (Outfit::pine_jacket);
-        look.preset = hiking;
-        look.cap = 4;      // Terracotta
-        look.trousers = 3; // Sand khaki
-        look.pack = 0;     // Olive canvas and a rolled orange blanket
-        look.neckerchief = Neckerchief::Honey;
-        look.cloak = Cloak::Rust;
-        return look;
-      }
+      if (index == hiking)
+        return Hiking::kit ({});
       auto look =
         AvatarCustomization::for_season (Season (index - outfit_count));
       look.kind = AvatarKind::Hiker;
@@ -784,6 +777,8 @@ namespace moppe::game {
         const auto next = wrap_step (a.preset, delta, look_count);
         if (next < outfit_count) {
           a.apply_preset (static_cast<Outfit> (next));
+        } else if (next == hiking) {
+          a = Hiking::kit (a);
         } else {
           auto look = wardrobe_look (next);
           look.size = a.size;

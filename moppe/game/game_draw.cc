@@ -368,7 +368,7 @@ namespace moppe {
         const auto style =
           actors.preview_time.has_value ()
             ? m_customizer.preview_style (logic ().m_customization.avatar)
-            : in_bath (m_company.dressed (logic ().m_customization.avatar),
+            : in_bath (m_company.dressed (logic ().worn_avatar ()),
                        logic ().m_riga.in_hot_room);
         const figure::ScopedAvatar guard (&style);
         const auto time = actors.preview_time.value_or (frame.environment.time);
@@ -523,7 +523,7 @@ namespace moppe {
       const auto local_avatar =
         actors.preview_time.has_value ()
           ? m_customizer.preview_style (logic ().m_customization.avatar)
-          : in_bath (m_company.dressed (logic ().m_customization.avatar),
+          : in_bath (m_company.dressed (logic ().worn_avatar ()),
                      logic ().m_riga.in_hot_room);
 
       if (logic ().m_on_moon) {
