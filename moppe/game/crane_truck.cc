@@ -161,6 +161,10 @@ namespace moppe::game {
         if (hands.lift > control_signal_t {} || !crane.load ||
             crane.stretch > -0.4f * u::m)
           crane.line -= hoist_step * hands.lift.numerical_value_in (one);
+      } else if (crane.load) {
+        // Keep the boom still until the wheels take the weight.
+        crane.slew_rate = {};
+        crane.line = std::min (crane.line + hoist_step, CraneTruckEquip::rope);
       } else {
         // Packing up: rope and boom in and round to the front, then down.
         crane.slew_rate = {};
@@ -173,6 +177,10 @@ namespace moppe::game {
         if (crane.slew == radians_t {} && crane.reach == proportion_t {} &&
             crane.line == CraneTruckEquip::stowed_line)
           crane.raised = std::max (crane.raised - step, 0.0f * proportion[one]);
+        if (!crane.working ()) {
+          fold_crane (session);
+          return;
+        }
       }
       crane.line = std::clamp (
         crane.line, CraneTruckEquip::stowed_line, CraneTruckEquip::rope);
@@ -190,6 +198,14 @@ namespace moppe::game {
       const MachineBody load = session.machine_body (*crane.load);
       const position_t ring = load.point (machine_kind (*crane.load).ring);
       const force_t pull = line_pull (tip, ring, crane.line, crane.stretch, dt);
+      // A slack line means the load has settled. Over a drop, pay out
+      // the entire rope before releasing instead of locking the truck.
+      if (!crane.rigged && (crane.stretch < -.2f * u::m ||
+                            crane.line >= CraneTruckEquip::rope)) {
+        crane.load.reset ();
+        crane.stretch = {};
+        return;
+      }
       if (length2 (force_value (pull)) <= 0.0f)
         return;
       const velocity_t drift =

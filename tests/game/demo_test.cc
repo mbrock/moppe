@@ -25,7 +25,8 @@ namespace moppe::game {
     MOPPE_CHECK (DemoOptions::parse ("downhill", nullptr, false).pilot ());
     MOPPE_CHECK (DemoOptions::parse ("rally", nullptr, false).pilot ());
     MOPPE_CHECK (!DemoOptions::parse ("rally-start", nullptr, false).pilot ());
-    for (auto scene : { "", "train", "farewell", "ferry", "downhill-start" })
+    for (auto scene :
+         { "", "train", "farewell", "ferry", "crane-start", "downhill-start" })
       MOPPE_CHECK (!DemoOptions::parse (scene, nullptr, false).pilot ());
     for (auto road : { "", " ", "12m", "nan", "inf", "runabout" }) {
       auto options = DemoOptions::parse ("1", road, false);
