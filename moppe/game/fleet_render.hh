@@ -44,6 +44,8 @@ namespace moppe::game {
     const map::SurfaceGeometry* surface = nullptr;
     const FleetEquip* equip = nullptr;
     const VehicleCustomization* vehicle_style = nullptr;
+    // What hangs on this fleet's line, helicopter's or crane's.
+    const SlingPose* sling = nullptr;
   };
 
   void render_snowmobile (const FleetScene& scene,

@@ -28,8 +28,7 @@ namespace moppe::game::water_trailer {
     l.m_trouble[static_cast<std::size_t> (craft)] = {};
   }
   inline bool busy (const GameLogicState& l, Machine m) {
-    return (l.m_sling.hooked && l.m_sling.load == m) ||
-           (l.m_haul.active && l.m_haul.machine == m);
+    return l.slung (m) || (l.m_haul.active && l.m_haul.machine == m);
   }
   // Leave direct visits to the original moorings available until the
   // player takes the pickup. Never recall a craft they already used.

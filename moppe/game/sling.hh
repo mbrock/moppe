@@ -50,6 +50,14 @@ namespace moppe::game {
   inline constexpr meters_t sling_hang =
     sling_line + 3.0f * u::m - 0.55f * u::m + 0.3f * u::m;
 
+  // The pull on a ring of a line of `length` from `hook`, over a step of
+  // `dt`, given and updating how far it was stretched last step.
+  force_t line_pull (position_t hook,
+                     position_t ring,
+                     meters_t length,
+                     meters_t& stretched,
+                     seconds_t dt);
+
   // The line's pull on the ring, from the hook and the ring in
   // the world, over a step of `dt`; the helicopter takes the opposite at
   // the hook. Updates the sling's stretch.

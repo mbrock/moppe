@@ -1055,6 +1055,7 @@ namespace moppe::game {
            lot.session.police_car ().position (),
            lot.session.garbage_truck ().position (),
            lot.session.school_bus ().position (),
+           lot.session.crane_truck ().position (),
            lot.session.timber_truck ().position (),
            lot.session.plane ().position (),
            lot.session.monster_truck ().position (),
@@ -1236,13 +1237,13 @@ namespace moppe::game {
     report_parked (lot, "rally car", at, "staged at the trailhead");
   }
 
-  void Parking::park_timber_truck (const ParkingLot& lot) const {
-    lot.session.timber_truck ().set_trunks (&lot.trunks);
+  void Parking::park_crane_truck (const ParkingLot& lot) const {
+    lot.session.crane_truck ().set_trunks (&lot.trunks);
     if (lot.base && lot.base->has_timber_spot) {
-      lot.session.timber_truck ().place (lot.base->timber_spot,
-                                         lot.base->timber_forward);
+      lot.session.crane_truck ().place (lot.base->timber_spot,
+                                        lot.base->timber_forward);
       report_parked (lot,
-                     "timber truck",
+                     "crane truck",
                      lot.base->timber_spot,
                      "at the forest logging landing");
       return;
@@ -1254,8 +1255,8 @@ namespace moppe::game {
       along (heading, -22.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 4.2f * u::m, 0.9f * u::m, 85.0f * u::m);
-    lot.session.timber_truck ().place (at, facing);
-    report_parked (lot, "timber truck", at, "at the forest edge");
+    lot.session.crane_truck ().place (at, facing);
+    report_parked (lot, "crane truck", at, "at the forest edge");
   }
 
   void Parking::park_plane (const ParkingLot& lot) const {
@@ -1312,6 +1313,7 @@ namespace moppe::game {
     park_helicopter (lot);
     park_plane (lot);
     park_snowmobile (lot);
+    park_crane_truck (lot);
     lot.session.harvester ().set_enabled (false);
     lot.session.timber_truck ().set_enabled (false);
     lot.session.garbage_truck ().set_enabled (false);
@@ -1576,8 +1578,7 @@ namespace moppe::game {
     for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
       if (logic.m_equip.water_cargo.carries (m) ||
           (m == Machine::jeep && session.jeep_in_pickup ()) ||
-          (logic.m_haul.active && logic.m_haul.machine == m) ||
-          (logic.m_sling.hooked && logic.m_sling.load == m))
+          (logic.m_haul.active && logic.m_haul.machine == m) || logic.slung (m))
         return;
       const auto size = avatar.vehicle_scale (m);
       const auto room = clearance (m, size);

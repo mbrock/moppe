@@ -227,6 +227,11 @@ namespace moppe::game {
     // timber, rally car lights and turbo), hose trigger latch, felled forest
     // trees, and the player's avatar/vehicle look.
     FleetEquip m_equip {};
+    // Hanging from the helicopter's line or the crane's.
+    bool slung (Machine machine) const {
+      return (m_sling.hooked && m_sling.load == machine) ||
+             m_equip.crane_truck.load == machine;
+    }
     // The first trip may collect a craft from the depot. After use the
     // player must bring its trailer back within winching distance.
     bool m_boat_dispatched = false, m_ski_dispatched = false;

@@ -16,6 +16,18 @@ namespace moppe::game {
                           const Riders& who,
                           std::uint64_t base);
 
+  void render_crane_truck (const FleetScene& scene,
+                           const CarPose& pose,
+                           const Riders& who,
+                           const CraneTruckEquip& crane,
+                           std::uint64_t base);
+  // Its amber beacons turn while the crane is set up.
+  void render_crane_truck_beacons (render::Renderer& renderer,
+                                   const CarPose& pose,
+                                   const CraneTruckEquip& crane,
+                                   const position_t& camera,
+                                   seconds_t time);
+
   void render_garbage_truck (const FleetScene& scene,
                              const CarPose& pose,
                              const Riders& who,

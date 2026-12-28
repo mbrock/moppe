@@ -70,7 +70,7 @@ build, test, and change the code; read this when working on a feature.
   the top of the trail climb, Long John outside a lived-in farmhouse, police
   car on roadside patrol along the bus loop, ice cream and garbage trucks by
   hamlets and roads (service vehicles without a safe stop share a row
-  outside the trailhead), harvester and timber truck at a forest landing,
+  outside the trailhead), harvester and crane truck at a forest landing,
   bush plane and helicopter at a remote graded valley **airfield** (runway +
   helipad), survey
   shuttle at its remote **launch site**, and a **NASA Space Shuttle
@@ -187,11 +187,12 @@ build, test, and change the code; read this when working on a feature.
   Switching characters keeps the hiker's wardrobe and skin tone.
   Under **Who**, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
-  camera, figure and personal fleet change together. Shared transport
-  and the school bus stay full size. Steps, jumps, stride and collision
-  shapes follow the character. Cars and bikes resize their tyres, axles,
-  springs and steering. Oversized machines need room outside the garage.
-  For captures set `MOPPE_AVATAR_SIZE` to `tiny`, `giant` or `10x`.
+  camera, figure and personal fleet change together. Shared transport,
+  the school bus and the crane truck stay full size. Steps, jumps, stride
+  and collision shapes follow the character. Cars and bikes resize their
+  tyres, axles, springs and steering. Oversized machines need room
+  outside the garage. For captures set `MOPPE_AVATAR_SIZE` to `tiny`,
+  `giant` or `10x`.
   Gardener wears a wide felt hat, round blue shades, a belted black dress
   and a waist bag. For Gardener, Santa and Elf, the **View** row and
   `R` cycle between full length, portrait and back. Drag to orbit. Press Enter
@@ -1104,7 +1105,8 @@ build, test, and change the code; read this when working on a feature.
   The first badge unlocks the mountain bike, Long John, Jeep, Caddy
   and tractor. Two open the pickup, boat, jet ski, snowmobile and ice
   cream truck. Three open the rally and police cars, fire
-  truck and school bus. Four open every aircraft and spacecraft.
+  truck, school bus and crane truck. Four open every aircraft and
+  spacecraft.
   The vehicle wheel shows required badge counts. At Radar the garage
   displays scale models with amber pips and a teal light for unlocked
   machines.
@@ -2342,6 +2344,17 @@ build, test, and change the code; read this when working on a feature.
   the **Work** wheel or press `F` beside it. It shares the work trucks'
   chassis, passenger seat and lights. `tools/record OUT.mp4 school_bus`
   films the autopilot driving it.
+- The orange crane truck (`moppe/game/crane_truck.cc`,
+  `tools/figure/crane_truck.py`) stands at the forest landing and is on the
+  **Work** wheel. It lifts parked vehicles of up to 4000 kg. Stop on level
+  ground and press `E` to put out the outriggers and raise the boom. The
+  truck then stays put while the driving controls work the crane: `A`/`D`
+  turn it, `W`/`S` move the hook out and in, and `Space`/`E` raise and lower
+  it. Press `F` to hook the vehicle under the hook or let it go, and `R` to
+  pack up. `R` toggles the lights when the crane is packed. Leaving the
+  truck lets go of the load. `tools/record OUT.mp4 crane` films it lifting
+  the jeep from behind the truck to the front (`MOPPE_DEMO=crane`), and
+  `crane_truck` just drives it.
 - Garbage truck and timber truck (`moppe/game/work_trucks_render.cc`,
   `tools/figure/garbage_truck.py` and `tools/figure/timber_truck.py`, both
   on the lofted forward-control lorry of `tools/figure/lorry.py`, riding

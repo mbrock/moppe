@@ -7,6 +7,7 @@
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companionship.hh>
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/game_session.hh>
@@ -277,6 +278,8 @@ namespace moppe::game {
       case Verb::let_load_go:
         return { "Let " + name + " go", first_up (name) + " is on the line" };
       case Verb::hook:
+        if (a.refused)
+          return same (first_up (name) + " is too heavy for the crane");
         return { "Hook " + name, first_up (name) + " is under the hook" };
       case Verb::deploy_bucket:
         return { "Lower water bucket", "Water bucket" };
@@ -305,6 +308,9 @@ namespace moppe::game {
           break;
         case Machine::school_bus:
           on = equip.school_bus_lights;
+          break;
+        case Machine::crane_truck:
+          on = equip.crane_truck.lights_on;
           break;
         case Machine::timber_truck:
           on = equip.timber_truck.lights_on;
@@ -345,6 +351,12 @@ namespace moppe::game {
         return { "Run compactor", "Compactor" };
       case Verb::timber_crane:
         return { "Timber crane", "Timber crane" };
+      case Verb::crane_set_up:
+        return { "Set up the crane", "Crane" };
+      case Verb::crane_lower:
+        return same ("Lower hook");
+      case Verb::crane_pack_up:
+        return same ("Pack up the crane");
       case Verb::plane_smoke:
         return { "Skywriting smoke", "Sky smoke" };
       case Verb::monster_nitro:
@@ -770,6 +782,30 @@ namespace moppe::game {
       state.prompt_key = full ? std::nullopt : std::optional (Button::use);
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed && w.session.logic ().m_doing ==
+                                        Doing::driving (Machine::crane_truck)) {
+      const CraneTruckEquip& crane = w.session.logic ().m_equip.crane_truck;
+      state.prompt_key = std::nullopt;
+      if (operating_crane (w.session)) {
+        m_prompts.keyed = "A/D: turn  ·  W/S: hook out/in  ·  Space/E: hook "
+                          "up/down  ·  ";
+        m_prompts.keyed += crane.load ? "F: let go" : "R: pack up";
+        m_prompts.unkeyed =
+          crane.load ? "Set it down to let go" : "Bring the hook to a vehicle";
+      } else if (crane.working ()) {
+        m_prompts.keyed =
+          crane.rigged ? "Setting up the crane..." : "Packing up the crane...";
+        m_prompts.unkeyed = m_prompts.keyed;
+      } else if (can_set_up_crane (w.session)) {
+        m_prompts.keyed = "Set up the crane  (R: lights)";
+        m_prompts.unkeyed = "Set up the crane";
+        state.prompt_key = Button::use;
+      } else {
+        m_prompts.keyed = "Stop on level ground to set up the crane";
+        m_prompts.unkeyed = m_prompts.keyed;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed &&
                w.session.logic ().m_doing == Doing::driving (Machine::plane)) {
       m_prompts.keyed =
@@ -1031,6 +1067,9 @@ namespace moppe::game {
       case Verb::rally_turbo:
       case Verb::garbage_compact:
       case Verb::timber_crane:
+      case Verb::crane_set_up:
+      case Verb::crane_lower:
+      case Verb::crane_pack_up:
       case Verb::plane_smoke:
       case Verb::monster_nitro:
       case Verb::ice_cream_party:
@@ -1302,6 +1341,14 @@ namespace moppe::game {
       state.dismount = kind.leave;
       state.skids = kind.skids;
       state.wheelies = kind.wheelies;
+      if (operating_crane (w.session)) {
+        state.thumb = "Raise hook";
+        if (w.session.logic ().m_equip.crane_truck.load)
+          state.dismount = "Let go";
+        else if (const auto beside = crane_load_within_reach (w.session);
+                 beside && crane_can_lift (w.session, *beside))
+          state.dismount = "Hook on";
+      }
       if (kind.medium != Medium::air)
         break;
       state.flying = true;

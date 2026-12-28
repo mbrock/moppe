@@ -84,7 +84,7 @@ namespace moppe::game {
     void park_pickup (const ParkingLot& lot) const;
     void park_harvester (const ParkingLot& lot) const;
     void park_rally_car (const ParkingLot& lot) const;
-    void park_timber_truck (const ParkingLot& lot) const;
+    void park_crane_truck (const ParkingLot& lot) const;
     void park_plane (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
     void park_nasa_shuttle (const ParkingLot& lot) const;

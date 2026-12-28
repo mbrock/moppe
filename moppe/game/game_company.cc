@@ -68,7 +68,7 @@ namespace moppe {
               { m,
                 pose.position,
                 they_are_senior || driven_machine (peer.mode) == m ||
-                  (peer.sling_hooked && peer.sling_load == m),
+                  peer.slung (m),
                 style.vehicle_scale (m),
                 they_are_senior && driven_machine (peer.mode) == m });
         });

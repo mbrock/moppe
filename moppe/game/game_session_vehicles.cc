@@ -51,6 +51,12 @@ namespace moppe::game {
               (logic.m_jeep_in_pickup && machine == Machine::jeep))
             return;
           Trouble& trouble = session_detail::trouble_of (logic, machine);
+          // On its outriggers the throttle works the crane.
+          if (machine == Machine::crane_truck &&
+              logic.m_equip.crane_truck.working ()) {
+            trouble = { .anchor = body.position () };
+            return;
+          }
           constexpr bool hull =
             std::same_as<Body, mov::Boat> || std::same_as<Body, mov::JetSki>;
           if constexpr (hull) {
@@ -434,7 +440,7 @@ namespace moppe::game {
           return;
         if (logic.m_haul.active && logic.m_haul.machine == m)
           return;
-        if (logic.m_sling.hooked && logic.m_sling.load == m)
+        if (logic.slung (m))
           return;
         if (logic.m_equip.water_cargo.carries (m) ||
             (logic.m_jeep_in_pickup && m == Machine::jeep))
@@ -683,8 +689,11 @@ namespace moppe::game {
         if (m == Machine::jeep && logic.m_jeep_in_pickup)
           return;
         car.set_trunks (trunks);
-        car.set_parked (driven != m && !is_hauled (session, m));
-        car.set_slung (logic.m_sling.hooked && logic.m_sling.load == m);
+        // The crane truck stands on its outriggers while the crane is up.
+        car.set_parked (
+          (driven != m && !is_hauled (session, m)) ||
+          (m == Machine::crane_truck && logic.m_equip.crane_truck.working ()));
+        car.set_slung (logic.slung (m));
         // Cars sample the incoming slide, before the tyres grip.
         if (driven == m) {
           logic.m_odometer += car.velocity ().magnitude () * dt;

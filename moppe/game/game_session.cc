@@ -1,5 +1,6 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bus.hh>
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/irrigation_play.hh>
@@ -309,7 +310,8 @@ namespace moppe::game {
     void apply_input_frame (GameSession& session,
                             const map::SurfaceGeometry& terrain,
                             const InputFrame& input) {
-      const RoadHelp help = input.following_path
+      const bool craning = operating_crane (session);
+      const RoadHelp help = input.following_path || craning
                               ? RoadHelp { input.turn, input.drive }
                               : road_help (session, terrain, input);
       // The helicopter climbs on what boosts the bike and descends on
@@ -598,8 +600,12 @@ namespace moppe::game {
       case Doing::Way::bus:
         break;
       case Doing::Way::driving: {
-        drive (session.fleet (), logic.m_doing.machine, k, pressed);
         const auto machine = logic.m_doing.machine;
+        // Set up, the crane has the controls and the wheels stand still.
+        if (machine == Machine::crane_truck &&
+            logic.m_equip.crane_truck.working ())
+          k = {};
+        drive (session.fleet (), machine, k, pressed);
         if (machine_kind (machine).medium != Medium::land)
           break;
         const auto speed =
@@ -1005,6 +1011,7 @@ namespace moppe::game {
     advance_gestures (session, input, dt);
     session_detail::tend_haul (session, dt);
     session_detail::tend_sling (session, dt);
+    session_detail::tend_crane (session, surface, dt);
 
     // Only a ridden bike moves under its own physics; one left standing is
     // parked until someone mounts it again.

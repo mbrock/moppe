@@ -389,6 +389,9 @@ namespace moppe::game {
     } else if (demo == "school_bus") {
       session.set_mode (Doing::driving (Machine::school_bus));
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "crane_truck" || demo == "crane") {
+      session.set_mode (Doing::driving (Machine::crane_truck));
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "garbage_truck") {
       session.set_mode (Doing::driving (Machine::garbage_truck));
       logic.m_equip.garbage_truck.lights_on = true;
@@ -475,5 +478,10 @@ namespace moppe::game {
         machine_kind (*machine).medium != Medium::land)
       return;
     stage_on_road (stage, options);
+    // MOPPE_DEMO=crane: the jeep stands behind on the road to be lifted.
+    if (demo == "crane")
+      session.jeep ().place (
+        session.crane_truck ().point (displacement (Vec3 (0.8f, 0.0f, -8.4f))),
+        session.crane_truck ().forward ());
   }
 }

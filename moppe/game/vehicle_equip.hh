@@ -115,6 +115,33 @@ namespace moppe::game {
     seconds_t crane_recovery {};
   };
 
+  // The crane truck's outriggers, slewing telescopic boom, rope and load
+  // (game/crane_truck.hh).
+  struct CraneTruckEquip {
+    // The boom's head to the hook's throat with the hook hoisted home.
+    static constexpr meters_t stowed_line = 1.0f * u::m;
+    static constexpr meters_t rope = 14.0f * u::m;
+    bool lights_on = true;
+    // Wanted set up, and how far along it is: 0 packed on the deck, 1
+    // standing on its outriggers with the boom up.
+    bool rigged = false;
+    proportion_t raised = 0.0f * proportion[one];
+    // About the turntable, positive to the left of straight ahead.
+    radians_t slew = 0.0f * u::rad;
+    radians_per_second_t slew_rate = 0.0f * u::rad / u::s;
+    // How far out the hook is, of all the boom allows.
+    proportion_t reach = 0.0f * proportion[one];
+    meters_t line = stowed_line;
+    // How far the rope was stretched beyond its length last step.
+    meters_t stretch {};
+    std::optional<Machine> load;
+
+    // Not free to drive off.
+    bool working () const {
+      return rigged || raised > 0.0f * proportion[one];
+    }
+  };
+
   // One billowing skywriting smoke puff trailing behind the bush plane.
   struct PlaneSmokePuff {
     position_t position {};
@@ -223,6 +250,7 @@ namespace moppe::game {
     NasaShuttleEquip nasa_shuttle {};
     PoliceCarEquip police_car {};
     bool school_bus_lights = true;
+    CraneTruckEquip crane_truck {};
     WaterCargo water_cargo {};
   };
 }

@@ -32,3 +32,4 @@ MOPPE_MACHINE (nasa_shuttle, Helicopter, "NASA Space Shuttle", surface,
                mov::FlightProfile::nasa_shuttle)
 MOPPE_MACHINE (police_car, Car, "Police Car", surface, mov::police_car_rig)
 MOPPE_MACHINE (school_bus, Car, "School Bus", surface, mov::fire_truck_rig)
+MOPPE_MACHINE (crane_truck, Car, "Crane Truck", surface, mov::fire_truck_rig)

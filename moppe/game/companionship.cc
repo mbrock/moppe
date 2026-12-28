@@ -81,13 +81,15 @@ namespace moppe::game {
                  along (forward, z_of (local)));
       }
 
-      SlingPose sling_pose_of (const CompanionSnapshot& theirs) {
+      std::optional<SlingPose> sling_pose_of (const CompanionSnapshot& theirs) {
+        const auto crane_load = theirs.equip.crane_truck.load;
+        if (!theirs.sling_hooked && !crane_load)
+          return {};
+        const Machine load =
+          theirs.sling_hooked ? theirs.sling_load : *crane_load;
         SlingPose sling;
-        const HelicopterPose& heli = theirs.fleet.helicopter;
-        sling.hook =
-          point_in_frame (heli.position, heli.forward, heli.up, sling_hook ());
-        const MachineKind& kind = machine_kind (theirs.sling_load);
-        visit (theirs.fleet, theirs.sling_load, [&] (Machine, const auto& p) {
+        const MachineKind& kind = machine_kind (load);
+        visit (theirs.fleet, load, [&] (Machine, const auto& p) {
           direction_t fwd {};
           direction_t up {};
           if constexpr (requires { p.render_orientation; }) {
@@ -101,7 +103,16 @@ namespace moppe::game {
           for (std::size_t i = 0; i < kind.legs.size (); ++i)
             sling.legs[i] = point_in_frame (p.position, fwd, up, kind.legs[i]);
         });
-        sling.taut = theirs.sling_taut;
+        if (theirs.sling_hooked) {
+          const HelicopterPose& heli = theirs.fleet.helicopter;
+          sling.hook = point_in_frame (
+            heli.position, heli.forward, heli.up, sling_hook ());
+          sling.taut = theirs.sling_taut;
+        } else {
+          // The crane's hook holds the ring itself.
+          sling.hook = sling.ring;
+          sling.taut = true;
+        }
         return sling;
       }
 
@@ -1254,9 +1265,7 @@ namespace moppe::game {
         .equip = &theirs.equip,
         .timber = peer.stumps.empty () ? nullptr : &timber,
         .helm_rod = theirs.helm_rod,
-        .sling = theirs.sling_hooked
-                   ? std::optional (companionship_parts::sling_pose_of (theirs))
-                   : std::nullopt,
+        .sling = companionship_parts::sling_pose_of (theirs),
         .heli_bucket = &peer.heli_bucket,
         .fire_hose = &peer.fire_hose,
         .fire_hose_spraying = spraying,

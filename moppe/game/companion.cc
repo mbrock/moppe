@@ -482,6 +482,8 @@ namespace moppe::game {
       target.school_bus_lights = incoming.school_bus_lights;
       target.water_cargo = incoming.water_cargo;
     }
+    if (mask & (1u << static_cast<unsigned> (Machine::crane_truck)))
+      target.crane_truck = incoming.crane_truck;
   }
 
   std::uint32_t changed_equip_mask (const FleetEquip& a, const FleetEquip& b) {
@@ -551,6 +553,14 @@ namespace moppe::game {
     if (a.school_bus_lights != b.school_bus_lights ||
         a.water_cargo != b.water_cargo)
       mask |= bit (Machine::school_bus);
+    if (a.crane_truck.lights_on != b.crane_truck.lights_on ||
+        a.crane_truck.rigged != b.crane_truck.rigged ||
+        a.crane_truck.load != b.crane_truck.load ||
+        prop_diff (a.crane_truck.raised, b.crane_truck.raised) ||
+        prop_diff (a.crane_truck.reach, b.crane_truck.reach) ||
+        angle_diff (a.crane_truck.slew, b.crane_truck.slew) ||
+        abs (a.crane_truck.line - b.crane_truck.line) > 1e-3f * u::m)
+      mask |= bit (Machine::crane_truck);
     return mask;
   }
 
@@ -839,6 +849,13 @@ namespace moppe::game {
       a.equip.timber_truck.crane_yaw, b.equip.timber_truck.crane_yaw, within);
     result.equip.timber_truck.boom_pitch = mix (
       a.equip.timber_truck.boom_pitch, b.equip.timber_truck.boom_pitch, within);
+    const CraneTruckEquip& crane_a = a.equip.crane_truck;
+    const CraneTruckEquip& crane_b = b.equip.crane_truck;
+    CraneTruckEquip& crane = result.equip.crane_truck;
+    crane.raised = mix (crane_a.raised, crane_b.raised, within);
+    crane.reach = mix (crane_a.reach, crane_b.reach, within);
+    crane.slew = mix_angle (crane_a.slew, crane_b.slew, within);
+    crane.line = mix (crane_a.line, crane_b.line, within);
     result.equip.plane.prop_angle =
       mix_angle (a.equip.plane.prop_angle, b.equip.plane.prop_angle, t);
     result.equip.plane.prop_blur =
@@ -1096,7 +1113,7 @@ namespace moppe::game {
       const auto& kind = machine_kind (machine);
       return kind.passenger_seat &&
              !(machine == Machine::jeep && host.jeep_in_pickup) &&
-             !(host.sling_hooked && machine == host.sling_load) &&
+             !host.slung (machine) &&
              (kind.medium != Medium::water ||
               host.mode == Doing::driving (machine));
     }

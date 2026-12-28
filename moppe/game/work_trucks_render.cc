@@ -1,11 +1,14 @@
-// The garbage truck (sopbil) and the timber truck (timmerbil), drawn from
-// their Blender models (tools/figure/garbage_truck.py and timber_truck.py,
-// both on the lorry of tools/figure/lorry.py): the cab, wheels, and riders
-// as a car's, the bin lifter tipping over the hopper, and the crane slewing
-// over a load of logs.
+// The garbage truck (sopbil), the timber truck (timmerbil) and the crane
+// truck (kranbil), drawn from their Blender models
+// (tools/figure/garbage_truck.py, timber_truck.py and crane_truck.py, all on
+// the lorry of tools/figure/lorry.py): the cab, wheels, and riders as a
+// car's, the bin lifter tipping over the hopper, the timber crane slewing
+// over a load of logs, and the telescopic boom with its rope and hook.
 #include <moppe/game/special_vehicles_render.hh>
 
 #include <moppe/game/car_render.hh>
+#include <moppe/game/crane_truck.hh>
+#include <moppe/game/crane_truck_model.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/school_bus_model.hh>
@@ -83,6 +86,17 @@ namespace moppe::game {
         static constexpr const auto& glass = garbage_truck_model::glass;
       };
 
+      struct CraneModel {
+        static constexpr const auto& body = crane_truck_model::body;
+        static constexpr const auto& seats = crane_truck_model::seats;
+        static constexpr const auto& column = crane_truck_model::column;
+        static constexpr const auto& steering_wheel =
+          crane_truck_model::steering_wheel;
+        static constexpr const auto& wheel = crane_truck_model::wheel;
+        static constexpr const auto& wheel_rear = crane_truck_model::wheel_rear;
+        static constexpr const auto& glass = crane_truck_model::glass;
+      };
+
       struct TimberModel {
         static constexpr const auto& body = timber_truck_model::body;
         static constexpr const auto& seats = timber_truck_model::seats;
@@ -157,6 +171,137 @@ namespace moppe::game {
         return bake_lorry<SchoolBusModel> (scene.r, style);
       });
     render_car (scene.r, scene.dl, pose, seated (who), base, model, meshes);
+  }
+
+  void render_crane_truck (const FleetScene& scene,
+                           const CarPose& pose,
+                           const Riders& who,
+                           const CraneTruckEquip& equip,
+                           std::uint64_t base) {
+    using namespace work_truck_parts;
+    namespace m = crane_truck_model;
+    render::Renderer& r = scene.r;
+    static const CarModel model = MOPPE_LORRY_MODEL (crane_truck_model);
+    struct Meshes {
+      CarMeshes car;
+      render::MeshPtr turntable, boom, middle, tip, ram, rod, hook, rope,
+        outrigger, jack;
+    };
+    const Meshes& meshes = model_mesh::styled_cache<Meshes> (
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+        return Meshes {
+          .car = bake_lorry<CraneModel> (r, style),
+          .turntable = model_mesh::bake_body (r, m::turntable, style),
+          .boom = model_mesh::bake_body (r, m::boom, style),
+          .middle = model_mesh::bake (r, m::boom_middle),
+          .tip = model_mesh::bake_body (r, m::boom_tip, style),
+          .ram = model_mesh::bake (r, m::ram),
+          .rod = model_mesh::bake (r, m::ram_rod),
+          .hook = model_mesh::bake (r, m::hook),
+          .rope = model_mesh::bake (r, m::rope),
+          .outrigger = model_mesh::bake_body (r, m::outrigger, style),
+          .jack = model_mesh::bake (r, m::jack),
+        };
+      });
+    render_car (r, scene.dl, pose, seated (who), base, model, meshes.car);
+
+    const Mat4 frame = truck_frame (pose);
+    const CranePose crane = crane_pose (equip);
+    const auto shift = [] (meters_t x, meters_t y, meters_t z) {
+      return Mat4::translation (displacement_value (displacement (x, y, z)));
+    };
+    constexpr meters_t still {};
+    const Mat4 boom = frame * crane.boom;
+    r.draw_mesh (*meshes.turntable, frame * crane.turntable, base + 20);
+    r.draw_mesh (*meshes.boom, boom, base + 21);
+    r.draw_mesh (*meshes.middle,
+                 boom * shift (still, still, 0.5f * crane.extension),
+                 base + 22);
+    r.draw_mesh (
+      *meshes.tip, boom * shift (still, still, crane.extension), base + 23);
+
+    // The lift ram lies between its foot on the turntable and its head
+    // under the boom, both in the plane the boom swings in.
+    const displacement_t foot = displacement (m::ram_foot - m::crane_base);
+    const displacement_t head =
+      displacement ((Mat4::translation (m::crane_hinge - m::crane_base) *
+                     Mat4::rotation (-crane.luff, Vec3 (1, 0, 0)))
+                      .transform_point (m::ram_head - m::crane_hinge));
+    const Mat4 along_ram = Mat4::rotation (
+      -libm::atan2 (y_of (head - foot), z_of (head - foot)), Vec3 (1, 0, 0));
+    const Mat4 table = frame * crane.turntable;
+    r.draw_mesh (*meshes.ram,
+                 table * Mat4::translation (displacement_value (foot)) *
+                   along_ram,
+                 base + 24);
+    r.draw_mesh (*meshes.rod,
+                 table * Mat4::translation (displacement_value (head)) *
+                   along_ram,
+                 base + 25);
+
+    // The hook hangs plumb, or holds its load's ring.
+    const position_t tip =
+      position (frame.transform_point (displacement_value (crane.tip)));
+    const position_t throat =
+      equip.load && scene.sling
+        ? scene.sling->ring
+        : tip - as_move (displacement (still, equip.line, still));
+    const displacement_t rope = quantity_cast<isq::displacement> (tip - throat);
+    const Mat4 hook = model_mesh::body_frame (
+      throat,
+      unit_direction (normalized (boom.transform_vector (Vec3 (0, 0, 1)))),
+      direction_of (rope));
+    r.draw_mesh (*meshes.hook, hook, base + 26);
+    const meters_t block = y_of (displacement (m::hook_top - m::crane_tip)) +
+                           CraneTruckEquip::stowed_line;
+    const meters_t bare =
+      std::max<meters_t> (rope.magnitude () - block, 0.01f * u::m);
+    r.draw_mesh (*meshes.rope,
+                 hook * shift (still, block, still) *
+                   Mat4::scaling (Vec3 (1, meters_value (bare), 1)),
+                 base + 27);
+
+    // The beams slide out first and then the jacks go down.
+    const meters_t slid (
+      0.95f * u::m *
+      band (0.0f * proportion[one], 0.2f * proportion[one], equip.raised));
+    const meters_t down (
+      0.60f * u::m *
+      band (0.18f * proportion[one], 0.38f * proportion[one], equip.raised));
+    int leg = 0;
+    for (const displacement_t& at :
+         { displacement (m::outrigger_front_left),
+           displacement (m::outrigger_front_right),
+           displacement (m::outrigger_rear_left),
+           displacement (m::outrigger_rear_right) }) {
+      const radians_t outward = (x_of (at) > still ? 0.0f : PI) * u::rad;
+      const Mat4 beam = frame * Mat4::translation (displacement_value (at)) *
+                        Mat4::rotation (outward, Vec3 (0, 1, 0)) *
+                        shift (slid, still, still);
+      r.draw_mesh (*meshes.outrigger, beam, base + 28 + leg);
+      r.draw_mesh (
+        *meshes.jack, beam * shift (still, -down, still), base + 32 + leg);
+      ++leg;
+    }
+  }
+
+  void render_crane_truck_beacons (render::Renderer& renderer,
+                                   const CarPose& pose,
+                                   const CraneTruckEquip& equip,
+                                   const position_t& camera,
+                                   seconds_t time) {
+    using namespace work_truck_parts;
+    namespace m = crane_truck_model;
+    if (!equip.working ())
+      return;
+    const std::array beacons { displacement (m::beacon_left),
+                               displacement (m::beacon_right) };
+    draw_beacons (renderer,
+                  truck_frame (pose),
+                  beacons,
+                  camera,
+                  time,
+                  8.0f * u::rad / u::s);
   }
 
   void render_garbage_truck (const FleetScene& scene,

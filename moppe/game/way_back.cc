@@ -1,6 +1,7 @@
 #include <moppe/game/way_back.hh>
 
 #include <moppe/game/bus.hh>
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/world_ground.hh>
@@ -544,8 +545,9 @@ namespace moppe::game {
     leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);
-    if (logic.m_sling.hooked)
-      let_load_go (session);
+    let_load_go (session);
+    if (logic.m_doing == Doing::driving (Machine::crane_truck))
+      fold_crane (session);
     if (logic.m_fire_hose)
       drop_fire_hose (session);
     logic.m_heli_bucket = false;
@@ -631,8 +633,9 @@ namespace moppe::game {
     leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);
-    if (logic.m_sling.hooked)
-      let_load_go (session);
+    let_load_go (session);
+    if (logic.m_doing == Doing::driving (Machine::crane_truck))
+      fold_crane (session);
     if (logic.m_fire_hose)
       drop_fire_hose (session);
     logic.m_fishing.line.phase = Line::Phase::idle;

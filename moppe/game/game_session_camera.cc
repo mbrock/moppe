@@ -2,6 +2,7 @@
 // and speed-based FOV widening for GameSession.
 
 #include <moppe/game/bus.hh>
+#include <moppe/game/crane_truck.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/ride_view.hh>
 #include <moppe/gfx/signal.hh>
@@ -240,6 +241,14 @@ namespace moppe::game {
       rig.distance = view.distance;
       rig.nearest = view.nearest;
       rig.elevation = view.elevation;
+      if (machine == Machine::crane_truck && operating_crane (*this)) {
+        // Back and up, to see the hook as well as the truck.
+        rig.pivot =
+          moppe::position (position_value (rig.pivot) * 0.55f +
+                           position_value (crane_hook (*this)) * 0.45f);
+        rig.distance = crane_view;
+        rig.nearest = 8.0f * u::m;
+      }
       if (machine_kind (machine).medium != Medium::air)
         break;
       // Look through the helicopter's screen as its nose dips. A level
@@ -316,7 +325,10 @@ namespace moppe::game {
       const bool walking = m_logic.m_doing == Doing::on_foot ();
       rig.ahead = *orbit;
       const auto zoom = orbit_zoom.numerical_value_in (one);
-      rig.distance = (walking ? 6.2f * u::m : 8.5f * u::m) * zoom;
+      rig.distance = (walking                   ? 6.2f * u::m
+                      : operating_crane (*this) ? crane_view
+                                                : 8.5f * u::m) *
+                     zoom;
       // Keep the close approach. As the boom extends, bring the horizon
       // inside the top of the 64-degree view, with more road for riders.
       const auto normal = (walking ? 33.f : 27.f) * u::deg;

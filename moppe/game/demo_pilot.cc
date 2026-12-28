@@ -1,6 +1,8 @@
 // The demo autopilot (demo_pilot.hh).
 
 #include <moppe/environment.hh>
+#include <moppe/game/crane_truck.hh>
+#include <moppe/game/crane_truck_model.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -106,6 +108,13 @@ namespace moppe::game {
       return { .hang_hammock = ready && total_time >= 1.8f * u::s,
                .look_yaw = look_yaw,
                .look_pitch = look_pitch };
+    }
+    if (demo == "crane" &&
+        session.logic ().m_doing == Doing::driving (Machine::crane_truck)) {
+      input = crane (session);
+      input.look_yaw = look_yaw;
+      input.look_pitch = look_pitch;
+      return input;
     }
     if (demo == "phone" || demo == "programming_house" ||
         demo == "programming_house_inside")
@@ -450,6 +459,84 @@ namespace moppe::game {
                                 { 4.f * u::m, 9.f * u::m });
     }
 
+    return input;
+  }
+
+  InputFrame DemoPilot::crane (GameSession& session) {
+    const CraneTruckEquip& crane = session.logic ().m_equip.crane_truck;
+    if (!crane.rigged)
+      return { .use = m_crane_job != CraneJob::pack_up &&
+                      can_set_up_crane (session) };
+    if (!operating_crane (session))
+      return {};
+    const mov::Car& truck = session.crane_truck ();
+    // About the turntable, how far out and round a place is.
+    struct Bearing {
+      radians_t round;
+      meters_t out;
+    };
+    const position_t centre =
+      truck.point (displacement (crane_truck_model::crane_base));
+    const auto bearing = [&] (position_t at) {
+      const displacement_t to = quantity_cast<isq::displacement> (at - centre);
+      const meters_t ahead =
+        quantity_cast<isq::length> (dot (to, truck.forward ()));
+      const meters_t left =
+        quantity_cast<isq::length> (dot (to, truck.left ()));
+      return Bearing { libm::atan2 (left, ahead), libm::hypot (left, ahead) };
+    };
+    const Bearing hook = bearing (crane_hook (session));
+    InputFrame input;
+    // Works the levers toward `there`, and says when the hook is over it.
+    const auto bring = [&] (Bearing there) {
+      const radians_t round =
+        std::remainder (radians_value (there.round - radians_t (crane.slew)),
+                        PI2) *
+        u::rad;
+      const meters_t out = there.out - hook.out;
+      input.turn = std::clamp (-1.8f * radians_value (round), -1.0f, 1.0f) *
+                   control_signal[one];
+      input.drive =
+        std::clamp (meters_value (out), -1.0f, 1.0f) * control_signal[one];
+      return abs (round) < 0.04f * u::rad && abs (out) < 0.3f * u::m;
+    };
+    switch (m_crane_job) {
+    case CraneJob::fetch: {
+      const auto jeep = session.machine_body (Machine::jeep);
+      const position_t ring = jeep.point (machine_kind (Machine::jeep).ring);
+      const bool over = bring (bearing (ring));
+      const meters_t above = y_of (crane_hook (session)) - y_of (ring);
+      input.run = over && above > 0.3f * u::m;
+      if (over && !input.run &&
+          crane_load_within_reach (session) == Machine::jeep) {
+        input.toggle_mount = true;
+        m_crane_job = CraneJob::lift;
+      }
+      break;
+    }
+    case CraneJob::lift:
+      input.boost = 1.0f * proportion[one];
+      if (crane.line < 2.6f * u::m)
+        m_crane_job = CraneJob::swing;
+      break;
+    case CraneJob::swing:
+      if (bring ({ 0.0f * u::rad, 8.6f * u::m }))
+        m_crane_job = CraneJob::lower;
+      break;
+    case CraneJob::lower:
+      if (crane.load) {
+        input.run = true;
+        input.toggle_mount = crane.stretch < -0.1f * u::m;
+      } else if (crane.line > 2.6f * u::m) {
+        input.boost = 1.0f * proportion[one];
+      } else {
+        input.hang_hammock = true;
+        m_crane_job = CraneJob::pack_up;
+      }
+      break;
+    case CraneJob::pack_up:
+      break;
+    }
     return input;
   }
 

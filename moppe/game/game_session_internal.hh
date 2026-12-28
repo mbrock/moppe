@@ -41,11 +41,9 @@ namespace moppe::game::session_detail {
   }
 
   // What is on the rope rolls free after the walker, and what hangs on
-  // the helicopter's line after it.
+  // the helicopter's or the crane's line after it.
   inline bool is_hauled (const GameSession& session, Machine machine) {
-    const GameLogicState& logic = session.logic ();
-    return session.hauling () == machine ||
-           (logic.m_sling.hooked && logic.m_sling.load == machine);
+    return session.hauling () == machine || session.logic ().slung (machine);
   }
 
   // Hands the controls to whatever the player is getting about on.
