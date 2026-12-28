@@ -1175,6 +1175,8 @@ MOPPE_TEST (the_crane_truck_lifts_a_jeep_round_and_sets_it_down) {
   run ({ .boost = 1.0f * proportion[one] }, seconds (3.0f));
   MOPPE_CHECK (height (game::Machine::jeep) > jeep_stood + 1.5f * u::m);
 
+  const auto lifted = session.state ();
+
   // Steering right carries it back over the front of the truck, which
   // has not moved.
   for (int i = 0; i < 900 && radians_value (crane.slew) > 0.13f; ++i)
@@ -1200,6 +1202,35 @@ MOPPE_TEST (the_crane_truck_lifts_a_jeep_round_and_sets_it_down) {
   MOPPE_CHECK (!crane.working ());
   run ({ .drive = -1.0f * control_signal[one] }, seconds (3.0f));
   MOPPE_CHECK (z_of (session.crane_truck ().position ()) < 126.0f * u::m);
+
+  // Reset with the jeep aloft. Keep it over its landing spot until
+  // the wheels take the load, even if the driver presses R twice.
+  session.restore (lifted);
+  const auto bearing = crane.slew;
+  const auto reach = crane.reach;
+  const auto line = crane.line;
+  const bool lights = crane.lights_on;
+  run ({ .hang_hammock = true }, seconds (.1f));
+  run ({ .hang_hammock = true }, seconds (.1f));
+  MOPPE_CHECK (!crane.rigged && crane.load && crane.line > line);
+  MOPPE_CHECK (crane.slew == bearing && crane.reach == reach);
+  for (int i = 0; i < 720 && crane.load; ++i)
+    run ({}, step);
+  MOPPE_CHECK (!crane.load && crane.working ());
+  MOPPE_CHECK (abs (height (game::Machine::jeep) - jeep_stood) < .2f * u::m);
+  run ({ .hang_hammock = true }, seconds (.1f));
+  MOPPE_CHECK (!crane.working () && crane.lights_on == lights);
+  MOPPE_CHECK (crane.slew == radians_t {} && crane.reach == proportion_t {});
+  MOPPE_CHECK (crane.line == game::CraneTruckEquip::stowed_line);
+  MOPPE_CHECK (crane.stretch == meters_t {});
+  run ({ .hang_hammock = true }, seconds (.1f));
+  MOPPE_CHECK (crane.lights_on != lights);
+
+  // The driver can also cancel a setup before the boom reaches height.
+  run ({ .use = true }, seconds (1.f));
+  MOPPE_CHECK (crane.rigged && !game::operating_crane (session));
+  run ({ .hang_hammock = true }, seconds (2.f));
+  MOPPE_CHECK (!crane.working () && crane.lights_on != lights);
 }
 
 MOPPE_TEST (the_tractor_is_driven_off_and_climbed_down_from) {

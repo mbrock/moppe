@@ -2351,7 +2351,10 @@ build, test, and change the code; read this when working on a feature.
   truck then stays put while the driving controls work the crane: `A`/`D`
   turn it, `W`/`S` move the hook out and in, and `Space`/`E` raise and lower
   it. Press `F` to hook the vehicle under the hook or let it go, and `R` to
-  pack up. `R` toggles the lights when the crane is packed. Leaving the
+  reset the crane. It lowers and releases any load before folding.
+  Once the hook is empty, press `R` again to finish folding immediately.
+  When packed, `R` toggles the lights. `MOPPE_DEMO=crane-start` puts you
+  at the controls with a jeep behind the truck. Leaving the
   truck lets go of the load. `tools/record OUT.mp4 crane` films it lifting
   the jeep from behind the truck to the front (`MOPPE_DEMO=crane`), and
   `crane_truck` just drives it.

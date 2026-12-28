@@ -405,11 +405,12 @@ namespace moppe::game {
               list.offer (
                 { .verb = Verb::hook, .refused = true, .machine = *beside });
           }
-          if (crane.rigged) {
-            list.offer ({ .verb = Verb::crane_lower,
-                          .button = Button::use,
-                          .prompted = false });
-            if (!crane.load)
+          if (crane.working ()) {
+            if (crane.rigged)
+              list.offer ({ .verb = Verb::crane_lower,
+                            .button = Button::use,
+                            .prompted = false });
+            if (crane.rigged || !crane.load)
               list.offer ({ .verb = Verb::crane_pack_up,
                             .button = Button::hammock,
                             .prompted = false });
@@ -842,9 +843,14 @@ namespace moppe::game {
     case Verb::crane_set_up:
       session.logic ().m_equip.crane_truck.rigged = true;
       return;
-    case Verb::crane_pack_up:
-      session.logic ().m_equip.crane_truck.rigged = false;
+    case Verb::crane_pack_up: {
+      auto& crane = session.logic ().m_equip.crane_truck;
+      if (crane.rigged)
+        crane.rigged = false;
+      else if (!crane.load)
+        fold_crane (session);
       return;
+    }
     case Verb::deploy_bucket:
       deploy_heli_bucket (session);
       return;

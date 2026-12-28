@@ -21,7 +21,8 @@ namespace moppe::game {
       return !name.empty () && name != "train" && name != "train_tunnel" &&
              name != "rail_tunnel_portal" && name != "rail_tunnel_inside" &&
              name != "farewell" && name != "ferry" && name != "rally-start" &&
-             name != "downhill-start" && name != "downhill-approach";
+             name != "crane-start" && name != "downhill-start" &&
+             name != "downhill-approach";
     }
 
     static DemoOptions

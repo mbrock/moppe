@@ -356,7 +356,9 @@ namespace moppe::game {
       case Verb::crane_lower:
         return same ("Lower hook");
       case Verb::crane_pack_up:
-        return same ("Pack up the crane");
+        return same (w.session.logic ().m_equip.crane_truck.rigged
+                       ? "Reset crane"
+                       : "Finish packing now");
       case Verb::plane_smoke:
         return { "Skywriting smoke", "Sky smoke" };
       case Verb::monster_nitro:
@@ -643,6 +645,10 @@ namespace moppe::game {
     if (prompt) {
       const auto& a = *prompt;
       std::tie (m_prompts.keyed, m_prompts.unkeyed) = worded (a, w);
+      if (w.session.logic ().m_doing == Doing::driving (Machine::crane_truck) &&
+          (a.verb == Verb::hook || a.verb == Verb::let_load_go) &&
+          w.session.logic ().m_equip.crane_truck.rigged)
+        m_prompts.keyed += "  ·  R: reset";
       // What will not do, and what goes on by itself, shows no key.
       const bool keyless = a.refused || a.moment == Affordance::Moment::busy;
       state.prompt_key = keyless ? std::nullopt : a.button;
@@ -789,13 +795,18 @@ namespace moppe::game {
       if (operating_crane (w.session)) {
         m_prompts.keyed = "A/D: turn  ·  W/S: hook out/in  ·  Space/E: hook "
                           "up/down  ·  ";
-        m_prompts.keyed += crane.load ? "F: let go" : "R: pack up";
+        m_prompts.keyed += crane.load ? "F: let go  ·  R: reset" : "R: reset";
         m_prompts.unkeyed =
           crane.load ? "Set it down to let go" : "Bring the hook to a vehicle";
       } else if (crane.working ()) {
-        m_prompts.keyed =
-          crane.rigged ? "Setting up the crane..." : "Packing up the crane...";
-        m_prompts.unkeyed = m_prompts.keyed;
+        m_prompts.unkeyed = crane.rigged ? "Setting up the crane..."
+                            : crane.load ? "Lowering the load..."
+                                         : "Packing up the crane...";
+        m_prompts.keyed = m_prompts.unkeyed;
+        if (crane.rigged)
+          m_prompts.keyed += "  ·  R: reset";
+        else if (!crane.load)
+          m_prompts.keyed += "  ·  R: finish now";
       } else if (can_set_up_crane (w.session)) {
         m_prompts.keyed = "Set up the crane  (R: lights)";
         m_prompts.unkeyed = "Set up the crane";
