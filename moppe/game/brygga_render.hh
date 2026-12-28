@@ -27,11 +27,14 @@ namespace moppe::game {
 
   // A static mesh in deck coordinates. Publish the walkable slab,
   // fittings and basal sections in the world frame at the same time.
+  // The shade between the boards comes from `work` when an earlier launch
+  // has traced the same pier.
   void draw_brygga (render::DrawList& dl,
                     const Jetty& pier,
                     BryggaMaterials materials,
                     std::vector<render::GroundContact>& contacts,
                     std::vector<mov::SolidBox>& floors,
                     std::vector<mov::Trunk>& obstacles,
-                    std::vector<position_t>& lights);
+                    std::vector<position_t>& lights,
+                    WorkCache& work);
 }

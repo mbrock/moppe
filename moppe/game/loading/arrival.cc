@@ -28,6 +28,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -168,6 +169,12 @@ namespace moppe {
       co_await m_arrival->announce ("Finding a trailhead",
                                     "Reading the water and the slopes");
       m_company_world_tag = generated_world ().world_tag ();
+      {
+        std::ostringstream file;
+        file << "work-" << std::hex << std::setw (8) << std::setfill ('0')
+             << m_company_world_tag << ".bin";
+        m_work.open (platform::cache_path (file.str ()));
+      }
       const WorldSummary summary = this_world_summary ();
       std::cerr << "moppe: world: seed=" << summary.seed << ' '
                 << terrain::profile_id (recipe ().generation_profile ()) << ' '
@@ -193,7 +200,10 @@ namespace moppe {
                             seed = recipe ().seed ().value,
                             names = std::span (m_place_names),
                             spawn = m_spawn_position,
-                            routes = std::span (m_route_place_names)] {
+                            routes = std::span (m_route_place_names),
+                            hitch_ms = profile::hitch_ms] {
+        // Report the planner's zones too, from whichever thread it runs on.
+        profile::hitch_ms = hitch_ms;
         return WorldLayout (ground, seed, names, spawn, routes);
       };
       co_await m_arrival->announce ("Marking out the villages",
@@ -557,7 +567,8 @@ namespace moppe {
           [this, &plans] (const position_t& near, meters_t reach) {
             return m_forest.gather_trunks (near, reach, &plans);
           },
-          &shading);
+          &shading,
+          &m_work);
         while (!sites.advance ())
           co_await m_arrival->announce ("Raising the roofs",
                                         "Houses, bridges and railway stations");
@@ -736,6 +747,7 @@ namespace moppe {
                         session (),
                         m_home_base_position,
                         m_spawn_position);
+      m_work.save ();
       if (m_renderer)
         while (!shading.poll (r, !m_loading.surveying ()))
           co_await m_arrival->announce ("Light and shadow",

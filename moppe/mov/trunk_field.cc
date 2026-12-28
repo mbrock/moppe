@@ -797,6 +797,27 @@ namespace moppe {
       return m_impl->trunks.size () + m_impl->dynamic_trunk_count;
     }
 
+    std::uint64_t TrunkField::digest () const {
+      std::uint64_t sum = 0;
+      const auto add = [&sum] (const Trunk& trunk) {
+        const auto& root = position_value (trunk.root);
+        std::uint64_t h = 0xcbf29ce484222325ULL;
+        for (const auto lane :
+             { root[0], root[1], root[2], meters_value (trunk.radius) }) {
+          h = (h ^ std::bit_cast<std::uint32_t> (lane)) * 0x100000001b3ULL;
+          h ^= h >> 32;
+        }
+        sum += h;
+      };
+      for (const Trunk& trunk : m_impl->trunks)
+        add (trunk);
+      for (const auto& [cell, buckets] : m_impl->tile_cells)
+        for (const auto& bucket : buckets)
+          for (const Trunk& trunk : bucket.trunks)
+            add (trunk);
+      return sum;
+    }
+
     std::size_t TrunkField::resident_cells () const noexcept {
       return m_impl->resident.size ();
     }

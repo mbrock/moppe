@@ -4,14 +4,18 @@
 
 #include <moppe/platform/platform.hh>
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace moppe::game {
   namespace {
@@ -98,6 +102,11 @@ namespace moppe::game {
     const std::filesystem::path root (platform::cache_path (""));
     const std::string current_land =
       "land-v" + std::to_string (LAND_VERSION) + "-";
+    // Work files are small, and there is one for each world played.
+    constexpr std::size_t work_files = 12;
+    std::vector<
+      std::pair<std::filesystem::file_time_type, std::filesystem::path>>
+      work;
     std::filesystem::directory_iterator it (root, iter_error);
     const std::filesystem::directory_iterator end;
     for (; !iter_error && it != end; it.increment (iter_error)) {
@@ -117,6 +126,8 @@ namespace moppe::game {
         (name.starts_with ("terrain-") ||
          (name.starts_with ("land-v") && !name.starts_with (current_land)));
       const bool legacy_seed = is_file && name.starts_with ("last-seed-");
+      if (is_file && name.starts_with ("work-"))
+        work.emplace_back (entry.last_write_time (stat_error), entry.path ());
       if (is_dir && name.starts_with ("world-default-")) {
         prune_default_world_cache (entry);
         continue;
@@ -130,6 +141,11 @@ namespace moppe::game {
       else if (legacy_automatic_world &&
                name.find (build_id) == std::string::npos)
         std::filesystem::remove_all (entry.path (), remove_error);
+    }
+    std::ranges::sort (work, std::greater {});
+    for (std::size_t i = work_files; i < work.size (); ++i) {
+      std::error_code remove_error;
+      std::filesystem::remove (work[i].second, remove_error);
     }
   }
 }

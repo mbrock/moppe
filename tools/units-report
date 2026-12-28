@@ -90,6 +90,8 @@ BOUNDARIES = (
     ("Noise internals", ("moppe/terrain/noise.*",)),
     # Correctly rounded scalar math and signal shaping on bare floats.
     ("Scalar math", ("moppe/correct_math.hh", "moppe/gfx/signal.hh")),
+    # Startup results as the plain numbers of a file. Callers convert them.
+    ("Kept startup work", ("moppe/work_cache.*",)),
     # The OS hosts: windows, events, devices, sticks in device units.
     # The Game interface and its input frame (platform.hh, input.*,
     # frame_clock.hh) are gameplay and sit in an area instead.

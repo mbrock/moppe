@@ -94,7 +94,8 @@ namespace moppe::game {
     BuildSteps begin_build (render::Renderer* renderer,
                             WorldGround ground,
                             TrunkGatherer gather_trunks = {},
-                            StructureShading* shading = nullptr);
+                            StructureShading* shading = nullptr,
+                            WorkCache* work = nullptr);
 
     void settle_sites (render::Renderer& renderer,
                        const WorldGround& ground,

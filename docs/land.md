@@ -38,6 +38,42 @@ On top of the land, the finished-world cache (`moppe/game/world_cache.*`)
 keeps the whole derived world, so a second launch skips even the seven
 seconds.
 
+## What a launch works out again
+
+Loading that finished world, the game still plans the villages, fits the
+piers, plants the near forest and parks the machines, because all of that
+depends on the code more than on the land. The parts that take long and
+come to little are kept in a third cache, `work-<world tag>.bin`
+(`moppe/work_cache.hh`): the shade traced under each lake pier, where the
+boat is moored, and where the snowmobile stands. A file is 0.6 MB for the
+10 km world and 2.8 MB for the 80 km one. The twelve worlds last played
+keep theirs.
+
+Each entry's key is a hash of what the work reads: the pier's own
+triangles, or the graded ground, the spawn, the season and every trunk in
+the way. Moving a pier or a village therefore needs no version bump. The
+old entry stops matching and the new one is computed once. Only a change
+to the rules of a search itself, such as how a berth is scored, needs the
+version in its `WorkKey` raised.
+
+    MOPPE_WORK_CACHE=check   compute everything, report entries that differ
+    MOPPE_WORK_CACHE=off     compute everything, read and write no file
+
+Every launch prints what it found and what it had to compute. Run `check`
+after changing anything that feeds a kept search. `STALE` names an entry
+whose key misses an input or whose version should have been raised. The
+check also replaces it.
+
+To keep something new, first try to make it fast: work that is merely
+serial is better shared out with `parallel_chunks`, which cannot go stale.
+`MOPPE_HITCH_MS=20` prints every stage of a launch that takes longer.
+Give the cache only small results of long searches, never what is quicker
+to compute than to read, and mix every input into the key by value.
+
+The packages do not carry this file. A new player's first launch computes
+it in a second or two, and most of a shipped copy would miss after the
+next change to the planner.
+
 ## The optional route survey
 
 `tools/bake-land --routes 1024 play 123` writes a small

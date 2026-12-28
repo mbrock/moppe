@@ -790,7 +790,8 @@ namespace moppe::game {
   BuildSteps WorldPlaces::begin_build (render::Renderer* renderer,
                                        WorldGround ground,
                                        TrunkGatherer gather_trunks,
-                                       StructureShading* shading) {
+                                       StructureShading* shading,
+                                       WorkCache* work) {
     const PlaceGround placed = ground.place_ground ();
     if (shore && shore->glade && shore->glade->radius <= 250.f * u::m) {
       const auto& glade = *shore->glade;
@@ -933,7 +934,7 @@ namespace moppe::game {
     co_await std::suspend_always {};
     {
       MOPPE_PROFILE_ZONE ("startup.build_structures");
-      landscape.rebuild (*renderer, layout, fitted, shading);
+      landscape.rebuild (*renderer, layout, fitted, shading, work);
     }
     co_await std::suspend_always {};
     {

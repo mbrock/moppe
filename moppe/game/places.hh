@@ -35,6 +35,7 @@
 #include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/work_cache.hh>
 
 #include <array>
 #include <cstddef>
@@ -257,7 +258,8 @@ namespace moppe::game {
     void rebuild (render::Renderer& renderer,
                   const PlacesPlan& plan,
                   const PlaceGround& ground,
-                  StructureShading* shading = nullptr);
+                  StructureShading* shading = nullptr,
+                  WorkCache* work = nullptr);
 
     void poll_shading (render::Renderer& renderer);
     // Keep nearby changes synchronous. Distant walls can be fitted to
