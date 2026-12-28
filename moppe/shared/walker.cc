@@ -729,6 +729,25 @@ namespace moppe {
                                          swim::current_span))));
       }
 
+      // Boots keep their momentum on lake ice. Stepping against the
+      // slide bites harder than coasting. Work in ordinary hiker units
+      // before the mover scales the request and resolves collisions.
+      const bool slick = ice && !on_runners () && !swimming ();
+      const bool gliding = slick && amount < .01f * proportion[one];
+      if (slick) {
+        constexpr auto acceleration = u::m / pow<2> (u::s);
+        constexpr metres_per_second_squared_t drag = 1.25f * acceleration;
+        constexpr metres_per_second_squared_t grip = 6.5f * acceleration;
+        auto carry = velocity () / cycle;
+        velocity_value (carry)[1] = 0.f;
+        if (gliding)
+          wish = {};
+        const auto change = wish - carry;
+        const auto limit = (gliding ? drag : grip) * dt;
+        if (change.magnitude () > limit)
+          wish = carry + change * scalar_value (limit / change.magnitude ());
+      }
+
       // On the rope, what would take the walker further out, or in
       // nearer, only leans on it; beyond either, it sets them back.
       if (m_tethered) {
@@ -917,6 +936,8 @@ namespace moppe {
           m_phase += scalar_value (dt * cadence) * push * proportion[one];
         }
       } else if (grounded () || swimming ()) {
+        // Settle both boots onto the ice while the body slides on.
+        const auto stepping = gliding ? speed_t {} : step_speed;
         if (swimming ()) {
           // Ease from sculling upright to a full stroke, independent of
           // the current: a drifting swimmer need not stroke at all.
@@ -933,7 +954,7 @@ namespace moppe {
             (1.0f - std::exp (-scalar_value (stride::speed_response * dt))) *
             blend_weight[one];
           m_stride_speed +=
-            (step_speed - m_stride_speed) * follow.numerical_value_in (one);
+            (stepping - m_stride_speed) * follow.numerical_value_in (one);
         }
         const GaitTiming gait = gait_timing (m_stride_speed,
                                              m_turn_speed * cycle,
@@ -943,7 +964,7 @@ namespace moppe {
         const per_second_t rate =
           swimming ()
             ? swim::tread_rate + per_second_t (swim::tread_rate * amount)
-            : gait.rate + (step_speed - m_stride_speed) / gait.distance;
+            : gait.rate + (stepping - m_stride_speed) / gait.distance;
         m_phase +=
           (dt * rate / cycle).numerical_value_in (one) * proportion[one];
       } else {

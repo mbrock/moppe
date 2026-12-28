@@ -1385,6 +1385,8 @@ build, test, and change the code; read this when working on a feature.
 - Winter freezes still lakes at all elevations, leaving the sea and
   flowing inlets open. Snow covers the lowlands and hides the grass.
   In other seasons only high lakes freeze.
+  Boots slide on ice. Let go to glide, steer to drift into a turn or
+  push against the slide to brake. The shore restores normal grip.
   Solid ice boosts walking and running speeds by 5%. Skating also gets
   5% more push and a 5% higher target speed. Coasting still slows you down.
   To skate, stand on a frozen lake, press `B` and select the ice skate.
