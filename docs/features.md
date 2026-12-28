@@ -2153,10 +2153,12 @@ build, test, and change the code; read this when working on a feature.
   from the world's fields: turf, heath and stony fell above it, forest
   litter, soil, cobbles, sand along the water and silt on its bed, bedded
   rock, the trail, and snow on the highest level ground. There the powder
-  settles into shallow wind-shaped drifts and rounds off the crowns of
-  boulders, leaving their cleaved sides exposed. Small ice facets glint
-  in direct sunlight, fading into the sheen as they get too small to
-  resolve. Neither the snow nor its tracks rewrite the generated land.
+  settles into wind-shaped drifts and rounds off the crowns of boulders,
+  leaving their cleaved sides exposed. Look along the drifts towards a
+  low sun. Light soaks through the crests, the hollows turn blue and
+  single crystals flash as you pass. On the high fells loose snow streams
+  over the crust in ribbons. Neither the snow nor its tracks rewrite the
+  generated land.
   At walking height look for individual birch leaves and straw on the
   moss, dark earth under its lip, chalky lichen in granite fissures and
   pale ash flecked with charcoal after fire. The [material atlas](nhal.md)
@@ -2230,8 +2232,9 @@ build, test, and change the code; read this when working on a feature.
   kind. A held sun keeps the drifting sky. The NHAL renderer draws the
   mist and rain, from a drizzle at 1 up to a downpour at 2.5. As the
   camera climbs, drops give way to snow near the alpine freeze line.
-  Flakes drift in the wind and flutter independently. This is a visual
-  effect and does not change snow depth or traction. Try
+  Flakes drift in the wind, blaze when you look towards the sun and
+  flash as they turn. This is a visual effect and does not change snow
+  depth or traction. Try
   `MOPPE_WEATHER=storm tools/record /tmp/flurry.mp4 skate` or
   `MOPPE_WEATHER=rain tools/record /tmp/powder.mp4 ski`.
 - Cumulus grows in a layer from 1.35 to 3.35 km. Weather, lobes and

@@ -37,12 +37,16 @@ SCENES = {
                  MOPPE_WALK_CAMERA="eyes"),
     "flight": dict(MOPPE_OPENING="flight", MOPPE_FLYOVER_SECONDS="120"),
     "boat": dict(MOPPE_DEMO="boat"),
+    # A low sun over the winter plain: tracks, drift shadows, sparkle.
+    "snowmobile": dict(MOPPE_DEMO="snowmobile", MOPPE_CLOCK="16.7",
+                       MOPPE_SEASON="winter"),
 }
 
 
 def scene_options(scene, size, env):
     env.update(SCENES[scene])
-    large = scene in ("ride", "trailhead", "rally-start", "rally", "shuttle")
+    large = scene in ("ride", "trailhead", "rally-start", "rally", "shuttle",
+                      "snowmobile")
     options = ["--seed", "129" if scene == "ride" else "123",
                "--world-size", "80" if large else "10",
                "--terrain-resolution", "4096"]

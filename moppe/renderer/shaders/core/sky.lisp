@@ -1066,8 +1066,21 @@
                         (quantity 14.0 :quantity :distance :unit :metre)
                         (quantity 22.0 :quantity :distance :unit :metre)
                         distance))))
-         (light (+ (* (swizzle ambient :xyz) (if snow 2.45 1.4))
-                   (* (swizzle sun-diffuse :xyz) (if snow 0.84 0.25))))
+         ;; A flake passes most light onward, so the air blazes toward
+         ;; the sun (Henyey and Greenstein's phase function). Each one
+         ;; is flat, and flashes as it turns its face.
+         (toward (/ (dot local (swizzle sun-direction :xyz))
+                    (max dist 0.0001)))
+         (onward (min 1.1 (/ 0.0506 (expt (- 1.5184 (* 1.44 toward)) 1.5))))
+         (flash (* onward
+                   (expt (abs (sin (+ (* 6.28 size)
+                                      (* (representation time-s)
+                                         (+ 1.5 (* 4.0 size))))))
+                         24.0)))
+         (light (+ (* (swizzle ambient :xyz) (if snow 2.2 1.4))
+                   (* (swizzle sun-diffuse :xyz)
+                      (if snow (+ 0.40 (* 1.5 onward) (* 5.0 flash))
+                          0.25))))
          (vertical-fade (- 1.0 (smoothstep 10.0 13.95
                                              (abs (swizzle local :y)))))
          (flake-alpha (* (+ 0.43 (* 0.54 size)) vertical-fade

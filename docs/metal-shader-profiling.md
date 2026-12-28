@@ -1443,3 +1443,26 @@ For example, on the M5 at 960×540 into 1920×1080, the road index,
 specialized field shader and forest changes took the trailhead from
 19.2 to 17.5 ms and the forest ride from 16.6 to 15.5 ms before the
 additional changes to distant ribbons.
+
+## Snow shading on the M2 Pro and an RDNA2 GPU
+
+On December 28, 2026 the snow gained drifts, crystal grain, glints,
+spindrift, light that soaks through crests and a load on every bough.
+These are mean GPU times for a whole frame into 1920x1080, original and
+new builds in turn, on the 80 km winter plain (`snowmobile`) and in the
+winter woods (`walk`). The M2 Pro ran `tools/metal-scene` for 600 frames
+at its default quality. The Radeon recorded ten seconds in `cinematic`.
+
+| Scene | GPU | Scene pixels | Runs each | Original, ms | New, ms | Change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `snowmobile` | M2 Pro | 1920x1080 | 3 | 61.3 | 66.3 | +5.0 |
+| `snowmobile` | M2 Pro | 960x540 | 2 | 26.1 | 27.5 | +1.4 |
+| `walk`, winter | M2 Pro | 1920x1080 | 2 | 68.4 | 73.6 | +5.2 |
+| `snowmobile`, ray queries | RX 6600 | 1920x1080 | 2 | 15.8 | 16.8 | +1.0 |
+
+On the M2 Pro the main scene pass accounts for 3.7 to 3.9 ms of the
+change at full size. Switching one part off at a time in single runs
+suggested that self-shadow costs the most, about 1.9 ms, then spindrift
+at 1.3 ms and glints at 1.0 ms. Treat those three as rough. An autumn
+`ride` went from 106.7 to 107.5 ms over two pairs, close to the spread
+between its runs.

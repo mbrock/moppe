@@ -176,8 +176,21 @@ them.
 
 The terrain and road ribbon share the same snow material in
 `shaders/world/terrain-snow.lisp`. It owns climatic coverage, wind-carved
-drifts, packed tracks, crystal glints and lighting. The wind bed returns
-height and slope together so the flutes and their shadows agree. The
+drifts, packed tracks, crystal glints and lighting. Much of the look was
+learned from the snow in [wobble-fx](https://github.com/dxu/wobble-fx).
+The wind bed adds two sizes of gradient-noise drift and worn steps, each
+faded before it falls below a pixel, and returns height and slope
+together so the drifts and their shadows agree. Grain and glints sit on
+lattices whose cells are powers of two of a metre. A cell keeps about
+the same width in pixels at any distance, and two sizes cross-fade as
+the camera moves. They ride on `grain-phase`, which repeats every eight
+metres, so the far side of the 80 km map is as crisp as the origin.
+`snow-light` returns separate gains for sky and sun. Red dies out first
+as sunlight soaks through a crest, and light bouncing in a hollow
+deepens its blue. Boulder caps call the same functions. Trees share the
+snow's colour under the sky. `crown-frost` loads each bough by which way
+its own face points, taken from the clip position's derivatives, since
+crown normals bulge like a ball and would whiten only the upper half. The
 ground still applies cliff, shore and tread masks in the usual order.
 The snow mantle lifts the mesh. Only a grid fine enough to resolve a
 groove receives its full vertex displacement. At ordinary world scales

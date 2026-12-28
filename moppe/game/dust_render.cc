@@ -171,12 +171,12 @@ namespace moppe::game {
             point (-.82f * radius, -.62f * radius);
             continue;
           }
-          // Keep a cool, dense core in the lee of each puff, and grade
-          // towards a sunlit rim. Break up the outline as it expands.
-          const auto lit = normalized (up + .47f * sun);
+          // Powder scatters the light through and through, so even a low
+          // sun fills the whole puff and only the lee of the rim cools.
+          // Break up the outline as it expands.
+          const auto lit = normalized (sun + .40f * up);
           const auto inner = unit_direction (normalized (
-            .74f * up - .45f * sun +
-            .34f * direction_value (env.cam_right) * (2.f * spin - 1.f)));
+            lit + .30f * direction_value (env.cam_right) * (2.f * spin - 1.f)));
           const auto alpha = (.49f + .20f * spin) * clear * (1.f - phase);
           struct Edge {
             position_t at;

@@ -3822,7 +3822,7 @@
           (press (swizzle cut-hit :z))
           (packed (* snow-share (smoothstep 0.0 0.105 (- 0.0 press))))
           ;; Finish the snow while its contact point and powder are live.
-          (snow-data (snow-relief xz ,footprint snow-share powder packed
+          (snow-data (snow-relief xz phase ,footprint snow-share powder packed
                                   cut-hit sun normal))
           (snow-added (max (- snow-share snow-raw) 0.0))
           (albedo-ledge (ledge-albedo raw-albedo normal rock-hit
@@ -4199,8 +4199,11 @@
                      (stone-hit-light skin)
                      (mix 0.64 1.0 rock-ao)))
           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-          (flash (snow-flash xz ,footprint snow-share packed direct
-                             overcast shaded sun to-eye))
+          ;; The crystals lie on the crust. Mirror from its broad shape,
+          ;; since each already has a tilt of its own.
+          (flash (snow-flash phase ,footprint (swizzle across :xz)
+                             (swizzle along :xz) snow-share packed direct
+                             overcast normal sun to-eye))
           (rock-spark (* (rock-glint xz ,footprint shaded sun to-eye direct
                                      overcast)
                          (- 1.0 snow-share)
@@ -4236,7 +4239,10 @@
                       (* wash-w (ground-finish-rough-change wash))
                       (* gravel-w (ground-finish-rough-change grit)))
                    0.18 0.98))
-          (dry-rough (mix (mix dry-rough-grit 0.91 collar-w) 0.28 packed))
+          ;; Powder scatters what it does not mirror from a crystal.
+          (dry-rough (mix (mix (mix dry-rough-grit 0.91 collar-w)
+                               0.94 snow-share)
+                          0.36 packed))
           ;; A film over packed grit shines towards a low sun.
           (rough (mix (mix (* dry-rough
                               (- 1.0 (* 0.38 wet
@@ -4254,7 +4260,8 @@
                              (swizzle shaded :y))
                           (swizzle to-eye :y)))
           (response (ground-snow-light snow-share packed press shaded sun
-                                       to-eye lambert-base direct overcast))
+                                       to-eye lambert-base direct overcast
+                                       (swizzle snow-data :w)))
           (albedo (* albedo (- 1.0 (* 0.21 scree))))
           (surface-ao (* rock-ao micro-ao (swizzle lip :x)
                          (swizzle snow-data :w)
@@ -4281,10 +4288,16 @@
                              (dry-ground-base-rough ,dry) (swizzle normal :y)
                              snow-share (* surface-ao (swizzle access :x))
                              compaction))
-          (diffuse-light (+ (* fill (swizzle response :xyz))
+          (diffuse-light (+ (* (snow-skylight fill snow-share)
+                               (snow-response-sky response))
                             (* (swizzle sun-diffuse :xyz)
-                               (swizzle response :w))
+                               (snow-response-sun response))
                             (fire-light lamp lamp-color world shaded)))
+          (blown (only-where (> snow-share 0.0) 0.0
+                   (* snow-share
+                      (spindrift xz ,footprint (swizzle camera-position :w)
+                                 (smoothstep 0.50 0.70 rise-here) to-eye))))
+          (toward-sun (max 0.0 (* -1.0 (dot to-eye sun))))
           (view-angle (clamp (dot shaded to-eye) 0.0 1.0))
           (body (mix 0.96 (min 0.96 rough-seen)
                      (expt (- 1.0 view-angle) 5.0)))
@@ -4323,9 +4336,16 @@
        (vec4 (scree-view
               (contact-view foot
               (stone-view
-               (hazed (+ lit lamps wood (* (swizzle sun-specular :xyz)
-                                (vec3 0.92 0.97 1.06)
-                                (+ (* flash 3.2) rock-spark)))
+               (hazed (+ (only-where (> blown 0.0) lit
+                           ;; Airborne grains pass the light onward.
+                           (mix lit
+                                (+ (* 0.95 (snow-skylight fill 1.0))
+                                   (* (swizzle sun-diffuse :xyz) direct
+                                      (+ 0.30 (* 1.1 (expt toward-sun 5.0)))))
+                                blown))
+                         lamps wood (* (swizzle sun-specular :xyz)
+                                (+ (* flash 3.2 (- 1.0 blown))
+                                   (* rock-spark (vec3 0.92 0.97 1.06)))))
                       world eye fog-color (swizzle sky-sun :xyz) relief)
                skin rock-mode) ,footprint)
               (swizzle foot :z) scree)
