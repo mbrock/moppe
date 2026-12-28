@@ -215,6 +215,11 @@ namespace moppe::terrain {
       }
     }
     m_snapshot = std::move (snap);
+    m_window.store (m_has_origin
+                      ? std::uint64_t (std::uint32_t (m_origin_tx)) << 32 |
+                          std::uint32_t (m_origin_tz)
+                      : no_window,
+                    std::memory_order_release);
     if (changed)
       m_revision.store (revision, std::memory_order_release);
   }
@@ -900,14 +905,41 @@ namespace moppe::terrain {
     return m_snapshot;
   }
 
+  // Leaves a tile to spare all round for the taps of a sample, so it only
+  // answers for places the snapshot would certainly turn down.
+  bool FineTerrainCache::far_outside (plan_position_t at) const noexcept {
+    const auto window = m_window.load (std::memory_order_acquire);
+    if (window == no_window)
+      return true;
+    const auto beyond =
+      [] (meters_t p, meters_t step, int n, std::uint32_t origin, int size) {
+        const int tile = tile_range (p, p, step, n).first;
+        return wrap_tile (tile - static_cast<int> (origin) + 1, n) >= size + 2;
+      };
+    return beyond (x_of (at),
+                   m_coarse_domain.spacing_x (),
+                   m_tiles_x,
+                   std::uint32_t (window >> 32),
+                   m_window_x) ||
+           beyond (z_of (at),
+                   m_coarse_domain.spacing_z (),
+                   m_tiles_z,
+                   std::uint32_t (window),
+                   m_window_z);
+  }
+
   std::optional<SurfaceElevation>
   FineTerrainCache::sample_height (plan_position_t at) const {
+    if (far_outside (at))
+      return std::nullopt;
     const auto snap = snapshot ();
     return snap ? snap->sample_height (at) : std::nullopt;
   }
 
   std::optional<TerrainNormal>
   FineTerrainCache::sample_normal (plan_position_t at) const {
+    if (far_outside (at))
+      return std::nullopt;
     const auto snap = snapshot ();
     return snap ? snap->sample_normal (at) : std::nullopt;
   }

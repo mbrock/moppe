@@ -1147,7 +1147,8 @@ build, test, and change the code; read this when working on a feature.
   world goes straight from the labelled coast sketch to its saved terrain.
   On a fresh build the mountains rise as the solver advances. The compass
   points north in the current view. The camera finds the named trailhead
-  as the roads appear. Only measured stages show percentages.
+  as the roads appear. Only measured stages show percentages. Setting
+  out the finished world works in 16 ms stretches between its frames.
   Set `MOPPE_SURVEY=0` for the low-rate sky. `MOPPE_SURVEY_CAPTURE` is a
   file prefix for individual loading frames with elapsed milliseconds.
   For example, from a macOS build with a fresh temporary cache, run

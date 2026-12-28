@@ -199,6 +199,7 @@ namespace moppe::terrain {
     };
 
     bool in_window_locked (int tx, int tz) const noexcept;
+    bool far_outside (plan_position_t at) const noexcept;
     int slot_index_for (int tx, int tz) const noexcept;
     void move_window_locked (int origin_tx, int origin_tz);
     void publish_snapshot_locked (bool changed);
@@ -234,6 +235,11 @@ namespace moppe::terrain {
     std::array<Slot, slot_count> m_slots {};
     std::shared_ptr<const SiteEarthworks> m_earthworks;
     std::shared_ptr<const Snapshot> m_snapshot;
+    // Where the snapshot's window begins, its tile x above its tile z. A
+    // survey of the whole world asks for heights on every thread, nearly
+    // all of them outside, and must not queue for the lock to hear so.
+    static constexpr std::uint64_t no_window = ~std::uint64_t { 0 };
+    std::atomic<std::uint64_t> m_window { no_window };
     std::atomic<std::uint64_t> m_revision { 0 };
 
     std::mutex m_queue_mutex;

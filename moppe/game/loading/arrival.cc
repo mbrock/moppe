@@ -44,6 +44,10 @@
 namespace moppe {
   namespace game {
     namespace {
+      // How long the loading screen waits on a job before it looks at the
+      // clock again. A job that ends sooner is taken up at once.
+      constexpr std::chrono::milliseconds job_wait { 2 };
+
       // While a CPU stage owns its inputs the host only presents the
       // survey. A cancelled arrival joins the job before the borrowed
       // world is released. Threadless hosts run the same work inline.
@@ -67,8 +71,7 @@ namespace moppe {
         bool pending () const {
 #if !MOPPE_THREADLESS
           return result.valid () &&
-                 result.wait_for (std::chrono::seconds::zero ()) !=
-                   std::future_status::ready;
+                 result.wait_for (job_wait) != std::future_status::ready;
 #else
           return false;
 #endif
@@ -138,7 +141,11 @@ namespace moppe {
 
     void MoppeGame::advance_arrival () {
       // A missed drawable must not strand the world. Recording renderers
-      // and the static sky path can do the whole setup in one turn.
+      // and the static sky path can do the whole setup in one turn. The
+      // survey shares it out, and many stages take well under a
+      // millisecond, so each frame of it does a good stretch of work.
+      using Clock = std::chrono::steady_clock;
+      const auto enough = Clock::now () + std::chrono::milliseconds (16);
       while (m_arrival) {
         MOPPE_PROFILE_ZONE ("startup.activate");
         auto& caption = m_arrival->caption;
@@ -151,7 +158,8 @@ namespace moppe {
           activate_completed_world (std::move (m_arrival->pending));
         if (!m_arrival->pump (*this))
           m_arrival.reset ();
-        if (MOPPE_THREADLESS || m_loading.surveying ())
+        if (MOPPE_THREADLESS ||
+            (m_loading.surveying () && Clock::now () >= enough))
           break;
       }
     }
@@ -204,8 +212,7 @@ namespace moppe {
       m_places.install (lay_out (), session ());
 #else
       while (m_loading.surveying () &&
-             layout_job.wait_for (std::chrono::seconds::zero ()) !=
-               std::future_status::ready)
+             layout_job.wait_for (job_wait) != std::future_status::ready)
         co_await m_arrival->announce ("Marking out the villages",
                                       "Farms, shelters and wayside stops");
       m_places.install (layout_job.get (), session ());
@@ -543,11 +550,12 @@ namespace moppe {
       // colliders are already complete when the animals come out.
       StructureShading shading;
       {
+        ForestLandscape::TrunkPlans plans;
         auto sites = m_places.begin_build (
           m_renderer,
           world_ground (),
-          [this] (const position_t& near, meters_t reach) {
-            return m_forest.gather_trunks (near, reach);
+          [this, &plans] (const position_t& near, meters_t reach) {
+            return m_forest.gather_trunks (near, reach, &plans);
           },
           &shading);
         while (!sites.advance ())

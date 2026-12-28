@@ -13,9 +13,11 @@
 #include <moppe/terrain/river.hh>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <string_view>
+#include <vector>
 
 namespace moppe::game {
   namespace {
@@ -440,12 +442,19 @@ namespace moppe::game {
       return run;
     };
 
-    bool found_snow = false;
-    scale_factor_t best_score = -1e9f * scale_factor[one];
-    proportion_t best_snow {};
-    auto pick = plan (lot.spawn);
-    auto heading = unit_direction (Vec3 (0, 0, 1));
-    for (int z = 0; z < samples; ++z)
+    struct Spot {
+      scale_factor_t score = -1e9f * scale_factor[one];
+      proportion_t snow {};
+      plan_position_t at;
+      direction_t heading = unit_direction (Vec3 (0, 0, 1));
+    };
+    // Each row keeps its first best spot, and the rows are then compared
+    // in order. Sharing the best score so far only skips spots that could
+    // not win, so the choice is the same on any number of threads.
+    std::vector<Spot> rows (samples);
+    std::atomic<scale_factor_t> best_score = Spot {}.score;
+    const auto survey_row = [&] (int z) {
+      Spot& best = rows[z];
       for (int x = 0; x < samples; ++x) {
         const auto p = plan_position (domain.period_x () * x / samples,
                                       domain.period_z () * z / samples);
@@ -484,10 +493,10 @@ namespace moppe::game {
           }
         }
         // Quick upper-bound prune before casting 16 launch rays.
-        if (area_score + 18.0f * scale_factor[one] <= best_score)
+        if (area_score + 18.0f * scale_factor[one] <= best_score.load ())
           continue;
         scale_factor_t best_ray = -1.0f * scale_factor[one];
-        direction_t ray_heading = heading;
+        direction_t ray_heading = best.heading;
         for (int bearing = 0; bearing < 16; ++bearing) {
           const radians_t a = bearing * (PI / 8.0f) * u::rad;
           const auto way = plan_unit_direction (
@@ -499,14 +508,24 @@ namespace moppe::game {
           }
         }
         const scale_factor_t total = area_score + 1.5f * best_ray;
-        if (total > best_score) {
-          best_score = total;
-          best_snow = snow_here;
-          pick = p;
-          heading = ray_heading;
-          found_snow = true;
+        if (total > best.score) {
+          best = { total, snow_here, p, ray_heading };
+          auto seen = best_score.load ();
+          while (total > seen &&
+                 !best_score.compare_exchange_weak (seen, total))
+            ;
         }
       }
+    };
+    parallel_chunks (samples, 1, [&] (std::size_t begin, std::size_t end) {
+      for (auto z = begin; z < end; ++z)
+        survey_row (static_cast<int> (z));
+    });
+    const Spot& best = *std::ranges::max_element (rows, {}, &Spot::score);
+    const bool found_snow = best.score > Spot {}.score;
+    proportion_t best_snow = best.snow;
+    auto pick = found_snow ? best.at : plan (lot.spawn);
+    const auto heading = best.heading;
 
     // Fallback for low/synthetic worlds without a snow line: highest gentle
     // shelf with open room ahead.

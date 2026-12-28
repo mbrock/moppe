@@ -1,5 +1,6 @@
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/parallel.hh>
 
 #include <algorithm>
 #include <array>
@@ -88,8 +89,8 @@ namespace moppe::game {
 
         // Anchor the straight join in navigable water, preferably a
         // short crossing at sea level with low banks on either side.
-        meters_t best = infinity;
-        for (int i = 0; i < n; ++i)
+        std::vector<meters_t> scores (cells.size ());
+        const auto price_column = [&] (int i) {
           for (int j = 0; j < 2 * n; ++j) {
             const auto p = point (i * step, j * pitch);
             auto& c = cell (i, j);
@@ -130,12 +131,16 @@ namespace moppe::game {
                 }
               }
             }
-            if (score < best) {
-              start = i;
-              row = j;
-              best = score;
-            }
+            scores[i * 2 * n + j] = score;
           }
+        };
+        parallel_chunks (n, 8, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            price_column (static_cast<int> (i));
+        });
+        const int best = std::ranges::min_element (scores) - scores.begin ();
+        start = best / (2 * n);
+        row = best % (2 * n);
       }
 
       // Shortest path in the strip from the anchor to its next copy.

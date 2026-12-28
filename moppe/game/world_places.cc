@@ -17,6 +17,7 @@
 #include <moppe/game/world_places.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/farm_model.hh>
 #include <moppe/shared/site_frame.hh>
@@ -29,6 +30,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -142,10 +144,19 @@ namespace moppe::game {
     // Start at the wet lip of the outlet. Follow its connected sheet,
     // including across a world seam, rather than the nearest bank of
     // any water at roughly the right height.
-    void fit_lake_landing (WorldLayout& places,
-                           const WorldGround& ground,
-                           const WorldPlaces::TrunkGatherer& gather,
-                           terrain::RiverReachId outlet) {
+    struct LakePier {
+      std::optional<WorldLayout::LakeLanding> landing;
+      Jetty jetty;
+      std::string report;
+    };
+
+    // Reads the plan without changing it, so that all lakes can be
+    // sounded at once.
+    LakePier fit_lake_landing (const WorldLayout& places,
+                               const WorldGround& ground,
+                               const WorldPlaces::TrunkGatherer& gather,
+                               terrain::RiverReachId outlet) {
+      std::ostringstream report;
       // Keep piers at their year-round sites. Seasonal ice closes a
       // berth without forcing a new search along the whole shoreline.
       auto permanent = ground;
@@ -251,33 +262,34 @@ namespace moppe::game {
               ice = ground.frozen_water (turn + (entry - turn) * t) ||
                     ground.frozen_water (turn + (plan (*berth) - turn) * t);
             }
-            places.lake_landings.push_back ({ id,
-                                              outlet,
-                                              places.layout.stages.size (),
-                                              *berth,
-                                              *approach,
-                                              ice,
-                                              std::move (queue) });
-            places.layout.stages.push_back (*pier);
-            std::cerr << "moppe: lake " << id.value << " pier "
-                      << meters_value (x_of (pier->root)) << ' '
-                      << meters_value (y_of (pier->root)) << ' '
-                      << meters_value (z_of (pier->root)) << " facing "
-                      << direction_value (pier->out)[0] << ' '
-                      << direction_value (pier->out)[2] << " length "
-                      << meters_value (pier->length) << " berth "
-                      << meters_value (x_of (*berth)) << ' '
-                      << meters_value (z_of (*berth)) << " approach "
-                      << meters_value (x_of (entry)) << ' '
-                      << meters_value (z_of (entry)) << (ice ? " ice" : " open")
-                      << " clearance " << meters_value (clearance) << '\n';
-            return;
+            report << "moppe: lake " << id.value << " pier "
+                   << meters_value (x_of (pier->root)) << ' '
+                   << meters_value (y_of (pier->root)) << ' '
+                   << meters_value (z_of (pier->root)) << " facing "
+                   << direction_value (pier->out)[0] << ' '
+                   << direction_value (pier->out)[2] << " length "
+                   << meters_value (pier->length) << " berth "
+                   << meters_value (x_of (*berth)) << ' '
+                   << meters_value (z_of (*berth)) << " approach "
+                   << meters_value (x_of (entry)) << ' '
+                   << meters_value (z_of (entry)) << (ice ? " ice" : " open")
+                   << " clearance " << meters_value (clearance) << '\n';
+            return { WorldLayout::LakeLanding { .lake = id,
+                                                .outlet = outlet,
+                                                .stage = {},
+                                                .berth = *berth,
+                                                .approach = *approach,
+                                                .ice_on_approach = ice,
+                                                .sheet = std::move (queue) },
+                     *pier,
+                     report.str () };
           }
         }
-      std::cerr << "moppe: lake " << id.value << " no berth, " << queue.size ()
-                << " cells at " << terrain::surface_elevation_value (level)
-                << " m, maximum depth " << meters_value (lake.maximum_depth)
-                << " m\n";
+      report << "moppe: lake " << id.value << " no berth, " << queue.size ()
+             << " cells at " << terrain::surface_elevation_value (level)
+             << " m, maximum depth " << meters_value (lake.maximum_depth)
+             << " m\n";
+      return { {}, {}, report.str () };
     }
   }
 
@@ -808,9 +820,26 @@ namespace moppe::game {
     if (shore)
       fit_working_berth (layout, ground, shore->jetty);
     fit_markets (*this, ground);
-    for (auto outlet : river_lake_outlets (ground.generated.water_bodies (),
-                                           ground.generated.rivers ()))
-      fit_lake_landing (*this, ground, gather_trunks, outlet);
+    {
+      MOPPE_PROFILE_ZONE ("startup.fit_lakes");
+      const auto outlets = river_lake_outlets (ground.generated.water_bodies (),
+                                               ground.generated.rivers ());
+      std::vector<LakePier> piers (outlets.size ());
+      parallel_chunks (
+        outlets.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            piers[i] =
+              fit_lake_landing (*this, ground, gather_trunks, outlets[i]);
+        });
+      for (auto& [landing, jetty, report] : piers) {
+        std::cerr << report;
+        if (!landing)
+          continue;
+        landing->stage = layout.stages.size ();
+        lake_landings.push_back (std::move (*landing));
+        layout.stages.push_back (std::move (jetty));
+      }
+    }
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (

@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -133,10 +134,20 @@ namespace moppe::game {
                         const mov::TrunkField& field,
                         const position_t& eye) const;
 
+    // The trunks of whole tiles, for a survey that asks about the same
+    // trees many times over. Any number of threads can share one while
+    // the fine terrain and the felled trees stay as they are.
+    struct TrunkPlans {
+      std::mutex mutex;
+      std::unordered_map<std::uint64_t, std::vector<mov::Trunk>> tiles;
+    };
+
     // Query trunks within `reach` of `centre` anywhere on the torus,
-    // generating uncached tiles on demand without retaining them.
+    // generating uncached tiles on demand. Only `plans` retains them.
     [[nodiscard]] std::vector<mov::Trunk>
-    gather_trunks (const position_t& centre, meters_t reach) const;
+    gather_trunks (const position_t& centre,
+                   meters_t reach,
+                   TrunkPlans* plans = nullptr) const;
 
     void draw (render::Renderer& renderer) const;
 
