@@ -18,7 +18,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 41;
+      constexpr std::uint8_t wire_version = 42;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -849,6 +849,17 @@ namespace moppe::game {
           mask = s.fleet_mask & all_machines_mask;
         }
         io.fields (flags, mask, s.parking_marks);
+        auto& camera = s.camera;
+        io.field (camera.eye);
+        io.dir_i16 (camera.forward, unit_direction (Vec3 (0, 0, 1)));
+        io.dir_i16 (camera.up, unit_direction (Vec3 (0, 1, 0)));
+        io.template fixed<std::uint16_t> (
+          camera.lens, { 100.f * scale_factor[one], .01f * scale_factor[one] });
+        io.field (camera.helmet);
+        if constexpr (io.is_reader)
+          io.check (
+            camera.lens == degrees_t {} ||
+            (camera.lens >= 1.f * u::deg && camera.lens <= 175.f * u::deg));
         // The high nibble of v38's signal byte used to be zero. Older
         // readers consume only its four low bits. Reserve zero for normal
         // time and quantize the bench's 1..24x range into the other steps.

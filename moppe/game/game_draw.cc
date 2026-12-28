@@ -646,7 +646,7 @@ namespace moppe {
                         m_heads_up.gallery,
                         frame.camera.position,
                         places_period ());
-      if (m_heads_up.gallery.active)
+      if (m_heads_up.gallery.active && !m_company.watching)
         draw_range_weapon (m_world_dl.next (),
                            m_heads_up.gallery,
                            pointing_detail::Lens (frame.camera, r));
@@ -677,7 +677,8 @@ namespace moppe {
           Riders& who = riders[static_cast<std::size_t> (*seat)];
           who.passenger = peer.outfit;
           who.passenger_avatar = peer.avatar ();
-          who.passenger_headless = false;
+          who.passenger_headless =
+            m_company.watching == peer.player && peer.snapshot->camera.helmet;
         }
       }
 

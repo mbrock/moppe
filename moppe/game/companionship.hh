@@ -87,6 +87,8 @@ namespace moppe::game {
       if (link)
         link->forget_sauna ();
       sauna_cast = {};
+      watching = 0;
+      local_camera = {};
       peers.clear ();
       active.clear ();
       active_outfits.clear ();
@@ -247,6 +249,11 @@ namespace moppe::game {
     std::span<const CompanionSnapshot> snapshots () const {
       return active;
     }
+
+    CompanionCamera local_camera {};
+    std::uint64_t watching = 0;
+    const CompanionSnapshot* watched () const;
+    void cycle_camera ();
 
     // The wire, all tracked peers, and the active frame's rebased views.
     std::unique_ptr<CompanionLink> link;

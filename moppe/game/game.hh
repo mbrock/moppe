@@ -496,6 +496,7 @@ namespace moppe {
       // The other players, when connected, and any launch target waiting for
       // the first world to finish loading.
       Companionship m_company;
+      std::uint64_t m_last_watched = 0;
       std::unique_ptr<TrafficBuffers> m_traffic;
       SceneLights m_scene_lights;
       std::optional<std::string> m_pending_multiplayer;

@@ -560,6 +560,8 @@ namespace moppe::game {
     if (!(plan_value (period).x () > 0.0f) ||
         !(plan_value (period).z () > 0.0f))
       return;
+    snapshot.camera.eye =
+      terrain::nearest_image (snapshot.camera.eye, near, period);
     for_each_machine (snapshot.fleet, [&] (Machine, auto& pose) {
       pose.position = terrain::nearest_image (pose.position, near, period);
       if constexpr (requires { pose.trailer_position; })
@@ -635,6 +637,19 @@ namespace moppe::game {
       t,      std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one])
     };
     const blend_weight_t within = w.within;
+    if (a.camera.lens > degrees_t {} && b.camera.lens > degrees_t {} &&
+        a.camera.helmet == b.camera.helmet &&
+        !leapt (a.camera.eye, b.camera.eye)) {
+      result.camera.eye = travel (w,
+                                  before ? &before->camera.eye : nullptr,
+                                  a.camera.eye,
+                                  b.camera.eye,
+                                  after ? &after->camera.eye : nullptr);
+      result.camera.forward =
+        mix_direction (a.camera.forward, b.camera.forward, t);
+      result.camera.up = mix_direction (a.camera.up, b.camera.up, t);
+      result.camera.lens = mix (a.camera.lens, b.camera.lens, within);
+    }
     // Each machine moves on independently unless it has leapt.
     for_each_machine_across (
       [&] (Machine m,

@@ -178,6 +178,8 @@ build, test, and change the code; read this when working on a feature.
   with more at the edges of the roof.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
   All four Hiker looks are available year-round under **Outfits**.
+  The last tile, **Hiking**, pairs a pine jacket and sand trousers with
+  a terracotta cap, honey scarf, rust cloak and olive pack.
   Switching characters keeps the hiker's wardrobe and skin tone.
   Under **Who**, **Size** steps through Tiny (1/8), Small (1/2),
   Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
@@ -2216,6 +2218,11 @@ build, test, and change the code; read this when working on a feature.
   on the map. A controller can open Multiplayer with Menu then X,
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
+  On Mac, press Command+X in play to see a friend's live camera.
+  Repeat to cycle through friends and back home. Escape returns immediately.
+  With no available camera the shortcut opens Multiplayer.
+  Players share camera pose and zoom, never screen pixels or menus.
+  Your own character stays in the world while you watch.
   Desktop voice chat is enabled by Starter's Voice chat switch
   (`MOPPE_VOICE=1`). Join with J, then hold **Left Control** to talk
   and release to mute. On the first Mac permission prompt, allow microphone
@@ -2224,7 +2231,7 @@ build, test, and change the code; read this when working on a feature.
   room with trusted friends. LAN and plain WebSocket audio is unencrypted.
   Desktop listeners need voice enabled too. No audio is saved by Moppe.
   Each player simulates their own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 36, keeping packets under 1,200 B), while peers render
+  second (wire version 42, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and

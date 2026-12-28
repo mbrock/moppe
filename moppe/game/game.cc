@@ -400,6 +400,10 @@ namespace moppe {
                                     points_t y) {
       if (m_capture.editing_note ())
         return;
+      if (m_company.watching && down) {
+        m_company.watching = 0;
+        return;
+      }
       if (m_ready && m_heads_up.gallery.active) {
         if (down && button == platform::PointerButton::Primary) {
           const auto inset = platform::safe_insets ();
@@ -1717,6 +1721,22 @@ namespace moppe {
         else if (k == Key::Escape && down)
           platform::request_quit ();
         return;
+      }
+
+      if (k == Key::CycleCamera) {
+        if (down && play_plan ().in_field () && !overlay_open ()) {
+          const bool starting = !m_company.watching;
+          m_company.cycle_camera ();
+          if (starting && !m_company.watching)
+            open_multiplayer_menu ();
+        }
+        return;
+      }
+      if (down && m_company.watching && k != Key::Screenshot &&
+          k != Key::Record) {
+        m_company.watching = 0;
+        if (k == Key::Escape)
+          return;
       }
 
       auto& gallery = m_heads_up.gallery;

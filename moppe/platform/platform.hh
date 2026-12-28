@@ -73,7 +73,8 @@ namespace moppe {
       U,
       X,
       Z,
-      K
+      K,
+      CycleCamera
     };
 
     struct Config {
