@@ -43,6 +43,8 @@ namespace moppe {
         constexpr per_second_t strike_response = 10.f / u::s;
       }
 
+      constexpr scale_factor_t ice_pace = 1.05f * scale_factor[one];
+
       namespace skate {
         // Blade friction along the runner is tiny. Across it, the edge
         // can carry a little over one g before the skater skids outward.
@@ -474,10 +476,14 @@ namespace moppe {
       const auto pressure =
         1.f +
         .38f * std::cos (2.f * PI2 * (m_phase.numerical_value_in (one) - .38f));
-      const auto fraction = speed / (m_run ? skate::race : skate::cruise);
+      // Raise the push speed and effort together. Never multiply carried
+      // momentum on each tick, including while coasting or braking.
+      const auto boost = ice_pace.numerical_value_in (one);
+      const auto fraction =
+        speed / ((m_run ? skate::race : skate::cruise) * boost);
       const auto thrust =
         (m_run ? skate::sprint : skate::power) *
-        (gas * pressure *
+        (gas * pressure * boost *
          std::max (0.f, 1.f - scalar_value (fraction * fraction)));
       const auto edge = m_runners.edge.numerical_value_in (one);
       const auto resistance =
@@ -652,13 +658,14 @@ namespace moppe {
         m_runners.bare = snow < ski::bare ? m_runners.bare + dt : seconds_t {};
       if (!m_locomotion)
         m_locomotion = std::make_unique<Locomotion> ();
+      const bool ice = can_skate (ground);
       const auto move = m_locomotion->step.choose ({
         .swim = m_swim,
         .gear = m_runners.kind,
         .jump = m_jump_request,
         .tethered = m_tethered,
         .grounded = m_body.grounded (),
-        .ice = on_runners () && can_skate (ground),
+        .ice = ice,
         .bare_too_long = m_runners.bare > ski::gap,
         .water = Locomotion::WaterLevel (depth),
         .dive = swim_lift < swim::dive_input,
@@ -668,10 +675,10 @@ namespace moppe {
       m_swim = move.swim;
 
       // A brisk walk, or a run with Shift held. Wading slows either.
-      const speed_t speed =
-        swimming ()
-          ? swim::speed
-          : std::min (m_run ? run_speed : walk_speed, wading_speed (depth));
+      const auto pace = m_run ? run_speed : walk_speed;
+      const speed_t speed = swimming () ? swim::speed
+                            : ice ? pace * ice_pace.numerical_value_in (one)
+                                  : std::min (pace, wading_speed (depth));
 
       const Vec3& ahead = direction_value (m_heading);
       const direction_t right =
