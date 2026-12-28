@@ -1374,6 +1374,40 @@ MOPPE_TEST (boots_gain_five_percent_only_on_the_frozen_lake) {
   }
 }
 
+MOPPE_TEST (boots_slide_on_ice_then_grip_the_bank) {
+  SkatingLake lake;
+  auto& w = lake.skater;
+  w.set_walk (sig (1));
+  lake.go (1.f);
+  w.set_walk (sig (0));
+  const auto release = w.state ();
+  lake.go (.5f);
+  MOPPE_CHECK (x_of (w.position ()) >
+               x_of (release.body.position) + 1.f * u::m);
+  MOPPE_CHECK (w.state ().stride_speed < .01f * u::m / u::s);
+  lake.go (2.f);
+  MOPPE_CHECK (w.velocity ().magnitude () < .01f * u::m / u::s);
+
+  w.restore (release);
+  w.set_strafe (sig (1));
+  lake.go (.15f);
+  MOPPE_CHECK (x_of (w.velocity ()) > 1.f * u::m / u::s);
+  MOPPE_CHECK (abs (z_of (w.velocity ())) > .3f * u::m / u::s);
+
+  w.restore (release);
+  w.set_walk (sig (-1));
+  lake.go (.35f);
+  MOPPE_CHECK (abs (x_of (w.velocity ())) < .5f * u::m / u::s);
+
+  w.spawn (position (Vec3 (94, 5, 64)), aim (1, 0, 0));
+  w.set_walk (sig (1));
+  lake.go (1.f);
+  w.set_walk (sig (0));
+  lake.go (1.f);
+  MOPPE_CHECK (!w.can_skate (lake.surface));
+  MOPPE_CHECK (w.velocity ().magnitude () < .01f * u::m / u::s);
+}
+
 MOPPE_TEST (skates_need_solid_ice_and_come_off_on_land) {
   SkatingLake lake;
   auto& w = lake.skater;
