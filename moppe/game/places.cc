@@ -834,7 +834,11 @@ namespace moppe::game {
           position_t at;
           meters_t score;
         };
-        std::vector<Candidate> candidates;
+        struct Spot {
+          plan_position_t near;
+          meters_t penalty;
+        };
+        std::vector<Spot> spots;
         // Not up on the fells: below most of the way from the sea to the
         // highest sanctuary.
         terrain::SurfaceElevation ceiling =
@@ -846,23 +850,24 @@ namespace moppe::game {
             summit = std::max (summit, place.height);
         if (summit > g.sea_level)
           ceiling = g.sea_level + 0.72f * (summit - g.sea_level);
-        const auto consider = [&] (const plan_position_t& near,
-                                   meters_t penalty) {
+        const auto consider =
+          [&] (const Spot& spot) -> std::optional<Candidate> {
+          const auto& [near, penalty] = spot;
           const position_t at =
             on_ground (g,
                        plan_position (wrap (x_of (near), period_x),
                                       wrap (z_of (near), period_z)));
           if (elevation_of (at) > ceiling ||
               depth_at (g, moppe::plan (at)) > -1.0f * u::m)
-            return;
+            return {};
           const meters_t rough = relief (g, at, 9.0f * u::m);
           if (rough > 1.8f * u::m)
-            return;
+            return {};
           const map::ForestCover trees = g.forest
                                            ? g.forest (moppe::plan (at))
                                            : 0.0f * map::forest_cover[one];
-          candidates.push_back (
-            { at, rough + meters_t (1.5f * trees * u::m) + penalty });
+          return Candidate { at,
+                             rough + meters_t (1.5f * trees * u::m) + penalty };
         };
         // Beside the cart roads, old and new, and the footpaths in use.
         for (const terrain::Road& road : network.roads) {
@@ -886,9 +891,9 @@ namespace moppe::game {
             const direction_t across = left_of (level (b - a));
             for (const meters_t off :
                  { -50.0f * u::m, -28.0f * u::m, 28.0f * u::m, 50.0f * u::m })
-              consider (
-                moppe::plan (moved (at_height (b, 0.0f * u::m), across, off)),
-                penalty);
+              spots.push_back (
+                { moppe::plan (moved (at_height (b, 0.0f * u::m), across, off)),
+                  penalty });
           }
         }
         // When RouteGraph already populates named Villages, Crossroads, and
@@ -899,7 +904,17 @@ namespace moppe::game {
         if (!route_governed && period_x > 0.0f * u::m && period_z > 0.0f * u::m)
           for (meters_t z = 80.0f * u::m; z < period_z; z += 160.0f * u::m)
             for (meters_t x = 80.0f * u::m; x < period_x; x += 160.0f * u::m)
-              consider (plan_position (x, z), 1.0f * u::m);
+              spots.push_back ({ plan_position (x, z), 1.0f * u::m });
+        std::vector<std::optional<Candidate>> considered (spots.size ());
+        parallel_chunks (
+          spots.size (), 128, [&] (std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i)
+              considered[i] = consider (spots[i]);
+          });
+        std::vector<Candidate> candidates;
+        for (const auto& candidate : considered)
+          if (candidate)
+            candidates.push_back (*candidate);
         std::ranges::sort (candidates, {}, &Candidate::score);
         // The one by the trailhead goes first.
         if (trailhead)
@@ -1002,10 +1017,28 @@ namespace moppe::game {
     const terrain::SurfaceElevation sea = ground.sea_level;
     std::vector<std::size_t> sanctuary_of (network.places.size (),
                                            network.places.size ());
+    using Kind = terrain::RoadPlace::Kind;
+    // Each farm and enclosure searches only the ground round its own place.
+    struct Site {
+      std::optional<Farm> farm;
+      std::vector<Jetty> stages;
+      std::optional<Sanctuary> sanctuary;
+    };
+    std::vector<Site> sites (network.places.size ());
+    parallel_chunks (
+      sites.size (), 1, [&] (std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+          const auto& place = network.places[i];
+          Random random (seed ^ static_cast<std::uint32_t> (i * 0x9e3779b9u));
+          if (place.kind == Kind::LakeOutlet)
+            sites[i].farm = plan_farm (ground, place, i, sites[i].stages);
+          else if (place.kind == Kind::Sanctuary)
+            sites[i].sanctuary = plan_sanctuary (ground, place, i, random);
+        }
+      });
     for (std::size_t i = 0; i < network.places.size (); ++i) {
       const terrain::RoadPlace& place = network.places[i];
-      Random random (seed ^ static_cast<std::uint32_t> (i * 0x9e3779b9u));
-      using Kind = terrain::RoadPlace::Kind;
+      auto& site = sites[i];
       switch (place.kind) {
       case Kind::Trailhead:
         break;
@@ -1014,13 +1047,14 @@ namespace moppe::game {
           plan.landing = plan_landing (ground, place, i, sea);
         break;
       case Kind::LakeOutlet:
-        if (std::optional<Farm> farm =
-              plan_farm (ground, place, i, plan.stages))
-          plan.farms.push_back (std::move (*farm));
+        if (site.farm)
+          plan.farms.push_back (std::move (*site.farm));
+        plan.stages.insert (
+          plan.stages.end (), site.stages.begin (), site.stages.end ());
         break;
       case Kind::Sanctuary:
         sanctuary_of[i] = plan.sanctuaries.size ();
-        plan.sanctuaries.push_back (plan_sanctuary (ground, place, i, random));
+        plan.sanctuaries.push_back (std::move (*site.sanctuary));
         break;
       }
       std::cerr << "moppe: places: " << place_kind (place.kind).what << " at "

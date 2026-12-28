@@ -5,10 +5,13 @@
 #include <moppe/game/ferry_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/parallel.hh>
 #include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 namespace moppe::game {
   namespace lift_parts {
@@ -444,46 +447,65 @@ namespace moppe::game {
     *this = {};
     if (!rail.buses ())
       return;
-    std::optional<position_t> a, b;
-    meters_t best {};
     const auto first =
       rail.stops ().empty () ? m0 : rail.stops ().front ().along;
-    for (auto s = 64.0f * m; s < rail.length () - 64.0f * m; s += 4.0f * m) {
+    struct Crossing {
+      position_t p;
+      direction_t forward, course;
+      meters_t run, clearance, score;
+      std::optional<position_t> near, far;
+    };
+    const auto survey = [&] (meters_t s) -> std::optional<Crossing> {
       const auto p = rail.point (s);
       const auto at = moppe::plan (p);
       if (g.water_depth (at) < 0.8f * m ||
           std::ranges::any_of (rail.stops (), [&] (const BusStop& stop) {
             return abs (stop.along - s) < 64.0f * m;
           }))
-        continue;
+        return {};
       const auto clearance =
         y_of (p) - terrain::surface_elevation_value (g.still_water (at)) * m;
       if (clearance < 8.0f * m)
-        continue;
+        return {};
       const auto forward = rail.direction (s);
       const auto course = unit_direction (
         cross (direction_value (world_up), direction_value (forward)));
-      bool straight = true;
       for (int i = -4; i <= 4; ++i) {
         const auto d = i * 4.0f * m;
         const auto q = rail.point (s + d);
         if (length (moppe::plan (q) - at - moppe::plan (along (forward, d))) >
               1.0f * m ||
             abs (y_of (p) - y_of (q)) > 1.5f * m)
-          straight = false;
+          return {};
       }
-      if (!straight)
-        continue;
       const auto water = shifted (p, along (world_up, -clearance));
       const auto run = reach (g, p, course, forward);
       if (run < 14.0f * m)
-        continue;
+        return {};
       const auto near = landing (g, water, -course, run);
       const auto far = near ? landing (g, water, course, run) : std::nullopt;
       // Prefer a passenger crossing to a scenic sailing in open water.
       auto score = run - clearance;
       if (far)
         score -= length (moppe::plan (*far) - moppe::plan (*near)) - 2 * run;
+      return Crossing { p, forward, course, run, clearance, score, near, far };
+    };
+    std::vector<meters_t> stations;
+    for (auto s = 64.0f * m; s < rail.length () - 64.0f * m; s += 4.0f * m)
+      stations.push_back (s);
+    std::vector<std::optional<Crossing>> crossings (stations.size ());
+    parallel_chunks (
+      stations.size (), 64, [&] (std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i)
+          crossings[i] = survey (stations[i]);
+      });
+    std::optional<position_t> a, b;
+    meters_t best {};
+    for (std::size_t i = 0; i < stations.size (); ++i) {
+      if (!crossings[i])
+        continue;
+      const auto& [p, forward, course, run, clearance, score, near, far] =
+        *crossings[i];
       if (active () &&
           (b.has_value () == far.has_value () ? score <= best : !far))
         continue;
@@ -493,7 +515,7 @@ namespace moppe::game {
       m_run = run;
       m_clearance = clearance;
       m_course = course;
-      m_centre = s;
+      m_centre = stations[i];
       m_eye = shifted (p,
                        along (course, 55.0f * m) + along (forward, 23.0f * m) +
                          along (world_up, 6.0f * m));

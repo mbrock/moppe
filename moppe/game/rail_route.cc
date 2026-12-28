@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -90,22 +91,42 @@ namespace moppe::game {
         // Anchor the straight join in navigable water, preferably a
         // short crossing at sea level with low banks on either side.
         std::vector<meters_t> scores (cells.size ());
+        // Every remote cell asks how far each stop is. Square that
+        // distance an axis at a time, so a column only adds and compares.
+        const auto stops = bus.stops ();
+        const auto offset = [&] (std::size_t stop, meters_t x, meters_t y) {
+          return terrain::torus_offset (
+            point (x, y), terrain::plan (stops[stop].sign), ground.period ());
+        };
+        const auto along = [&] (const plan_displacement_t& d) {
+          return north ? z_of (d) : x_of (d);
+        };
+        const auto across = [&] (const plan_displacement_t& d) {
+          return north ? x_of (d) : z_of (d);
+        };
+        std::vector<square_meters_t> rows (stops.size () * 2 * n);
+        for (std::size_t k = 0; k < stops.size (); ++k)
+          for (int j = 0; j < 2 * n; ++j) {
+            const auto d = across (offset (k, {}, j * pitch));
+            rows[k * 2 * n + j] = d * d;
+          }
         const auto price_column = [&] (int i) {
+          std::vector<square_meters_t> nearest (2 * n, infinity * infinity);
+          for (std::size_t k = 0; k < stops.size (); ++k) {
+            const auto d = along (offset (k, i * step, {}));
+            const square_meters_t column = d * d;
+            const auto* row = &rows[k * 2 * n];
+            for (int j = 0; j < 2 * n; ++j)
+              nearest[j] = std::min (nearest[j], column + row[j]);
+          }
           for (int j = 0; j < 2 * n; ++j) {
             const auto p = point (i * step, j * pitch);
             auto& c = cell (i, j);
             const auto h = ground.elevation (p), w = ground.still_water (p);
             // Outside the highway corridor, keep a gradient towards
             // transfers rather than treating all remote valleys alike.
-            if (c.access >= 350.0f * u::m && !bus.stops ().empty ()) {
-              meters_t nearest = infinity;
-              for (const auto& stop : bus.stops ())
-                nearest =
-                  std::min (nearest,
-                            length (terrain::torus_offset (
-                              p, terrain::plan (stop.sign), ground.period ())));
-              c.access += 0.28f * nearest;
-            }
+            if (c.access >= 350.0f * u::m && !stops.empty ())
+              c.access += 0.28f * meters_t (sqrt (nearest[j]));
             c.level = std::max (h, w);
             c.wet = w >= h;
             auto score = c.access + (c.wet ? 600.0f * u::m : 0.0f * u::m);
@@ -477,10 +498,9 @@ namespace moppe::game {
         for (int k = lo; k <= hi; ++k)
           near_tunnel[k] = true;
       }
-      std::vector<Site> sites;
-      for (int i = 1; i < count - 1; i += 4) {
+      const auto consider = [&] (int i) -> std::optional<Site> {
         if (near_tunnel[i])
-          continue;
+          return {};
         const auto p = line.points[i];
         const auto f = direction_of (line.points[i + 1] - line.points[i - 1]);
         const auto& v = f.numerical_value_ref_in (one);
@@ -490,7 +510,7 @@ namespace moppe::game {
         if (ground.still_water (sign) >= h - 0.6f * u::m ||
             ground.on_road (sign, 3.0f * u::m, true) ||
             !ground.open (sign, 2.0f * u::m, 0.7f * u::m))
-          continue;
+          return {};
         meters_t room = 160.0f * u::m;
         for (const auto& clearing : places.clearings)
           room = std::min (room,
@@ -498,7 +518,7 @@ namespace moppe::game {
                              sign, plan (clearing.centre), period)) -
                              clearing.radius);
         if (room < 10.0f * u::m)
-          continue;
+          return {};
         const auto [x, y] = survey.index (sign);
         const auto access = survey.cell (x, y).access;
         const meters_t climb = quantity_cast<isq::height> (line.heights[i] - h);
@@ -529,8 +549,18 @@ namespace moppe::game {
                                            line.heights[i] + 1.f * u::m)
                       .point_for (terrain::torus_origin, period);
         stop.forward = unit_direction (Vec3 (v.x (), 0, v.z ()));
-        sites.push_back ({ i, stop, rural, city });
-      }
+        return Site { i, stop, rural, city };
+      };
+      std::vector<std::optional<Site>> considered ((count + 1) / 4);
+      parallel_chunks (
+        considered.size (), 64, [&] (std::size_t begin, std::size_t end) {
+          for (auto k = begin; k < end; ++k)
+            considered[k] = consider (1 + 4 * static_cast<int> (k));
+        });
+      std::vector<Site> sites;
+      for (auto& site : considered)
+        if (site)
+          sites.push_back (std::move (*site));
 
       // Slide four disjoint catchments together, so the best pair of
       // cities still leaves room for a country halt on each run.
@@ -617,34 +647,56 @@ namespace moppe::game {
     if (std::min (x_of (ground.period ()), z_of (ground.period ())) <=
         0.0f * u::m)
       return {};
-    rail_route::Survey east (ground, bus, false), north (ground, bus, true);
-    east.solve ();
-    north.solve ();
-    if (east.cost > north.cost)
-      std::swap (east, north);
     // Try the cheaper direction first. If a valley needs a tall span,
     // try a detour and the other direction before accepting it. Never
     // cut through a hillside or break the grade limit to meet the target.
+    struct Proposal {
+      meters_t peak {};
+      BusLine line;
+    };
+    struct Direction {
+      meters_t cost = rail_route::infinity;
+      std::vector<Proposal> proposals;
+    };
+    // Most worlds need both directions, so survey them side by side.
+    std::array<Direction, 2> directions;
+    parallel_chunks (2, 1, [&] (std::size_t begin, std::size_t end) {
+      for (auto i = begin; i < end; ++i) {
+        rail_route::Survey survey (ground, bus, i == 1);
+        survey.solve ();
+        directions[i].cost = survey.cost;
+        auto lowest_peak = rail_route::infinity;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+          if (attempt)
+            survey.solve ();
+          meters_t peak {};
+          auto track = survey.alignment (ground, peak);
+          if (peak >= lowest_peak)
+            continue;
+          auto line = rail_route::stations (
+            survey, ground, places, bus, std::move (track));
+          if (line.empty ())
+            continue;
+          lowest_peak = peak;
+          directions[i].proposals.push_back ({ peak, std::move (line) });
+          if (peak <= rail_route::target_max)
+            break;
+        }
+      }
+    });
+    if (directions[0].cost > directions[1].cost)
+      std::swap (directions[0], directions[1]);
     BusLine best;
     meters_t lowest_peak = rail_route::infinity;
-    for (auto* survey : { &east, &north }) {
-      for (int attempt = 0; attempt < 2; ++attempt) {
-        if (attempt)
-          survey->solve ();
-        meters_t peak {};
-        auto track = survey->alignment (ground, peak);
+    for (auto& direction : directions)
+      for (auto& [peak, line] : direction.proposals) {
         if (peak >= lowest_peak)
           continue;
-        auto line = rail_route::stations (
-          *survey, ground, places, bus, std::move (track));
-        if (line.empty ())
-          continue;
         if (peak <= rail_route::target_max)
-          return line;
+          return std::move (line);
         lowest_peak = peak;
         best = std::move (line);
       }
-    }
     return best;
   }
 }

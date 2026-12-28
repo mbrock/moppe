@@ -762,12 +762,23 @@ namespace moppe::terrain {
           snap->slots[static_cast<std::size_t> (slot_index_for (x, z))];
         if (slot.tx == x && slot.tz == z && slot.heights)
           continue;
+        {
+          const std::lock_guard lock (m_surveyed_mutex);
+          const auto kept = m_surveyed.find ({ x, z });
+          if (kept != m_surveyed.end () && kept->second.pads == pads)
+            if (auto heights = kept->second.heights.lock ()) {
+              slot = { x, z, std::move (heights) };
+              continue;
+            }
+        }
         auto h = refine_one (x, z);
         finish_ground (x, z, pads.get (), h);
         slot = { x,
                  z,
                  std::make_shared<const std::vector<SurfaceElevation>> (
                    std::move (h)) };
+        const std::lock_guard lock (m_surveyed_mutex);
+        m_surveyed[{ x, z }] = { pads, slot.heights };
       }
     });
     return snap;

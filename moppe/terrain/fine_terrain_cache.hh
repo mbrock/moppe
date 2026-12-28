@@ -15,12 +15,14 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <span>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace moppe::terrain {
@@ -235,6 +237,14 @@ namespace moppe::terrain {
     std::array<Slot, slot_count> m_slots {};
     std::shared_ptr<const SiteEarthworks> m_earthworks;
     std::shared_ptr<const Snapshot> m_snapshot;
+    // Tiles outside the window that some survey still holds, so the next
+    // one nearby need not refine them again.
+    struct Surveyed {
+      std::shared_ptr<const SiteEarthworks> pads;
+      std::weak_ptr<const std::vector<SurfaceElevation>> heights;
+    };
+    mutable std::mutex m_surveyed_mutex;
+    mutable std::map<std::pair<int, int>, Surveyed> m_surveyed;
     // Where the snapshot's window begins, its tile x above its tile z. A
     // survey of the whole world asks for heights on every thread, nearly
     // all of them outside, and must not queue for the lock to hear so.
