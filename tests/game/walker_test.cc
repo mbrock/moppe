@@ -1395,6 +1395,27 @@ MOPPE_TEST (skateboard_stance_keeps_both_feet_across_the_deck) {
   }
 }
 
+MOPPE_TEST (boots_gain_five_percent_only_on_the_frozen_lake) {
+  for (bool run : { false, true }) {
+    SkatingLake lake;
+    auto& w = lake.skater;
+    const auto pace = run ? game::Walker::run_speed : game::Walker::walk_speed;
+    for (bool ice : { true, false }) {
+      if (!ice)
+        w.spawn (position (Vec3 (105, 5, 64)), aim (1, 0, 0));
+      w.set_walk (sig (1));
+      w.set_run (run);
+      lake.go (1.f);
+      MOPPE_CHECK (w.can_skate (lake.surface) == ice);
+      const auto start = w.position ();
+      lake.go (.5f);
+      MOPPE_CHECK_NEAR (meters_value (x_of (w.position ()) - x_of (start)),
+                        .5f * speed_value (pace) * (ice ? 1.05f : 1.f),
+                        .001f);
+    }
+  }
+}
+
 MOPPE_TEST (skates_need_solid_ice_and_come_off_on_land) {
   SkatingLake lake;
   auto& w = lake.skater;
