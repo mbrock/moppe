@@ -2274,7 +2274,7 @@ build, test, and change the code; read this when working on a feature.
   room with trusted friends. LAN and plain WebSocket audio is unencrypted.
   Desktop listeners need voice enabled too. No audio is saved by Moppe.
   Each player simulates their own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 42, keeping packets under 1,200 B), while peers render
+  second (wire version 43, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
