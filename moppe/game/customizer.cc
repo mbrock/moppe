@@ -24,7 +24,28 @@ namespace moppe::game {
     constexpr int eyes_row = 13;
     constexpr int leather_row = 14;
     constexpr int avatar_rows = 15;
-    constexpr auto look_count = outfit_count + 4;
+    constexpr auto hiking = outfit_count + 4;
+    constexpr auto look_count = hiking + 1;
+
+    AvatarCustomization wardrobe_look (std::size_t index) {
+      if (index < outfit_count)
+        return AvatarCustomization::from_outfit (Outfit (index));
+      if (index == hiking) {
+        auto look = AvatarCustomization::from_outfit (Outfit::pine_jacket);
+        look.preset = hiking;
+        look.cap = 4;      // Terracotta
+        look.trousers = 3; // Sand khaki
+        look.pack = 0;     // Olive canvas and a rolled orange blanket
+        look.neckerchief = Neckerchief::Honey;
+        look.cloak = Cloak::Rust;
+        return look;
+      }
+      auto look =
+        AvatarCustomization::for_season (Season (index - outfit_count));
+      look.kind = AvatarKind::Hiker;
+      return look;
+    }
+
     // Keep the existing outfit and swatch rows stable. The character
     // selector has its own row above the hiker wardrobe.
     constexpr int character_row = -2;
@@ -764,10 +785,7 @@ namespace moppe::game {
         if (next < outfit_count) {
           a.apply_preset (static_cast<Outfit> (next));
         } else {
-          const auto season = static_cast<Season> (next - outfit_count);
-          auto look = AvatarCustomization::for_season (season);
-          // The outfit row dresses the hiker. Santa has his own entry.
-          look.kind = AvatarKind::Hiker;
+          auto look = wardrobe_look (next);
           look.size = a.size;
           look.skin = a.skin;
           look.hair = a.hair;
@@ -1659,15 +1677,14 @@ namespace moppe::game {
         if (a.tailored ())
           names ("View", s.m_look, { "Full", "Face", "Back" });
         else {
-          title = "Outfits";
-          for (int i = 0; i < int (look_count); ++i) {
-            auto outfit =
-              i < int (outfit_count)
-                ? AvatarCustomization::from_outfit (Outfit (i))
-                : AvatarCustomization::for_season (Season (i - outfit_count));
-            outfit.kind = AvatarKind::Hiker;
-            option (i, look_count, int (a.preset), Pic::fabric).outfit = outfit;
-          }
+          title = a.preset == hiking ? "Outfits   Hiking" : "Outfits";
+          for (int i = 0; i < int (look_count); ++i)
+            option (i,
+                    look_count,
+                    int (a.preset),
+                    Pic::fabric,
+                    i == int (hiking) ? "Hiking" : "")
+              .outfit = wardrobe_look (i);
         }
         break;
       case 1:
@@ -2292,8 +2309,11 @@ namespace moppe::game {
     for (const auto& t : p.tiles) {
       const auto r = inset (t.rect, 2.f * u::pt);
       const points_t x = r.x + r.w / 2;
-      const points_t y = r.y + r.h / 2;
-      const points_t span = std::min (r.w, r.h);
+      const auto caption_height = t.outfit && !t.caption.empty ()
+                                    ? std::min (16.f * u::pt, r.h * .24f)
+                                    : points_t {};
+      const points_t y = r.y + (r.h - caption_height) / 2;
+      const points_t span = std::min (r.w, r.h - caption_height);
       const bool corner = p.stage.contains (x, y);
       const bool paper = p.paper.contains (x, y);
       const bool tab = p.tabs.contains (x, y);
@@ -2365,6 +2385,13 @@ namespace moppe::game {
           : t.tint;
       if (t.outfit) {
         const auto& a = *t.outfit;
+        if (caption_height > points_t {})
+          label (t.caption,
+                 x,
+                 r.y + r.h - caption_height * .6f,
+                 caption_height * .82f,
+                 r.w * .92f,
+                 colour);
         if (a.tailored ())
           image (t.picture, x, y, span * .84f, white);
         else {
