@@ -617,9 +617,21 @@ namespace moppe::game {
       MOPPE_PROFILE_ZONE ("startup.fit_harbors");
       auto day = std::make_shared<MarketDay> (*layout.market);
       auto& ports = day->ports;
-      std::erase_if (ports, [&] (Harbor& h) {
-        if (!fit_bearings (
-              h.jetty, ground, .78f * proportion[one], nullptr, &h)) {
+      // Each wharf reads only its own bed. Fit them side by side, then
+      // name and keep them in their planned order.
+      std::vector<std::uint8_t> berths (ports.size ());
+      parallel_chunks (
+        ports.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            berths[i] = fit_bearings (ports[i].jetty,
+                                      ground,
+                                      .78f * proportion[one],
+                                      nullptr,
+                                      &ports[i]);
+        });
+      auto berth = berths.begin ();
+      std::erase_if (ports, [&] (const Harbor& h) {
+        if (!*berth++) {
           std::cerr << "moppe: " << h.name
                     << " has a shore path but no safe berth\n";
           return true;
@@ -640,10 +652,19 @@ namespace moppe::game {
       day->dispatch (layout, world.convivial, ground.generated.route_graph ());
       const auto& graph = ground.generated.route_graph ();
       const auto land = ground.place_ground ();
-      for (const auto& stop : market::stops (*day)) {
-        const auto at = graph.nodes[stop.node].at;
-        auto hall = market::raise_hall (
-          stop, *day, graph, layout, land, levels (ground, at, 40.f * u::m));
+      // Reading the fine ground takes far longer than raising a hall on it.
+      // Halls go up in turn, since each keeps clear of those before it.
+      const auto stops = market::stops (*day);
+      std::vector<market::Levels> squares (stops.size ());
+      parallel_chunks (
+        stops.size (), 1, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            squares[i] =
+              levels (ground, graph.nodes[stops[i].node].at, 40.f * u::m);
+        });
+      for (std::size_t i = 0; i < stops.size (); ++i) {
+        auto hall =
+          market::raise_hall (stops[i], *day, graph, layout, land, squares[i]);
         if (!hall)
           continue;
         for (const auto& b : hall->bay.bents) {
