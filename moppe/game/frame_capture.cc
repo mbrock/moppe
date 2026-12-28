@@ -39,8 +39,7 @@ namespace moppe::game {
     // echo needs exactly the same history as the uncut take.
     if (!m_video_plan || m_video_done || driven || video_audio ())
       return 1;
-    const int first = static_cast<int> (
-      std::lround (seconds_value (m_video_plan->start) * 60.0f));
+    const int first = first_video_frame ();
     // Silent time-lapses still simulate every tick, but only need to
     // draw the frames the encoder samples.
     if (m_video_render_frame > first && m_video_plan->speed > 1) {
@@ -48,6 +47,18 @@ namespace moppe::game {
       return stride - (m_video_render_frame - first - 1) % stride;
     }
     return std::clamp (first - 120 - m_video_render_frame, 1, 20);
+  }
+
+  bool FrameCapture::pass_unseen (platform::Audio& source) {
+    // Draw one in twenty all the same. The renderer frees what it no
+    // longer needs as frames complete.
+    if (!video_audio () || m_video_done || m_video_render_frame % 20 == 0 ||
+        m_video_render_frame >= first_video_frame () - 120)
+      return false;
+    ++m_video_render_frame;
+    m_took_video_frame = false;
+    after_frame (false, source);
+    return true;
   }
 
   std::optional<platform::host_time_t>
@@ -190,8 +201,7 @@ namespace moppe::game {
     if (m_video_done)
       return;
     const VideoPlan& plan = *m_video_plan;
-    const int first =
-      static_cast<int> (std::lround (seconds_value (plan.start) * 60.0f));
+    const int first = first_video_frame ();
     if (index < first && !plan.audio)
       return;
     // A video of a drone flight (`flight` or `river`) is over when the flight

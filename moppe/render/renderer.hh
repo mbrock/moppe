@@ -499,7 +499,7 @@ namespace moppe {
     struct FramePixels {
       int width = 0;
       int height = 0;
-      std::span<const std::uint8_t> rgb;
+      std::vector<std::uint8_t> rgb;
     };
 
     // The renderer: a game-shaped interface, not a general RHI.  Sky,
@@ -851,11 +851,10 @@ namespace moppe {
         (void)path;
       }
       // Development capture: the backend hands the frame being drawn to
-      // `sink` once it is complete -- before end_frame returns where the
-      // device can wait for it, a frame later where it cannot. A video is
-      // this asked of every frame (shared/video.hh).
-      virtual void
-      request_frame (std::function<void (const FramePixels&)> sink) {
+      // `sink` once the GPU completes it, on this thread, in a later
+      // begin_frame or in finish_frames. Frames arrive in order. A video
+      // is this asked of every frame (shared/video.hh).
+      virtual void request_frame (std::function<void (FramePixels)> sink) {
         (void)sink;
       }
       virtual void end_frame () = 0;

@@ -13,6 +13,7 @@
 #include <moppe/shared/atmosphere.hh>
 #include <moppe/shared/video.hh>
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -89,6 +90,12 @@ namespace moppe::game {
     // `driven`, a remote control's taps are timed by frames, so one each.
     int video_steps (bool driven) const;
 
+    // Lets a frame of a recorded mix go by without a picture. Before the
+    // take only its sound has a history to keep, so most of them are
+    // never drawn, until two seconds before the first one shown. Returns
+    // false when this frame must be drawn.
+    bool pass_unseen (platform::Audio& source);
+
     // Counts the frames a planned video's steps stood for beyond one.
     void skip_video_frames (int frames) noexcept {
       m_video_render_frame += frames;
@@ -137,6 +144,12 @@ namespace moppe::game {
 
   private:
     static std::optional<VideoPlan> plan_video ();
+
+    // The plan's first frame, counted in the world's steps.
+    int first_video_frame () const {
+      return static_cast<int> (
+        std::lround (seconds_value (m_video_plan->start) * 60.0f));
+    }
 
     // Hands this frame to the video being recorded, if it is one of the
     // frames the video takes.

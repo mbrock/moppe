@@ -450,6 +450,10 @@ namespace moppe {
         params.contacts = feet;
         params.contact_view = view;
       }
+      if (m_capture.pass_unseen (m_atmosphere)) {
+        finish_streaming ();
+        return;
+      }
       bool drawing;
       {
         MOPPE_PROFILE_ZONE ("frame.begin");

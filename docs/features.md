@@ -1224,10 +1224,18 @@ build, test, and change the code; read this when working on a feature.
   machine is. Add `--audio` for the game's own mix at 48 kHz. The
   recorder leaves the playback device closed, advances the mixer by
   800 stereo samples per simulation frame, and includes the sound
-  between images even at 30 fps. It runs the whole pre-roll at 60 Hz
-  so a cut into a horn keeps its echo. Time-lapse speeds up the audio
-  too, raising its pitch. The final MP4 carries AAC over the original
-  H.264 video. No microphone or system sound is involved.
+  between images even at 30 fps. It mixes the whole pre-roll at 60 Hz
+  so a cut into a horn keeps its echo, but draws only one frame in
+  twenty of it until two seconds before the take. Time-lapse speeds up
+  the audio too, raising its pitch. The final MP4 carries AAC over the
+  original H.264 video. No microphone or system sound is involved.
+
+  The GPU, the game and the encoder work at once: a frame reaches the
+  recorder when the GPU completes it, and a thread of its own feeds
+  ffmpeg. The game waits only when the encoder is eight frames behind.
+  A slow take is therefore short of GPU, of the game's own thread, or of
+  the encoder. `MOPPE_NHAL_TIMINGS=1` gives the GPU's share and
+  `MOPPE_HITCH_MS=2` the zones of the game's thread, loading included.
 
   On an M5 it records some forty frames a second at 1080p
   (frames leave the HDR drawable through a lookup table, and the time

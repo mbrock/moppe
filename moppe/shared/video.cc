@@ -4,12 +4,19 @@
 #include <moppe/shared/soundtrack.hh>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -34,64 +41,82 @@ namespace moppe::game {
     }
   }
 
-  VideoRecorder::VideoRecorder () = default;
+  // One recording. Frames still on the GPU keep it alive after the
+  // recorder has moved on, and the last of them completes the file.
+  struct VideoRecorder::Take {
+    std::string path;
+    int fps = 30;
+    int scaled_height = 0;
+    std::unique_ptr<Soundtrack> audio;
+    int asked = 0;
+    int arrived = 0;
+    bool ended = false;
+    // Set on either thread when the encoder will take no more.
+    std::atomic<bool> failed = false;
 
-  VideoRecorder::~VideoRecorder () {
-    // Soundtrack closes its stream without throwing on destruction.
-    m_audio.reset ();
-    finish ();
-  }
-
-  void VideoRecorder::begin (std::string path, int fps, int height) {
-    finish ();
-    m_path = std::move (path);
-    m_fps = fps;
-    m_scaled_height = height;
-    m_frames = 0;
-#ifdef MOPPE_VIDEO_PIPE
-    m_recording = true;
-#else
-    std::cerr << "moppe: video: this platform cannot record\n";
-#endif
-  }
-
-  void VideoRecorder::soundtrack (const std::string& path, SoundtrackMix mix) {
-    if (!m_recording)
-      return;
-    if (m_frames || m_audio)
-      throw std::logic_error ("video: the recording has already started");
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    if (fs::weakly_canonical (path) == fs::weakly_canonical (m_path) ||
-        fs::equivalent (path, m_path, ec))
-      throw std::runtime_error ("video and audio need separate files");
-    m_audio = std::make_unique<Soundtrack> (path, m_fps, mix);
-  }
-
-  void VideoRecorder::request (render::Renderer& r, const Soundscape& audio) {
-    if (!m_recording)
-      return;
-    if (!m_audio) {
-      r.request_frame ([this] (const render::FramePixels& p) { add (p); });
-      return;
+    ~Take () {
+      // Soundtrack closes its stream without throwing on destruction.
+      audio.reset ();
+      close ();
     }
-    r.request_frame ([this, audio] (const render::FramePixels& p) {
-      const auto before = frames ();
-      add (p);
-      if (m_audio && frames () > before)
-        m_audio->add (audio);
-    });
-  }
 
-  void VideoRecorder::add (const render::FramePixels& frame) {
-    if (!m_recording)
-      return;
-#ifdef MOPPE_VIDEO_PIPE
-    if (!m_pipe) {
-      if (frame.width <= 0 || frame.height <= 0 || m_fps <= 0) {
-        std::cerr << "moppe: video: invalid frame dimensions or framerate\n";
-        m_recording = false;
+    void receive (render::FramePixels frame, const Soundscape& scene) {
+      ++arrived;
+      if (add (std::move (frame)) && audio)
+        audio->add (scene);
+      settle ();
+    }
+
+    // Completes the files once nothing more is on its way.
+    void settle () {
+      if (!ended || arrived < asked)
         return;
+      close ();
+      if (const auto track = std::move (audio))
+        track->finish ();
+    }
+
+#ifdef MOPPE_VIDEO_PIPE
+    // Enough to ride out a slow frame, about 50 MB at 1080p.
+    static constexpr std::size_t most_waiting = 8;
+
+    std::FILE* pipe = nullptr;
+    int width = 0;
+    int height = 0;
+    int written = 0;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<std::vector<std::uint8_t>> waiting;
+    bool complete = false;
+    std::thread writer;
+
+    bool add (render::FramePixels frame) {
+      if (failed)
+        return false;
+      if (!pipe && !start (frame)) {
+        failed = true;
+        return false;
+      }
+      if (frame.width != width || frame.height != height ||
+          frame.rgb.size () != std::size_t (width) * std::size_t (height) * 3) {
+        std::cerr << "moppe: video: the frame changed size\n";
+        failed = true;
+        return false;
+      }
+      std::unique_lock lock (mutex);
+      changed.wait (lock,
+                    [&] { return waiting.size () < most_waiting || failed; });
+      if (failed)
+        return false;
+      waiting.push_back (std::move (frame.rgb));
+      changed.notify_all ();
+      return true;
+    }
+
+    bool start (const render::FramePixels& frame) {
+      if (frame.width <= 0 || frame.height <= 0 || fps <= 0) {
+        std::cerr << "moppe: video: invalid frame dimensions or framerate\n";
+        return false;
       }
       const char* named = moppe::environment ("MOPPE_FFMPEG");
       const std::string ffmpeg = video_parts::quoted (named ? named : "ffmpeg");
@@ -99,81 +124,154 @@ namespace moppe::game {
             ("command -v " + ffmpeg + " >/dev/null 2>&1").c_str ())) {
         std::cerr << "moppe: video: no ffmpeg on PATH (the development shell "
                      "has one; MOPPE_FFMPEG names another)\n";
-        m_recording = false;
-        return;
+        return false;
       }
       // An encoder that dies must not take the game with it.
       std::signal (SIGPIPE, SIG_IGN);
-      m_width = frame.width;
-      m_height = frame.height;
+      width = frame.width;
+      height = frame.height;
       // H.264's 4:2:0 wants even dimensions.
       std::ostringstream filter;
-      if (m_scaled_height > 0)
-        filter << "scale=-2:" << std::max (2, m_scaled_height / 2 * 2)
+      if (scaled_height > 0)
+        filter << "scale=-2:" << std::max (2, scaled_height / 2 * 2)
                << ":flags=lanczos";
       else
         filter << "pad=ceil(iw/2)*2:ceil(ih/2)*2";
       std::ostringstream command;
       command << ffmpeg << " -hide_banner -loglevel error -y"
-              << " -f rawvideo -pix_fmt rgb24 -video_size " << m_width << 'x'
-              << m_height << " -framerate " << m_fps << " -i -"
+              << " -f rawvideo -pix_fmt rgb24 -video_size " << width << 'x'
+              << height << " -framerate " << fps << " -i -"
               << " -vf " << video_parts::quoted (filter.str ())
               << " -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p"
-              << " -movflags +faststart " << video_parts::quoted (m_path);
-      m_pipe = ::popen (command.str ().c_str (), "w");
-      if (!m_pipe) {
+              << " -movflags +faststart " << video_parts::quoted (path);
+      pipe = ::popen (command.str ().c_str (), "w");
+      if (!pipe) {
         std::cerr << "moppe: video: could not start ffmpeg\n";
-        m_recording = false;
-        return;
+        return false;
       }
-      std::cerr << "moppe: video: recording " << m_width << 'x' << m_height
-                << " at " << m_fps << " fps to " << m_path << std::endl;
+      std::cerr << "moppe: video: recording " << width << 'x' << height
+                << " at " << fps << " fps to " << path << std::endl;
+      writer = std::thread ([this] { feed (); });
+      return true;
     }
-    const std::size_t expected_bytes =
-      std::size_t (m_width) * std::size_t (m_height) * 3u;
-    if (frame.width != m_width || frame.height != m_height ||
-        frame.rgb.size () != expected_bytes) {
-      std::cerr << "moppe: video: the frame changed size\n";
-      finish ();
-      return;
-    }
-    std::size_t written = 0;
-    while (written < frame.rgb.size ()) {
-      const std::size_t n = std::fwrite (
-        frame.rgb.data () + written, 1, frame.rgb.size () - written, m_pipe);
-      if (n == 0) {
-        if (errno == EINTR) {
-          std::clearerr (m_pipe);
-          continue;
+
+    // The writer thread: every waiting frame in order, then the end.
+    void feed () {
+      for (;;) {
+        std::vector<std::uint8_t> rgb;
+        {
+          std::unique_lock lock (mutex);
+          changed.wait (lock, [&] { return !waiting.empty () || complete; });
+          if (waiting.empty ())
+            return;
+          rgb = std::move (waiting.front ());
+          waiting.pop_front ();
+          changed.notify_all ();
         }
-        std::cerr << "moppe: video: ffmpeg stopped taking frames\n";
-        finish ();
-        return;
+        if (!write (rgb)) {
+          std::cerr << "moppe: video: ffmpeg stopped taking frames\n";
+          const std::lock_guard lock (mutex);
+          failed = true;
+          changed.notify_all ();
+          return;
+        }
+        ++written;
       }
-      written += n;
     }
-    ++m_frames;
+
+    bool write (const std::vector<std::uint8_t>& rgb) {
+      std::size_t done = 0;
+      while (done < rgb.size ()) {
+        const std::size_t n =
+          std::fwrite (rgb.data () + done, 1, rgb.size () - done, pipe);
+        if (n == 0) {
+          if (errno != EINTR)
+            return false;
+          std::clearerr (pipe);
+        }
+        done += n;
+      }
+      return true;
+    }
+
+    void close () {
+      if (!pipe)
+        return;
+      {
+        const std::lock_guard lock (mutex);
+        complete = true;
+        changed.notify_all ();
+      }
+      writer.join ();
+      const int status = ::pclose (std::exchange (pipe, nullptr));
+      if (status == 0)
+        std::cerr << "moppe: video: wrote " << path << ", " << written
+                  << " frames, " << static_cast<float> (written) / fps << " s"
+                  << std::endl;
+      else
+        std::cerr << "moppe: video: ffmpeg failed writing " << path
+                  << std::endl;
+    }
 #else
-    (void)frame;
+    bool add (render::FramePixels) {
+      return false;
+    }
+    void close () {}
+#endif
+  };
+
+  VideoRecorder::VideoRecorder () = default;
+  VideoRecorder::~VideoRecorder () = default;
+
+  void VideoRecorder::begin (std::string path, int fps, int height) {
+    finish ();
+#ifdef MOPPE_VIDEO_PIPE
+    m_take = std::make_shared<Take> ();
+    m_take->path = std::move (path);
+    m_take->fps = fps;
+    m_take->scaled_height = height;
+#else
+    (void)path;
+    (void)fps;
+    (void)height;
+    std::cerr << "moppe: video: this platform cannot record\n";
 #endif
   }
 
+  bool VideoRecorder::recording () const {
+    return m_take && !m_take->failed;
+  }
+
+  int VideoRecorder::frames () const {
+    return m_take ? m_take->asked : 0;
+  }
+
+  void VideoRecorder::soundtrack (const std::string& path, SoundtrackMix mix) {
+    if (!recording ())
+      return;
+    if (m_take->asked || m_take->audio)
+      throw std::logic_error ("video: the recording has already started");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::weakly_canonical (path) == fs::weakly_canonical (m_take->path) ||
+        fs::equivalent (path, m_take->path, ec))
+      throw std::runtime_error ("video and audio need separate files");
+    m_take->audio = std::make_unique<Soundtrack> (path, m_take->fps, mix);
+  }
+
+  void VideoRecorder::request (render::Renderer& r, const Soundscape& audio) {
+    if (!recording ())
+      return;
+    ++m_take->asked;
+    r.request_frame (
+      [take = m_take, scene = m_take->audio ? audio : Soundscape {}] (
+        render::FramePixels p) { take->receive (std::move (p), scene); });
+  }
+
   void VideoRecorder::finish () {
-#ifdef MOPPE_VIDEO_PIPE
-    if (m_pipe) {
-      const int status = ::pclose (m_pipe);
-      m_pipe = nullptr;
-      if (status == 0)
-        std::cerr << "moppe: video: wrote " << m_path << ", " << m_frames
-                  << " frames, " << static_cast<float> (m_frames) / m_fps
-                  << " s" << std::endl;
-      else
-        std::cerr << "moppe: video: ffmpeg failed writing " << m_path
-                  << std::endl;
+    if (const auto take = std::exchange (m_take, nullptr)) {
+      take->ended = true;
+      take->settle ();
     }
-#endif
-    m_recording = false;
-    if (auto track = std::move (m_audio))
-      track->finish ();
   }
 }
