@@ -11,10 +11,9 @@ namespace moppe::terrain {
   // complete crossing fits on the same wider road, share its physical
   // deck, including the approaches and parapets. A fork partway across,
   // parallel roads and a mere intersection keep separate structures.
-  void RoadSurface::share_crossings (
-    const RoadNetwork& network,
-    const std::vector<std::vector<std::uint32_t>>& buckets,
-    const std::vector<bool>& paved) {
+  void RoadSurface::share_crossings (const RoadNetwork& network,
+                                     const BucketLists& buckets,
+                                     const std::vector<bool>& paved) {
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < network.roads.size (); ++i) {
       const auto& road = network.roads[i];

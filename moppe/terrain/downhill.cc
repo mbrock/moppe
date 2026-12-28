@@ -1,4 +1,5 @@
 #include <moppe/correct_math.hh>
+#include <moppe/parallel.hh>
 #include <moppe/terrain/downhill.hh>
 
 #include <algorithm>
@@ -377,7 +378,12 @@ namespace moppe::terrain {
         }
     }
     club.budget = (14500.f + 1000.f * std::min (traffic, 18u)) * cube;
-    std::vector<Bid> bids, stages;
+    struct Proposal {
+      plan_position_t a, b;
+      proportion_t bow;
+      bool rally;
+    };
+    std::vector<Proposal> proposals;
     meters_t next {};
     for (std::size_t i = 0; i + 1 < circuit.size (); ++i) {
       next -= hypot (circuit[i + 1] - circuit[i]);
@@ -401,25 +407,31 @@ namespace moppe::terrain {
         if (include_rally && abs (drop) < .14f * span) {
           for (const auto bend :
                { -.065f * proportion[one], .065f * proportion[one] }) {
-            auto stage = bid (a, b, bend, roads, survey, true);
-            if (stage.merit > meters_t {})
-              stages.push_back (std::move (stage));
+            proposals.push_back ({ a, b, bend, true });
           }
         }
         if (abs (drop) < .045f * span || abs (drop) > .18f * span)
           continue;
         const bool forward = drop > meters_t {};
         for (float bow : { -.055f, .055f, -.032f, .032f }) {
-          auto offer = bid (forward ? a : b,
-                            forward ? b : a,
-                            bow * proportion[one],
-                            roads,
-                            survey);
-          if (offer.merit > meters_t {} && offer.work <= club.budget)
-            bids.push_back (std::move (offer));
+          proposals.push_back (
+            { forward ? a : b, forward ? b : a, bow * proportion[one], false });
         }
       }
     }
+    std::vector<Bid> offers (proposals.size ());
+    parallel_chunks (
+      offers.size (), 8, [&] (std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+          const auto& p = proposals[i];
+          offers[i] = bid (p.a, p.b, p.bow, roads, survey, p.rally);
+        }
+      });
+    std::vector<Bid> bids, stages;
+    for (auto& offer : offers)
+      if (offer.merit > meters_t {} &&
+          (offer.run.rally || offer.work <= club.budget))
+        (offer.run.rally ? stages : bids).push_back (std::move (offer));
     std::stable_sort (
       bids.begin (), bids.end (), [] (const Bid& a, const Bid& b) {
         return a.merit > b.merit;

@@ -1,6 +1,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/parallel.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/pavement.hh>
 #include <moppe/terrain/roadbed.hh>
@@ -10,8 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <utility>
 
 namespace moppe::terrain {
   namespace {
@@ -356,6 +359,27 @@ namespace moppe::terrain {
     } };
     // Another way within the tread of an end makes it a junction.
     constexpr meters_t junction_reach = 6.0f * u::m;
+    // Every end would otherwise be held against every segment on the map.
+    // A circle round each stretch of road rules out nearly all of them.
+    struct Stretch {
+      std::size_t road, first, last;
+      plan_position_t centre;
+      meters_t radius;
+    };
+    std::vector<Stretch> stretches;
+    for (std::size_t q = 0; q < network.roads.size (); ++q) {
+      const auto& points = network.roads[q].points;
+      if (network.roads[q].kind != Road::Kind::Road)
+        continue;
+      for (std::size_t first = 1; first < points.size (); first += 32) {
+        const auto last = std::min (first + 31, points.size () - 1);
+        const auto centre = points[first + (last - first) / 2];
+        meters_t radius {};
+        for (std::size_t i = first - 1; i <= last; ++i)
+          radius = std::max (radius, hypot (points[i] - centre));
+        stretches.push_back ({ q, first, last, centre, radius });
+      }
+    }
     std::vector<RoadTurning> turnings;
     for (std::size_t r = 0; r < network.roads.size (); ++r) {
       const Road& road = network.roads[r];
@@ -371,11 +395,16 @@ namespace moppe::terrain {
         if (length < 1e-3f * u::m)
           continue;
         bool junction = false;
-        for (std::size_t q = 0; q < network.roads.size () && !junction; ++q) {
-          const Road& other = network.roads[q];
-          if (q == r || other.kind != Road::Kind::Road)
+        for (const auto& near : stretches) {
+          if (junction)
+            break;
+          // A metre more than the reach leaves room for rounding.
+          if (near.road == r ||
+              hypot (minimum_image (near.centre - end, period)) >
+                near.radius + junction_reach + 1.f * u::m)
             continue;
-          for (std::size_t i = 1; i < other.points.size () && !junction; ++i) {
+          const Road& other = network.roads[near.road];
+          for (auto i = near.first; i <= near.last && !junction; ++i) {
             // From the end to the segment's start, and along the segment.
             const plan_displacement_t a =
               minimum_image (other.points[i - 1] - end, period);
@@ -423,9 +452,24 @@ namespace moppe::terrain {
     return turnings;
   }
 
+  void RoadSurface::BucketLists::settle () {
+    // Count each list, turn the counts into starts, and let every start
+    // advance to the next list's as its own is filled.
+    for (const auto& [bucket, value] : m_added)
+      ++m_starts[bucket + 1];
+    std::uint32_t sum = 0;
+    for (auto& start : std::span (m_starts).subspan (1))
+      sum += std::exchange (start, sum);
+    m_values.resize (sum);
+    for (const auto& [bucket, value] : m_added)
+      m_values[m_starts[bucket + 1]++] = value;
+    m_added = {};
+  }
+
   // The initial survey fills the full directory. A path added by the
   // site planner uses the same packing and visits only its own buckets.
-  auto RoadSurface::paver (auto& buckets, auto& ramps) {
+  // `file` takes a bucket and the segment to list there.
+  auto RoadSurface::paver (auto file, auto& ramps) {
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
     // Which bucket a coordinate falls in, unwrapped.
@@ -436,7 +480,7 @@ namespace moppe::terrain {
     // One line of segments: its points, their heights (or none), each
     // segment's kind, and its per-tier half-width and shoulder.
     return [this,
-            &buckets,
+            file,
             &ramps,
             cell,
             cell_x,
@@ -543,10 +587,10 @@ namespace moppe::terrain {
         const int z1 = cell (std::max (z_of (a), z_of (b)) + reach, cell_z);
         for (int z = z0; z <= z1; ++z)
           for (int x = x0; x <= x1; ++x)
-            buckets[static_cast<std::size_t> (wrap_index (z, m_buckets_z)) *
+            file (static_cast<std::size_t> (wrap_index (z, m_buckets_z)) *
                       m_buckets_x +
-                    static_cast<std::size_t> (wrap_index (x, m_buckets_x))]
-              .push_back (segment);
+                    static_cast<std::size_t> (wrap_index (x, m_buckets_x)),
+                  segment);
       }
       const auto centimetres =
         wraps ? 0u : static_cast<std::uint32_t> (meters_value (along) * 100);
@@ -596,13 +640,15 @@ namespace moppe::terrain {
                                  2048)) {
     // Each segment begins inside the period, and its end follows it
     // across the seam.
-    std::vector<std::vector<std::uint32_t>> buckets (
-      static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
+    BucketLists buckets (static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
     // Each bucket points past the per-segment surface readings.
     const std::size_t directory = 2 * buckets.size ();
     m_index.resize (directory);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
-    auto lay = paver (buckets, ramps);
+    auto lay =
+      paver ([&] (std::size_t bucket,
+                  std::uint32_t segment) { buckets.add (bucket, segment); },
+             ramps);
     const std::vector<bool> paved = paved_roads (network);
     const auto width_for = [&] (const Road& road) {
       if (road.tier != WayTier::Count) {
@@ -687,21 +733,21 @@ namespace moppe::terrain {
           true);
       }
     m_segment_count = m_rows.size () / rows_per_segment;
+    buckets.settle ();
     if (m_has_bridges)
       share_crossings (network, buckets, paved);
     std::uint32_t offset = static_cast<std::uint32_t> (m_index.size ());
-    std::size_t slot = 0;
-    for (auto& bucket : buckets) {
+    for (std::size_t bucket = 0; bucket < buckets.size (); ++bucket) {
+      m_index[2 * bucket] = offset;
       // Keep row numbers stable for route links. The CPU and GPU share
       // this same compact index of the surfaces that are actually built.
-      if (!m_shared.empty () && !bucket.empty ())
-        std::erase_if (bucket, [&] (auto s) { return m_shared[s]; });
-      m_index[slot++] = offset;
-      m_index[slot++] = static_cast<std::uint32_t> (bucket.size ());
-      offset += static_cast<std::uint32_t> (bucket.size ());
+      for (const auto segment : buckets[bucket])
+        if (m_shared.empty () || !m_shared[segment]) {
+          m_index.push_back (segment);
+          ++offset;
+        }
+      m_index[2 * bucket + 1] = offset - m_index[2 * bucket];
     }
-    for (const auto& bucket : buckets)
-      m_index.insert (m_index.end (), bucket.begin (), bucket.end ());
     if (m_has_bridges)
       cut_parapets ();
     fit_aprons (network);
@@ -769,15 +815,18 @@ namespace moppe::terrain {
     const auto first_seg =
       static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
     const auto tail = m_index.size ();
-    paver (additions, ramps) (points,
-                              heights,
-                              [] (std::size_t) { return tunnel_row; },
-                              half_width,
-                              extra_vault,
-                              WayTier::Highway,
-                              {},
-                              false,
-                              {});
+    const auto file = [&additions] (std::size_t bucket, std::uint32_t segment) {
+      additions[bucket].push_back (segment);
+    };
+    paver (file, ramps) (points,
+                         heights,
+                         [] (std::size_t) { return tunnel_row; },
+                         half_width,
+                         extra_vault,
+                         WayTier::Highway,
+                         {},
+                         false,
+                         {});
     const auto end_seg =
       static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
     if (end_seg <= first_seg)
@@ -902,7 +951,10 @@ namespace moppe::terrain {
     std::map<std::size_t, std::vector<std::uint32_t>> additions;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
     const auto tail = m_index.size ();
-    paver (additions, ramps) (
+    const auto file = [&additions] (std::size_t bucket, std::uint32_t segment) {
+      additions[bucket].push_back (segment);
+    };
+    paver (file, ramps) (
       points,
       heights,
       [] (std::size_t) { return footpath_row; },
@@ -983,11 +1035,11 @@ namespace moppe::terrain {
   void RoadSurface::read_ground (
     const std::function<BedGround (plan_position_t)>& survey) {
     const auto words = 2 * std::size_t (m_buckets_x) * m_buckets_z;
-    for (std::size_t s = 0; s < m_segment_count; ++s) {
+    const auto read_segment = [&] (std::size_t s) {
       const auto& ends = m_rows[rows_per_segment * s];
       const auto& levels = m_rows[rows_per_segment * s + 1];
       if (levels[3] != road_row && levels[3] != footpath_row)
-        continue;
+        return;
       const auto length = cr::hypot (ends[2] - ends[0], ends[3] - ends[1]);
       const auto grade =
         std::abs (levels[1] - levels[0]) / std::max (length, .001f);
@@ -1008,7 +1060,12 @@ namespace moppe::terrain {
                          words_at.begin ());
       std::ranges::copy (read (plan_position (ends[2], ends[3])),
                          words_at.begin () + 2);
-    }
+    };
+    parallel_chunks (
+      m_segment_count, 512, [&] (std::size_t begin, std::size_t end) {
+        for (auto s = begin; s < end; ++s)
+          read_segment (s);
+      });
   }
 
   bool RoadSurface::boggy_near (plan_position_t centre, meters_t reach) const {
@@ -1778,11 +1835,11 @@ namespace moppe::terrain {
       return ground (at, field (at));
     };
     const std::vector<bool> paved = paved_roads (network);
-    for (std::size_t r = 0; r < network.roads.size (); ++r) {
+    const auto line_road = [&] (std::size_t r, std::vector<Guardrail>& built) {
       const Road& road = network.roads[r];
       if (!paved[r] || road.heights.size () != road.points.size () ||
           road.points.size () < 2)
-        continue;
+        return;
       const bool explicit_tier = road.tier != WayTier::Count;
       const meters_t road_half = explicit_tier
                                    ? tier_spec (road.tier).half_width
@@ -1843,8 +1900,8 @@ namespace moppe::terrain {
         const auto out = [&] (const Station& s) {
           return plan_unit_direction (plan_value (s.left) * side);
         };
-        std::vector<bool> valid (n), wanted (n);
-        for (std::size_t i = 0; i < n; ++i) {
+        std::vector<std::uint8_t> valid (n), wanted (n);
+        const auto survey = [&] (std::size_t i) {
           const Station& s = stations[i];
           const plan_position_t post = s.at + along (out (s), rail_offset);
           // Not on a tread: inside a tight bend, or across a junction.
@@ -1857,13 +1914,17 @@ namespace moppe::terrain {
           const plan_position_t beyond =
             s.at + along (out (s), road_tread + 3.0f * u::m);
           wanted[i] = valid[i] && s.edge - drawn (beyond) >= 0.7f * u::m;
-        }
+        };
+        parallel_chunks (n, 256, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i)
+            survey (i);
+        });
         // One post more at either end of a run, which also closes a gap
         // of one; runs shorter than a car stay unbuilt.
         Guardrail run;
         const auto flush = [&] {
           if (run.posts.size () >= 4)
-            m_guardrails.push_back (std::move (run));
+            built.push_back (std::move (run));
           run.posts.clear ();
         };
         for (std::size_t i = 0; i < n; ++i) {
@@ -1883,11 +1944,18 @@ namespace moppe::terrain {
         }
         flush ();
       }
-    }
+    };
+    std::vector<std::vector<Guardrail>> built (network.roads.size ());
+    parallel_chunks (
+      built.size (), 1, [&] (std::size_t begin, std::size_t end) {
+        for (auto r = begin; r < end; ++r)
+          line_road (r, built[r]);
+      });
+    for (auto& rails : built)
+      std::ranges::move (rails, std::back_inserter (m_guardrails));
     if (m_guardrails.empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
       return;
-    std::vector<std::vector<std::uint32_t>> buckets (
-      static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
+    BucketLists buckets (static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
     const auto cell = [] (meters_t at, meters_t side) {
@@ -1913,22 +1981,25 @@ namespace moppe::terrain {
           cell (std::max (z_of (a), z_of (b)) + guardrail_spacing, cell_z);
         for (int z = z0; z <= z1; ++z)
           for (int x = x0; x <= x1; ++x)
-            buckets[static_cast<std::size_t> (wrap_index (z, m_buckets_z)) *
-                      m_buckets_x +
-                    static_cast<std::size_t> (wrap_index (x, m_buckets_x))]
-              .push_back (span_index);
+            buckets.add (
+              static_cast<std::size_t> (wrap_index (z, m_buckets_z)) *
+                  m_buckets_x +
+                static_cast<std::size_t> (wrap_index (x, m_buckets_x)),
+              span_index);
       }
     }
-    m_guardrail_index.reserve (2 * buckets.size () + m_guardrail_spans.size ());
-    std::uint32_t offset = static_cast<std::uint32_t> (2 * buckets.size ());
-    for (const auto& bucket : buckets) {
-      m_guardrail_index.push_back (offset);
-      m_guardrail_index.push_back (static_cast<std::uint32_t> (bucket.size ()));
-      offset += static_cast<std::uint32_t> (bucket.size ());
+    buckets.settle ();
+    m_guardrail_index.resize (2 * buckets.size ());
+    for (std::size_t bucket = 0; bucket < buckets.size (); ++bucket) {
+      const auto spans = buckets[bucket];
+      m_guardrail_index[2 * bucket] =
+        static_cast<std::uint32_t> (m_guardrail_index.size ());
+      m_guardrail_index[2 * bucket + 1] =
+        static_cast<std::uint32_t> (spans.size ());
+      if (!spans.empty ())
+        m_guardrail_index.insert (
+          m_guardrail_index.end (), spans.begin (), spans.end ());
     }
-    for (const auto& bucket : buckets)
-      m_guardrail_index.insert (
-        m_guardrail_index.end (), bucket.begin (), bucket.end ());
   }
 
   std::vector<std::uint32_t>

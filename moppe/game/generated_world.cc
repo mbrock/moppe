@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <exception>
+#include <future>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -885,6 +886,21 @@ namespace moppe::game {
       map::rebuild_geometry (m_surface);
     const auto period = plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ());
+    // Two worlds are the same place only if every height agrees. Reading
+    // them all takes as long as the rest of this, so do it alongside.
+    const auto include = [] (std::uint32_t& tag, const auto& values) {
+      for (const auto byte : std::as_bytes (std::span (values))) {
+        tag ^= std::to_integer<std::uint8_t> (byte);
+        tag *= 16777619U;
+      }
+    };
+    auto land_tag = std::async (
+      MOPPE_THREADLESS ? std::launch::deferred : std::launch::async, [&] {
+        std::uint32_t tag = 2166136261U;
+        include (tag, recipe_cache_identity (m_recipe));
+        include (tag, spatial::get<terrain::surface_elevation> (m_surface));
+        return tag;
+      });
     auto club = terrain::plan_downhills (
       m_trails.alignment.points,
       m_roads,
@@ -927,48 +943,40 @@ namespace moppe::game {
         }
       }
     }
+    read_road_ground ();
+
+    m_road_surface.place_guardrails (m_roads, [&] (plan_position_t at) {
+      const position_t ground =
+        at_height (terrain::wrap (at, period), 0.f * u::m);
+      return spatial::sample<terrain::surface_elevation> (m_surface, ground);
+    });
     {
-      std::uint32_t tag = 2166136261U;
-      for (const char c : recipe_cache_identity (m_recipe)) {
-        tag ^= static_cast<std::uint8_t> (c);
-        tag *= 16777619U;
-      }
-      const auto include = [&] (const auto& values) {
-        for (const auto byte : std::as_bytes (std::span (values))) {
-          tag ^= std::to_integer<std::uint8_t> (byte);
-          tag *= 16777619U;
-        }
-      };
-      include (spatial::get<terrain::surface_elevation> (m_surface));
+      auto tag = land_tag.get ();
       // Tree spacing and the ice line also change collision geometry.
       if (m_params.landscape.levels != Landscape {}.levels)
-        include (m_params.landscape.levels);
+        include (tag, m_params.landscape.levels);
       for (const auto& pin : m_params.landscape.pins) {
-        include (std::array { static_cast<std::uint32_t> (pin.site) });
-        include (std::array { meters_value (x_of (pin.at)),
+        include (tag, std::array { static_cast<std::uint32_t> (pin.site) });
+        include (tag,
+                 std::array { meters_value (x_of (pin.at)),
                               meters_value (z_of (pin.at)) });
       }
       // Two surveys can have identical elevations yet different trails,
       // fingerposts and cover. Do not mix their multiplayer sessions.
       for (const auto& road : m_roads.roads) {
         const auto count = static_cast<std::uint32_t> (road.points.size ());
-        include (std::array { count, static_cast<std::uint32_t> (road.tier) });
-        include (road.points);
+        include (tag,
+                 std::array { count, static_cast<std::uint32_t> (road.tier) });
+        include (tag, road.points);
       }
       for (const auto& run : m_trails.downhills) {
-        include (run.approach);
-        include (run.points);
-        include (run.heights);
-        include (run.outslope);
+        include (tag, run.approach);
+        include (tag, run.points);
+        include (tag, run.heights);
+        include (tag, run.outslope);
       }
       m_world_tag = tag;
     }
-    read_road_ground ();
-    m_road_surface.place_guardrails (m_roads, [&] (plan_position_t at) {
-      const position_t ground =
-        at_height (terrain::wrap (at, period), 0.f * u::m);
-      return spatial::sample<terrain::surface_elevation> (m_surface, ground);
-    });
     // Where the longest stands, to aim a camera at.
     std::size_t posts = 0;
     const terrain::Guardrail* longest = nullptr;

@@ -670,7 +670,7 @@ namespace moppe::terrain {
                    std::span<const SurfaceElevation> heights,
                    std::span<const grade_t> slopes,
                    TreadUse use);
-    auto paver (auto& buckets, auto& ramps);
+    auto paver (auto file, auto& ramps);
     RoadFormation m_formation;
     plan_extent_t m_period {};
     int m_buckets_x = 0;
@@ -700,10 +700,33 @@ namespace moppe::terrain {
     void apply_apron (RoadSample&, plan_position_t, std::uint32_t, Bed) const;
     void cut_parapets ();
     std::size_t bucket_at (plan_position_t wrapped) const;
-    void
-    share_crossings (const RoadNetwork& network,
-                     const std::vector<std::vector<std::uint32_t>>& buckets,
-                     const std::vector<bool>& paved);
+    // What each square of the search grid holds, in the order it came. An
+    // 80 km map has four million squares, nearly all empty, so they share
+    // one array. Add everything, then settle, then read.
+    class BucketLists {
+    public:
+      explicit BucketLists (std::size_t count) : m_starts (count + 1) {}
+
+      void add (std::size_t bucket, std::uint32_t value) {
+        m_added.emplace_back (static_cast<std::uint32_t> (bucket), value);
+      }
+      void settle ();
+
+      std::size_t size () const {
+        return m_starts.size () - 1;
+      }
+      std::span<const std::uint32_t> operator[] (std::size_t bucket) const {
+        return std::span (m_values).subspan (
+          m_starts[bucket], m_starts[bucket + 1] - m_starts[bucket]);
+      }
+
+    private:
+      std::vector<std::pair<std::uint32_t, std::uint32_t>> m_added;
+      std::vector<std::uint32_t> m_starts, m_values;
+    };
+    void share_crossings (const RoadNetwork& network,
+                          const BucketLists& buckets,
+                          const std::vector<bool>& paved);
     WayTier way_tier (const RoadSample& lane) const;
     std::vector<Guardrail> m_guardrails;
     std::vector<GuardrailSpan> m_guardrail_spans;
