@@ -883,6 +883,13 @@ the pass's barriers. A timeline semaphore counts submitted frames. An
 abandoned recording never signals it, so `wait_idle` waits only for the
 last successful submission.
 
+`write_texture` and `create_buffer` submit their copy on its own command
+buffer and return at once. The staging memory and the command buffer are
+free again when the next frame completes, which the queue finishes after
+the copy. Waiting there instead would drain the GPU, and the snow a rider
+packs down is a texture rewritten every frame. An upload does wait when
+more than 32 MiB of staging is outstanding, and so does a readback.
+
 A small Vulkan buffer leases an aligned range from one memory type and
 placement. Device pages are 8 MiB and coherent upload pages are 2 MiB.
 Images, readbacks, buffers requiring dedicated memory and buffers with a
