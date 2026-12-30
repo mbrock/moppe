@@ -1233,6 +1233,13 @@ namespace moppe::game {
       const auto stone = quarters::stone (plot.alstad);
       const auto inlay = plot.alstad ? DisplayColor (.33f, .38f, .43f)
                                      : DisplayColor (.55f, .34f, .27f);
+      // Drain the lower end of each frontage, clear of the zebra.
+      const Flag* drain = nullptr;
+      for (const auto& flag : plot.flags)
+        if (flag.z == 8 && (flag.x == -5 || flag.x == 4) &&
+            (!drain || flag.levels[0] + flag.levels[3] <
+                         drain->levels[0] + drain->levels[3]))
+          drain = &flag;
       // Two runs per plot. A marking replaces part of the deck, so it
       // cannot float above a bend or flicker against the asphalt.
       for (bool road : { false, true }) {
@@ -1246,7 +1253,9 @@ namespace moppe::game {
             meters_value (a + b - c - d), 2, meters_value (a + d - b - c))));
           const int side = x < 0 ? -x - 1 : x;
           const int depth = z < 0 ? -z - 1 : z;
-          const bool transverse = side >= 7 && z < 7;
+          const bool transverse = side >= 7 && z < 8;
+          const bool straight = road && (side < 8 || transverse);
+          const bool gutter = straight && (transverse ? side : z) == 8;
           const bool border =
             plot.design == quarters::square && std::max (side, depth) == 5;
           const bool diamond =
@@ -1260,11 +1269,23 @@ namespace moppe::game {
                                   meters_t from,
                                   meters_t to,
                                   meters_t start,
-                                  meters_t end) {
-            dl.color (colour);
+                                  meters_t end,
+                                  meters_t lo = {},
+                                  meters_t hi = 1.f * u::m) {
             const auto edge = [&] (meters_t t, meters_t h, bool reverse) {
+              // The cars run a metre from the kerb. Polish two paths
+              // either side of that line, leaving the centre dusty.
+              if (straight && (!gutter || t > .22f * u::m)) {
+                const auto track = gutter ? .32f * u::m : .68f * u::m;
+                const auto wear =
+                  1.f - smoothstep (.04f, .29f, meters_value (abs (t - track)));
+                dl.color (mix_display (colour,
+                                       { .19f, .18f, .17f },
+                                       .38f * wear * blend_weight[one]));
+              } else
+                dl.color (colour);
               for (bool right : { reverse, !reverse }) {
-                auto u0 = right ? 1.f : 0.f, v0 = meters_value (t);
+                auto u0 = meters_value (right ? hi : lo), v0 = meters_value (t);
                 if (transverse) {
                   std::swap (u0, v0);
                   if (x < 0)
@@ -1296,6 +1317,41 @@ namespace moppe::game {
             strip (
               { .85f, .83f, .75f }, .25f * u::m, .75f * u::m, level, level);
             strip (surface, .75f * u::m, 1.f * u::m, level, level);
+          } else if (gutter) {
+            // Set the channel into the same graded patch as the road.
+            // Crossbars replace the stone rather than lying on top.
+            const auto bed = .07f * u::m;
+            const auto lip = .083f * u::m;
+            const auto channel = .22f * u::m;
+            const DisplayColor granite (.48f, .46f, .42f);
+            const DisplayColor joint (.22f, .21f, .20f);
+            if (drain && drain->x == x && drain->z == z) {
+              const DisplayColor iron (.27f, .26f, .24f);
+              strip (granite, {}, channel, bed, lip, {}, .25f * u::m);
+              strip (granite, {}, channel, bed, lip, .75f * u::m, 1.f * u::m);
+              strip (iron, {}, .03f * u::m, bed, bed, .25f * u::m, .75f * u::m);
+              strip (
+                iron, .19f * u::m, channel, lip, lip, .25f * u::m, .75f * u::m);
+              for (int i = 0; i < 17; ++i) {
+                const auto width = .5f * u::m / 17;
+                strip (i % 2 ? DisplayColor (.055f, .048f, .04f) : iron,
+                       .03f * u::m,
+                       .19f * u::m,
+                       bed,
+                       lip,
+                       .25f * u::m + i * width,
+                       .25f * u::m + (i + 1) * width);
+              }
+            } else {
+              strip (joint, {}, channel, bed, lip, {}, .018f * u::m);
+              strip (granite, {}, channel, bed, lip, .018f * u::m, 1.f * u::m);
+            }
+            strip (surface, channel, .32f * u::m, lip, .09f * u::m);
+            strip (surface, .32f * u::m, .61f * u::m, .09f * u::m, level);
+            strip (surface, .61f * u::m, 1.f * u::m, level, level);
+          } else if (straight) {
+            strip (surface, {}, .68f * u::m, level, level);
+            strip (surface, .68f * u::m, 1.f * u::m, level, level);
           } else if ((z == 7 || side == 7) && !road && !crossing) {
             strip (slab, {}, .73f * u::m, level, level);
             strip (DisplayColor (.76f, .72f, .65f),
@@ -1305,13 +1361,7 @@ namespace moppe::game {
                    level);
             strip (inlay, .92f * u::m, 1.f * u::m, level, .07f * u::m);
           } else
-            strip (slab,
-                   {},
-                   1.f * u::m,
-                   !crossing && ((z == 8 && side < 8) || (side == 8 && z < 7))
-                     ? .07f * u::m
-                     : level,
-                   level);
+            strip (slab, {}, 1.f * u::m, level, level);
         }
         dl.end ();
       }
