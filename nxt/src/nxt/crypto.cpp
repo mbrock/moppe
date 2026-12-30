@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstring>
 #include <memory>
+#include <openssl/crypto.h>
 
 #if defined(__linux__)
 #    include <sys/random.h>
@@ -321,18 +322,6 @@ bytes mgf1_sha256(std::span<const std::byte> seed, std::size_t len)
     return out;
 }
 
-bool constant_time_equal(
-    std::span<const std::byte> a,
-    std::span<const std::byte> b)
-{
-    if (a.size() != b.size())
-        return false;
-    auto diff = unsigned{0};
-    for (std::size_t i = 0; i < a.size(); i++)
-        diff |= std::to_integer<unsigned char>(a[i] ^ b[i]);
-    return diff == 0;
-}
-
 struct p256_point
 {
     boost::multiprecision::cpp_int x;
@@ -461,6 +450,14 @@ bytes aes128gcm_seal_impl(
     std::span<const std::byte> nonce,
     std::span<const std::byte> aad,
     std::span<const std::byte> plaintext);
+
+bool constant_time_equal(
+    std::span<const std::byte> a, std::span<const std::byte> b) noexcept
+{
+    return a.size() == b.size()
+           && (a.empty()
+               || CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0);
+}
 
 void random(std::span<std::byte> out)
 {

@@ -324,14 +324,6 @@ void crypt_ctr(
     }
 }
 
-bool tag_equal(block const & a, std::span<const std::byte> b)
-{
-    auto diff = std::byte{0};
-    for (auto i = 0; i < 16; i++)
-        diff |= a[i] ^ b[i];
-    return diff == std::byte{0};
-}
-
 } // namespace
 
 aes128gcm_context::aes128gcm_context(std::span<const std::byte> key)
@@ -372,7 +364,7 @@ std::optional<bytes> aes128gcm_open_impl(
     aes_encrypt_block(ctx.round_keys_, 10, j0, s);
     for (auto i = 0; i < 16; i++)
         acc[i] ^= s[i];
-    if (!tag_equal(acc, tag))
+    if (!constant_time_equal(acc, tag))
         return std::nullopt;
 
     auto out = bytes(text.size());
@@ -401,7 +393,7 @@ std::optional<std::span<std::byte>> aes128gcm_open_in_place_impl(
     aes_encrypt_block(ctx.round_keys_, 10, j0, s);
     for (auto i = 0; i < 16; i++)
         acc[i] ^= s[i];
-    if (!tag_equal(acc, tag))
+    if (!constant_time_equal(acc, tag))
         return std::nullopt;
 
     crypt_ctr(ctx, j0, text, text);

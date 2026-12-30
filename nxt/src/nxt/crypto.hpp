@@ -12,6 +12,11 @@ namespace nxt::crypto {
 
 using bytes = std::vector<std::byte>;
 
+/// Compare authentication values whose lengths are public. For equal
+/// lengths the comparison time is independent of the contents.
+[[nodiscard]] bool constant_time_equal(
+    std::span<const std::byte> a, std::span<const std::byte> b) noexcept;
+
 inline constexpr auto sha256_len = std::size_t{32};
 inline constexpr auto sha1_len = std::size_t{20};
 inline constexpr auto sha1_block_len = std::size_t{64};

@@ -839,7 +839,7 @@ inline bool verify_finished(
     std::span<const std::byte> received)
 {
     auto expected = finished_verify_data(traffic_secret, transcript);
-    return std::ranges::equal(expected, received);
+    return nxt::crypto::constant_time_equal(expected, received);
 }
 
 inline bytes make_finished_message(

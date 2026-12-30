@@ -381,6 +381,25 @@ using namespace std::literals;
 
 suite tls_tests = [] {
     "TLS authentication"_group = [] {
+        "Finished authenticates the entire transcript and tag"_test = [] {
+            using namespace nxt::tls;
+            auto secret = bytes(nxt::crypto::sha256_len, std::byte{0x37});
+            auto transcript =
+                bytes{std::byte{8}, std::byte{11}, std::byte{15}};
+            auto tag = parse_tls13_finished(
+                make_finished_message(secret, transcript));
+            expect(verify_finished(secret, transcript, tag));
+            for (auto & byte : tag) {
+                byte ^= std::byte{1};
+                expect(!verify_finished(secret, transcript, tag));
+                byte ^= std::byte{1};
+            }
+            expect(!verify_finished(
+                secret, transcript, std::span{tag}.first(31)));
+            transcript.push_back(std::byte{0});
+            expect(!verify_finished(secret, transcript, tag));
+        };
+
         "large application writes use bounded records with consecutive nonces"_test = [] {
             auto fixture = certificate_fixture{};
             auto chunks = std::array<nxt::tls::bytes, 1>{};

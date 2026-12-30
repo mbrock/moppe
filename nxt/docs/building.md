@@ -29,8 +29,10 @@ public headers (with the vendored libvterm/mdspan/hub headers under
 `include/nxt-vendor`), and an `nxt.pc` for pkg-config. Consumers also need
 Boost headers and `-std=c++23`.
 
-`libcrypto` is required for certificate verification; AWS-LC is provided by
-Nix, and OpenSSL is also supported for X.509 verification. The crypto
+`libcrypto` supplies certificate verification and `CRYPTO_memcmp` for
+equal-length TLS Finished, AES-GCM tag and RSA-PSS digest comparisons.
+This guarantee covers those comparisons, not the entire TLS implementation.
+Nix provides AWS-LC; OpenSSL is also supported. The crypto
 cross-check tests (RSA/ECDSA fixtures and ML-KEM-768) expect AWS-LC's headers;
 with OpenSSL those optional cross-checks are skipped at configure time.
 
