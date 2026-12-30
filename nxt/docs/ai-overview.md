@@ -22,6 +22,12 @@ provide both). `--max-turns N` bounds model requests, defaulting to 32.
 decoding reader, and SSE feed. The CLI and native hosts share this transport;
 each call borrows the transport and an observer with awaitable
 `text(std::string)`, and owns a copied request and its network buffers.
+For data-only SSE, the JSON `type` identifies the event. Named Responses
+events must agree with the JSON. On an HTTP error the client keeps the
+status and reason. It also reads up to 16 KiB of decoded JSON for a short
+`error.code` so callers can distinguish `rate_limit_exceeded` from
+`insufficient_quota` without printing the server's diagnostic body.
+
 `responses_stream.hpp` decodes events independently of terminal
 rendering. Text and refusal deltas stream immediately; argument and reasoning
 updates do not trigger tool execution. A successful `response.completed`

@@ -253,6 +253,8 @@ int report_exception(const openai_http_error & error)
     std::cerr << "nxtllm: OpenAI Responses HTTP error: " << error.status;
     if (!error.reason.empty())
         std::cerr << ' ' << error.reason;
+    if (!error.code.empty())
+        std::cerr << " (" << error.code << ')';
     std::cerr << '\n';
     nxt::debug::print_current_exception_trace(std::cerr, "  ");
     return EXIT_FAILURE;

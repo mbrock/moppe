@@ -40,10 +40,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if self.path == "/status":
+            if self.path.startswith("/status/"):
+                code = self.path.split("/")[-1]
+                message = "x" * 20000 if code == "large" else "fixture"
+                body = json.dumps({"error": {"code": code, "message": message}}).encode()
+                if code == "empty":
+                    body = b""
+                elif code == "broken":
+                    body = body[:-1]
                 self.send_response(429)
-                self.send_header("Content-Length", "0")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
+                self.wfile.write(body)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/json" if self.path == "/type"
@@ -65,6 +74,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "id": "fixture-response", "status": "completed", "output": [
                         {"type": "message", "role": "assistant", "content": [
                             {"type": "output_text", "text": "alpha\0omega"}]}]})
+            if self.path == "/data-only":
+                body = b"".join(line for line in body.splitlines(keepends=True)
+                                if not line.startswith(b"event:"))
             if self.path == "/stream":
                 body = gzip.compress(body)
             # Boundaries cut through gzip headers, SSE syntax, and JSON escapes.

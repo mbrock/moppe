@@ -167,6 +167,32 @@ rejected(nxtai::responses_transport_options options, std::string expected)
     check(did_reject, "request did not reject with expected error");
 }
 
+task<void> http_status(nxtai::responses_transport_options options)
+{
+    for (auto code :
+         {"insufficient_quota",
+          "rate_limit_exceeded",
+          "empty",
+          "broken",
+          "large"}) {
+        options.target = std::string{"/status/"} + code;
+        auto transport = nxtai::responses_transport{options};
+        auto view = observer{};
+        try {
+            (void) co_await transport(fixture_request(), view);
+        } catch (nxtai::responses_http_error const & e) {
+            check(e.status == 429, "lost HTTP status");
+            auto expected = std::string_view{code};
+            if (expected == "empty" || expected == "broken"
+                || expected == "large")
+                expected = {};
+            check(e.code == expected, "wrong OpenAI error code");
+            continue;
+        }
+        throw runtime_error{"expected HTTP error"};
+    }
+}
+
 task<void> stop_after_delta(observer & view)
 {
     while (!view.deltas)
@@ -342,10 +368,13 @@ int main(int argc, char ** argv)
             o.ca_file += ".missing";
             probe_run(rejected(o, "CA"));
         });
-        test("HTTP error rejected", [&] {
+        test("TLS verified data-only SSE", [&] {
             auto o = options;
-            o.target = "/status";
-            probe_run(rejected(o, "HTTP error"));
+            o.target = "/data-only";
+            probe_run(streamed(o));
+        });
+        test("HTTP errors retain status and provider code", [&] {
+            probe_run(http_status(options));
         });
         test("wrong content-type rejected", [&] {
             auto o = options;

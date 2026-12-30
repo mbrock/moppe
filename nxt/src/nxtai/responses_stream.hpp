@@ -163,13 +163,14 @@ struct stream_decoder
     /// delta, otherwise `std::nullopt`.
     ///
     /// Throws `nxtrt::runtime_error` when `data` is not a single valid JSON
-    /// object (duplicate keys, trailing data, nesting over 128 levels), when
-    /// its `type` member differs from `type`, for `error`,
-    /// `response.failed`, and `response.incomplete` events (with the payload
-    /// in the message), for a `response.completed` whose response lacks an
-    /// id, has a status other than `completed`, or has no `output` array,
-    /// and for any event after completion. The awaitable only parses; it
-    /// does not suspend on I/O.
+    /// object (duplicate keys, trailing data, nesting over 128 levels),
+    /// when its `type` member conflicts with a named event (data-only SSE
+    /// uses the default `message` event and takes its type from JSON), for
+    /// `error`, `response.failed`, and `response.incomplete` events (with
+    /// the payload in the message), for a `response.completed` whose
+    /// response lacks an id, has a status other than `completed`, or has no
+    /// `output` array, and for any event after completion. The awaitable
+    /// only parses; it does not suspend on I/O.
     nxtrt::task<std::optional<std::string>> accept(
         std::string_view type, std::string_view data)
     {
@@ -177,8 +178,10 @@ struct stream_decoder
             throw nxtrt::runtime_error{"Responses event after completion"};
         auto fields = co_await detail::object(data);
         auto payload_type = tools::json_string_member(data, "type");
-        if (!payload_type || *payload_type != type)
+        if (!payload_type || payload_type->empty()
+            || (type != "message" && *payload_type != type))
             throw nxtrt::runtime_error{"Responses event type mismatch"};
+        type = *payload_type;
         if (type == "error" || type == "response.failed"
             || type == "response.incomplete")
             throw nxtrt::runtime_error{

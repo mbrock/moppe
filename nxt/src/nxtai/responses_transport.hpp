@@ -21,6 +21,9 @@ struct responses_http_error : nxtrt::runtime_error
 
     int status;
     std::string reason;
+    /// Provider identifier, e.g. insufficient_quota. Never log the body:
+    /// an error message may quote user input or credentials.
+    std::string code;
 };
 
 struct responses_content_type_error : nxtrt::runtime_error
@@ -101,12 +104,46 @@ public:
         co_await tls.handshake(options_.host, options_.ca_file);
         co_await tls.write_all(request_text);
         auto head = co_await nxtrt::http::read_response_head(tls);
-        if (head.status < 200 || head.status >= 300)
-            throw responses_http_error{head.status, head.reason};
         auto media_type = std::optional<std::string>{};
         if (auto value = nxtrt::http::header_value(head, "content-type"))
             media_type =
                 nxtrt::http::trim_ascii(value->substr(0, value->find(';')));
+        if (head.status < 200 || head.status >= 300) {
+            auto error = responses_http_error{head.status, head.reason};
+            if (!media_type
+                || !nxtrt::http::iequals(*media_type, "application/json"))
+                throw error;
+            try {
+                constexpr auto limit = std::size_t{16384};
+                auto body =
+                    nxtrt::http::response_body_decoding_reader{tls, head};
+                auto data = std::string{};
+                while (auto part =
+                           co_await body.next(limit + 1 - data.size())) {
+                    data.append(nxtrt::as_string_view(*part));
+                    if (data.size() > limit)
+                        break;
+                }
+                if (!data.empty() && data.size() <= limit) {
+                    auto fields = co_await responses::detail::object(data);
+                    auto code = tools::json_string_member(
+                        responses::detail::required(fields, "error"),
+                        "code");
+                    if (code && code->size() <= 128
+                        && code->find_first_not_of(
+                               "abcdefghijklmnopqrstuvwxyz"
+                               "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+                               == std::string::npos)
+                        error.code = std::move(*code);
+                }
+            } catch (const nxtrt::operation_cancelled &) {
+                throw;
+            } catch (const nxtrt::runtime_error &) {
+                // A malformed or truncated diagnostic still has an HTTP
+                // status.
+            }
+            throw error;
+        }
         if (!media_type
             || !nxtrt::http::iequals(*media_type, "text/event-stream"))
             throw responses_content_type_error{std::move(media_type)};
