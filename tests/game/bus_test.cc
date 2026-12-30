@@ -97,6 +97,7 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
     city.plan (
       country.ground (), rail, places, terrain::SiteEarthworks (period));
     if (flooded) {
+      MOPPE_CHECK (!city.sports_entrance ());
       MOPPE_CHECK (places.clearings.empty ());
       MOPPE_CHECK (city.colliders ().empty ());
       MOPPE_CHECK (city.footprints ().empty ());
@@ -109,6 +110,27 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       MOPPE_CHECK (!city.paved (plan_position (0.f, 500.f)));
       MOPPE_CHECK (
         !city.paved (door->pavement + plan (along (door->inward, 7.f * u::m))));
+      const auto hall = city.sports_entrance ();
+      MOPPE_CHECK (hall && city.paved (hall->pavement));
+      const auto centre =
+        hall->pavement + plan (along (hall->inward, 7.4f * u::m));
+      const auto across =
+        unit_direction (cross (direction_value (hall->inward), Vec3 (0, 1, 0)));
+      const auto feet = at_height (centre, 10.08f * u::m);
+      MOPPE_CHECK (city.room (feet) == AlpineCity::Room::pitch);
+      MOPPE_CHECK (
+        city.room (at_height (centre + plan (along (across, 14.f * u::m)),
+                              y_of (feet))) == AlpineCity::Room::skatepark);
+      MOPPE_CHECK (
+        !city.kick (at_height (hall->pavement, 10.f * u::m), across));
+      MOPPE_CHECK (city.kick (feet, across));
+      for (int i = 0; i < 60; ++i)
+        city.step (
+          1.f * u::s / 60, country.ground (), feet, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.goals () == 1 && city.scored () &&
+                   !city.in_reach (feet));
+      city.step (1.5f * u::s, country.ground (), feet, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.goals () == 1 && city.in_reach (feet));
     }
   }
 }

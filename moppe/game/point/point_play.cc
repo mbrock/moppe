@@ -235,6 +235,13 @@ namespace moppe::game {
     if (!m_point.enabled || logic ().m_on_moon)
       return false;
     const auto doing = logic ().m_doing;
+    if (doing == Doing::on_foot ()) {
+      const auto room = m_places.city.room (session ().walker ().position ());
+      if (room == AlpineCity::Room::pitch ||
+          room == AlpineCity::Room::skatepark ||
+          session ().walker ().boarding ())
+        return false;
+    }
     return doing == Doing::on_foot () ||
            (doing.way == Doing::Way::driving &&
             machine_kind (doing.machine).medium != Medium::air);

@@ -13,6 +13,7 @@
 
 #include <moppe/color.hh>
 #include <moppe/game/arcade.hh>
+#include <moppe/game/city_style.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/freja.hh>
 #include <moppe/game/trail_goals.hh>
@@ -68,6 +69,15 @@ namespace moppe::game {
     bool multiplayer_online = false;
     DisplayColor self_jacket { 0.22f, 0.50f, 0.88f };
     std::vector<PhonePeerInfo> peers;
+    struct Stop {
+      const char* name;
+      plan_position_t at;
+      std::optional<direction_t> facing {};
+    };
+    std::vector<Stop> taxi_stops;
+    CityStyle city_style;
+    int coins = 0;
+    bool has_city = false;
   };
 
   struct PhoneMessage {
@@ -83,6 +93,7 @@ namespace moppe::game {
     std::uint32_t seq = 0;
     std::string text;
     std::optional<plan_position_t> accepted_pin;
+    std::optional<std::size_t> decoration;
   };
 
   class Phone {
@@ -103,6 +114,15 @@ namespace moppe::game {
 
     bool camera () const {
       return m_open && m_app == App::camera;
+    }
+    bool taxi () const {
+      return m_open && m_app == App::taxi;
+    }
+    std::optional<PhoneContext::Stop> take_arrival ();
+    CityStyle preview (CityStyle style) const {
+      if (m_open && m_app == App::city && !style.owned[m_selection])
+        style.active[m_selection] = true;
+      return style;
     }
     bool selfie () const {
       return camera () && m_selfie;
@@ -220,7 +240,10 @@ namespace moppe::game {
                                 const PhoneContext& ctx);
     void ensure_greeting (const PhoneContext& ctx);
 
-    enum class App { chat, games, goals, camera };
+    enum class App { chat, games, goals, camera, taxi, city };
+    std::size_t m_selection = 0;
+    std::optional<PhoneContext::Stop> m_trip;
+    seconds_t m_elapsed {};
     bool m_selfie = false, m_shutter = false;
     seconds_t m_flash {};
     void switch_app (App app);

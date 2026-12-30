@@ -28,6 +28,15 @@ build, test, and change the code; read this when working on a feature.
   a Margherita. Carrying an edible mushroom unlocks a more filling pizza
   funghi with `Shift+E`. You keep your mushroom. After four seconds,
   press `E` to eat the pizza.
+  Outside, tap `E` beside a pedestrian to say hello, then again for a tip.
+  To high-five a multiplayer friend, stand face to face about 80 cm apart
+  with your right hands free and both hold `Q`.
+  Take a taxi to **Sports centre** or start with `MOPPE_HOME=sports
+  MOPPE_OPENING=none`. On the indoor pitch, walk up to the ball and aim
+  the yellow dots with the mouse. Click or press `E` to shoot at either
+  goal. Walk past the goal on the right into the skatepark. Press `E` to
+  mount or step off, `W` to push, `A/D` to carve, `S` to brake and
+  `Space` to jump. The hall needs two adjacent dry plots on the same street.
   The survey checks each terrace out to the street corners, leaving room
   for existing roads, trails and water. Facing shops on similar ground
   share a graded street bed. Look for zebra crossings between shopfronts.
@@ -2229,7 +2238,8 @@ build, test, and change the code; read this when working on a feature.
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
   Desktop voice chat is enabled by Starter's Voice chat switch
-  (`MOPPE_VOICE=1`). Join with J, then hold **F5** to talk
+  (`MOPPE_VOICE=1`). Join with J, then hold **F5** or, on Mac,
+  **Option+Command** to talk
   and release to mute. On the first Mac permission prompt, allow microphone
   access and press again. Use headphones. Everyone in the relay room can
   receive the audio, including players in different worlds. Use a private
@@ -2402,6 +2412,11 @@ build, test, and change the code; read this when working on a feature.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
   at the minimap) to pull out your smartphone and chat with your friend.
+  On foot, choose **Taxi** (`/taxi`) and pick a stop for fast travel.
+  **Esc** cancels before arrival. Open **My city** (`/city`) to preview
+  maples, window gardens and blue lamps. Use arrows and **Enter** to buy
+  for 1, 2 or 3 market coins. Each purchase lasts for this session and
+  toggles freely. The phone shows 100 game coins as $1.00.
   Tap **Camera** or press the left arrow in chat. On foot, use **Space**
   to switch between the view ahead and a selfie. Tap the shutter or press
   **Enter** for a clean PNG in `screenshots/run-*/`. **Esc** returns to

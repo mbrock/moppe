@@ -16,10 +16,12 @@
 #include <moppe/game/snow.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/avatar.hh>
 #include <moppe/shared/outfit.hh>
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -198,6 +200,19 @@ namespace moppe::game {
     // Keeps this game's buses with the leading peer's timetable.
     void keep_time (GameSession& session);
 
+    struct HighFives {
+      std::map<std::uint32_t, AvatarSkeleton> poses;
+      const AvatarSkeleton* pose (std::uint32_t slot) const {
+        const auto it = poses.find (slot);
+        return it == poses.end () ? nullptr : &it->second;
+      }
+    };
+    HighFives high_fives (const FrameView& frame,
+                          const WorldGround& ground,
+                          const WalkerPose* local,
+                          const AvatarCustomization& style,
+                          bool basket) const;
+
     // Draws every peer: their fleet (with riders & boat rod), sling,
     // camp, pan (with fish & eggs), walker (with rope & rod), and glider.
     void draw (render::Renderer& r,
@@ -207,14 +222,16 @@ namespace moppe::game {
                const MushroomPatch& mushrooms,
                BlobShadow& blob,
                const map::SurfaceGeometry& surface,
-               const WorldGround& ground);
+               const WorldGround& ground,
+               const HighFives& greetings);
 
     // Shadow casters for every peer's fleet and nearby walkers.
     void cast_shadows (render::Renderer& r,
                        render::DrawList& caster_dl,
                        const render::ShadowCascade& cascade,
                        const FrameView& frame,
-                       const WorldGround& ground) const;
+                       const WorldGround& ground,
+                       const HighFives& greetings) const;
 
     // Additive glows for every peer's bike flames and campfires.
     void draw_glows (render::Renderer& r,

@@ -633,6 +633,16 @@ namespace moppe {
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && map_button (button, down, x, y))
         return;
+      if (down && m_ready && button == platform::PointerButton::Primary &&
+          !overlay_open () && play_plan ().in_field () && !logic ().m_on_moon &&
+          logic ().m_doing == Doing::on_foot () &&
+          !session ().walker ().boarding () &&
+          m_places.city.room (session ().walker ().position ()) ==
+            AlpineCity::Room::pitch) {
+        m_places.city.kick (session ().walker ().position (),
+                            session ().walker ().heading ());
+        return;
+      }
       if (down && m_live_input.waving () && !overlay_open () &&
           button != platform::PointerButton::Middle && !m_point.gripping &&
           !m_point.pending_grab && !m_point.orbiting) {
@@ -1881,6 +1891,24 @@ namespace moppe {
                         !logic ().m_camp.resting && !logic ().m_sauna.busy () &&
                         !m_point.gripping && !m_point.pending_grab &&
                         !session ().carry.carried_by;
+      if (free && k == Key::E && !logic ().m_on_moon) {
+        auto& walker = session ().walker ();
+        const auto room = m_places.city.room (walker.position ());
+        if (room == AlpineCity::Room::skatepark || walker.boarding ()) {
+          if (down) {
+            if (walker.boarding ())
+              walker.stow_runners ();
+            else
+              walker.put_on_board ();
+          }
+          return;
+        }
+        if (room == AlpineCity::Room::pitch) {
+          if (down)
+            m_places.city.kick (walker.position (), walker.heading ());
+          return;
+        }
+      }
       if (free && k == Key::E && m_meal != Meal::outside) {
         if (!down)
           return;
@@ -1901,6 +1929,8 @@ namespace moppe {
           if (m_live_input.tapped (side) && free) {
             if (k == Key::Q)
               start_scan (duration_t {});
+            else if (!logic ().m_on_moon && m_places.city.conversation ())
+              m_places.city.talk ();
             else
               m_live_input.key (Key::E, true);
           }
@@ -2449,10 +2479,14 @@ namespace moppe {
                                                  position_value (eye.position));
       }
       const bool glass = using_spyglass ();
-      if (glass || (play_view && !logic ().m_on_moon &&
-                    logic ().m_doing == Doing::on_foot () &&
-                    m_places.city.room (session ().walker ().position ()) !=
-                      AlpineCity::Room::outside)) {
+      const auto room =
+        play_view && !logic ().m_on_moon &&
+            logic ().m_doing == Doing::on_foot ()
+          ? m_places.city.room (session ().walker ().position ())
+          : AlpineCity::Room::outside;
+      const bool sport =
+        room == AlpineCity::Room::pitch || room == AlpineCity::Room::skatepark;
+      if (glass || room != AlpineCity::Room::outside) {
         const auto& walker = session ().walker ();
         const auto ahead = direction_value (walker.heading ());
         const Vec3 up (0, 1, 0);
@@ -2464,12 +2498,22 @@ namespace moppe {
                                  avatar.scale ().numerical_value_in (one);
         lens.eye_residual = {};
         lens.forward = unit_direction (gaze);
-        lens.view = Mat4::look_at (Vec3 (), gaze, up) *
-                    Mat4::translation (-position_value (lens.position));
+        if (sport && !glass) {
+          const auto target = at_height (
+            plan (walker.position ()), y_of (walker.position ()) + .75f * u::m);
+          lens.position =
+            m_places.city.sports_camera (walker.position (), walker.heading ());
+          lens.forward = unit_direction (
+            normalized (position_value (target) -
+                        position_value (lens.position) + ahead * 1.2f));
+        }
+        lens.view =
+          Mat4::look_at (Vec3 (), direction_value (lens.forward), up) *
+          Mat4::translation (-position_value (lens.position));
         // Keep the ring in view when the lens is over the tinder.
         const auto focus = m_sun_focus > seconds_t {} ? 42.f : 14.f;
         input.capture_field_of_view = (glass ? focus : 78.f) * u::deg;
-        input.hide_player = true;
+        input.hide_player = glass || !sport;
       }
       // Scale the landing view, not the flight path across the world.
       if (selected == PlayScene::return_trip)

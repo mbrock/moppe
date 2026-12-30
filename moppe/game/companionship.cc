@@ -1148,6 +1148,78 @@ namespace moppe::game {
     sauna_cast = next;
   }
 
+  Companionship::HighFives
+  Companionship::high_fives (const FrameView& frame,
+                             const WorldGround& ground,
+                             const WalkerPose* local,
+                             const AvatarCustomization& style,
+                             bool basket) const {
+    if (peers.empty ())
+      return {};
+    struct Waver {
+      std::uint32_t slot;
+      position_t feet;
+      scale_factor_t size;
+      AvatarSkeleton body;
+    };
+    // Everyone (including spectators) pairs in player ID order, not local
+    // slot order. The snapshots already use the nearest torus image.
+    std::map<std::uint64_t, Waver> waving;
+    const auto offer = [&] (std::uint64_t id,
+                            std::uint32_t slot,
+                            const WalkerPose& w,
+                            const AvatarCustomization* look,
+                            bool carrying) {
+      if (!w.waving[1] || w.point_hand[1] <= .25f * proportion[one] ||
+          !w.grounded || w.swimming || w.runners.equipped () ||
+          w.sitting > proportion_t {} || w.lift || w.carry.carried_by ||
+          w.carry.load != Load::none)
+        return;
+      const figure::ScopedAvatar guard (look);
+      auto footing = walker_footing (ground, w);
+      footing.origin = w.position;
+      waving.emplace (id,
+                      Waver { slot,
+                              w.position,
+                              footing.scale,
+                              pose_avatar (local_walker (w, w.position),
+                                           frame.environment.time,
+                                           carrying,
+                                           footing) });
+    };
+    if (local && !frame.actors.preview_time &&
+        frame.actors.active_mode == Doing::on_foot ())
+      offer (link ? link->player () : 0, 0, *local, &style, basket);
+    for (const auto& peer : peers) {
+      const auto& s = peer.snapshot;
+      if (!s || !s->walker || s->mode != Doing::on_foot ())
+        continue;
+      const auto rest = companionship_parts::player_rest (*s);
+      if (!rest.on_seat () && !rest.on_hammock () &&
+          !sauna_cast.performing (peer.player))
+        offer (peer.player,
+               peer.slot,
+               *s->walker,
+               peer.avatar (),
+               s->pick_used < s->pick_count);
+    }
+    HighFives result;
+    for (auto& [id, a] : waving) {
+      if (result.pose (a.slot))
+        continue;
+      for (auto& [other, b] : waving) {
+        if (other <= id || result.pose (b.slot))
+          continue;
+        if (high_five (a.body, a.size, b.body, b.size, b.feet - a.feet)) {
+          result.poses.emplace (a.slot, a.body);
+          result.poses.emplace (b.slot, b.body);
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
   void Companionship::draw (render::Renderer& r,
                             render::DrawList& dl,
                             seconds_t time,
@@ -1155,7 +1227,8 @@ namespace moppe::game {
                             const MushroomPatch& mushrooms,
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
-                            const WorldGround& ground) {
+                            const WorldGround& ground,
+                            const HighFives& greetings) {
     const auto local = dressed (logic.m_customization.avatar);
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
@@ -1268,6 +1341,7 @@ namespace moppe::game {
         .glider = theirs.glider ? &*theirs.glider : nullptr,
         .pogo = theirs.pogo ? &*theirs.pogo : nullptr,
         .parachute = theirs.parachute ? &*theirs.parachute : nullptr,
+        .posed = greetings.pose (peer.slot),
       };
       draw_player (r, dl, time, blob, surface, ground, state);
     }
@@ -1277,7 +1351,8 @@ namespace moppe::game {
                                     render::DrawList& caster_dl,
                                     const render::ShadowCascade& cascade,
                                     const FrameView& frame,
-                                    const WorldGround& ground) const {
+                                    const WorldGround& ground,
+                                    const HighFives& greetings) const {
     for (const auto& peer : peers) {
       if (!peer.snapshot)
         continue;
@@ -1316,7 +1391,8 @@ namespace moppe::game {
                           *theirs.walker,
                           theirs.pick_used < theirs.pick_count,
                           companionship_parts::player_rest (theirs),
-                          bath);
+                          bath,
+                          greetings.pose (peer.slot));
     }
   }
 

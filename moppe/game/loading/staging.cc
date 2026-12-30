@@ -33,13 +33,14 @@ namespace moppe {
       // scripted walks. Move only the rider and bike to the family yard.
       m_rider_home.reset ();
       const char* home = environment ("MOPPE_HOME");
+      const bool sports = home && std::string_view (home) == "sports";
       const char* size = environment ("MOPPE_AVATAR_SIZE");
       const bool oversized = size && (std::string_view (size) == "10x" ||
                                       std::string_view (size) == "giant");
       if (const auto& yard = m_places.riga.fukusima;
           yard && !walk_name && demo_name.empty () && !show_opening &&
           !m_point.reel && !m_point.cruise && !environment ("MOPPE_TERMINAL") &&
-          !oversized &&
+          !oversized && !sports &&
           !(home && (std::string_view (home) == "trailhead" ||
                      std::string_view (home) == "city"))) {
         const auto ground = world_ground ();
@@ -59,9 +60,10 @@ namespace moppe {
                     << position_value (bike.position ()) << '\n';
         }
       }
-      if (home && std::string_view (home) == "city" && !walk_name &&
+      if (home && (sports || std::string_view (home) == "city") && !walk_name &&
           demo_name.empty () && !show_opening) {
-        if (const auto door = m_places.city.arrival ()) {
+        if (const auto door = sports ? m_places.city.sports_entrance ()
+                                     : m_places.city.arrival ()) {
           session ().walker ().spawn (
             world_ground ().on_ground (door->pavement), door->inward);
           session ().start_on_foot ();

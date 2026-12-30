@@ -640,7 +640,8 @@ namespace moppe::platform {
         {
           profile::SlowZone tick_zone ("host.tick");
           if (voice)
-            m_voice.begin_frame (m_talk && !text_input_active &&
+            m_voice.begin_frame ((m_talk || m_voice_chord) &&
+                                 !text_input_active &&
                                  SDL_GetKeyboardFocus () == m_window);
           m_game.tick (seconds (float (safe_dt)));
           if (voice)
@@ -936,7 +937,7 @@ namespace moppe::platform {
           m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
           break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-          m_talk = false;
+          m_talk = m_voice_chord = false;
           confine_mouse (false);
           m_held.release (m_game, m_pointer_x, m_pointer_y);
           [[fallthrough]];
@@ -956,6 +957,15 @@ namespace moppe::platform {
           const bool down = event.type == SDL_EVENT_KEY_DOWN;
           if (event.key.scancode == SDL_SCANCODE_F5 && !event.key.repeat)
             m_talk = down && !text_input_active;
+#ifdef __APPLE__
+          const auto scan = event.key.scancode;
+          if (!event.key.repeat &&
+              (scan == SDL_SCANCODE_LALT || scan == SDL_SCANCODE_RALT ||
+               scan == SDL_SCANCODE_LGUI || scan == SDL_SCANCODE_RGUI))
+            m_voice_chord = !text_input_active &&
+                            (event.key.mod & SDL_KMOD_ALT) &&
+                            (event.key.mod & SDL_KMOD_GUI);
+#endif
           if (down && text_input_active &&
               (event.key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) &&
               event.key.key == SDLK_V) {
@@ -1094,6 +1104,7 @@ namespace moppe::platform {
         m_audio { nullptr, SDL_DestroyAudioStream };
       sdl::VoiceChat m_voice;
       bool m_talk = false;
+      bool m_voice_chord = false;
       SDL_Window* m_window = nullptr;
       nhal::Device* m_device = nullptr;
       nhal::SurfaceRenderer* m_renderer = nullptr;

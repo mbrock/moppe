@@ -55,6 +55,8 @@ namespace moppe::game {
         warehouse,
         grand,
         church,
+        pitch,
+        skatepark,
         square,
         green
       };
@@ -82,7 +84,78 @@ namespace moppe::game {
         { city_model::grand, city_model::grand_far, 22.f * u::m },
         { city_model::church, city_model::church_far, 9.5f * u::m },
       };
-      static_assert (std::size (designs) == square);
+      static_assert (std::size (designs) == pitch);
+
+      // Dimensions in the cut list are in metres in the local bay frame.
+      struct Dimensions {
+        displacement_t value;
+        Dimensions (auto x, auto y, auto z)
+            : value (displacement (Vec3 (x, y, z))) {}
+      };
+
+      // Two adjacent 14 m bays. Use the same cut list for the model and
+      // collision boxes, including the changing pitch of the half-pipe.
+      void sports_hall (bool park, auto box) {
+        constexpr DisplayColor steel (.12f, .23f, .29f),
+          wood (.83f, .57f, .32f), white (.98f, .97f, .89f),
+          orange (.94f, .32f, .095f), sea (.1f, .51f, .53f);
+        const auto end = park ? 1.f : -1.f;
+        box ({ 0, -.13f, 0 },
+             { 14, .42f, 10 },
+             park ? DisplayColor (.52f, .54f, .55f)
+                  : DisplayColor (.09f, .45f, .31f),
+             true);
+        box ({ 0, 7, 0 }, { 14, .28f, 10.5f }, steel);
+        box ({ 6.86f * end, 3.3f, 0 }, { .28f, 7, 10 }, wood);
+        box ({ 0, 3.3f, -4.9f }, { 14, 7, .2f }, steel);
+        for (int side : { -1, 1 }) {
+          box ({ side * 4.2f, 1.45f, 4.9f }, { 5.6f, 3.3f, .2f }, steel);
+          box ({ side * 1.42f, 1.48f, 5.04f }, { .12f, 3, .21f }, orange);
+        }
+        box ({ 0, 3.53f, 4.9f }, { 14, 1.16f, .24f }, park ? orange : sea);
+        box ({ 0, 3, 5.38f }, { 4, .14f, 1.14f }, steel);
+        for (int i = -3; i <= 3; ++i) {
+          box ({ i * 2.f, 6.61f, 0 }, { .16f, .5f, 10.2f }, wood);
+          for (int side : { -1, 1 }) {
+            box ({ i * 2.f, 5.52f, side * 4.91f },
+                 { 2, 2.84f, .12f },
+                 { .39f, .59f, .67f });
+            box (
+              { i * 2.f, 5.52f, side * 5.01f }, { .12f, 2.84f, .14f }, steel);
+            box (
+              { i * 2.f, 5.52f, side * 4.78f }, { .12f, 2.84f, .14f }, steel);
+          }
+        }
+        if (!park) {
+          for (int side : { -1, 1 }) {
+            box ({ side * 5.5f, 1.55f, 0 }, { .08f, .08f, 2.3f }, white);
+            for (int j : { -1, 1 })
+              box (
+                { side * 5.5f, .81f, j * 1.12f }, { .08f, 1.5f, .08f }, white);
+          }
+          return;
+        }
+        for (int side : { -1, 1 }) {
+          // Tangent panels rise from the flat to the coping.
+          for (int i = 0; i < 6; ++i) {
+            const auto slope = (2 * i + 1) * .075f;
+            const auto a = std::atan (slope);
+            const auto y = .08f + .0375f * (i * i + i + .5f);
+            box ({ side * (2.25f + i * .5f) + .09f * side * std::sin (a),
+                   y - .09f * std::cos (a),
+                   -2 },
+                 { .51f / std::cos (a), .18f, 4 },
+                 wood,
+                 true,
+                 side * a * u::rad);
+          }
+          box ({ side * 5.75f, .7f, -2 }, { 1.5f, 1.46f, 4 }, sea, true);
+          box ({ side * 5.f, 1.45f, -2 }, { .07f, .07f, 4 }, steel, true);
+          box ({ side * 1.2f, .3f, 1.92f }, { .08f, .46f, .08f }, orange);
+        }
+        box ({ 0, .55f, 1.92f }, { 3, .08f, .08f }, steel, true);
+        box ({ 4, .26f, 2.7f }, { 2.7f, .36f, 1.3f }, sea, true);
+      }
 
       struct Site {
         plan_position_t center;
@@ -133,7 +206,15 @@ namespace moppe::game {
                          const terrain::SiteEarthworks& graded) {
     using namespace quarters;
     m_period = ground.period ();
+    m_neighbour.reset ();
+    m_chat_time = {};
+    m_reply = nullptr;
     m_plots.clear ();
+    m_pitch.reset ();
+    m_ball_x = m_ball_z = {};
+    m_roll_x = m_roll_z = {};
+    m_goals = 0;
+    m_goal_time = {};
     m_blocks.clear ();
     m_rooms.clear ();
     m_cars.clear ();
@@ -266,25 +347,6 @@ namespace moppe::game {
               design = palette[++choice % palette.size ()];
           }
         }
-        // Level the plot and its half of each street; the refined terrain,
-        // the physics and the paving all read the same pad. A green's
-        // paving follows the ground, so no road, pond or viaduct footing
-        // is regraded under it.
-        if (use == builds) {
-          const int west = site.bay < 0 ? -10 : -7;
-          const int east = site.bay > 0 ? 10 : 7;
-          const int back = site.row % 2 ? -7 : -6;
-          const auto& f = direction_value (site.front);
-          m_earthworks.add (
-            { .center =
-                point ((west + east) / 2.f * u::m, (back + 10) / 2.f * u::m),
-              .forward = plan_unit_direction (Vec2 (f[0], f[2])),
-              .half_x = (east - west) / 2.f * u::m,
-              .half_z = (10 - back) / 2.f * u::m,
-              .elevation = door,
-              .min_batter = 1.5f * u::m,
-              .max_batter = 3.f * u::m });
-        }
         pending.push_back ({ 0, site, door, count, design });
       }
       // Keep a pocket green beside a terrace or across its street, never
@@ -296,8 +358,62 @@ namespace moppe::game {
                  return length (p - lot.site.center) <= 20.1f * u::m;
                });
       });
+      // Borrow only ordinary terraces with a common threshold. Never
+      // bridge a cross street or take a landmark or the pizza counter.
+      const auto ordinary = [] (const Pending& p) {
+        return p.design < pitch && p.design != cream && p.count > 4;
+      };
+      auto rise_limit = 1.2f * u::m;
+      Pending *court = nullptr, *park = nullptr;
+      for (auto& lot : pending) {
+        if (m_pitch || !ordinary (lot) || lot.site.bay > 0)
+          continue;
+        const auto axis = unit_direction (
+          cross (direction_value (up), direction_value (lot.site.front)));
+        const auto next =
+          lot.site.center + moppe::plan (along (axis, 14.f * u::m));
+        auto other = std::ranges::find_if (pending, [&] (const Pending& p) {
+          return ordinary (p) && length (p.site.center - next) < .1f * u::m &&
+                 abs (p.door - lot.door) < rise_limit;
+        });
+        if (other == pending.end ())
+          continue;
+        court = &lot;
+        park = &*other;
+        rise_limit = meters_t (abs (other->door - lot.door));
+      }
+      if (court) {
+        court->design = pitch;
+        park->design = skatepark;
+        court->door = park->door = std::max (court->door, park->door);
+        std::cerr << "moppe: sports centre at " << stop.name << ", rise "
+                  << meters_value (rise_limit) << " m\n";
+      }
       for (auto& lot : pending) {
         lot.index = m_plots.size ();
+        if (lot.design == pitch)
+          m_pitch = lot.index;
+        // Level each threshold and its half of the street only once both
+        // wings of the hall have agreed on a shared finished floor.
+        if (lot.design != quarters::green) {
+          const auto& site = lot.site;
+          const int west = site.bay < 0 ? -10 : -7;
+          const int east = site.bay > 0 ? 10 : 7;
+          const int back = site.row % 2 ? -7 : -6;
+          const auto& f = direction_value (site.front);
+          const auto left = unit_direction (cross (direction_value (up), f));
+          m_earthworks.add (
+            { .center =
+                site.center +
+                moppe::plan (along (left, (west + east) / 2.f * u::m)) +
+                moppe::plan (along (site.front, (back + 10) / 2.f * u::m)),
+              .forward = plan_unit_direction (Vec2 (f[0], f[2])),
+              .half_x = (east - west) / 2.f * u::m,
+              .half_z = (10 - back) / 2.f * u::m,
+              .elevation = lot.door,
+              .min_batter = 1.5f * u::m,
+              .max_batter = 3.f * u::m });
+        }
         const auto at = terrain::at_elevation (lot.site.center, lot.door);
         m_plots.push_back (
           { at, lot.site.front, lot.design, station != 0, {}, {}, {} });
@@ -610,6 +726,29 @@ namespace moppe::game {
         const auto tree = station ? maple : linden;
         place (lamp, 5.f * m, 6.25f * m, .5f * u::m);
         place (tree, -4.f * m, 6.25f * m, 1.85f * u::m);
+        if (design == pitch || design == skatepark) {
+          sports_hall (design == skatepark,
+                       [&] (Dimensions center,
+                            Dimensions size,
+                            DisplayColor,
+                            bool floor = false,
+                            radians_t angle = {}) {
+                         const auto c = std::cos (radians_value (angle)),
+                                    s = std::sin (radians_value (angle));
+                         m_rooms.push_back (
+                           { position (frame.transform_point (
+                               displacement_value (center.value))),
+                             unit_direction (direction_value (left) * c +
+                                             direction_value (up) * s),
+                             unit_direction (direction_value (up) * c -
+                                             direction_value (left) * s),
+                             site.front,
+                             spatial_extent_in_metres (
+                               displacement_value (size.value) * .5f),
+                             floor });
+                       });
+          continue;
+        }
         if (design == square) {
           for (int x : { -4, 4 }) {
             for (int z : { -3, 3 })
@@ -769,6 +908,15 @@ namespace moppe::game {
                       -shop.front };
   }
 
+  std::optional<AlpineCity::Entrance> AlpineCity::sports_entrance () const {
+    if (!m_pitch)
+      return {};
+    const auto& hall = m_plots[*m_pitch];
+    return Entrance { moppe::plan (hall.at) +
+                        moppe::plan (along (hall.front, 7.4f * u::m)),
+                      -hall.front };
+  }
+
   bool AlpineCity::paved (plan_position_t at) const {
     for (const auto& plot : m_plots) {
       const auto center = moppe::plan (plot.at);
@@ -787,6 +935,29 @@ namespace moppe::game {
     return false;
   }
 
+  position_t AlpineCity::sports_camera (position_t feet,
+                                        direction_t heading) const {
+    const auto& hall = m_plots[*m_pitch];
+    const auto at = terrain::nearest_image (hall.at, feet, m_period);
+    const auto left = unit_direction (
+      cross (direction_value (quarters::up), direction_value (hall.front)));
+    // Clip the chase arm against the four outer walls, never the open
+    // seam between the bays. Keep its full height through a jump.
+    auto distance = 3.f * u::m;
+    const auto clip = [&] (direction_t axis, meters_t lo, meters_t hi) {
+      const auto v = dot (direction_value (heading), direction_value (axis));
+      const meters_t p = quantity_cast<isq::length> (dot (feet - at, axis));
+      if (std::abs (v) > .001f)
+        distance = std::min (distance, (p - (v > 0 ? lo : hi)) / v);
+    };
+    clip (left, -6.4f * u::m, 20.4f * u::m);
+    clip (hall.front, -4.45f * u::m, 4.45f * u::m);
+    return at_height (
+      moppe::plan (feet) -
+        moppe::plan (along (heading, std::max (distance, meters_t {}))),
+      std::min (y_of (feet) + 2.55f * u::m, y_of (at) + 6.f * u::m));
+  }
+
   AlpineCity::Room AlpineCity::room (position_t feet) const {
     for (const auto& shop : m_plots) {
       if (shop.design >= quarters::square ||
@@ -800,6 +971,12 @@ namespace moppe::game {
         cross (direction_value (quarters::up), direction_value (shop.front)));
       const auto z = dot (delta, shop.front);
       const auto x = abs (dot (delta, left));
+      if (x <= 7.f * u::m && abs (z) <= 5.f * u::m) {
+        if (shop.design == quarters::pitch)
+          return Room::pitch;
+        if (shop.design == quarters::skatepark)
+          return Room::skatepark;
+      }
       if (z >= -5.f * u::m && z < 5.3f * u::m && x < 5.9f * u::m)
         return shop.design == quarters::cream && z < 3.8f * u::m
                  ? Room::pizzeria
@@ -887,12 +1064,114 @@ namespace moppe::game {
     }
   }
 
+  const char* AlpineCity::conversation () const {
+    if (!m_neighbour)
+      return nullptr;
+    return m_chat_time > seconds_t {} ? m_reply : "E   Say hello";
+  }
+
+  void AlpineCity::talk () {
+    if (!m_neighbour)
+      return;
+    if (m_chat_time > seconds_t {}) {
+      const auto& plot = m_plots[m_neighbour->plot];
+      m_reply = plot.design == quarters::cream ? "Try the mushroom pizza!"
+                : plot.alstad                  ? "Take the train to Sundköping."
+                                               : "The train stops in Ålstad.";
+    }
+    m_chat_time = 5.f * u::s;
+  }
+
+  bool AlpineCity::in_reach (position_t feet) const {
+    if (!m_pitch || scored () || room (feet) != Room::pitch)
+      return false;
+    const auto& hall = m_plots[*m_pitch];
+    const auto left = unit_direction (
+      cross (direction_value (quarters::up), direction_value (hall.front)));
+    const auto delta =
+      terrain::nearest_image (feet, hall.at, m_period) - hall.at;
+    const meters_t dx =
+      quantity_cast<isq::length> (dot (delta, left)) - m_ball_x;
+    const meters_t dz =
+      quantity_cast<isq::length> (dot (delta, hall.front)) - m_ball_z;
+    return hypot (dx, dz) <= 1.35f * u::m && abs (y_of (delta)) <= .65f * u::m;
+  }
+
+  bool AlpineCity::kick (position_t feet, direction_t heading) {
+    if (!in_reach (feet))
+      return false;
+    const auto& hall = m_plots[*m_pitch];
+    const auto left = unit_direction (
+      cross (direction_value (quarters::up), direction_value (hall.front)));
+    m_roll_x = dot (direction_value (heading), direction_value (left)) * 9.f *
+               u::m / u::s;
+    m_roll_z = dot (direction_value (heading), direction_value (hall.front)) *
+               9.f * u::m / u::s;
+    return true;
+  }
+
   void AlpineCity::step (seconds_t dt,
                          const WorldGround& ground,
                          position_t traveller,
                          hours_t hour,
-                         proportion_t wetness) {
+                         proportion_t wetness,
+                         bool on_foot) {
     m_cars.clear ();
+    if (scored ()) {
+      m_goal_time -= dt;
+      if (!scored ())
+        m_ball_x = m_ball_z = {};
+    } else if (m_roll_x != speed_t {} || m_roll_z != speed_t {}) {
+      const auto advance = [dt] (meters_t& p, speed_t& v, meters_t limit) {
+        p += v * dt;
+        v *= std::exp (-.82f * seconds_value (dt));
+        if (abs (v) < .03f * u::m / u::s)
+          v = {};
+        if (abs (p) < limit)
+          return false;
+        p = std::clamp (p, -limit, limit);
+        v *= -.68f;
+        return true;
+      };
+      advance (m_ball_z, m_roll_z, 3.55f * u::m);
+      if (advance (m_ball_x, m_roll_x, 5.5f * u::m) &&
+          abs (m_ball_z) < .98f * u::m) {
+        ++m_goals;
+        m_roll_x = m_roll_z = {};
+        m_goal_time = 1.4f * u::s;
+      }
+    }
+    m_chat_time = std::max (seconds_t {}, m_chat_time - dt);
+    std::optional<Neighbour> nearest;
+    auto reach = 2.3f * u::m;
+    const auto consider = [&] (Neighbour who, position_t feet) {
+      const auto distance = (feet - traveller).magnitude ();
+      if (m_chat_time > seconds_t {} && m_neighbour == who &&
+          distance < 3.f * u::m) {
+        nearest = who;
+        reach = {};
+      } else if (distance < reach) {
+        nearest = who;
+        reach = distance;
+      }
+    };
+    if (on_foot) {
+      for (std::size_t i = 0; i < m_plots.size (); ++i) {
+        const auto& plot = m_plots[i];
+        const auto at = terrain::nearest_image (plot.at, traveller, m_period);
+        if ((at - traveller).magnitude () > 13.f * u::m)
+          continue;
+        const auto frame =
+          model_mesh::body_frame (at, plot.front, quarters::up);
+        for (std::size_t j = 0; j < plot.fixtures.size (); ++j) {
+          const auto& f = plot.fixtures[j];
+          if (f.item >= folk_coat && f.item <= folk_reader)
+            consider (
+              { i, int (j) },
+              position ((frame * f.pose).transform_point (Vec3 (0, 0, 0))));
+        }
+      }
+    }
     for (auto& block : m_blocks) {
       const auto& shop = m_plots[block.shop];
       const auto at = terrain::nearest_image (shop.at, traveller, m_period);
@@ -985,6 +1264,18 @@ namespace moppe::game {
       }
       for (int i = 0; i < block.outside; ++i) {
         auto& walker = block.walkers[i];
+        const Neighbour who { block.shop, -1 - i };
+        if (on_foot) {
+          const auto p = pavement.sample (at, shop.front, walker.distance);
+          if (length (moppe::plan (p.at) - moppe::plan (traveller)) <
+              3.f * u::m)
+            consider (who, ground.on_ground (moppe::plan (p.at), .11f * u::m));
+        }
+        if (m_chat_time > seconds_t {} && nearest == who &&
+            m_neighbour == who) {
+          walker.speed = {};
+          continue;
+        }
         auto gap =
           block.walkers[(i + 1) % block.outside].distance - walker.distance;
         if (gap <= meters_t {})
@@ -996,15 +1287,44 @@ namespace moppe::game {
                     std::max (meters_t {}, gap - 1.1f * u::m) / (1.f * u::s)));
       }
     }
+    if (nearest != m_neighbour)
+      m_chat_time = {};
+    m_neighbour = nearest;
+    if (nearest && m_chat_time == seconds_t {}) {
+      m_reply = wetness > .65f * proportion[one]
+                  ? "Hej! Found shelter?   E   Tips"
+                : hour < 10.f * u::h  ? "Morning!   E   Local tips"
+                : hour >= 18.f * u::h ? "Evening!   E   Local tips"
+                : nearest->slot < 0   ? "Hej! Out walking?   E   Tips"
+                                      : "Hej! New here?   E   Tips";
+    }
   }
 
   void AlpineCity::illuminate (SceneLights& lights,
                                const FrameView& frame,
-                               const WorldGround& ground) const {
+                               const WorldGround& ground,
+                               const CityStyle& style) const {
     const auto eye = frame.camera.position;
     const auto dusk =
       1.f -
       smoothstep (.16f, .55f, frame.lighting.daylight.numerical_value_in (one));
+    if (m_pitch) {
+      const auto& hall = m_plots[*m_pitch];
+      const auto at = terrain::nearest_image (hall.at, eye, m_period);
+      if ((at - eye).magnitude () < 38.f * u::m) {
+        const auto model =
+          model_mesh::body_frame (at, hall.front, quarters::up);
+        for (int x : { -3, 3, 11, 17 })
+          lights.add (
+            { .source = position (model.transform_point (Vec3 (x, 5.7f, 0))),
+              .axis = -quarters::up,
+              .reach = 10.f * u::m,
+              .color = { 1.f, .94f, .84f },
+              .shape = render::LocalLight::Shape::pendant,
+              .intensity = 5.f * scale_factor[one],
+              .lens = false });
+      }
+    }
     if (dusk > 0.f) {
       for (const auto& plot : m_plots) {
         const auto at = terrain::nearest_image (plot.at, eye, m_period);
@@ -1023,12 +1343,14 @@ namespace moppe::game {
           lights.add ({ .source = position (bulb),
                         .axis = -quarters::up,
                         .reach = 10.f * u::m,
-                        .color = { 1.f, .79f, .51f },
+                        .color = style.active[CityStyle::lights]
+                                   ? DisplayColor (.44f, .79f, 1.f)
+                                   : DisplayColor (1.f, .79f, .51f),
                         .shape = render::LocalLight::Shape::pendant,
                         .intensity = 4.5f * fade * scale_factor[one],
                         .lens = false });
         }
-        if (plot.design >= quarters::square || distance > 30.f * u::m)
+        if (plot.design >= quarters::pitch || distance > 30.f * u::m)
           continue;
         // Hang the light at the same four shades as the shop model.
         const auto aisle =
@@ -1075,8 +1397,52 @@ namespace moppe::game {
   void AlpineCity::draw_streets (render::Renderer& r,
                                  render::DrawList& dl,
                                  const WorldGround& ground,
+                                 const Walker* player,
                                  position_t camera,
                                  seconds_t time) const {
+    if (m_pitch) {
+      const auto& hall = m_plots[*m_pitch];
+      const auto at = terrain::nearest_image (hall.at, camera, m_period);
+      if ((at - camera).magnitude () < 45.f * u::m) {
+        dl.push ();
+        dl.mult (model_mesh::body_frame (at, hall.front, quarters::up));
+        dl.translate (displacement (m_ball_x, .19f * u::m, m_ball_z));
+        if (player && !player->boarding () && in_reach (player->position ())) {
+          const auto f = direction_value (hall.front);
+          const auto heading = direction_value (player->heading ());
+          const auto dx =
+            dot (heading, cross (direction_value (quarters::up), f));
+          const auto dz = dot (heading, f);
+          dl.color (1, .81f, .15f);
+          for (int i = 1; i <= 14; ++i) {
+            const auto d = .32f * i * u::m;
+            if (abs (m_ball_x + dx * d) > 5.5f * u::m ||
+                abs (m_ball_z + dz * d) > 3.55f * u::m)
+              break;
+            dl.push ();
+            dl.translate (displacement (dx * d, -.09f * u::m, dz * d));
+            dl.sphere (.042f * u::m, 8, 5);
+            dl.pop ();
+          }
+        }
+        dl.rotate (meters_value (m_ball_x) * -9.f * u::rad, 0, 0, 1);
+        dl.rotate (meters_value (m_ball_z) * 9.f * u::rad, 1, 0, 0);
+        dl.color (1, .95f, .85f);
+        dl.sphere (.11f * u::m, 16, 10);
+        dl.color (.06f, .1f, .15f);
+        for (int i = 0; i < 3; ++i)
+          for (int side : { -1, 1 }) {
+            dl.push ();
+            const auto offset = side * .085f * u::m;
+            dl.translate (displacement (i == 0 ? offset : meters_t {},
+                                        i == 1 ? offset : meters_t {},
+                                        i == 2 ? offset : meters_t {}));
+            dl.sphere (.036f * u::m, 8, 6);
+            dl.pop ();
+          }
+        dl.pop ();
+      }
+    }
     for (const auto& block : m_blocks) {
       const auto& shop = m_plots[block.shop];
       const auto at = terrain::nearest_image (shop.at, camera, m_period);
@@ -1184,8 +1550,11 @@ namespace moppe::game {
         i == saffron || i == sea || i == cream || i == guild          ? tile
         : i == brick || i == mansard || i == jugend || i == warehouse ? slate
                                                                       : copper;
-      const auto half =
-        plan_extent ((i == church ? 4.f : 6.f) * u::m, 5.f * u::m);
+      const auto half = plan_extent ((i == church  ? 4.f
+                                      : i >= pitch ? 7.f
+                                                   : 6.f) *
+                                       u::m,
+                                     5.f * u::m);
       result.push_back (
         { moppe::plan (plot.at), plot.front, half, material, false });
     }
@@ -1365,6 +1734,89 @@ namespace moppe::game {
         }
         dl.end ();
       }
+      if (plot.design == quarters::pitch ||
+          plot.design == quarters::skatepark) {
+        dl.set_texture (nullptr, false);
+        const auto box = [&] (quarters::Dimensions p,
+                              quarters::Dimensions size,
+                              DisplayColor color,
+                              bool = false,
+                              radians_t tilt = {}) {
+          dl.push ();
+          dl.translate (p.value);
+          dl.rotate (tilt, 0, 0, 1);
+          dl.scale (displacement_value (size.value));
+          dl.color (color);
+          dl.cube (1.f * u::m);
+          dl.pop ();
+        };
+        quarters::sports_hall (plot.design == quarters::skatepark, box);
+        constexpr DisplayColor chalk (.99f, .98f, .88f);
+        const auto accent = plot.design == quarters::pitch
+                              ? DisplayColor (.14f, .68f, .68f)
+                              : DisplayColor (.98f, .37f, .13f);
+        for (int side : { -1, 1 }) {
+          box ({ side * 3.f, 5.96f, 0 },
+               { .52f, .16f, 4.2f },
+               { .22f, .26f, .28f });
+          dl.lit (false);
+          box ({ side * 3.f, 5.86f, 0 }, { .42f, .055f, 4.f }, chalk);
+          dl.lit (true);
+          for (int j : { -1, 1 })
+            box (
+              { side * 3.f, 6.45f, j * 1.8f }, { .034f, .86f, .034f }, chalk);
+        }
+        // Padded wall panels, a white kick strip and team pennants.
+        for (int i = -5; i <= 5; ++i) {
+          box ({ i * 1.26f, .79f, -4.74f }, { 1.23f, 1.4f, .11f }, accent);
+          if (i % 2 == 0) {
+            box ({ i * 1.26f, 3.45f, -4.76f },
+                 { .93f, 1.68f, .11f },
+                 i % 4 ? accent : chalk);
+            box ({ i * 1.26f, 3.45f, -4.68f },
+                 { .13f, 1.68f, .06f },
+                 i % 4 ? chalk : accent);
+          }
+        }
+        box ({ 0, .18f, -4.66f }, { 13.5f, .15f, .055f }, chalk);
+        if (plot.design == quarters::pitch) {
+          for (int side : { -1, 1 }) {
+            box ({ 0, .083f, side * 3.55f }, { 11, .005f, .07f }, chalk);
+            box ({ side * 5.5f, .083f, 0 }, { .07f, .005f, 7.1f }, chalk);
+            box ({ side * 4.f, .083f, 0 }, { .06f, .005f, 3.6f }, chalk);
+            for (int j : { -1, 1 }) {
+              box ({ side * 5.82f, 1.53f, j * 1.12f },
+                   { .65f, .05f, .05f },
+                   chalk);
+              box (
+                { side * 5.82f, .11f, j * 1.12f }, { .65f, .05f, .05f }, chalk);
+              for (int k = 1; k <= 4; ++k)
+                box ({ side * (5.5f + .15f * k), .82f, j * 1.12f },
+                     { .016f, 1.42f, .016f },
+                     chalk);
+            }
+            for (int j : { -1, 1 })
+              box ({ side * 4.75f, .083f, j * 1.8f },
+                   { 1.5f, .005f, .06f },
+                   chalk);
+            for (int j = -7; j <= 7; ++j)
+              box ({ side * 6.13f, .8f, j * .16f },
+                   { .018f, 1.44f, .018f },
+                   chalk);
+            for (int j = 0; j <= 9; ++j)
+              box ({ side * 6.13f, .1f + j * .16f, 0 },
+                   { .018f, .018f, 2.24f },
+                   chalk);
+          }
+          box ({ 0, .083f, 0 }, { .06f, .005f, 7.1f }, chalk);
+          dl.push ();
+          dl.translate (0, .083f, 0);
+          dl.rotate (1.5707963f * u::rad, 1, 0, 0);
+          dl.color (chalk);
+          dl.torus (.027f * u::m, 1.12f * u::m, 6, 48);
+          dl.pop ();
+        }
+      }
       plot.paving = renderer.create_mesh (dl);
     }
   }
@@ -1391,7 +1843,8 @@ namespace moppe::game {
   }
 
   void AlpineCity::draw (render::Renderer& renderer,
-                         const position_t& camera) const {
+                         const position_t& camera,
+                         const CityStyle& style) const {
     if (m_designs.empty ())
       return;
     const auto detail = std::clamp (
@@ -1403,9 +1856,18 @@ namespace moppe::game {
       if (d > 2200.f * u::m)
         continue;
       const auto model = model_mesh::body_frame (at, plot.front, quarters::up);
-      if (plot.design < quarters::square) {
+      if (plot.design < quarters::pitch) {
         const auto& facade = m_designs[plot.design];
         renderer.draw_mesh (d < detail ? *facade.near : *facade.far, model);
+        // The three middle sills on the second floor are clear of the
+        // balconies and the built-in flower boxes on the first floor.
+        if (style.active[CityStyle::flowers] && d < detail &&
+            plot.design != quarters::church)
+          for (int bay : { -1, 0, 1 })
+            renderer.draw_mesh (
+              *m_items[planter],
+              model * Mat4::translation (Vec3 (bay * 2.34f, 7.58f, 5.32f)) *
+                Mat4::scaling (Vec3 (.86f, .64f, .54f)));
       }
       // The paving and the trees still read from a passing train; the
       // street furniture and the people only up close.
@@ -1415,6 +1877,8 @@ namespace moppe::game {
       for (const auto& fixture : plot.fixtures) {
         auto item = fixture.item;
         if (item == linden || item == maple) {
+          if (style.active[CityStyle::maples])
+            item = maple;
           if (d > 140.f * u::m)
             item = Item (item + 2);
         } else if (d > (item >= cafe ? 150.f : 320.f) * u::m)

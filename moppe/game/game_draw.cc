@@ -264,7 +264,8 @@ namespace moppe {
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_tunnels.draw (r, frame.camera.position, true);
-      m_places.city.draw (r, frame.camera.position);
+      m_places.city.draw (
+        r, frame.camera.position, m_phone.preview (logic ().m_city_style));
       m_places.railway.draw (r,
                              m_places.rail,
                              m_places.lift,
@@ -362,6 +363,7 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
+      Companionship::HighFives greetings;
       {
         const auto style =
           actors.preview_time.has_value ()
@@ -370,6 +372,16 @@ namespace moppe {
                        logic ().m_riga.in_hot_room);
         const figure::ScopedAvatar guard (&style);
         const auto time = actors.preview_time.value_or (frame.environment.time);
+        const auto& basket = logic ().m_basket;
+        const bool carrying =
+          basket.used < basket.picked.size () && !logic ().m_riga.in_hot_room;
+        const auto rest = player_rest (
+          logic (), m_places.layout.market.get (), places_period ());
+        const bool free = actors.walker && !m_boarding.figure &&
+                          !logic ().m_sand.active && !rest.on_seat () &&
+                          !rest.on_hammock ();
+        greetings = m_company.high_fives (
+          frame, ground, free ? &*actors.walker : nullptr, style, carrying);
         if (const auto& step = m_boarding.figure) {
           cast_rider_shadow (r, time, actors.fleet, step->machine, &*step);
         } else if (const auto driven = driven_machine (actors.active_mode)) {
@@ -388,7 +400,6 @@ namespace moppe {
             !actors.preview_time &&
               (logic ().m_sauna.under_roof || logic ().m_riga.in_hot_room),
             false);
-          const auto& basket = logic ().m_basket;
           const auto pour = sauna_performance (
             m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
           if (const auto hands = riga::handling (
@@ -399,12 +410,10 @@ namespace moppe {
                                 time,
                                 world_ground (),
                                 *actors.walker,
-                                basket.used < basket.picked.size () &&
-                                  !logic ().m_riga.in_hot_room,
-                                player_rest (logic (),
-                                             m_places.layout.market.get (),
-                                             places_period ()),
-                                pour ? &*pour : nullptr);
+                                carrying,
+                                rest,
+                                pour ? &*pour : nullptr,
+                                greetings.pose (0));
         }
       }
       knivsta_walk (actors,
@@ -417,7 +426,8 @@ namespace moppe {
                       cast_player_shadow (
                         r, time, world_ground (), w, false, {});
                     });
-      m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
+      m_company.cast_shadows (
+        r, m_caster_dl, cascade, frame, ground, greetings);
       r.end_shadow_casters ();
     }
 
@@ -480,7 +490,8 @@ namespace moppe {
                         frame.camera.projection * frame.camera.view,
                         frame.terrain_distance);
       m_bridges.draw (r, frame.camera.position);
-      m_places.city.draw (r, frame.camera.position);
+      m_places.city.draw (
+        r, frame.camera.position, m_phone.preview (logic ().m_city_style));
       m_boulders.draw (r);
       m_mushrooms.draw (r, frame.camera.position);
       m_forest.draw (r);
@@ -722,7 +733,7 @@ namespace moppe {
       const bool pointing_hand =
         actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
                           actors.walker->point_hand[1] > proportion_t {});
-      const PlayerRenderState local_player {
+      PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &local_avatar,
@@ -772,6 +783,18 @@ namespace moppe {
                  : hands ? &hands->body
                          : nullptr,
       };
+      const bool free = !local_player.posed && !local_player.hide_walker &&
+                        !local_player.rest.on_seat () &&
+                        !local_player.rest.on_hammock () &&
+                        !(pour && pour->handling ());
+      const auto greetings =
+        m_company.high_fives (frame,
+                              world_ground (),
+                              free ? local_player.walker : nullptr,
+                              local_avatar,
+                              !local_player.basket.empty ());
+      if (free)
+        local_player.posed = greetings.pose (0);
       draw_player (r,
                    m_world_dl.next (),
                    actors.preview_time.value_or (frame.environment.time),
@@ -796,11 +819,13 @@ namespace moppe {
         riga::props (m_world_dl.next (), local_player.walker->position, *hands);
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
-      m_places.city.draw_streets (r,
-                                  m_world_dl.next (),
-                                  world_ground (),
-                                  frame.camera.position,
-                                  frame.environment.time);
+      m_places.city.draw_streets (
+        r,
+        m_world_dl.next (),
+        world_ground (),
+        logic ().m_doing == Doing::on_foot () ? &session ().walker () : nullptr,
+        frame.camera.position,
+        frame.environment.time);
       if (const auto& day = m_places.layout.market;
           day && day->has_visitors ()) {
         m_bus_riders.clear ();
@@ -951,7 +976,8 @@ namespace moppe {
                       m_mushrooms,
                       m_blob,
                       surface (),
-                      world_ground ());
+                      world_ground (),
+                      greetings);
       firefighting.wildfire.draw_char_and_embers (m_world_dl.next (),
                                                   frame.camera.position,
                                                   frame.environment.time,

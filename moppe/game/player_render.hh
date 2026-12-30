@@ -125,7 +125,8 @@ namespace moppe::game {
                            const WalkerPose& walker,
                            bool basket,
                            const PlayerRest& rest,
-                           const SaunaPerformance* performance = nullptr);
+                           const SaunaPerformance* performance = nullptr,
+                           const AvatarSkeleton* posed = nullptr);
 
   // Draws one player's solid world geometry (fleet, equipment, camp, tools,
   // and active avatar) into `dl` and `r`.

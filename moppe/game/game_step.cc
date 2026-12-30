@@ -263,10 +263,12 @@ namespace moppe::game {
     update_sky (total_time);
 
     step_scene (plan, input, dt, total_time, looking);
-    if (!plan.in_field () || logic ().m_on_moon ||
-        logic ().m_doing != Doing::on_foot () ||
-        m_places.city.room (session ().walker ().position ()) !=
-          AlpineCity::Room::pizzeria)
+    const bool in_town = plan.in_field () && !logic ().m_on_moon &&
+                         logic ().m_doing == Doing::on_foot ();
+    const auto room = in_town
+                        ? m_places.city.room (session ().walker ().position ())
+                        : AlpineCity::Room::outside;
+    if (room != AlpineCity::Room::pizzeria)
       m_meal = Meal::outside;
     else if (m_meal == Meal::outside)
       m_meal = Meal::menu;
@@ -277,7 +279,10 @@ namespace moppe::game {
                           world_ground (),
                           session ().subject_position (),
                           m_sky.sky ().clock,
-                          logic ().m_weather.wetness);
+                          logic ().m_weather.wetness,
+                          in_town && walking &&
+                            room == AlpineCity::Room::outside &&
+                            !using_spyglass ());
     // Camera cycling and mounting can both change the lens after point
     // steering runs. Release mouse look before the first frame back.
     sync_pointer_capture ();
@@ -390,6 +395,23 @@ namespace moppe::game {
     ctx.clock = m_sky.sky ().clock;
     ctx.multiplayer_online = m_company.link != nullptr;
     m_phone.tick (dt, ctx);
+    if (const auto stop = m_phone.take_arrival ()) {
+      platform::set_text_input (false);
+      if (!logic ().m_on_moon && logic ().m_doing == Doing::on_foot () &&
+          !session ().carry.carried_by) {
+        m_point.target.reset ();
+        m_point.pan = {};
+        teleport_from_map (stop->at);
+        if (stop->facing) {
+          session ().walker ().spawn (world_ground ().on_ground (stop->at),
+                                      *stop->facing);
+          if (point_view ())
+            session ().orbit = *stop->facing;
+          session ().settle_camera (surface ());
+        }
+      }
+      sync_pointer_capture ();
+    }
     logic ().m_holding_phone = m_phone.visible ();
 
     const auto& track = m_terminal.track ();

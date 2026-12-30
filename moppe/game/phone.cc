@@ -1,6 +1,7 @@
 #include <moppe/game/phone.hh>
 #include <moppe/utf8.hh>
 
+#include <moppe/game/coins.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/input.hh>
@@ -52,7 +53,18 @@ namespace moppe::game {
         Rect header;
         Rect switch_app, goals;
         Arcade::Area games;
-        Rect camera, close_btn;
+        Rect taxi, camera, close_btn;
+        Rect city () const {
+          return {
+            screen.x, screen.y + screen.h - 24.f * u::pt, screen.w, 24.f * u::pt
+          };
+        }
+        Rect stop (std::size_t i) const {
+          return { screen.x + 12.f * u::pt,
+                   header.y + header.h + (12.f + 47.f * float (i)) * u::pt,
+                   screen.w - 24.f * u::pt,
+                   40.f * u::pt };
+        }
         Rect chat_area;
         std::array<Rect, 3> chips;
         Rect composer;
@@ -107,6 +119,9 @@ namespace moppe::game {
                         close_sz };
         l.camera = {
           l.close_btn.x - 66.f * u::pt, l.close_btn.y, 60.f * u::pt, close_sz
+        };
+        l.taxi = {
+          l.camera.x - 49.f * u::pt, l.camera.y, 44.f * u::pt, close_sz
         };
 
         const points_t home_h = 24.0f * u::pt;
@@ -555,6 +570,7 @@ namespace moppe::game {
 
   void Phone::set_open (bool open, const PhoneContext& ctx) {
     m_open = open;
+    m_trip.reset ();
     m_app = App::chat;
     if (m_open) {
       m_unread = 0;
@@ -729,11 +745,22 @@ namespace moppe::game {
       ask_freja (ctx, player_text);
   }
 
+  std::optional<PhoneContext::Stop> Phone::take_arrival () {
+    if (!taxi () || !m_trip || m_elapsed < 4.f * u::s)
+      return {};
+    const auto destination = *m_trip;
+    switch_app (App::chat);
+    m_open = false;
+    return destination;
+  }
+
   void Phone::tick (seconds_t dt, const PhoneContext& ctx) {
     using namespace phone_parts;
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     m_anim_clock += dt;
+    if (taxi () && m_trip)
+      m_elapsed += dt;
     m_flash = std::max (seconds_t {}, m_flash - dt);
     if (m_open && m_app == App::games)
       m_arcade.tick (dt);
@@ -879,6 +906,9 @@ namespace moppe::game {
 
   void Phone::switch_app (App app) {
     m_app = app;
+    m_trip.reset ();
+    m_selection = 0;
+    m_elapsed = {};
     m_selfie = m_shutter = false;
     m_flash = {};
     if (m_app == App::chat) {
@@ -899,6 +929,30 @@ namespace moppe::game {
     using namespace phone_parts;
     if (!m_open || !down)
       return std::nullopt;
+    if (taxi () || m_app == App::city) {
+      const auto count =
+        taxi () ? ctx.taxi_stops.size () : std::size_t (CityStyle::count);
+      if (k == platform::Key::Escape || k == platform::Key::Tab)
+        switch_app (App::chat);
+      else if (!m_trip && count) {
+        if (k == platform::Key::Up)
+          m_selection = (m_selection + count - 1) % count;
+        else if (k == platform::Key::Down)
+          m_selection = (m_selection + 1) % count;
+        else if (k == platform::Key::Enter && m_selection < count) {
+          if (taxi ())
+            m_trip = ctx.taxi_stops[m_selection];
+          else if (ctx.has_city &&
+                   (ctx.city_style.owned[m_selection] ||
+                    ctx.coins >= CityStyle::prices[m_selection])) {
+            PhoneSendEvent action;
+            action.decoration = m_selection;
+            return action;
+          }
+        }
+      }
+      return std::nullopt;
+    }
     if (camera ()) {
       if (k == platform::Key::Escape || k == platform::Key::Tab)
         switch_app (App::chat);
@@ -945,6 +999,12 @@ namespace moppe::game {
       return std::nullopt;
     }
     if (k == platform::Key::Enter) {
+      const auto command = trim_copy (m_draft);
+      if (command == "/taxi" || command == "/city") {
+        m_draft.clear ();
+        switch_app (command == "/taxi" ? App::taxi : App::city);
+        return std::nullopt;
+      }
       std::string to_send = std::move (m_draft);
       m_draft.clear ();
       return send_message (to_send, ctx, false);
@@ -990,6 +1050,14 @@ namespace moppe::game {
       return std::nullopt;
     }
     const PhoneLayout l = compute_layout (width, height, m_slide);
+    if (m_app == App::chat && l.city ().contains (x, y)) {
+      switch_app (App::city);
+      return std::nullopt;
+    }
+    if (m_app == App::chat && l.taxi.contains (x, y)) {
+      switch_app (App::taxi);
+      return std::nullopt;
+    }
     if (m_app == App::chat && l.camera.contains (x, y)) {
       switch_app (App::camera);
       return std::nullopt;
@@ -1006,6 +1074,25 @@ namespace moppe::game {
       switch_app (m_app == App::goals ? App::games : App::goals);
       return std::nullopt;
     }
+    if (m_app == App::city) {
+      for (std::size_t i = 0; i < CityStyle::count; ++i)
+        if (l.stop (i).contains (x, y))
+          m_selection = i;
+      if (l.stop (4).contains (x, y))
+        return handle_key (platform::Key::Enter, true, ctx);
+      return std::nullopt;
+    }
+    if (taxi ()) {
+      if (m_trip && l.stop (3).contains (x, y))
+        switch_app (App::taxi);
+      else if (!m_trip)
+        for (std::size_t i = 0; i < ctx.taxi_stops.size (); ++i)
+          if (l.stop (i).contains (x, y)) {
+            m_selection = i;
+            return handle_key (platform::Key::Enter, true, ctx);
+          }
+      return std::nullopt;
+    }
     if (m_app == App::goals)
       return std::nullopt;
     if (m_app == App::games) {
@@ -1016,11 +1103,8 @@ namespace moppe::game {
       return share_location (ctx);
     if (m_dispatch && l.chips[0].contains (x, y))
       return respond (ctx);
-    if (l.send_btn.contains (x, y) && !trim_copy (m_draft).empty ()) {
-      std::string to_send = std::move (m_draft);
-      m_draft.clear ();
-      return send_message (to_send, ctx, false);
-    }
+    if (l.send_btn.contains (x, y) && !trim_copy (m_draft).empty ())
+      return handle_key (platform::Key::Enter, true, ctx);
     const std::array<std::string, 3> replies = quick_replies (ctx);
     for (std::size_t i = 0; i < 3; ++i) {
       if (l.chips[i].contains (x, y))
@@ -1576,6 +1660,106 @@ namespace moppe::game {
         close_st,
         render::TextAlign::Center);
     }
+    if (m_app == App::taxi || m_app == App::city) {
+      if (!font)
+        return;
+      const auto label =
+        [&] (const Rect& rect, std::string_view title, DisplayColor colour) {
+          font->draw (text,
+                      points_value (rect.x + 14.f * u::pt),
+                      points_value (rect.y + 25.f * u::pt),
+                      title,
+                      make_style (15.f * u::pt, colour, alpha));
+        };
+      if (m_app == App::city) {
+        label (l.header, "My city   /   " + balance (ctx.coins), medal_gold);
+        if (!ctx.has_city) {
+          label (l.stop (0), "No city in this world", text_muted);
+          return;
+        }
+        const auto& style = ctx.city_style;
+        for (std::size_t i = 0; i < CityStyle::count; ++i) {
+          const bool selected = i == m_selection;
+          fill_rounded_rect (dl,
+                             l.stop (i),
+                             10.f * u::pt,
+                             selected ? medal_gold : chip_bg,
+                             alpha);
+          const auto price = style.owned[i] ? (style.active[i] ? "On" : "Off")
+                                            : balance (CityStyle::prices[i]);
+          label (l.stop (i),
+                 std::string (CityStyle::names[i]) + "   /   " + price,
+                 selected ? screen_bg : text_bright);
+        }
+        const bool owned = style.owned[m_selection];
+        const bool afford =
+          owned || ctx.coins >= CityStyle::prices[m_selection];
+        label (l.stop (3),
+               owned ? "Yours to switch for free" : "Preview   /   No charge",
+               text_muted);
+        fill_rounded_rect (
+          dl, l.stop (4), 10.f * u::pt, afford ? pin_teal : chip_bg, alpha);
+        label (l.stop (4),
+               !afford                     ? "Earn coins at the market"
+               : !owned                    ? "Buy and apply"
+               : style.active[m_selection] ? "Turn off"
+                                           : "Turn on",
+               text_bright);
+        label (l.stop (5),
+               touch ? "100 coins = $1" : "Enter to apply   ·   100 coins = $1",
+               text_muted);
+        return;
+      }
+      label (l.header, "Taxi   /   Fast travel", medal_gold);
+      if (m_trip) {
+        label (l.stop (0), m_trip->name, text_bright);
+        label (l.stop (1),
+               m_elapsed < 1.f * u::s ? "Cab on its way…" : "On the road…",
+               text_muted);
+        const auto lane = l.stop (2);
+        const auto t =
+          std::clamp ((seconds_value (m_elapsed) - 1.f) / 3.f, 0.f, 1.f);
+        const auto x =
+          lane.x + (lane.w - 38.f * u::pt) * smoothstep (0.f, 1.f, t);
+        const auto y = lane.y + 18.f * u::pt;
+        fill_rect (dl, { lane.x, y, lane.w, 3.f * u::pt }, chip_hover, alpha);
+        fill_rect (
+          dl, { lane.x, y, x - lane.x, 3.f * u::pt }, medal_gold, alpha);
+        const auto cab = [&] (points_t dx,
+                              points_t dy,
+                              points_t w,
+                              points_t h,
+                              DisplayColor colour) {
+          fill_rounded_rect (
+            dl, { x + dx, y + dy, w, h }, 3.f * u::pt, colour, alpha);
+        };
+        cab (
+          0.f * u::pt, -10.f * u::pt, 38.f * u::pt, 11.f * u::pt, medal_gold);
+        cab (
+          7.f * u::pt, -17.f * u::pt, 22.f * u::pt, 10.f * u::pt, medal_gold);
+        cab (10.f * u::pt, -15.f * u::pt, 16.f * u::pt, 5.f * u::pt, screen_bg);
+        cab (5.f * u::pt, -4.f * u::pt, 8.f * u::pt, 8.f * u::pt, text_bright);
+        cab (25.f * u::pt, -4.f * u::pt, 8.f * u::pt, 8.f * u::pt, text_bright);
+        fill_rounded_rect (dl, l.stop (3), 10.f * u::pt, chip_bg, alpha);
+        label (l.stop (3), "Cancel ride", text_bright);
+      } else if (ctx.taxi_stops.empty ()) {
+        label (l.stop (0), "No pickup available here", text_muted);
+      } else {
+        for (std::size_t i = 0; i < ctx.taxi_stops.size (); ++i) {
+          const auto row = l.stop (i);
+          const bool active =
+            i == m_selection || row.contains (m_pointer_x, m_pointer_y);
+          fill_rounded_rect (
+            dl, row, 10.f * u::pt, active ? medal_gold : chip_bg, alpha);
+          label (row, ctx.taxi_stops[i].name, active ? screen_bg : text_bright);
+        }
+        label (l.stop (ctx.taxi_stops.size ()),
+               touch ? "Tap a stop to call a cab"
+                     : "Up / Down   ·   Enter to call",
+               text_muted);
+      }
+      return;
+    }
     if (m_app == App::goals) {
       if (font)
         draw_badges (dl, text, *font, l, m_goals, alpha);
@@ -1600,6 +1784,14 @@ namespace moppe::game {
     }
 
     // Contact avatar & online indicator dot.
+    fill_rounded_rect (dl, l.taxi, 13.f * u::pt, medal_gold, alpha);
+    if (font)
+      font->draw (text,
+                  points_value (l.taxi.x + l.taxi.w * .5f),
+                  points_value (l.taxi.y + 17.f * u::pt),
+                  "Taxi",
+                  make_style (12.f * u::pt, screen_bg, alpha),
+                  render::TextAlign::Center);
     fill_rounded_rect (dl, l.camera, 13.f * u::pt, chip_hover, alpha);
     if (font)
       font->draw (text,
@@ -1856,7 +2048,7 @@ namespace moppe::game {
       points_value (l.header.x + 49.0f * u::pt),
       points_value (l.header.y + 21.0f * u::pt),
       clip_head_to_width (
-        font, contact_name, name_st, l.camera.x - l.header.x - 54.f * u::pt),
+        font, contact_name, name_st, l.taxi.x - l.header.x - 54.f * u::pt),
       name_st,
       render::TextAlign::Left);
     const render::TextStyle sub_st = make_style (
@@ -1866,7 +2058,7 @@ namespace moppe::game {
       points_value (l.header.x + 49.0f * u::pt),
       points_value (l.header.y + 36.0f * u::pt),
       clip_head_to_width (
-        font, status_sub, sub_st, l.camera.x - l.header.x - 54.f * u::pt),
+        font, status_sub, sub_st, l.taxi.x - l.header.x - 54.f * u::pt),
       sub_st,
       render::TextAlign::Left);
     // Render message bubble text & timestamps.
@@ -1960,15 +2152,11 @@ namespace moppe::game {
                   render::TextAlign::Left);
     }
 
-    // Subtle footer hint above home indicator.
-    if (touch)
-      return;
-    const render::TextStyle foot_st =
-      make_style (9.5f * u::pt, text_dim, 0.85f * alpha);
+    const auto foot_st = make_style (11.f * u::pt, medal_gold, alpha);
     font->draw (text,
                 points_value (l.screen.x + 0.5f * l.screen.w),
                 points_value (l.screen.y + l.screen.h - 13.5f * u::pt),
-                "Enter send  ·  Esc put away",
+                "My city   /   " + balance (ctx.coins),
                 foot_st,
                 render::TextAlign::Center);
   }

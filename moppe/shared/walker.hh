@@ -100,7 +100,7 @@ namespace moppe {
         radians_per_second_t rate {};
       };
       struct Runners {
-        enum Kind { boots, skates, skis };
+        enum Kind { boots, skates, skis, board };
         Kind kind = boots;
         proportion_t push {};
         proportion_t brake {};
@@ -119,6 +119,9 @@ namespace moppe {
         }
         bool skating () const {
           return kind == skates;
+        }
+        bool boarding () const {
+          return kind == board;
         }
         int stop_side () const {
           return stop_left ? -1 : 1;
@@ -191,6 +194,10 @@ namespace moppe {
       bool skiing () const {
         return m_runners.skiing ();
       }
+      bool boarding () const {
+        return m_runners.boarding ();
+      }
+      bool put_on_board ();
       bool can_ski (const mov::WalkingGround& ground, proportion_t snow) const;
       bool put_on_skis (const mov::WalkingGround& ground, proportion_t snow);
       bool can_skate (const mov::WalkingGround& ground) const;
@@ -300,6 +307,7 @@ namespace moppe {
       position_t eye_position () const;
 
     private:
+      void equip_runners (Runners::Kind kind);
       velocity_t skate_velocity (seconds_t dt);
       velocity_t ski_velocity (seconds_t dt, proportion_t snow);
       void swing_cloth (seconds_t dt,

@@ -79,6 +79,8 @@ namespace moppe::game {
     blend_weight_t relax[2] {};
     // Voluntary index-finger point (left = 0, right = 1).
     blend_weight_t point[2] {};
+    // Only set when the right hand was actually free to wave.
+    blend_weight_t wave {};
 
     position_t pelvis {};
     position_t waist {};
@@ -114,6 +116,11 @@ namespace moppe::game {
     bool wearing_pack = true;
     bool skates = false;
     bool skis = false;
+    struct Board {
+      position_t deck;
+      direction_t forward, up;
+    };
+    std::optional<Board> board;
     std::optional<direction_t> ski_pole[2];
     bool full_face_helmet = false;
     BodyPose body {};
@@ -140,6 +147,13 @@ namespace moppe::game {
 
   // Inside the curled fingers, even when IK limits the arm's reach.
   position_t hand_grip (const AvatarSkeleton& k, int i);
+
+  // Two foot-local poses. Leave both waves alone unless the palms can meet.
+  bool high_five (AvatarSkeleton& a,
+                  scale_factor_t size_a,
+                  AvatarSkeleton& b,
+                  scale_factor_t size_b,
+                  displacement_t to_b);
 
   // Keep the grasp on the right strap when tailoring and breathing
   // shift its anchor relative to the rig's neutral chest.

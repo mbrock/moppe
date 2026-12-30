@@ -40,6 +40,51 @@ namespace {
   }
 }
 
+MOPPE_TEST (nearby_companions_meet_open_palms_only_when_both_wave) {
+  auto sent = companion_test_walker (12.5f, 4.0);
+  sent.walker->heading = unit_direction (Vec3 (0, 0, -1));
+  sent.walker->point_hand[1] = 1.f * proportion[one];
+  sent.walker->waving[1] = true;
+  const auto got = decode (encode (sent));
+  MOPPE_CHECK (got && got->walker);
+  if (!got || !got->walker)
+    return;
+  const auto& friend_pose = *got->walker;
+  auto b = pose_avatar (local_walker (friend_pose, friend_pose.position), {});
+  WalkerPose local;
+  local.point_hand[1] = 1.f * proportion[one];
+  auto a = pose_avatar (local, {});
+  const auto normal = 1.f * scale_factor[one];
+  const auto taller = 1.05f * scale_factor[one];
+  const auto near = displacement (Vec3 (0, .03f, .8f));
+  const auto waving = b.wrist[1];
+  MOPPE_CHECK (!high_five (a, normal, b, taller, near)); // pointing
+  local.waving[1] = true;
+  local.holding_phone = true;
+  a = pose_avatar (local, {});
+  MOPPE_CHECK (!high_five (a, normal, b, taller, near)); // occupied
+  local.holding_phone = false;
+  a = pose_avatar (local, {});
+  MOPPE_CHECK (!high_five (a, normal, b, taller, near * 2.f));
+  MOPPE_CHECK ((b.wrist[1] - waving).magnitude () == meters_t {});
+  MOPPE_CHECK (high_five (a, normal, b, taller, near));
+  const auto pad = [] (const AvatarSkeleton& k) {
+    return k.wrist[1] - position_t {} +
+           along (k.hand[1]->fingers, .050f * u::m) -
+           along (k.hand[1]->knuckles, .024f * u::m);
+  };
+  const auto gap = pad (a) - near - pad (b) * 1.05f;
+  MOPPE_CHECK (gap.magnitude () < .0001f * u::m);
+  for (const auto* k : { &a, &b }) {
+    MOPPE_CHECK (k->relax[1] == 1.f * blend_weight[one]);
+    MOPPE_CHECK (y_of (k->wrist[1]) > y_of (k->shoulder[1]));
+    const auto upper = (k->elbow[1] - k->shoulder[1]).magnitude ();
+    const auto lower = (k->wrist[1] - k->elbow[1]).magnitude ();
+    MOPPE_CHECK (abs (upper - avatar_size::upper_arm) < .0001f * u::m);
+    MOPPE_CHECK (abs (lower - avatar_size::forearm) < .0001f * u::m);
+  }
+}
+
 MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   CompanionSnapshot sent = companion_test_walker (12.5f, 4.0);
   sent.sequence = 99;

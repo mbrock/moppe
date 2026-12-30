@@ -1353,6 +1353,48 @@ MOPPE_TEST (walker_settles_skates_jump_and_water_on_the_same_contact) {
   MOPPE_CHECK (y_of (player.velocity ()) > speed_t {});
 }
 
+MOPPE_TEST (skateboard_carves_coasts_and_jumps_on_dry_ground) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const auto world = walker_test_world ();
+  game::Walker w;
+  w.spawn (position (Vec3 (32, 0, 64)), aim (1, 0, 0));
+  walk_for (w, .05f, surface, world);
+  MOPPE_CHECK (w.put_on_board ());
+  w.set_walk (sig (1));
+  walk_for (w, 2.f, surface, world);
+  const auto speed = x_of (w.velocity ());
+  MOPPE_CHECK (speed > 4.f * u::m / u::s);
+  w.set_walk (sig (0));
+  w.set_strafe (sig (1));
+  walk_for (w, .45f, surface, world);
+  MOPPE_CHECK (w.boarding () && !w.skating () && !w.skiing ());
+  MOPPE_CHECK (w.state ().stride_speed > .75f * speed);
+  MOPPE_CHECK (abs (z_of (w.velocity ())) > 1.f * u::m / u::s);
+  w.jump ();
+  walk_for (w, .12f, surface, world);
+  MOPPE_CHECK (w.boarding () && !w.grounded ());
+  w.set_strafe (sig (0));
+  walk_for (w, 1.f, surface, world);
+  MOPPE_CHECK (w.boarding () && w.grounded ());
+  w.advance (seconds (walker_test_step), surface, .04f * u::m);
+  MOPPE_CHECK (!w.on_runners ());
+}
+
+MOPPE_TEST (skateboard_stance_keeps_both_feet_across_the_deck) {
+  game::WalkerPose w;
+  w.runners.kind = game::Walker::Runners::board;
+  w.stride_speed = 8.f * u::m / u::s;
+  w.turn_speed = .8f * u::rad / u::s;
+  const auto pose = game::pose_avatar (w, seconds_t {});
+  MOPPE_CHECK (pose.board && !pose.skates && !pose.skis);
+  MOPPE_CHECK (z_of (pose.ankle[0]) - z_of (pose.ankle[1]) > .35f * u::m);
+  for (int i = 0; i != 2; ++i) {
+    MOPPE_CHECK (x_of (pose.toe[i]) - x_of (pose.heel[i]) > .20f * u::m);
+    MOPPE_CHECK (y_of (pose.toe[i]) == y_of (pose.board->deck));
+    MOPPE_CHECK (x_of (pose.knee[i]) > x_of (pose.ankle[i]) + .10f * u::m);
+  }
+}
+
 MOPPE_TEST (skates_need_solid_ice_and_come_off_on_land) {
   SkatingLake lake;
   auto& w = lake.skater;

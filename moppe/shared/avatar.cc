@@ -603,6 +603,8 @@ namespace moppe::game {
           blend_weight[one];
         const int side = i == 0 ? -1 : 1;
         if (walker.waving[i]) {
+          if (i == 1)
+            k.wave = weight;
           // The elbow stays wide while the open palm rocks above the ear.
           const auto outward = i ? chest_right : -chest_right;
           const auto beat =
@@ -1084,6 +1086,80 @@ namespace moppe::game {
       return k;
     }
 
+    AvatarSkeleton boarding (const WalkerPose& w, seconds_t time, bool basket) {
+      namespace size = avatar_size;
+      auto s = stroke (w);
+      const auto edge = s.edge.numerical_value_in (one);
+      const auto normal =
+        direction_value (w.ground_normal)[1] > .50f ? w.ground_normal : s.up;
+      const auto up = blend_dir (normal, s.up, s.air);
+      const auto nose = project_onto_plane (s.forward, up);
+      const auto across = cross_dir (up, nose);
+      const auto deck = moved (w.position, up, .10f * u::m);
+      AvatarSkeleton k;
+      k.body = w.body;
+      k.board = AvatarSkeleton::Board { deck, nose, up };
+
+      // Left foot over the front truck. Open the shoulders toward the
+      // nose but keep the hips across the deck and the eyes on the line.
+      k.forward = across;
+      k.right = -nose;
+      k.up = up;
+      const auto crouch = scaled (.08f * u::m, s.speed) +
+                          scaled (.11f * u::m, s.brake) +
+                          scaled (.16f * u::m, s.air) + w.landing_dip +
+                          scaled (.025f * u::m, s.push) * libm::cos (s.cycle);
+      k.pelvis = moved (deck,
+                        along (up, .82f * u::m - crouch) +
+                          along (across, (.17f * edge - .11f) * u::m) -
+                          along (nose, scaled (.09f * u::m, s.brake)));
+      const auto chest = yawed_dir (s.forward, (.83f + .18f * edge) * u::rad);
+      k.chest_up =
+        tilted (tilted (s.up, s.right, (.26f + .32f * edge) * u::rad),
+                s.forward,
+                .12f * u::rad + scaled (.22f * u::rad, s.air));
+      const auto shoulders = cross_dir (k.chest_up, chest);
+      k.chest_forward = cross_dir (shoulders, k.chest_up);
+      k.waist = moved (k.pelvis, up, .10f * u::m);
+      k.chest =
+        moved (k.waist, k.chest_up, .27f * u::m + rib_lift (w.body, time));
+      k.neck = moved (k.chest, k.chest_up, .215f * u::m);
+      const auto gaze =
+        yawed_dir (s.forward, .24f * edge * u::rad + .5f * w.look_aside);
+      k.head_forward = tilted (gaze, s.up, .65f * w.look_pitch);
+      k.head_up = project_onto_plane (s.up, k.head_forward);
+      k.head = moved (k.neck, k.head_up, .15f * u::m);
+      k.scarf_pitch = w.cloth_pitch + scaled (.65f * u::rad, s.speed);
+      k.scarf_sway = w.cloth_sway;
+
+      // Spread both arms for balance as the board banks or leaves the ground.
+      s.forward = chest;
+      s.right = cross_dir (s.up, chest);
+      s.push = {};
+      s.air = std::max (s.air, .48f * blend_weight[one]);
+      for (int i = 0; i != 2; ++i) {
+        const int side = i ? 1 : -1;
+        const auto boot = tilted (across, nose, (i ? -.10f : .48f) * u::rad);
+        const auto sole = moved (
+          deck, along (nose, -side * .225f * u::m) - along (boot, .06f * u::m));
+        k.heel[i] = moved (sole, boot, -.07f * u::m);
+        k.toe[i] = moved (sole, boot, .19f * u::m);
+        k.ankle[i] = moved (sole, up, size::ankle_height);
+        k.hip[i] = moved (k.pelvis, k.right, side * size::hip_width);
+        k.knee[i] = bend (k.hip[i],
+                          k.ankle[i],
+                          size::thigh,
+                          size::shin,
+                          direction_value (boot));
+        k.shoulder[i] = moved (moved (k.neck, k.chest_up, -.07f * u::m),
+                               shoulders,
+                               side * size::shoulder_width);
+        skate_arm (k, s, i, basket && !i, magnitude_t {});
+      }
+      hold_equipment (k, w, shoulders, time, basket);
+      return k;
+    }
+
     AvatarSkeleton skating (const WalkerPose& w, seconds_t time, bool basket) {
       namespace size = avatar_size;
       const auto s = stroke (w);
@@ -1236,6 +1312,71 @@ namespace moppe::game {
   position_t hand_grip (const AvatarSkeleton& k, int i) {
     using namespace avatar_pose;
     return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
+  }
+
+  bool high_five (AvatarSkeleton& a,
+                  scale_factor_t size_a,
+                  AvatarSkeleton& b,
+                  scale_factor_t size_b,
+                  displacement_t to_b) {
+    using namespace avatar_pose;
+    const auto weight = ease (.25f * blend_weight[one],
+                              .85f * blend_weight[one],
+                              std::min (a.wave, b.wave));
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const auto flat = to_b - along (up, y_of (to_b));
+    if (weight <= blend_weight_t {} || flat.magnitude () < .01f * u::m)
+      return false;
+    const auto across = direction_of (flat);
+    if (dot (direction_value (a.forward), direction_value (across)) < .35f ||
+        dot (direction_value (b.forward), direction_value (across)) > -.35f)
+      return false;
+
+    // Shift each shoulder by its wrist-to-palm offset. Split the horizontal
+    // span in proportion to arm length, then take the lower reach ceiling.
+    // Work relative to A's feet, never adding a hand to large map coordinates.
+    const HandPose hand_a { up, -across }, hand_b { up, across };
+    // The open palm's pad, not the empty centre of a closed grip. See
+    // the .050 m ring of the hand loft in tools/figure/build.py.
+    const auto pad = [] (HandPose hand) {
+      return along (hand.fingers, .050f * u::m) -
+             along (hand.knuckles, .024f * u::m);
+    };
+    const auto sa = size_a.numerical_value_in (one);
+    const auto sb = size_b.numerical_value_in (one);
+    const displacement_t root_a =
+      (a.shoulder[1] - position_t {} + pad (hand_a)) * sa;
+    const displacement_t root_b =
+      to_b + (b.shoulder[1] - position_t {} + pad (hand_b)) * sb;
+    const auto span = root_b - root_a;
+    const auto level = span - along (up, y_of (span));
+    const auto run = level.magnitude () / (sa + sb);
+    constexpr auto reach =
+      .99f * (avatar_size::upper_arm + avatar_size::forearm);
+    if (run >= reach)
+      return false;
+    const auto rise = std::min (.32f * u::m, sqrt (reach * reach - run * run));
+    const auto height =
+      std::min (y_of (root_a) + rise * sa, y_of (root_b) + rise * sb);
+    if (height < std::max (y_of (root_a) + .065f * u::m * sa,
+                           y_of (root_b) + .065f * u::m * sb))
+      return false;
+    const auto contact =
+      root_a + level * (sa / (sa + sb)) + along (up, height - y_of (root_a));
+    const auto meet =
+      [weight, pad] (AvatarSkeleton& k, displacement_t target, HandPose hand) {
+        k.strap_hold = {};
+        grasp (k,
+               1,
+               moved ({}, target - pad (hand) + palm (hand)),
+               hand,
+               direction_value (k.right) - direction_value (k.up),
+               weight);
+        k.relax[1] += weight;
+      };
+    meet (a, contact / sa, hand_a);
+    meet (b, (contact - to_b) / sb, hand_b);
+    return true;
   }
 
   void take_handle (AvatarSkeleton& k,
@@ -1414,6 +1555,8 @@ namespace moppe::game {
 
     if (walker.runners.skiing ())
       return skiing (walker, time, carrying_basket);
+    if (walker.runners.boarding ())
+      return boarding (walker, time, carrying_basket);
 
     // Gait weights: how much the body moves at all, how much of that is a
     // run, how much it steps round on the spot, and how far into the air

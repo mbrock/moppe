@@ -12,7 +12,7 @@
     "Companion / multiplayer": {
       "share": 98.4,
       "files": 12,
-      "typed": 310,
+      "typed": 312,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 127
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 345,
-      "typed": 10667,
+      "files": 349,
+      "typed": 10763,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4489
+      "escapes": 4551
     },
     "Garden planner": {
       "share": 66.1,
@@ -84,7 +84,7 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1883,
+      "typed": 1887,
       "raw_float": 15,
       "raw_vector": 8,
       "escapes": 812
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.5,
       "files": 157,
-      "typed": 5564,
+      "typed": 5567,
       "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2623
+      "escapes": 2633
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -116,7 +116,7 @@
     "Roads & trails": {
       "share": 96.1,
       "files": 18,
-      "typed": 2534,
+      "typed": 2537,
       "raw_float": 86,
       "raw_vector": 16,
       "escapes": 528
@@ -124,26 +124,26 @@
     "Terrain & world generation": {
       "share": 94.3,
       "files": 82,
-      "typed": 3052,
+      "typed": 3054,
       "raw_float": 140,
       "raw_vector": 44,
       "escapes": 900
     },
     "Tests": {
-      "share": 71.8,
+      "share": 71.9,
       "files": 198,
-      "typed": 3139,
+      "typed": 3145,
       "raw_float": 965,
       "raw_vector": 265,
-      "escapes": 2793
+      "escapes": 2794
     },
     "Vehicles & on-foot body": {
       "share": 92.1,
       "files": 68,
-      "typed": 4534,
+      "typed": 4558,
       "raw_float": 87,
       "raw_vector": 302,
-      "escapes": 1662
+      "escapes": 1673
     }
   }
 }

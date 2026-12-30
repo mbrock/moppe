@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_ALPINE_CITY_HH
 #define MOPPE_GAME_ALPINE_CITY_HH
 
+#include <moppe/game/city_style.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
@@ -16,6 +17,7 @@ namespace moppe::game {
   struct FrameView;
   struct PlacesPlan;
   class SceneLights;
+  class Walker;
   struct WorldGround;
 
   class AlpineCity {
@@ -27,8 +29,16 @@ namespace moppe::game {
                PlacesPlan& layout,
                const terrain::SiteEarthworks& graded);
     void rebuild (render::Renderer& renderer);
-    void draw (render::Renderer& renderer, const position_t& camera) const;
-    void illuminate (SceneLights&, const FrameView&, const WorldGround&) const;
+    void draw (render::Renderer& renderer,
+               const position_t& camera,
+               const CityStyle& style) const;
+    bool empty () const {
+      return m_plots.empty ();
+    }
+    void illuminate (SceneLights&,
+                     const FrameView&,
+                     const WorldGround&,
+                     const CityStyle&) const;
     void draw_water (render::Renderer& renderer,
                      const position_t& camera) const;
     struct Entrance {
@@ -36,17 +46,31 @@ namespace moppe::game {
       direction_t inward;
     };
     std::optional<Entrance> arrival () const;
-    enum class Room { outside, shop, pizzeria };
+    std::optional<Entrance> sports_entrance () const;
+    position_t sports_camera (position_t feet, direction_t heading) const;
+    enum class Room { outside, shop, pizzeria, pitch, skatepark };
+    bool kick (position_t feet, direction_t heading);
+    bool in_reach (position_t feet) const;
+    int goals () const {
+      return m_goals;
+    }
+    bool scored () const {
+      return m_goal_time > seconds_t {};
+    }
     Room room (position_t feet) const;
     bool paved (plan_position_t at) const;
+    const char* conversation () const;
+    void talk ();
     void step (seconds_t dt,
                const WorldGround& ground,
                position_t traveller,
                hours_t hour,
-               proportion_t wetness);
+               proportion_t wetness,
+               bool on_foot);
     void draw_streets (render::Renderer&,
                        render::DrawList&,
                        const WorldGround&,
+                       const Walker* player,
                        position_t camera,
                        seconds_t time) const;
 
@@ -131,11 +155,24 @@ namespace moppe::game {
       std::array<bool, 2> crossings {};
       int outside = 0;
     };
+    struct Neighbour {
+      std::size_t plot;
+      int slot; // Negative for walkers, non-negative for fixtures.
+      bool operator== (const Neighbour&) const = default;
+    };
+    std::optional<Neighbour> m_neighbour;
+    const char* m_reply = nullptr;
+    seconds_t m_chat_time {};
     std::vector<Block> m_blocks;
     std::vector<mov::SolidBox> m_rooms;
     std::vector<MachineBody> m_cars;
     plan_extent_t m_period {};
     std::vector<Plot> m_plots;
+    std::optional<std::size_t> m_pitch;
+    meters_t m_ball_x {}, m_ball_z {};
+    speed_t m_roll_x {}, m_roll_z {};
+    int m_goals = 0;
+    seconds_t m_goal_time {};
     std::vector<mov::Trunk> m_colliders;
     terrain::SiteEarthworks m_earthworks;
     BuildingMaterials m_materials;

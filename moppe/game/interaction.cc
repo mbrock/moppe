@@ -1,5 +1,6 @@
 #include <moppe/game/interaction.hh>
 
+#include <moppe/game/coins.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/field_guide.hh>
 #include <moppe/game/game_session.hh>
@@ -925,7 +926,7 @@ namespace moppe::game {
         case plan: {
           sheet.form = ActionSheet::Form::pack;
           sheet.section = "MARKET";
-          sheet.title = std::to_string (pack.coins) + " coins";
+          sheet.title = balance (pack.coins);
           sheet.detail = "BUYER   /   WANTED   /   IN PACK";
           for (bool ready : { true, false })
             for (int i = 0; i < Pack::goods_count; ++i) {
@@ -946,8 +947,7 @@ namespace moppe::game {
         case buyer: {
           const auto& order = Pack::orders[goods];
           sheet.form = ActionSheet::Form::pack;
-          sheet.section =
-            "MARKET   /   " + std::to_string (pack.coins) + " COINS";
+          sheet.section = "MARKET   /   " + balance (pack.coins);
           sheet.title = order.buyer;
           sheet.copy = order.item;
           if (!pack.stock[goods])

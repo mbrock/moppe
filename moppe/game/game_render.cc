@@ -247,7 +247,10 @@ namespace moppe {
           wildfire.active_clusters (places_period (), m_fire_survey);
         wildfire.light_scene (frame, frame.environment.time, places_period ());
         if (selected.scene != PlayScene::customizer) {
-          m_places.city.illuminate (m_scene_lights, frame, world_ground ());
+          m_places.city.illuminate (m_scene_lights,
+                                    frame,
+                                    world_ground (),
+                                    m_phone.preview (logic ().m_city_style));
           m_scene_lights.add_traffic (frame,
                                       session (),
                                       m_company.snapshots (),
@@ -755,8 +758,28 @@ namespace moppe {
       const bool burning = logic ().m_burning > seconds_t {};
       const bool danger =
         burning || m_sun_gaze > seconds_t {} || m_afterimage > seconds_t {};
-      if (!overlay_open () &&
-          (danger || (m_meal != Meal::outside && !using_spyglass ()))) {
+      const auto* chat =
+        logic ().m_on_moon ? nullptr : m_places.city.conversation ();
+      std::string sports;
+      if (!logic ().m_on_moon && logic ().m_doing == Doing::on_foot ()) {
+        const auto& walker = session ().walker ();
+        const auto room = m_places.city.room (walker.position ());
+        if (walker.boarding ())
+          sports = "W Ride  S Brake  Space Jump  E Off";
+        else if (room == AlpineCity::Room::skatepark)
+          sports = "E   Ride skateboard";
+        else if (room == AlpineCity::Room::pitch)
+          sports = (m_places.city.scored () ? "Goal!   "
+                    : m_places.city.in_reach (walker.position ())
+                      ? "Aim mouse · Click or E   /   "
+                      : "Walk to the ball   /   ") +
+                   std::to_string (m_places.city.goals ()) +
+                   (m_places.city.goals () == 1 ? " goal" : " goals");
+        if (!sports.empty ())
+          chat = sports.c_str ();
+      }
+      if (!overlay_open () && (danger || ((chat || m_meal != Meal::outside) &&
+                                          !using_spyglass ()))) {
         auto& glare = m_heads_up.curves;
         glare.clear ();
         const auto x = .5f * r.width_pts (), y = .5f * r.height_pts ();
@@ -767,28 +790,31 @@ namespace moppe {
             glare.add_line (x, y, x + .1f, y, y * .018f * i, spot, .16f * fade);
         }
         const auto size = std::min (18.f, x / 11.f);
-        const auto at = y * (danger ? .52f : 1.45f);
+        const auto half_width = (chat && !danger ? 9.5f : 7.5f) * size;
+        // Leave the ball, aiming dots and board visible below the player.
+        const auto at = y * (danger ? .52f : sports.empty () ? 1.45f : .27f);
         const bool special =
           m_meal == Meal::menu && logic ().m_basket.total () > 0;
         const auto label =
           burning                             ? "On fire! Get into water!"
           : m_sun_gaze > seconds_t {}         ? "Look away from the sun!"
           : danger                            ? "Your eyes are burning"
+          : chat                              ? chat
           : special                           ? "E Classic · Shift+E Funghi"
           : m_meal == Meal::menu              ? "E   Order a Margherita"
           : m_meal == Meal::baking            ? "Pizza in the oven…"
           : m_meal == Meal::pizza && m_funghi ? "E   Eat pizza funghi"
           : m_meal == Meal::pizza             ? "E   Eat your pizza"
                                               : "Tack! See you soon!";
-        glare.add_line (x - 7.5f * size,
+        glare.add_line (x - half_width,
                         at,
-                        x + 7.5f * size,
+                        x + half_width,
                         at,
                         size,
                         danger ? DisplayColor (.16f, .035f, .015f)
                                : DisplayColor (.06f, .19f, .14f),
                         .94f);
-        if (!danger && m_meal != Meal::finished) {
+        if (!danger && !chat && m_meal != Meal::finished) {
           const auto cx = x - 6.8f * size;
           const auto dot =
             [&] (float dx, float dy, float radius, DisplayColor c) {

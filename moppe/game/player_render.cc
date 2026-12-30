@@ -208,7 +208,8 @@ namespace moppe::game {
                            const WalkerPose& walker,
                            bool basket,
                            const PlayerRest& rest,
-                           const SaunaPerformance* performance) {
+                           const SaunaPerformance* performance,
+                           const AvatarSkeleton* posed) {
     if (rest.on_seat () || rest.on_hammock ()) {
       const auto [origin, pose] = player_drawing::resting_figure (
         ground, rest, walker, time, basket, performance);
@@ -219,6 +220,7 @@ namespace moppe::game {
       const auto local = local_walker (walker, walker.position);
       const bool handling = performance && performance->handling ();
       auto pose = handling ? pose_sauna_performance (local, time, *performance)
+                  : posed  ? *posed
                            : pose_avatar (local, time, basket, footing);
       // The visible free walker leaves the bag on its peg. Cast it at
       // that same position even between two gestures.

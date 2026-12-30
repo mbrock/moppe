@@ -1,6 +1,7 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/customizer.hh>
 
+#include <moppe/game/coins.hh>
 #include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
@@ -1434,7 +1435,7 @@ namespace moppe::game {
                0,
                Pic::market,
                false,
-               std::to_string (pack.coins) + " coins");
+               balance (pack.coins));
           heading = cell (grid, 0, 1, 5);
           const auto& order = Pack::orders[index - Pic::mushroom];
           title = std::string (order.buyer) + "   /   " + order.item;

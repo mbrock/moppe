@@ -5,6 +5,7 @@
 #include <moppe/game/basket.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/chase_camera.hh>
+#include <moppe/game/city_style.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/dust.hh>
 #include <moppe/game/fire_hose.hh>
@@ -177,6 +178,7 @@ namespace moppe::game {
     std::mt19937 m_fx_rng { 7 };
     Basket m_basket;
     int m_coins = 0;
+    CityStyle m_city_style;
     Camp m_camp;
     SaunaRoom m_sauna;
     RigaPlay m_riga;

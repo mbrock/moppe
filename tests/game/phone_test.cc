@@ -1,3 +1,4 @@
+#include <moppe/game/coins.hh>
 #include <moppe/game/phone.hh>
 
 #include <tests/test.hh>
@@ -40,6 +41,66 @@ MOPPE_TEST (phone_camera_keeps_the_draft_and_trips_once_per_photo) {
   phone.handle_key (platform::Key::Escape, true, ctx);
   MOPPE_CHECK (phone.open () && !phone.camera ());
   MOPPE_CHECK (phone.draft () == "The view!");
+}
+
+MOPPE_TEST (city_previews_are_free_and_purchases_charge_once) {
+  MOPPE_CHECK (balance (99) == "99 coins");
+  MOPPE_CHECK (balance (100) == "$1.00");
+  MOPPE_CHECK (balance (203) == "$2.03");
+  Phone phone;
+  PhoneContext ctx;
+  ctx.has_city = true;
+  phone.set_open (true, ctx);
+  phone.text_input ("/city");
+  const auto enter = [&] {
+    return phone.handle_key (platform::Key::Enter, true, ctx);
+  };
+  MOPPE_CHECK (!enter ());
+  for (int price = 1; price <= 3; ++price) {
+    const auto item = std::size_t (price - 1);
+    MOPPE_CHECK (phone.preview (ctx.city_style).active[item]);
+    MOPPE_CHECK (!ctx.city_style.active[item]);
+    ctx.coins = price - 1;
+    MOPPE_CHECK (!enter ());
+    ctx.coins = price;
+    for (bool enabled : { true, false, true }) {
+      const auto action = enter ();
+      MOPPE_CHECK (action && action->decoration == item);
+      ctx.city_style.toggle (item, ctx.coins);
+      MOPPE_CHECK (ctx.coins == 0 && ctx.city_style.active[item] == enabled);
+    }
+    phone.handle_key (platform::Key::Down, true, ctx);
+  }
+}
+
+MOPPE_TEST (taxi_keeps_bookings_out_of_chat_and_arrives_once) {
+  Phone phone;
+  PhoneContext ctx;
+  ctx.multiplayer_online = true;
+  ctx.taxi_stops = { { "Home", plan_position (15.f, 45.f) },
+                     { "City", plan_position (82.f, 62.f) } };
+  phone.set_open (true, ctx);
+  const auto count = phone.messages ().size ();
+  const auto key = [&] (platform::Key k) {
+    MOPPE_CHECK (!phone.handle_key (k, true, ctx));
+  };
+  for (bool cancel : { true, false }) {
+    phone.text_input ("/taxi");
+    key (platform::Key::Enter);
+    MOPPE_CHECK (phone.taxi ());
+    key (platform::Key::Down);
+    key (platform::Key::Enter);
+    phone.tick (3.5f * u::s, ctx);
+    MOPPE_CHECK (!phone.take_arrival ());
+    if (cancel)
+      key (platform::Key::Escape);
+    phone.tick (.5f * u::s, ctx);
+    const auto stop = phone.take_arrival ();
+    MOPPE_CHECK (cancel ? !stop : stop && stop->at == ctx.taxi_stops[1].at);
+    MOPPE_CHECK (!phone.take_arrival ());
+    MOPPE_CHECK (phone.open () == cancel);
+    MOPPE_CHECK (phone.messages ().size () == count);
+  }
 }
 
 MOPPE_TEST (phone_solo_chat_typing_and_contextual_reply) {

@@ -251,6 +251,64 @@ namespace moppe::game {
       dl.end ();
     }
 
+    void draw_board (render::DrawList& dl, const AvatarSkeleton::Board& b) {
+      using namespace mesh_primitives;
+      constexpr auto mm = .001f * u::m;
+      constexpr DisplayColor maple (.96f, .52f, .18f);
+      constexpr DisplayColor grip (.09f, .13f, .16f);
+      constexpr DisplayColor alloy (.56f, .63f, .69f);
+      constexpr DisplayColor wheel (1.f, .89f, .61f);
+      const auto x = direction_value (b.forward);
+      const auto y = direction_value (b.up);
+      dl.push ();
+      dl.mult (Mat4::basis (x, y, cross (x, y), position_value (b.deck)));
+      constexpr auto end = 310 * mm;
+      constexpr auto width = 110 * mm;
+      emit_box (dl, -end, -18 * mm, -width, end, -3 * mm, width, maple);
+      emit_box (dl, -end, -3 * mm, -width, end, m0, width, grip);
+      for (int side : { -1, 1 }) {
+        // Rounded kicktail and nose, with the grip tape carried up the lip.
+        dl.push ();
+        dl.translate (displacement (side * end, m0, m0));
+        dl.rotate (side * .20f * u::rad, axis_z);
+        emit_cyl_y (dl, m0, m0, -18 * mm, -3 * mm, width, width, 20, maple);
+        emit_cyl_y (dl, m0, m0, -3 * mm, m0, width, width, 20, grip);
+        dl.pop ();
+
+        const auto truck = side * 225 * mm;
+        emit_box (dl,
+                  truck - 24 * mm,
+                  -66 * mm,
+                  -27 * mm,
+                  truck + 24 * mm,
+                  -18 * mm,
+                  27 * mm,
+                  alloy);
+        emit_cyl_z (dl,
+                    truck,
+                    -66 * mm,
+                    -111 * mm,
+                    111 * mm,
+                    10 * mm,
+                    10 * mm,
+                    10,
+                    alloy,
+                    grip);
+        for (int hub : { -88, 88 })
+          emit_cyl_z (dl,
+                      truck,
+                      -66 * mm,
+                      (hub - 21) * mm,
+                      (hub + 21) * mm,
+                      34 * mm,
+                      34 * mm,
+                      16,
+                      wheel,
+                      wheel);
+      }
+      dl.pop ();
+    }
+
     // One continuous tapered shaft, from a cork grip through two
     // telescoping tubes to the powder basket and carbide point. The
     // grip follows the curled fingers even at the limit of the reach.
@@ -710,6 +768,8 @@ namespace moppe::game {
     }
     if (k.skis)
       draw_poles (draw, k);
+    if (k.board)
+      draw_board (draw, *k.board);
     const bool filtering = k.canteen && k.canteen->cartridge.has_value ();
     if (!basket.empty () && !walker.swimming && !walker.hose && !filtering)
       draw_basket (draw,

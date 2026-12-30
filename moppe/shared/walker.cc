@@ -307,15 +307,16 @@ namespace moppe {
         }
       }
 
-      static Step::Rule winter () {
+      static Step::Rule runners () {
         for (;;) {
           const auto c = std::get<Contact> (co_yield Step::begin ());
           if (c.gear == Runners::boots)
             continue;
           const bool unsuitable =
-            c.gear == Runners::skates
-              ? !c.ice
-              : c.ice || c.water.wets_skis || c.bare_too_long;
+            (c.gear == Runners::skates && !c.ice) ||
+            (c.gear == Runners::board && (c.ice || !c.water.dry)) ||
+            (c.gear == Runners::skis &&
+             (c.ice || c.water.wets_skis || c.bare_too_long));
           if (c.tethered || (c.grounded && unsuitable))
             co_yield Step::veto (
               [] (const Move& m) { return m.gear != Runners::boots; });
@@ -344,7 +345,7 @@ namespace moppe {
         Step::Game game;
         game.add (stride (true), 1);
         game.add (stride (false));
-        game.add (winter ());
+        game.add (runners ());
         game.add (water ());
         return game;
       }
@@ -403,13 +404,24 @@ namespace moppe {
       return ice && abs (y_of (position ()) - *ice) < .085f * u::m;
     }
 
-    bool Walker::put_on_skates (const mov::WalkingGround& ground) {
-      if (!can_skate (ground))
-        return false;
-      m_runners = { .kind = Walker::Runners::skates };
+    void Walker::equip_runners (Runners::Kind kind) {
+      m_runners = { .kind = kind };
       m_phase = {};
       m_idle = {};
       m_adjusting_pack = {};
+    }
+
+    bool Walker::put_on_board () {
+      if (swimming ())
+        return false;
+      equip_runners (Runners::board);
+      return true;
+    }
+
+    bool Walker::put_on_skates (const mov::WalkingGround& ground) {
+      if (!can_skate (ground))
+        return false;
+      equip_runners (Runners::skates);
       return true;
     }
 
@@ -423,10 +435,7 @@ namespace moppe {
                               proportion_t snow) {
       if (!can_ski (ground, snow))
         return false;
-      m_runners = { .kind = Runners::skis };
-      m_phase = {};
-      m_idle = {};
-      m_adjusting_pack = {};
+      equip_runners (Runners::skis);
       return true;
     }
 
@@ -753,7 +762,7 @@ namespace moppe {
       }
       if (skiing ())
         wish = ski_velocity (dt, snow);
-      else if (skating ())
+      else if (skating () || boarding ())
         wish = skate_velocity (dt);
       const velocity_t before = m_body.velocity ();
       m_body.step (dt,
@@ -993,7 +1002,7 @@ namespace moppe {
         const auto brake = m_runners.brake.numerical_value_in (one);
         bob = (-.075f - .24f * tuck - .12f * brake) * u::m;
         sway = .22f * lean.numerical_value_in (one) * u::m;
-      } else if (skating ()) {
+      } else if (skating () || boarding ()) {
         const auto lean = skate_edge (m_stride_speed, m_turn_speed);
         const auto cycle = PI2 * m_phase.numerical_value_in (one);
         const auto active = m_runners.push.numerical_value_in (one);

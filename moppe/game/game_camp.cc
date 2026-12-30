@@ -49,6 +49,8 @@ namespace moppe {
     }
 
     void MoppeGame::apply_phone_send (const PhoneSendEvent& sent) {
+      if (sent.decoration && !m_places.city.empty ())
+        logic ().m_city_style.toggle (*sent.decoration, logic ().m_coins);
       if (sent.accepted_pin) {
         m_terminal.clear_lock ();
         m_heads_up.map.set_waypoint (*sent.accepted_pin);
@@ -96,6 +98,37 @@ namespace moppe {
       const auto home =
         m_rider_home ? m_rider_home->feet : plan (m_home_base_position);
       ctx.dist_from_home = length (terrain::torus_offset (here, home, period));
+      ctx.coins = st.m_coins;
+      ctx.city_style = st.m_city_style;
+      ctx.has_city = !m_places.city.empty ();
+      if (m_phone.taxi () && !st.m_on_moon && st.m_doing == Doing::on_foot () &&
+          !st.m_camp.resting && !st.m_sauna.busy () &&
+          !session ().carry.carried_by) {
+        const auto offer = [&] (const char* name,
+                                plan_position_t at,
+                                std::optional<direction_t> facing = {}) {
+          if (length (terrain::torus_offset (here, at, period)) > 5.f * u::m)
+            ctx.taxi_stops.push_back (
+              { name, terrain::wrap (at, period), facing });
+        };
+        if (const auto city = m_places.city.arrival ())
+          offer ("City centre", city->pavement, city->inward);
+        if (const auto sports = m_places.city.sports_entrance ())
+          offer ("Sports centre", sports->pavement, sports->inward);
+        offer ("Home", home);
+        if (m_places.riga.hola)
+          offer ("Hola",
+                 plan (m_places.riga.hola->arrival),
+                 m_places.riga.hola->facing);
+        if (m_places.riga.fukusima)
+          offer ("Fukušima",
+                 plan (m_places.riga.fukusima->arrival),
+                 m_places.riga.fukusima->facing);
+        if (m_places.riga.kalna)
+          offer ("Kalna",
+                 plan (m_places.riga.kalna->arrival),
+                 m_places.riga.kalna->facing);
+      }
 
       // Nearest named place across the road network.
       const terrain::RoadNetwork& roads = generated_world ().roads ();
