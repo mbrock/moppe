@@ -52,14 +52,29 @@ struct openai_responses_request
     std::string reasoning_summary = {};
     /// Whether the server stores the response for `previous_response_id`.
     bool store = false;
+    /// Instructions for this turn, separate from conversation history.
+    std::string instructions = {};
 };
 
-/// Not used by the request builder.
+/// One plain-text message in a replayable conversation.
 struct user_input_item
 {
     std::string role = "user";
     std::string content = {};
 };
+
+[[nodiscard]] inline openai::raw_json message_item(const user_input_item & item)
+{
+    auto json = nxt::json::writer{};
+    json.character('{');
+    json.key("role");
+    json.string(item.role);
+    json.character(',');
+    json.key("content");
+    json.string(item.content);
+    json.character('}');
+    return {std::move(json.out)};
+}
 
 /// Not used by the request builder.
 struct reasoning_options
@@ -93,17 +108,8 @@ input_items_from_request(const openai_responses_request & request)
         return request.input_items;
 
     auto input = std::vector<openai::raw_json>{};
-    if (!request.input.empty()) {
-        auto json = nxt::json::writer{};
-        json.character('{');
-        json.key("role");
-        json.string("user");
-        json.character(',');
-        json.key("content");
-        json.string(request.input);
-        json.character('}');
-        input.emplace_back(std::move(json.out));
-    }
+    if (!request.input.empty())
+        input.push_back(message_item({.content = request.input}));
     return input;
 }
 
@@ -204,6 +210,11 @@ openai_responses_body(const openai_responses_request & request, bool websocket =
     }
     json.key("model");
     json.string(request.model);
+    if (!request.instructions.empty()) {
+        json.character(',');
+        json.key("instructions");
+        json.string(request.instructions);
+    }
     if (!websocket) {
         json.character(',');
         json.key("stream");

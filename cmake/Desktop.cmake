@@ -118,6 +118,12 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   moppe_configure_code_target(moppe-sdl)
   moppe_add_nhal_renderer(moppe-sdl ${MOPPE_SDL_SHADERS})
   target_link_libraries(moppe-sdl PUBLIC SDL3::SDL3)
+  if(TARGET moppe-nxt-net)
+    add_executable(moppe-login moppe/platform/sdl/chatgpt_login.cc)
+    target_include_directories(moppe-login PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(moppe-login PRIVATE moppe-nxt-net SDL3::SDL3)
+    install(TARGETS moppe-login RUNTIME DESTINATION bin)
+  endif()
   if(EMSCRIPTEN)
     target_compile_options(moppe-sdl PRIVATE --use-port=emdawnwebgpu)
   elseif(APPLE)
@@ -317,6 +323,9 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     endif()
   endif()
   target_link_libraries(moppe PRIVATE moppe-game)
+  if(TARGET moppe-login)
+    add_dependencies(moppe moppe-login)
+  endif()
   moppe_add_sdl_host(moppe PRE_JS
     ${CMAKE_CURRENT_SOURCE_DIR}/moppe/platform/web/game.js)
 

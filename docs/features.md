@@ -2416,3 +2416,26 @@ build, test, and change the code; read this when working on a feature.
   `Up`/`Down` to scroll), one-click context-aware quick-reply chips, live
   `Pin` location sharing, and a 3D handheld smartphone in the hiker's right
   hand (`MOPPE_DEMO=phone`, `MOPPE_PHONE=open|chat|games|toast`).
+
+  For OpenAI replies on Linux or Mac, run `./build/moppe-login` on the
+  machine you play on. Approve ChatGPT plan usage in the browser. Start
+  `MOPPE_FREJA=chatgpt ./build/moppe` (on Mac substitute
+  `./build/moppe.app/Contents/MacOS/moppe`). Eligible accounts use their
+  plan allowance or available credits. NXT refreshes the credential in
+  `~/.config/moppe/chatgpt/session.json`. Re-run login if access expires.
+  Disconnect Moppe in ChatGPT Settings to revoke access.
+
+  Set `MOPPE_FREJA_MODEL` to override `gpt-6.1-terra`. Only
+  `MOPPE_FREJA=api` (HTTP) or `MOPPE_FREJA=api-ws` (WebSocket) uses
+  `OPENAI_API_KEY` and separate API billing. Linux `nix develop` includes
+  the build dependencies. Other desktop builds need OpenSSL 3, Boost,
+  zlib, jwt-cpp and nlohmann/json at configure time for online support.
+  Try naming your ride, hopping out, then asking what you called it. You can
+  put the phone away and keep playing while you wait.
+
+  Each solo send, including a pin, shares up to eight recent turns with
+  OpenAI, including in-game places, waypoint, conditions, inventory, badges
+  and recent events such as changing vehicles or losing a fish. Multiplayer
+  chat stays out. Freja can text, not act in the world. A new world or restart
+  clears her memory. Starting normally keeps replies offline. Missing login,
+  model errors and a 15-second timeout fall back to `[Offline]` texts.

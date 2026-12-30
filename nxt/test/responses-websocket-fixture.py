@@ -88,7 +88,8 @@ class ResponsesHandler(Handler):
             self.complete("resp_answer", [message])
             fresh = self.create()
             assert fresh["input"] == "fresh chain" and "previous_response_id" not in fresh
-            self.complete("resp_fresh", [message])
+            message.update(role="assistant", content=[{"type": "output_text", "text": "Hej!"}])
+            self.complete("resp_fresh", [message, dict(message, phase="commentary")])
             assert self.rfile.read(1) == b"", "unexpected request after fresh chain"
             self.server.seen.add(path)
             return

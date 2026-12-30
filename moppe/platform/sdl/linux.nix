@@ -33,6 +33,10 @@ pkgs.llvmPackages_21.stdenv.mkDerivation {
     luv-shaderc
   ];
   buildInputs = [
+    pkgs.boost
+    pkgs.jwt-cpp
+    pkgs.openssl
+    pkgs.zlib
     pkgs.sdl3
     pkgs.vulkan-headers
     pkgs.vulkan-loader

@@ -14,6 +14,7 @@
 #include <moppe/color.hh>
 #include <moppe/game/arcade.hh>
 #include <moppe/game/doing.hh>
+#include <moppe/game/freja.hh>
 #include <moppe/game/trail_goals.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/platform.hh>
@@ -21,10 +22,12 @@
 #include <moppe/render/text.hh>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace moppe::game {
@@ -49,6 +52,8 @@ namespace moppe::game {
     meters_t altitude_agl = 0.0f * u::m;
     meters_t elevation_asl = 0.0f * u::m;
     std::string nearest_place;
+    std::string destination;
+    bool on_moon = false;
     meters_t place_distance = 0.0f * u::m;
     meters_t dist_from_home = 0.0f * u::m;
     hours_t clock = 10.5f * u::h;
@@ -82,6 +87,10 @@ namespace moppe::game {
 
   class Phone {
   public:
+    Phone () = default;
+    explicit Phone (Freja freja) : m_freja (std::move (freja)) {}
+    void remember (std::string event);
+
     static constexpr std::size_t max_draft_bytes = 112;
     static constexpr std::size_t max_messages = 64;
 
@@ -233,7 +242,17 @@ namespace moppe::game {
 
     bool m_friend_typing = false;
     seconds_t m_reply_timer = 0.0f * u::s;
-    std::string m_pending_prompt;
+    std::string m_fallback;
+    Freja m_freja;
+    struct Exchange {
+      std::string question, answer;
+    };
+    std::vector<Exchange> m_history;
+    std::vector<std::string> m_adventures;
+    std::future<std::string> m_reply;
+    std::chrono::steady_clock::time_point m_deadline {};
+    void ask_freja (const PhoneContext& ctx, std::string_view text);
+    std::optional<std::string> poll_freja ();
 
     seconds_t m_toast_age = 100.0f * u::s;
     std::string m_toast_sender;

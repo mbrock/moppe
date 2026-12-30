@@ -11,6 +11,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <sstream>
+
+#include <nxtai/responses_request.hpp>
 
 namespace moppe::game {
   namespace {
@@ -543,7 +546,10 @@ namespace moppe::game {
     m_scroll = 0.0f * u::pt;
     m_friend_typing = false;
     m_reply_timer = 0.0f * u::s;
-    m_pending_prompt.clear ();
+    m_fallback.clear ();
+    m_reply = {};
+    m_history.clear ();
+    m_adventures.clear ();
     m_toast_age = 100.0f * u::s;
   }
 
@@ -594,14 +600,12 @@ namespace moppe::game {
         greet = "Hey! I spotted smoke rising in the forest -- grab the fire "
                 "truck or helicopter if you want to help put it out!";
     } else if (ctx.rain > 0.25f * proportion[one]) {
-      greet = "Hey! Rainy day out on the trails. Stay dry, or come find me "
-              "by the campfire!";
+      greet = "Rain on the trail again. Did you find a dry spot yet?";
     } else if (ctx.clock < 6.0f * u::h || ctx.clock >= 21.0f * u::h) {
       greet = "Hey night owl! The stars look amazing tonight. Where are you "
               "headed?";
     } else if (!ctx.nearest_place.empty ()) {
-      greet = "Hey! Good to hear from you. I'm out near " + ctx.nearest_place +
-              " -- what are you up to?";
+      greet = "Hey! How's the view near " + ctx.nearest_place + "?";
     } else {
       greet = "Hey! Glad you brought your phone. Text me anytime, or share a "
               "pin so I can see where you are!";
@@ -624,17 +628,105 @@ namespace moppe::game {
     m_scroll = 0.0f * u::pt;
   }
 
+  void Phone::remember (std::string event) {
+    if (!m_freja)
+      return;
+    if (m_adventures.size () == 8)
+      m_adventures.erase (m_adventures.begin ());
+    m_adventures.push_back (std::move (event));
+  }
+
+  // Keep the observation with the text it prompted. A later pin may be
+  // miles away. Never reconstruct this history from the shared chat UI.
+  void Phone::ask_freja (const PhoneContext& ctx, std::string_view text) {
+    using namespace phone_parts;
+    std::ostringstream note;
+    note << "[" << format_clock (ctx.clock) << "; ";
+    if (ctx.on_moon)
+      note << "Moon, " << travel_label (ctx.doing);
+    else {
+      note << format_location_pin (ctx) << "; "
+           << format_distance_short (ctx.dist_from_home) << " from home; "
+           << (ctx.rain > .1f * proportion[one] ? "raining" : "dry")
+           << "; forest fires: " << ctx.wildfire_clusters;
+      if (!ctx.destination.empty ())
+        note << "; heading to " << ctx.destination;
+    }
+    note << "; mushrooms: " << ctx.basket_mushrooms
+         << ", eggs: " << ctx.basket_eggs << ", fish: " << ctx.fish_total;
+    if (ctx.camping)
+      note << "; camp set up";
+    for (const auto& event : m_adventures)
+      note << "; earlier: " << event;
+    m_adventures.clear ();
+    note << "] " << text;
+    std::string line;
+    utf8::append_line (line, note.str (), 1024);
+    m_history.push_back ({ std::move (line), {} });
+    if (m_history.size () > 8)
+      m_history.erase (m_history.begin ());
+
+    using namespace nxtai::responses;
+    openai_responses_request request;
+    request.model = "gpt-6.1-terra";
+    request.max_output_tokens = 512;
+    for (const auto& entry : m_history) {
+      request.input_items.push_back (message_item ({ "user", entry.question }));
+      if (!entry.answer.empty ())
+        request.input_items.push_back (
+          message_item ({ "assistant", entry.answer }));
+    }
+    std::ostringstream instructions;
+    instructions << "You're Freja, texting a friend adventuring in the Swedish "
+                    "countryside. Answer their latest text in their language, "
+                    "in one plain SMS under 150 characters. Be warm and wry. "
+                    "No speaker label. The [trail log] describes your friend, "
+                    "never you. Use the latest log for current facts and "
+                    "earlier texts for names and plans. A campfire pan fries "
+                    "what they have: fish first, then eggs, then mushrooms. "
+                    "For an outing, pick one open goal. You can only text. "
+                    "Don't invent directions, controls, meetings or things "
+                    "you've done. Trail goals";
+    for (int i = 0; i < TrailGoals::count; ++i) {
+      const auto& badge = TrailGoals::badges[i];
+      instructions << "; " << badge.name << ": " << badge.task
+                   << (m_goals.earned (TrailGoals::Goal (i)) ? " (earned)"
+                                                             : " (open)");
+    }
+    request.instructions = instructions.str ();
+    m_reply = m_freja (std::move (request));
+    m_deadline = std::chrono::steady_clock::now () + std::chrono::seconds (15);
+  }
+
+  std::optional<std::string> Phone::poll_freja () {
+    if (!m_reply.valid () || std::chrono::steady_clock::now () >= m_deadline)
+      return std::string {};
+    if (m_reply.wait_for (std::chrono::seconds (0)) !=
+        std::future_status::ready) {
+      m_reply_timer = .1f * u::s;
+      return std::nullopt;
+    }
+    std::string reply;
+    utf8::append_line (reply, m_reply.get (), 180, true);
+    return phone_parts::trim_copy (reply);
+  }
+
   void Phone::schedule_friend_reply (std::string_view player_text,
                                      const PhoneContext& ctx) {
-    if (!ctx.peers.empty ())
+    if (ctx.multiplayer_online || !ctx.peers.empty ()) {
+      m_friend_typing = false;
+      m_reply = {};
       return;
+    }
     m_friend_typing = true;
     const seconds_t jitter =
       static_cast<float> ((m_reply_turn * 37u + player_text.size () * 13u) %
                           5u) *
       0.12f * u::s;
     m_reply_timer = 0.78f * u::s + jitter;
-    m_pending_prompt = std::string (player_text);
+    m_fallback = build_friend_reply (player_text, ctx, m_reply_turn);
+    if (m_freja)
+      ask_freja (ctx, player_text);
   }
 
   void Phone::tick (seconds_t dt, const PhoneContext& ctx) {
@@ -659,17 +751,28 @@ namespace moppe::game {
       m_slide = target;
 
     if (m_friend_typing) {
-      if (!ctx.peers.empty ()) {
+      if (ctx.multiplayer_online || !ctx.peers.empty ()) {
         m_friend_typing = false;
-        m_pending_prompt.clear ();
+        m_reply = {};
+        m_fallback.clear ();
         return;
       }
       m_reply_timer -= dt;
       if (m_reply_timer <= 0.0f * u::s) {
+        auto answer = poll_freja ();
+        if (!answer)
+          return;
         m_friend_typing = false;
+        m_reply = {};
+        const bool offline = answer->empty ();
         std::string reply =
-          build_friend_reply (m_pending_prompt, ctx, m_reply_turn++);
-        m_pending_prompt.clear ();
+          offline ? std::move (m_fallback) : std::move (*answer);
+        ++m_reply_turn;
+        if (m_freja) {
+          m_history.back ().answer = reply;
+          if (offline)
+            reply.insert (0, "[Offline] ");
+        }
         push_message (PhoneMessage {
           .sender = "Freja",
           .text = reply,
@@ -716,6 +819,8 @@ namespace moppe::game {
   std::string Phone::format_location_pin (const PhoneContext& ctx) {
     using namespace phone_parts;
     std::string pin = "Pin: ";
+    if (ctx.on_moon)
+      return pin + "Moon · " + travel_label (ctx.doing);
     if (!ctx.nearest_place.empty ()) {
       pin += "Near " + ctx.nearest_place + " (" +
              format_distance_short (ctx.place_distance) + ")";
@@ -952,6 +1057,10 @@ namespace moppe::game {
     const int kmh = rounded_kmh (ctx.speed);
     const bool in_shuttle = m && *m == Machine::nasa_shuttle;
 
+    if (ctx.on_moon && (incoming.starts_with ("Pin: ") ||
+                        has_any (low, { "where", "moon", "lost" })))
+      return "You're on the Moon! Can you see Earth from there?";
+
     if (incoming.starts_with ("Pin: ")) {
       if (in_shuttle && ctx.altitude_agl > 1200.0f * u::m)
         return "Got your pin -- " + format_distance_short (ctx.altitude_agl) +
@@ -966,8 +1075,18 @@ namespace moppe::game {
                "! Save some speed for me!";
       if (!ctx.nearest_place.empty ())
         return "Pin received! Looks like you're right near " +
-               ctx.nearest_place + ". I'll head that way!";
+               ctx.nearest_place + ". What's it like there?";
       return "Got your pin! Looks like a gorgeous spot out there.";
+    }
+
+    if (has_any (low, { "cook", "fry", "campfire", "egg" })) {
+      if (ctx.fish_total > 0)
+        return "Fish first! Fry one in the pan over a campfire.";
+      if (ctx.basket_eggs > 0)
+        return "Eggs for supper! Fry them in the pan over a campfire.";
+      if (ctx.basket_mushrooms > 0)
+        return "Try frying your mushrooms in the pan over a campfire.";
+      return "Bring fish, eggs or mushrooms to fry over a campfire.";
     }
 
     if (has_any (low,
@@ -1061,16 +1180,9 @@ namespace moppe::game {
              "rally car or NASA Space Shuttle.";
     }
 
-    if (has_any (low,
-                 { "mushroom",
-                   "fish",
-                   "eat",
-                   "hungry",
-                   "camp",
-                   "hammock",
-                   "cook",
-                   "pan",
-                   "egg" })) {
+    if (has_any (
+          low,
+          { "mushroom", "fish", "eat", "hungry", "camp", "hammock", "pan" })) {
       if (ctx.basket_mushrooms > 0 || ctx.fish_total > 0)
         return "Ooh nice haul -- " + std::to_string (ctx.basket_mushrooms) +
                " mushrooms and " + std::to_string (ctx.fish_total) +
@@ -1141,12 +1253,8 @@ namespace moppe::game {
       return "Hey! Good to hear from you! Where are we exploring today?";
     }
 
-    if (has_any (low, { "meet", "come", "hang out", "follow", "here" })) {
-      if (!ctx.nearest_place.empty ())
-        return "Let's meet up near " + ctx.nearest_place + "!";
-      return "I'm down! Head for the trailhead clearing or drop a Pin so I "
-             "can find you.";
-    }
+    if (has_any (low, { "meet", "come", "hang out", "follow", "here" }))
+      return "I'm only here by phone. Send a pin and I'll keep you company!";
 
     if (has_any (low,
                  { "haha", "lol", "lmao", "cool", "awesome", "wow", "nice" })) {

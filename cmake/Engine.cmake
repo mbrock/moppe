@@ -382,11 +382,33 @@ function(moppe_configure_code_target target)
   endif()
 endfunction()
 
-# Only the formatter in NXT's coroutine runtime needs a compiled object.
-# Share it with the atelier. Keep the deck and layout headers local to
-# the implementation files that use them.
+# Share the formatter with the atelier. Only desktop chat needs networking.
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(OpenSSL 3 QUIET)
+  find_package(ZLIB QUIET)
+  find_path(NXT_BOOST boost/config.hpp)
+  find_path(NXT_JWT jwt-cpp/traits/nlohmann-json/defaults.h)
+  find_path(NXT_JSON nlohmann/json.hpp)
+  if(OpenSSL_FOUND AND ZLIB_FOUND AND NXT_BOOST AND NXT_JWT AND NXT_JSON)
+    add_library(moppe-nxt-net STATIC
+      nxt/src/nxtrt/buffers.cpp nxt/src/nxtrt/compression.cpp
+      nxt/src/nxtrt/crypto.cpp nxt/src/nxtrt/tls.cpp
+      nxt/src/nxtrt/wand/kqueue.cpp nxt/src/nxt/crypto.cpp
+      nxt/src/nxt/crypto/aes128gcm.cpp nxt/src/nxt/crypto/sha1.cpp
+      nxt/src/nxt/crypto/sha256.cpp nxt/src/nxt/crypto/x25519.cpp
+      nxt/src/nxt/tls/cert.cpp)
+    target_include_directories(moppe-nxt-net PUBLIC nxt/src nxt/vendor/hub/include
+      ${NXT_BOOST} ${NXT_JWT} ${NXT_JSON})
+    target_link_libraries(moppe-nxt-net PUBLIC moppe-nxt OpenSSL::Crypto ZLIB::ZLIB)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      target_compile_definitions(moppe-nxt-net PUBLIC NXTRT_DEFAULT_WAND=epoll_wand)
+    endif()
+  else()
+    message(STATUS "Freja offline: need OpenSSL 3, zlib, Boost, jwt-cpp and nlohmann/json")
+  endif()
+endif()
 if(MOPPE_PROFILE_ALLOCATIONS)
   if(NOT ((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     message(FATAL_ERROR "Allocation tracing requires a macOS or Linux desktop build")
@@ -509,9 +531,15 @@ target_compile_definitions(moppe-headless PRIVATE
 
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES})
 moppe_configure_code_target(moppe-engine PUBLIC)
+add_library(moppe-freja STATIC moppe/game/freja.cc)
+target_include_directories(moppe-freja PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+if(TARGET moppe-nxt-net)
+  target_link_libraries(moppe-freja PRIVATE moppe-nxt-net)
+  target_compile_definitions(moppe-freja PRIVATE MOPPE_NATIVE_FREJA)
+endif()
 target_link_libraries(moppe-engine PUBLIC
   moppe-evolution moppe-world moppe-yard moppe-carpentry moppe-car
-  PRIVATE moppe-nxt)
+  PRIVATE moppe-nxt moppe-freja)
 if(APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Foundation")
 elseif(WIN32)

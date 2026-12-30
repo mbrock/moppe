@@ -142,6 +142,31 @@ struct response_result
     std::vector<openai::raw_json> output_items;
 };
 
+/// For text-only consumers of either SSE or WebSocket. Ignore reasoning,
+/// commentary and partial deltas; only the completed snapshot is authoritative.
+inline nxtrt::task<std::string> final_text(const response_result & result)
+{
+    std::string answer;
+    for (const auto & item : result.output_items) {
+        if (tools::json_string_member(item.str, "type") != "message"
+            || tools::json_string_member(item.str, "role") != "assistant"
+            || tools::json_string_member(item.str, "phase") == "commentary")
+            continue;
+        auto fields = co_await detail::object(item.str);
+        auto parts = co_await detail::array(detail::required(fields, "content"));
+        for (const auto & part : parts) {
+            if (tools::json_string_member(part.str, "type") == "output_text")
+                answer += tools::json_string_member(part.str, "text").value();
+        }
+    }
+    co_return answer;
+}
+
+struct final_text_observer
+{
+    nxtrt::task<void> text(std::string) { co_return; }
+};
+
 /// Consumes Responses stream events one at a time and keeps the completed
 /// response.
 ///

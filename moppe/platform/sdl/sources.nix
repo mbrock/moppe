@@ -23,6 +23,7 @@ in
       (root + "/cmake")
       (root + "/moppe")
       (root + "/nxt/src")
+      (root + "/nxt/vendor/hub/include")
       (root + "/atelier/space.hh")
       (root + "/atelier/tree.hh")
       (root + "/atelier/tree.cc")

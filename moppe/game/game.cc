@@ -37,6 +37,8 @@ namespace moppe {
       const bool staged = !m_demo.options ().name.empty () ||
                           moppe::environment ("MOPPE_WALK") ||
                           moppe::environment ("MOPPE_WALK_CAMERA");
+      if (!staged && !environment ("MOPPE_PHONE"))
+        m_phone = Phone (game::freja_from_environment ());
       m_point.grab_reel = mode && std::string_view (mode) == "grab";
       m_point.reel =
         m_point.grab_reel || (mode && std::string_view (mode) == "reel");

@@ -70,6 +70,9 @@ namespace moppe {
         terrain::surface_elevation_value (world_ground ().elevation (here)) *
         u::m;
       ctx.doing = st.m_doing;
+      ctx.on_moon = st.m_on_moon;
+      if (const auto& name = m_heads_up.map.waypoint_name ())
+        ctx.destination = *name;
       ctx.speed = session ().subject_speed_kmh ();
       ctx.elevation_asl = elev_asl;
       ctx.altitude_agl = std::max (0.0f * u::m, elev_asl - ground_y);

@@ -87,6 +87,8 @@ task<> agent(nxtai::responses_websocket_options options)
     auto fresh = co_await transport(next, display);
     check(
         fresh.id == "resp_fresh", "new chain inherited previous response");
+    check((co_await nxtai::responses::final_text(fresh)) == "Hej!",
+          "final text included commentary or lost the answer");
     check(
         fresh.output_items.at(0).str.find("final_answer")
             != std::string::npos,

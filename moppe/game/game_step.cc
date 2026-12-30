@@ -10,6 +10,7 @@
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -349,6 +350,9 @@ namespace moppe::game {
       return;
     }
 
+    const auto before = logic ().m_doing;
+    const auto catch_time = logic ().m_fishing.creel.last_time;
+    const bool fire = logic ().m_camp.fire;
     if (plan.scene == PlayScene::moon)
       step_moon (input, dt);
     else {
@@ -356,6 +360,23 @@ namespace moppe::game {
       step_field (plan, input, dt, total_time, looking);
     }
     check_lunar_transfer (input, dt);
+    if (!m_company.link) {
+      if (before != logic ().m_doing)
+        m_phone.remember (travel_label (before) + " to " +
+                          travel_label (logic ().m_doing));
+      const auto& creel = logic ().m_fishing.creel;
+      if (creel.last_time != catch_time) {
+        const auto cm = std::lround (100.f * meters_value (creel.last.length));
+        m_phone.remember ((creel.last_lost ? "Lost a " : "Kept a ") +
+                          std::to_string (cm) + " cm " +
+                          fish_name (creel.last.kind));
+      }
+      if (logic ().m_on_moon != (plan.scene == PlayScene::moon))
+        m_phone.remember (logic ().m_on_moon ? "Reached the Moon"
+                                             : "Returned to Earth");
+      if (!fire && logic ().m_camp.fire)
+        m_phone.remember ("Lit a campfire");
+    }
     auto& goals = m_phone.goals ();
     goals.step (session (), dt);
     if (session ().badges () != 99)
@@ -363,8 +384,12 @@ namespace moppe::game {
   }
 
   void MoppeGame::tick_communications (seconds_t dt) {
-    m_phone.tick (
-      dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
+    // The phone took its trail reading at send time. Don't rescan the
+    // road network and wildfire clusters each frame while waiting.
+    PhoneContext ctx;
+    ctx.clock = m_sky.sky ().clock;
+    ctx.multiplayer_online = m_company.link != nullptr;
+    m_phone.tick (dt, ctx);
     logic ().m_holding_phone = m_phone.visible ();
 
     const auto& track = m_terminal.track ();
@@ -836,6 +861,8 @@ namespace moppe::game {
     }
     m_fire_notice_age += dt;
     if (equip_result.wildfire_extinguished) {
+      if (!m_company.link)
+        m_phone.remember ("Forest fire extinguished");
       m_fire_notice_age = 0.0f * u::s;
       std::cerr << "moppe: wildfire: forest fire extinguished!\n";
     }

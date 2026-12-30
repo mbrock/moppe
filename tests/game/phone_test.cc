@@ -5,6 +5,8 @@
 #include <queue>
 #include <set>
 
+#include <nxtai/responses_request.hpp>
+
 namespace {
   using namespace moppe;
   using namespace moppe::game;
@@ -89,6 +91,61 @@ MOPPE_TEST (phone_solo_chat_typing_and_contextual_reply) {
   render::TextList text;
   phone.draw (dl, text, nullptr, 1280.0f * u::pt, 720.0f * u::pt, ctx);
   MOPPE_CHECK (!dl.vertices ().empty ());
+}
+
+MOPPE_TEST (phone_solo_turns_are_private_and_only_latest_reply_arrives) {
+  std::string request;
+  std::vector<std::promise<std::string>> answers;
+  Phone phone ([&] (nxtai::responses::openai_responses_request turn) {
+    request = openai_responses_body (turn);
+    return answers.emplace_back ().get_future ();
+  });
+  auto ctx = sample_context ();
+  ctx.multiplayer_online = true;
+  phone.send_message ("crew secret", ctx);
+  phone.receive_peer_message (
+    "Freja", ctx.self_jacket, "peer secret", ctx.clock);
+  MOPPE_CHECK (answers.empty ());
+  ctx.multiplayer_online = false;
+  phone.set_open (true, ctx);
+  phone.text_input ("Call me Skipper");
+  phone.handle_key (platform::Key::Enter, true, ctx);
+  phone.set_open (false, ctx);
+  answers.at (0).set_value ("Hej Skipper!");
+  phone.tick (2.f * u::s, ctx);
+  MOPPE_CHECK (phone.messages ().back ().text == "Hej Skipper!");
+  MOPPE_CHECK (phone.unread_count () == 1);
+
+  ctx = {};
+  ctx.nearest_place = "Åsby";
+  ctx.fish_total = 2;
+  phone.remember ("Kept a fish");
+  phone.share_location (ctx);
+  phone.send_message ("Back from the shuttle. What can I cook?", ctx);
+  MOPPE_CHECK (request.find ("secret") == std::string::npos);
+  MOPPE_CHECK (request.contains ("Call me Skipper"));
+  MOPPE_CHECK (request.contains ("Hej Skipper!"));
+  MOPPE_CHECK (request.contains ("Vardberget"));
+  MOPPE_CHECK (request.contains ("Åsby"));
+  MOPPE_CHECK (request.contains ("Kept a fish"));
+  answers.at (1).set_value ("Too late");
+  phone.tick (2.f * u::s, ctx);
+  MOPPE_CHECK (phone.friend_typing ());
+  answers.at (2).set_value ("");
+  ctx.fish_total = 0;
+  phone.tick (1.f * u::s, ctx);
+  MOPPE_CHECK (phone.messages ().back ().text.starts_with ("[Offline] Fish"));
+  phone.send_message ("Goodbye", ctx);
+  phone.reset_for_new_world ();
+  answers.at (3).set_value ("Wrong world");
+  phone.tick (2.f * u::s, ctx);
+  MOPPE_CHECK (phone.messages ().back ().text == "Goodbye");
+  phone.send_message ("Hello", ctx);
+  MOPPE_CHECK (!request.contains ("Skipper"));
+  ctx.multiplayer_online = true;
+  phone.tick (2.f * u::s, ctx);
+  MOPPE_CHECK (!phone.friend_typing ());
+  MOPPE_CHECK (phone.messages ().back ().text == "Hello");
 }
 
 MOPPE_TEST (phone_multiplayer_chat_and_unread_notifications) {

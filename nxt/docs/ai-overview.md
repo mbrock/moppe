@@ -16,6 +16,25 @@ Tools run with the caller's filesystem and process permissions; `--no-tools`
 disables them. `bash` and `rg` must be on PATH (the C++ development shells
 provide both). `--max-turns N` bounds model requests, defaulting to 32.
 
+## Text-only hosts with a ChatGPT subscription
+
+`nxtai/chatgpt.hpp` implements [OpenAI's open-source flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+for POSIX hosts with jwt-cpp and nlohmann/json. Give `chatgpt::session`
+a private directory per registration. Await `chatgpt::sign_in(session,
+app_name, open_browser)` on first use. It listens on IPv4 loopback, uses
+PKCE and validates the OpenAI ID token and granted plan scopes. Keep the
+session alive for the call, then release it to unlock the credential file.
+Reopen it for `co_await session.access_token()` before each turn. This
+refreshes near expiry and atomically saves rotated credentials. Handle
+sign-in failures without logging token payloads or switching billing.
+
+Set the request's `api_key` bearer field to that access token. Build
+`input_items` with `message_item({role, text})`, set `instructions` and
+use `responses_transport` with `store=false` and HTTP streaming. The host
+owns history. With either transport `co_await responses::final_text(result)`
+extracts only completed assistant text. The ChatGPT plan contract documents
+HTTP POST; keep WebSocket use separate with explicit API billing.
+
 ## Ownership and response handling
 
 `responses_transport.hpp` owns each connection, verified TLS session, HTTP
