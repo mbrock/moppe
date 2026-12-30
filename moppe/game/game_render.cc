@@ -769,12 +769,13 @@ namespace moppe {
         else if (room == AlpineCity::Room::skatepark)
           sports = "E   Ride skateboard";
         else if (room == AlpineCity::Room::pitch)
-          sports = (m_places.city.scored () ? "Goal!   "
+          sports = (m_places.city.goal_for_player () ? "Goal!   /   You "
+                    : m_places.city.scored ()        ? "Alex scores!   /   You "
                     : m_places.city.in_reach (walker.position ())
-                      ? "Aim mouse · Click or E   /   "
-                      : "Walk to the ball   /   ") +
-                   std::to_string (m_places.city.goals ()) +
-                   (m_places.city.goals () == 1 ? " goal" : " goals");
+                      ? "Aim at teal · Click or E   /   You "
+                      : "Attack teal   /   You ") +
+                   std::to_string (m_places.city.goals ()) + " : " +
+                   std::to_string (m_places.city.conceded ()) + " Alex";
         if (!sports.empty ())
           chat = sports.c_str ();
       }

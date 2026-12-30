@@ -131,6 +131,19 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
                    !city.in_reach (feet));
       city.step (1.5f * u::s, country.ground (), feet, 12.f * u::h, {}, true);
       MOPPE_CHECK (city.goals () == 1 && city.in_reach (feet));
+      // Give Alex time to cover the straight shot, then leave the ball
+      // unattended. The same shot should now turn into a counterattack.
+      for (int i = 0; i < 360; ++i)
+        city.step (
+          1.f * u::s / 60, country.ground (), feet, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.kick (feet, across));
+      const auto sideline = at_height (
+        centre + plan (along (hall->inward, 3.f * u::m)), y_of (feet));
+      for (int i = 0; i < 360 && !city.scored (); ++i)
+        city.step (
+          1.f * u::s / 60, country.ground (), sideline, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.goals () == 1 && city.conceded () == 1);
+      MOPPE_CHECK (city.scored () && !city.goal_for_player ());
     }
   }
 }

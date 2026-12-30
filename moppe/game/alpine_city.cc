@@ -97,8 +97,8 @@ namespace moppe::game {
       // collision boxes, including the changing pitch of the half-pipe.
       void sports_hall (bool park, auto box) {
         constexpr DisplayColor steel (.12f, .23f, .29f),
-          wood (.83f, .57f, .32f), white (.98f, .97f, .89f),
-          orange (.94f, .32f, .095f), sea (.1f, .51f, .53f);
+          wood (.83f, .57f, .32f), orange (.94f, .32f, .095f),
+          sea (.1f, .51f, .53f);
         const auto end = park ? 1.f : -1.f;
         box ({ 0, -.13f, 0 },
              { 14, .42f, 10 },
@@ -128,10 +128,12 @@ namespace moppe::game {
         }
         if (!park) {
           for (int side : { -1, 1 }) {
-            box ({ side * 5.5f, 1.55f, 0 }, { .08f, .08f, 2.3f }, white);
+            const auto team =
+              side > 0 ? DisplayColor (.05f, .95f, .85f) : orange;
+            box ({ side * 5.5f, 1.55f, 0 }, { .08f, .08f, 2.3f }, team);
             for (int j : { -1, 1 })
               box (
-                { side * 5.5f, .81f, j * 1.12f }, { .08f, 1.5f, .08f }, white);
+                { side * 5.5f, .81f, j * 1.12f }, { .08f, 1.5f, .08f }, team);
           }
           return;
         }
@@ -213,7 +215,8 @@ namespace moppe::game {
     m_pitch.reset ();
     m_ball_x = m_ball_z = {};
     m_roll_x = m_roll_z = {};
-    m_goals = 0;
+    m_rival = {};
+    m_goals = m_conceded = 0;
     m_goal_time = {};
     m_blocks.clear ();
     m_rooms.clear ();
@@ -1107,6 +1110,9 @@ namespace moppe::game {
                u::m / u::s;
     m_roll_z = dot (direction_value (heading), direction_value (hall.front)) *
                9.f * u::m / u::s;
+    m_rival.kickoff = {};
+    m_rival.reaction = .24f * u::s;
+    m_rival.touch = {};
     return true;
   }
 
@@ -1117,10 +1123,79 @@ namespace moppe::game {
                          proportion_t wetness,
                          bool on_foot) {
     m_cars.clear ();
+    const auto where = on_foot ? room (traveller) : Room::outside;
+    on_foot = on_foot && where == Room::outside;
+    auto& rival = m_rival;
+    rival.speed = {};
+    if (where == Room::pitch && !scored () && dt > seconds_t {}) {
+      const auto& hall = m_plots[*m_pitch];
+      const auto left = unit_direction (
+        cross (direction_value (quarters::up), direction_value (hall.front)));
+      const auto player =
+        terrain::nearest_image (traveller, hall.at, m_period) - hall.at;
+      const meters_t px = quantity_cast<isq::length> (dot (player, left));
+      const meters_t pz = quantity_cast<isq::length> (dot (player, hall.front));
+      rival.kickoff -= dt;
+      rival.touch -= dt;
+      rival.reaction -= dt;
+      const auto gap = hypot (m_ball_x - rival.x, m_ball_z - rival.z);
+      const auto pressure = hypot (m_ball_x - px, m_ball_z - pz);
+      // Guard the shooting lane while the player controls the ball. Cut
+      // across a loose ball's path rather than following it from behind.
+      const bool waiting =
+        rival.kickoff > seconds_t {} || rival.reaction > seconds_t {};
+      const bool guard = pressure < 1.35f * u::m && m_roll_x == speed_t {} &&
+                         m_roll_z == speed_t {};
+      const auto lead = std::min (.38f * u::s, gap / (5.f * u::m / u::s));
+      const auto tx =
+        std::clamp (m_ball_x + (guard ? 1.75f * u::m : m_roll_x * lead),
+                    -5.f * u::m,
+                    5.f * u::m);
+      const auto tz =
+        std::clamp (guard ? m_ball_z * .6f : m_ball_z + m_roll_z * lead,
+                    -3.4f * u::m,
+                    3.4f * u::m);
+      const auto distance = hypot (tx - rival.x, tz - rival.z);
+      if (!waiting && distance > .05f * u::m) {
+        rival.speed =
+          std::min (distance / dt, (guard ? 2.4f : 3.65f) * u::m / u::s);
+        const auto stride = rival.speed * dt;
+        rival.travel += stride;
+        rival.facing = std::atan2 (meters_value (tz - rival.z),
+                                   meters_value (rival.x - tx)) *
+                       u::rad;
+        rival.x +=
+          (tx - rival.x) * (stride / distance).numerical_value_in (one);
+        rival.z +=
+          (tz - rival.z) * (stride / distance).numerical_value_in (one);
+      } else if (gap > .05f * u::m)
+        rival.facing = std::atan2 (meters_value (m_ball_z - rival.z),
+                                   meters_value (rival.x - m_ball_x)) *
+                       u::rad;
+      if (!waiting && rival.touch <= seconds_t {} && gap < .72f * u::m) {
+        // Push into space away from the defender, then pick the open
+        // corner. Each touch commits the striker for half a second.
+        const auto side = pz >= m_ball_z ? -1.f : 1.f;
+        const bool shoot = m_ball_x < -.8f * u::m;
+        const auto dx = shoot ? -5.5f * u::m - m_ball_x : -1.7f * u::m;
+        const auto dz = shoot ? side * .68f * u::m - m_ball_z
+                              : std::clamp (m_ball_z + side * 1.1f * u::m,
+                                            -2.4f * u::m,
+                                            2.4f * u::m) -
+                                  m_ball_z;
+        const auto rate = (shoot ? 8.4f : 3.8f) * u::m / u::s /
+                          std::max (.01f * u::m, hypot (dx, dz));
+        m_roll_x = dx * rate;
+        m_roll_z = dz * rate;
+        rival.touch = .55f * u::s;
+      }
+    }
     if (scored ()) {
       m_goal_time -= dt;
-      if (!scored ())
+      if (!scored ()) {
         m_ball_x = m_ball_z = {};
+        rival = {};
+      }
     } else if (m_roll_x != speed_t {} || m_roll_z != speed_t {}) {
       const auto advance = [dt] (meters_t& p, speed_t& v, meters_t limit) {
         p += v * dt;
@@ -1136,7 +1211,10 @@ namespace moppe::game {
       advance (m_ball_z, m_roll_z, 3.55f * u::m);
       if (advance (m_ball_x, m_roll_x, 5.5f * u::m) &&
           abs (m_ball_z) < .98f * u::m) {
-        ++m_goals;
+        if (m_ball_x > meters_t {})
+          ++m_goals;
+        else
+          ++m_conceded;
         m_roll_x = m_roll_z = {};
         m_goal_time = 1.4f * u::s;
       }
@@ -1404,8 +1482,27 @@ namespace moppe::game {
       const auto& hall = m_plots[*m_pitch];
       const auto at = terrain::nearest_image (hall.at, camera, m_period);
       if ((at - camera).magnitude () < 45.f * u::m) {
+        const auto model =
+          model_mesh::body_frame (at, hall.front, quarters::up);
+        const auto axis =
+          cross (direction_value (quarters::up), direction_value (hall.front));
+        const auto yaw = radians_value (m_rival.facing);
+        WalkerPose opponent;
+        opponent.position = position (model.transform_point (
+          Vec3 (meters_value (m_rival.x), .08f, meters_value (m_rival.z))));
+        opponent.heading =
+          unit_direction (direction_value (hall.front) * std::sin (yaw) -
+                          axis * std::cos (yaw));
+        opponent.stride_speed = m_rival.speed;
+        opponent.velocity = velocity (direction_value (opponent.heading) *
+                                      speed_value (m_rival.speed));
+        opponent.stride_phase =
+          std::fmod (meters_value (m_rival.travel) / 1.65f, 1.f) *
+          proportion[one];
+        const figure::ScopedStream striker (r, 0x89ff0000u, time);
+        render_walker (dl, opponent, time, {}, Outfit::ochre_jacket);
         dl.push ();
-        dl.mult (model_mesh::body_frame (at, hall.front, quarters::up));
+        dl.mult (model);
         dl.translate (displacement (m_ball_x, .19f * u::m, m_ball_z));
         if (player && !player->boarding () && in_reach (player->position ())) {
           const auto f = direction_value (hall.front);

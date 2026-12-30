@@ -33,8 +33,10 @@ build, test, and change the code; read this when working on a feature.
   with your right hands free and both hold `Q`.
   Take a taxi to **Sports centre** or start with `MOPPE_HOME=sports
   MOPPE_OPENING=none`. On the indoor pitch, walk up to the ball and aim
-  the yellow dots with the mouse. Click or press `E` to shoot at either
-  goal. Walk past the goal on the right into the skatepark. Press `E` to
+  the yellow dots with the mouse. Click or press `E` to shoot at the teal
+  goal. Alex guards the lane and attacks the orange goal. You have four
+  seconds at each restart before Alex moves, or shoot to start play early.
+  Walk past the goal on the right into the skatepark. Press `E` to
   mount or step off, `W` to push, `A/D` to carve, `S` to brake and
   `Space` to jump. The hall needs two adjacent dry plots on the same street.
   The survey checks each terrace out to the street corners, leaving room

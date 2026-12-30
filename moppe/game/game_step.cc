@@ -280,9 +280,7 @@ namespace moppe::game {
                           session ().subject_position (),
                           m_sky.sky ().clock,
                           logic ().m_weather.wetness,
-                          in_town && walking &&
-                            room == AlpineCity::Room::outside &&
-                            !using_spyglass ());
+                          in_town && walking && !using_spyglass ());
     // Camera cycling and mounting can both change the lens after point
     // steering runs. Release mouse look before the first frame back.
     sync_pointer_capture ();

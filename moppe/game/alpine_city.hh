@@ -54,6 +54,12 @@ namespace moppe::game {
     int goals () const {
       return m_goals;
     }
+    int conceded () const {
+      return m_conceded;
+    }
+    bool goal_for_player () const {
+      return scored () && m_ball_x > meters_t {};
+    }
     bool scored () const {
       return m_goal_time > seconds_t {};
     }
@@ -171,7 +177,13 @@ namespace moppe::game {
     std::optional<std::size_t> m_pitch;
     meters_t m_ball_x {}, m_ball_z {};
     speed_t m_roll_x {}, m_roll_z {};
-    int m_goals = 0;
+    struct Rival {
+      meters_t x = 4.f * u::m, z = 2.85f * u::m, travel {};
+      speed_t speed {};
+      radians_t facing {};
+      seconds_t kickoff = 4.f * u::s, reaction {}, touch {};
+    } m_rival;
+    int m_goals = 0, m_conceded = 0;
     seconds_t m_goal_time {};
     std::vector<mov::Trunk> m_colliders;
     terrain::SiteEarthworks m_earthworks;
