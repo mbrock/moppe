@@ -34,6 +34,7 @@ namespace moppe::game {
     radians_t look_yaw {};
     radians_t look_pitch {};
     bool run = false;
+    bool crouch = false;
     bool following_path = false;
     // Skeleton order: right (0), left (1). A mouse button with a wave
     // key makes the two-arm up-and-out sign instead.

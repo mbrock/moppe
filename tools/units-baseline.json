@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 170,
+      "typed": 171,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 40
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 343,
-      "typed": 10569,
+      "files": 345,
+      "typed": 10667,
       "raw_float": 50,
-      "raw_vector": 78,
-      "escapes": 4440
+      "raw_vector": 79,
+      "escapes": 4489
     },
     "Garden planner": {
       "share": 66.1,
@@ -98,12 +98,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 93.6,
+      "share": 93.5,
       "files": 157,
-      "typed": 5543,
-      "raw_float": 265,
+      "typed": 5564,
+      "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2613
+      "escapes": 2623
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -132,18 +132,18 @@
     "Tests": {
       "share": 71.8,
       "files": 198,
-      "typed": 3127,
+      "typed": 3139,
       "raw_float": 965,
       "raw_vector": 265,
-      "escapes": 2782
+      "escapes": 2793
     },
     "Vehicles & on-foot body": {
-      "share": 92.0,
+      "share": 92.1,
       "files": 68,
-      "typed": 4495,
+      "typed": 4534,
       "raw_float": 87,
       "raw_vector": 302,
-      "escapes": 1657
+      "escapes": 1662
     }
   }
 }

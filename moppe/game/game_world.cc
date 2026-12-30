@@ -595,6 +595,7 @@ namespace moppe {
           m_trunk_field, WorldPlaces::site_trunks);
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
         m_trunk_field.append_trunks (m_places.city.colliders ());
+        m_trunk_field.append_boxes (m_places.city.rooms ());
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
         m_trunk_field.append_boxes (m_places.riga_walk.boxes);

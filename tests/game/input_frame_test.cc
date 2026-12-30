@@ -87,6 +87,25 @@ MOPPE_TEST (recorded_input_frame_needs_no_platform_event) {
   MOPPE_CHECK (recorded.use);
 }
 
+MOPPE_TEST (walking_separates_crouch_from_forward_sprint) {
+  using platform::Key;
+  game::InputFrameAdapter input;
+  input.key (Key::Shift, true);
+  MOPPE_CHECK (!input.take_frame ({}, true).run);
+  input.key (Key::W, true);
+  const auto sprint = input.take_frame ({}, true);
+  MOPPE_CHECK (sprint.run && !sprint.crouch);
+  input.key (Key::Control, true);
+  const auto low = input.take_frame ({}, true);
+  MOPPE_CHECK (low.crouch && !low.run);
+  MOPPE_CHECK (input.take_frame ().run);
+  input.key (Key::Shift, false);
+  MOPPE_CHECK (input.take_frame ({}, true).crouch);
+  input.key (Key::Control, false);
+  const auto walk = input.take_frame ({}, true);
+  MOPPE_CHECK (!walk.crouch && !walk.run);
+}
+
 MOPPE_TEST (input_frame_adapter_maps_keyboard_controls_and_actions) {
   game::InputFrameAdapter input;
 

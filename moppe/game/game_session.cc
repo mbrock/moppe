@@ -358,7 +358,8 @@ namespace moppe::game {
         // The walker turns with the look, and a following camera turns
         // with them at once rather than catching up.
         session.walker ().turn_by (look_yaw);
-        session.walker ().set_run (input.run && !logic.m_haul.active);
+        session.walker ().set_run (input.run && !logic.m_haul.active,
+                                   input.crouch && !logic.m_haul.active);
         if (logic.m_cam_mode != CAM_HELMET &&
             !(session.orbit && logic.m_riga.yard.pushing))
           session.camera ().turn (look_yaw, 0.0f * u::rad);

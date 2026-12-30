@@ -75,7 +75,31 @@ namespace moppe {
         aspect_ratio[one];
       auto input = frame_view_input (aspect.numerical_value_in (one));
       const auto& avatar = logic ().m_customization.avatar;
+      if (m_phone.camera () && logic ().m_doing == Doing::on_foot ()) {
+        const auto& walker = session ().walker ();
+        auto& lens = input.selected_camera;
+        const auto size = avatar.scale ().numerical_value_in (one);
+        lens.position = walker.position () +
+                        (walker.eye_position () - walker.position ()) * size;
+        lens.eye_residual = {};
+        input.reveal_player = m_phone.selfie ();
+        input.hide_player = !m_phone.selfie ();
+        input.capture_field_of_view = 55.f * u::deg;
+        if (m_phone.selfie ()) {
+          const auto reach = along (walker.heading (), .85f * u::m);
+          lens.position +=
+            as_move ((reach + displacement (Vec3 (0, .08f, 0))) * size);
+          lens.forward =
+            direction_of (-reach - displacement (Vec3 (0, .06f, 0)));
+        }
+        lens.view = Mat4::look_at (
+                      Vec3 (), direction_value (lens.forward), Vec3 (0, 1, 0)) *
+                    Mat4::translation (-position_value (lens.position));
+      }
       FrameView frame = compose_frame_view (input);
+      // Only the local lens omits the handset. Friends still see it.
+      if (m_phone.selfie () && frame.actors.walker)
+        frame.actors.walker->holding_phone = false;
       // The second camera never drives input. Keep projecting each
       // click through the play view, even when the edit cuts away.
       const auto prior_camera = m_point.sauna_camera;
@@ -222,7 +246,8 @@ namespace moppe {
         frame.fires =
           wildfire.active_clusters (places_period (), m_fire_survey);
         wildfire.light_scene (frame, frame.environment.time, places_period ());
-        if (selected.scene != PlayScene::customizer)
+        if (selected.scene != PlayScene::customizer) {
+          m_places.city.illuminate (m_scene_lights, frame, world_ground ());
           m_scene_lights.add_traffic (frame,
                                       session (),
                                       m_company.snapshots (),
@@ -230,6 +255,7 @@ namespace moppe {
                                       places_period (),
                                       world_ground (),
                                       m_rescue_cutscene.active ());
+        }
         frame.lighting.lights = m_scene_lights.view ();
       }
       if (selected.scene == PlayScene::customizer)
@@ -471,6 +497,9 @@ namespace moppe {
       // Keep requests pending through a missed drawable.
       // Start text input only after the clean frame reaches the recorder.
       const bool editing_note = m_capture.editing_note ();
+      const bool shutter = m_phone.take_photo ();
+      if (shutter)
+        m_capture.request_snapshot ();
       const bool captured =
         m_capture.before_frame (r,
                                 frame,
@@ -561,7 +590,72 @@ namespace moppe {
         }
         draw_effect_layers (r, frame);
       }
-      if (logic ().m_sand.active) {
+      if (m_phone.camera ()) {
+        auto& dl = m_heads_up.dl;
+        auto& text = m_heads_up.text;
+        dl.clear ();
+        text.clear ();
+        if (!shutter) {
+          const auto safe = platform::safe_insets ();
+          dl.translate (points_value (safe.left), points_value (safe.top), 0);
+          m_phone.draw (dl,
+                        text,
+                        m_heads_up.hud.font (),
+                        float (r.width_pts ()) * u::pt - safe.left - safe.right,
+                        float (r.height_pts ()) * u::pt - safe.top -
+                          safe.bottom,
+                        phone_context ());
+          text.translate (points_value (safe.left), points_value (safe.top));
+        }
+        r.draw_hud_text (text);
+        r.draw_hud (dl);
+      } else if (using_spyglass ()) {
+        m_scan.clear_tags ();
+        auto& glass = m_heads_up.curves;
+        glass.clear ();
+        const auto x = .5f * r.width_pts (), y = .5f * r.height_pts ();
+        const auto radius = .91f * std::min (x, y);
+        const auto rim =
+          [&] (float size, float half, DisplayColor color, float opacity) {
+            glass.add_ellipse (x,
+                               y,
+                               1.f,
+                               0.f,
+                               size,
+                               size,
+                               half,
+                               color,
+                               opacity,
+                               {},
+                               0.f,
+                               0.f,
+                               -.6f,
+                               -.8f,
+                               0.f);
+          };
+        const auto border = .5f * (std::hypot (x, y) - radius) + 2.f;
+        const DisplayColor brass (.82f, .62f, .32f);
+        rim (radius + border, border, { .018f, .016f, .014f }, 1.f);
+        rim (radius + 4.f, 1.4f, brass, .85f);
+        rim (radius - 2.f, 2.f, {}, .55f);
+        rim (.045f * radius, 1.1f, {}, .65f);
+        rim (.045f * radius, .55f, { 1.f, .94f, .76f }, .95f);
+        if (m_sun_focus > seconds_t {}) {
+          const auto progress =
+            (m_sun_focus / ignition_time).numerical_value_in (one);
+          const auto left = x - .28f * radius, right = x + .28f * radius;
+          const auto at = y + .74f * radius;
+          glass.add_line (left, at, right, at, 3.5f, {}, .82f);
+          glass.add_line (left,
+                          at,
+                          left + progress * (right - left),
+                          at,
+                          2.f,
+                          { 1.f, .62f, .14f },
+                          1.f);
+        }
+        r.draw_hud_curves (glass);
+      } else if (logic ().m_sand.active) {
         m_scan.clear_tags ();
         draw_sand_hud (r);
       } else if (!m_point.sauna_camera) {
@@ -656,6 +750,84 @@ namespace moppe {
                          idle ? p.age - p.mouse_time : seconds_t {});
           if (!cursors.empty ())
             r.draw_hud_curves (cursors);
+        }
+      }
+      const bool burning = logic ().m_burning > seconds_t {};
+      const bool danger =
+        burning || m_sun_gaze > seconds_t {} || m_afterimage > seconds_t {};
+      if (!overlay_open () &&
+          (danger || (m_meal != Meal::outside && !using_spyglass ()))) {
+        auto& glare = m_heads_up.curves;
+        glare.clear ();
+        const auto x = .5f * r.width_pts (), y = .5f * r.height_pts ();
+        const auto fade = seconds_value (m_afterimage) / 8.f;
+        const DisplayColor spot (.16f, .05f, .22f);
+        if (fade > 0.f) {
+          for (int i = 1; i <= 12; ++i)
+            glare.add_line (x, y, x + .1f, y, y * .018f * i, spot, .16f * fade);
+        }
+        const auto size = std::min (18.f, x / 11.f);
+        const auto at = y * (danger ? .52f : 1.45f);
+        const bool special =
+          m_meal == Meal::menu && logic ().m_basket.total () > 0;
+        const auto label =
+          burning                             ? "On fire! Get into water!"
+          : m_sun_gaze > seconds_t {}         ? "Look away from the sun!"
+          : danger                            ? "Your eyes are burning"
+          : special                           ? "E Classic · Shift+E Funghi"
+          : m_meal == Meal::menu              ? "E   Order a Margherita"
+          : m_meal == Meal::baking            ? "Pizza in the oven…"
+          : m_meal == Meal::pizza && m_funghi ? "E   Eat pizza funghi"
+          : m_meal == Meal::pizza             ? "E   Eat your pizza"
+                                              : "Tack! See you soon!";
+        glare.add_line (x - 7.5f * size,
+                        at,
+                        x + 7.5f * size,
+                        at,
+                        size,
+                        danger ? DisplayColor (.16f, .035f, .015f)
+                               : DisplayColor (.06f, .19f, .14f),
+                        .94f);
+        if (!danger && m_meal != Meal::finished) {
+          const auto cx = x - 6.8f * size;
+          const auto dot =
+            [&] (float dx, float dy, float radius, DisplayColor c) {
+              const auto px = cx + dx * size, py = at + dy * size;
+              glare.add_line (px, py, px + .1f, py, radius * size, c, 1.f);
+            };
+          dot (0, 0, .79f, { .94f, .65f, .32f });
+          dot (0, 0, .65f, { .84f, .21f, .09f });
+          for (int i = 0; i < 5; ++i) {
+            const auto a = i * 1.257f;
+            dot (.38f * std::cos (a),
+                 .38f * std::sin (a),
+                 .17f,
+                 m_funghi && m_meal != Meal::menu
+                   ? DisplayColor (.74f, .52f, .32f)
+                   : DisplayColor (1.f, .92f, .71f));
+          }
+          dot (0, 0, .15f, { .23f, .58f, .19f });
+          if (m_meal == Meal::baking)
+            glare.add_line (x - 5.f * size,
+                            at + .7f * size,
+                            x + (5.f - 2.5f * seconds_value (m_oven)) * size,
+                            at + .7f * size,
+                            1.f,
+                            { .94f, .65f, .32f },
+                            1.f);
+        }
+        r.draw_hud_curves (glare);
+        if (const auto* font = m_heads_up.hud.font ()) {
+          m_heads_up.text.clear ();
+          m_heads_up.dl.clear ();
+          font->draw (m_heads_up.text,
+                      x,
+                      at + .34f * size,
+                      label,
+                      { .size = size },
+                      render::TextAlign::Center);
+          r.draw_hud_text (m_heads_up.text);
+          r.draw_hud (m_heads_up.dl);
         }
       }
       if (editing_note && m_heads_up.hud.font ())

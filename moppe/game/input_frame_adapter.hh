@@ -36,7 +36,11 @@ namespace moppe::game {
     }
 
     bool shift_held () const {
-      return m_run;
+      return m_shift || m_pad_run;
+    }
+
+    bool spyglass () const {
+      return m_spyglass;
     }
 
     void point_hand (int side, bool down) {
@@ -80,7 +84,15 @@ namespace moppe::game {
       const proportion_t pressed = (down ? 1.0f : 0.0f) * proportion[one];
 
       if (key == Key::Shift) {
-        m_run = down;
+        (pad ? m_pad_run : m_shift) = down;
+        return;
+      }
+      if (key == Key::Control) {
+        m_control = down;
+        return;
+      }
+      if (key == Key::O) {
+        m_spyglass = down;
         return;
       }
 
@@ -203,7 +215,7 @@ namespace moppe::game {
     static constexpr radians_per_second_t look_pitch_rate =
       2.0f * u::rad / u::s;
 
-    InputFrame take_frame (seconds_t dt = seconds_t {}) {
+    InputFrame take_frame (seconds_t dt = seconds_t {}, bool walking = false) {
       InputFrame frame = m_analog;
       const auto axis =
         [] (bool positive, bool negative, control_signal_t stick) {
@@ -232,7 +244,11 @@ namespace moppe::game {
       frame.lean_back = m_lean_back;
       frame.look_yaw = m_look_yaw;
       frame.look_pitch = m_look_pitch;
-      frame.run = m_run;
+      frame.crouch = walking && m_control;
+      frame.run = walking ? !m_control &&
+                              (m_pad_run ||
+                               (m_shift && m_keys.drive > control_signal_t {}))
+                          : shift_held ();
       frame.point_hand = m_point_hand;
       constexpr auto wave_delay = .20f * u::s;
       if (waving ()) {
@@ -277,7 +293,7 @@ namespace moppe::game {
       m_look_pitch = radians_t {};
       m_look_rate_x = {};
       m_look_rate_y = {};
-      m_run = false;
+      m_shift = m_pad_run = m_control = m_spyglass = false;
       m_lean_back = false;
       clear_hands ();
       m_combo = 0;
@@ -319,7 +335,8 @@ namespace moppe::game {
     radians_t m_look_pitch {};
     control_signal_t m_look_rate_x {};
     control_signal_t m_look_rate_y {};
-    bool m_run = false;
+    bool m_shift = false, m_pad_run = false, m_control = false;
+    bool m_spyglass = false;
     bool m_lean_back = false;
     std::array<bool, 2> m_point_hand {};
     std::array<bool, 2> m_wave {};

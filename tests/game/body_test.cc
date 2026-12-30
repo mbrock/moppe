@@ -62,6 +62,28 @@ namespace moppe::game::body_tests {
     MOPPE_CHECK (seated.depth > rest.depth);
   }
 
+  MOPPE_TEST (walking_through_fire_burns_until_swimming) {
+    Walk w;
+    auto& camp = w.state.m_camp;
+    camp.fire = true;
+    camp.hearth = position (Vec3 (160, 80, 161.3f));
+    const auto before = w.state.m_health;
+    w.advance (30, false);
+    MOPPE_CHECK (w.state.m_health == before);
+    w.advance (45, true);
+    const auto hurt = w.state.m_health;
+    MOPPE_CHECK (hurt < before);
+    w.advance (30, true);
+    MOPPE_CHECK (w.state.m_health < hurt);
+    auto walker = w.s.walker ().state ();
+    walker.swim = Walker::Swim::surface;
+    w.s.walker ().restore (walker);
+    const auto cooled = w.state.m_health;
+    session_detail::advance_body (w.s, dt, {}, {});
+    MOPPE_CHECK (w.state.m_health == cooled);
+    MOPPE_CHECK (w.state.m_burning == seconds_t {});
+  }
+
   MOPPE_TEST (rain_cools_the_walker_and_the_cab_shields_the_same_shirt) {
     Walk w;
     w.state.m_weather.rain = 1.f * scale_factor[one];

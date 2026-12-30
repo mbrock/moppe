@@ -267,6 +267,30 @@ namespace moppe::game::session_detail {
         near * fire_burn (camp, logic.m_total_time).numerical_value_in (one);
     }
     logic.m_fabric.step (dt, sky, sheltered ? velocity_t {} : motion, swimming);
+    if (swimming || logic.m_on_moon || logic.m_game_over)
+      logic.m_burning = {};
+    else {
+      const auto wet = logic.m_fabric.saturation.numerical_value_in (one);
+      bool contact = false;
+      if (walking && !camp.resting) {
+        contact = camp.fire && (camp.hearth - at).magnitude () < .55f * u::m;
+        for (const auto& tree : s.firefighting ().wildfire.trees ()) {
+          if (tree.intensity > .2f * full &&
+              (tree.root - at).magnitude () < tree.radius + .85f * u::m) {
+            contact = true;
+            break;
+          }
+        }
+      }
+      if (contact)
+        logic.m_burning = (3.f - 2.8f * wet) * u::s;
+      if (logic.m_burning > seconds_t {}) {
+        drive.threat = full;
+        logic.m_health -=
+          12.f * seconds_value (std::min (dt, logic.m_burning)) * health[one];
+        logic.m_burning = std::max (seconds_t {}, logic.m_burning - dt);
+      }
+    }
     if (walking && !inside)
       drive.sauna = in_steam (camp, logic.m_total_time);
     if (!logic.m_on_moon && !sheltered) {

@@ -190,6 +190,7 @@ namespace moppe::game {
     };
     std::optional<WorldSettings> settings;
     std::optional<Landscape::Site> placing;
+    bool welcome = false;
     static WheelAction site_action (Landscape::Site site) {
       return static_cast<WheelAction::Kind> (WheelAction::town + int (site));
     }

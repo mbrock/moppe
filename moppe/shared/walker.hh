@@ -155,6 +155,7 @@ namespace moppe {
         // Fast recruitment and slow release of postural effort.
         proportion_t tension {};
         Runners runners {};
+        bool crouching = false;
       };
 
       Walker ();
@@ -207,8 +208,9 @@ namespace moppe {
       void set_strafe (control_signal_t s) {
         m_strafe = s;
       }
-      void set_run (bool run) {
+      void set_run (bool run, bool crouching = false) {
         m_run = run;
+        m_crouching = crouching;
       }
       // Holding a rope tied at `anchor`: through the next update the
       // walker cannot walk out further than `longest` from it, measured
@@ -311,6 +313,7 @@ namespace moppe {
       direction_t m_heading;
       control_signal_t m_turn, m_walk, m_strafe;
       bool m_run;
+      bool m_crouching = false;
       bool m_jump_request;
       proportion_t m_phase;
       speed_t m_stride_speed;

@@ -4,7 +4,7 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Hold Left Control to talk to other players in multiplayer.</string>
+  <string>Hold F5 to talk to other players in multiplayer.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>English</string>
 	<key>CFBundleExecutable</key>

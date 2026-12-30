@@ -3981,11 +3981,11 @@ namespace moppe {
               {
                 { "WASD", "Move or steer" },
                 { "Arrows", "Look around (or use mouse)" },
-                { "Shift", "Run, sprint or tuck" },
+                { "Ctrl", "Crouch" },
+                { "Shift+W", "Sprint" },
                 { "Space", "Jump, boost or brake" },
-                { "F", "Get in or out" },
-                { "E", "Use, pick up or interact" },
-                { "Tab", "Change camera" },
+                { "F / E", "Get in or out / interact" },
+                { "Tab / O", "Camera / hold spyglass" },
                 { "L", "Point or steer with mouse" },
               } },
             { "EXPLORING",
@@ -3997,7 +3997,7 @@ namespace moppe {
                 { "Q", "Scan and inspect nearby" },
                 { "X / Y", "Dress up & ride" },
                 { "C / I", "Phone or backpack" },
-                { "J", "Multiplayer" },
+                { "J / F5", "Multiplayer / hold to talk" },
               } } } },
         { "Pointer",
           { { "LOOK & EXPLORE",
@@ -4219,17 +4219,26 @@ namespace moppe {
                   .84f * em,
                   8.f * em,
                   paper);
-      place_shape (
-        text, m_shape->tab, layout.back_x (), y, 9.8f * em, {}, raised, opaque);
+      place_shape (text,
+                   m_shape->tab,
+                   layout.back_x (),
+                   y,
+                   9.8f * em,
+                   {},
+                   wheel.welcome ? sun : raised,
+                   opaque);
       menu_label (text,
                   layout.back_x (),
                   y,
-                  m_host_offers ? "Back"
-                  : pad         ? "B   Back"
-                                : "Esc   Back",
+                  wheel.welcome   ? (m_host_offers ? "Okay"
+                                     : pad         ? "A   Okay"
+                                                   : "Enter   Okay")
+                  : m_host_offers ? "Back"
+                  : pad           ? "B   Back"
+                                  : "Esc   Back",
                   .86f * em,
                   5.9f * em,
-                  paper);
+                  wheel.welcome ? dark : paper);
     }
 
     void Hud::draw_ride_prompt (render::TextList& text,
@@ -4470,6 +4479,17 @@ namespace moppe {
         constexpr const char* seasons[] {
           "SPRING", "SUMMER", "AUTUMN", "WINTER"
         };
+        constexpr const char* months[] { "MAR", "APR", "MAY", "JUN",
+                                         "JUL", "AUG", "SEP", "OCT",
+                                         "NOV", "DEC", "JAN", "FEB" };
+        const auto date = play_date ();
+        char calendar[24];
+        std::snprintf (calendar,
+                       sizeof calendar,
+                       "%s  %d %s",
+                       seasons[int (date.season ())],
+                       date.index % 30 + 1,
+                       months[date.index / 30]);
         const int minutes =
           int (settings.clock.numerical_value_in (u::h) * 60) % (24 * 60);
         char reading[12];
@@ -4478,9 +4498,9 @@ namespace moppe {
         menu_label (text,
                     cx,
                     cy - .14f * r,
-                    seasons[int (play_season ())],
-                    .103f * r,
-                    .64f * r,
+                    calendar,
+                    .092f * r,
+                    .82f * r,
                     sun,
                     .06f * one);
         menu_label (

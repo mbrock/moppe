@@ -439,7 +439,7 @@ def main():
     for empty in sorted(bpy.data.objects, key=lambda o: o.name):
         if empty.type == "EMPTY" and "moppe_mesh" in empty:
             name = empty["moppe_mesh"]
-            spacing = None
+            spacing = empty.get("moppe_ao_spacing")
             if model == "farm" and "wheel" not in name:
                 spacing = (2.5 if name.endswith("_far") else
                            1.0 if name.endswith("_mid") else 0.48)

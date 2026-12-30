@@ -796,6 +796,11 @@ namespace moppe {
         riga::props (m_world_dl.next (), local_player.walker->position, *hands);
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
+      m_places.city.draw_streets (r,
+                                  m_world_dl.next (),
+                                  world_ground (),
+                                  frame.camera.position,
+                                  frame.environment.time);
       if (const auto& day = m_places.layout.market;
           day && day->has_visitors ()) {
         m_bus_riders.clear ();
@@ -1464,6 +1469,14 @@ namespace moppe {
                    frame.environment.time);
       riga::effects (r, frame, logic (), m_places.riga, places_period ());
       m_places.riga_landscape.glow (r, frame);
+      if (logic ().m_burning > seconds_t {} &&
+          logic ().m_doing == Doing::on_foot ())
+        draw_fire (r,
+                   session ().walker ().position (),
+                   frame.camera.position,
+                   std::min (1.f, seconds_value (logic ().m_burning) * 2.f) *
+                     proportion[one],
+                   frame.environment.time);
       const auto& firefighting = session ().firefighting ();
       draw_player_glows (
         r,

@@ -33,6 +33,7 @@ namespace moppe::game {
       .airborne = body.airborne_time,
       .vertical_speed = y_of (body.velocity),
       .landing_dip = walker.landing_dip (),
+      .crouch_drop = body.crouch_drop,
       .cloth_pitch = state.cloth_pitch.angle,
       .cloth_sway = state.cloth_sway.angle,
       .adjusting_pack = state.adjusting_pack,

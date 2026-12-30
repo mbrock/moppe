@@ -23,6 +23,23 @@ namespace {
   }
 }
 
+MOPPE_TEST (phone_camera_keeps_the_draft_and_trips_once_per_photo) {
+  Phone phone;
+  PhoneContext ctx;
+  phone.set_open (true, ctx);
+  phone.text_input ("The view!");
+  phone.handle_key (platform::Key::Left, true, ctx);
+  MOPPE_CHECK (phone.camera () && !phone.selfie ());
+  phone.handle_key (platform::Key::Space, true, ctx);
+  phone.text_input (" ");
+  MOPPE_CHECK (phone.selfie ());
+  MOPPE_CHECK (!phone.handle_key (platform::Key::Enter, true, ctx));
+  MOPPE_CHECK (phone.take_photo () && !phone.take_photo ());
+  phone.handle_key (platform::Key::Escape, true, ctx);
+  MOPPE_CHECK (phone.open () && !phone.camera ());
+  MOPPE_CHECK (phone.draft () == "The view!");
+}
+
 MOPPE_TEST (phone_solo_chat_typing_and_contextual_reply) {
   Phone phone;
   const PhoneContext ctx = sample_context ();

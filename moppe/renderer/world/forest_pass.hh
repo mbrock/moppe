@@ -180,7 +180,7 @@ namespace moppe::nhal::world {
     core::ShadowPass& m_shadow;
     const bool m_all_tiles;
 
-    game::Season m_season = game::play_season ();
+    int m_foliage_stage = game::play_date ().foliage_stage ();
     std::vector<render::TreeRoots> m_roots;
     std::vector<RootField> m_root_fields;
     detail::ForestGrid m_grid;

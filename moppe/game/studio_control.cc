@@ -1354,7 +1354,7 @@ namespace moppe::game {
           mist_ov, clouds_ov, rain_ov, wetness_ov);
       const seconds_t total_time = seconds (
         static_cast<float> (seconds_into_play (game.logic ().m_total_time)));
-      game.m_sky.update (game.logic (), total_time);
+      game.update_sky (total_time);
       game.update_frame_flare ();
       return build_state_json (game);
     }

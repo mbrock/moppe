@@ -50,6 +50,7 @@ namespace moppe::game {
     // Up positive.
     speed_t vertical_speed = 0.0f * u::m / u::s;
     meters_t landing_dip = 0.0f * u::m;
+    meters_t crouch_drop {};
     radians_t cloth_pitch {}, cloth_sway {};
     proportion_t adjusting_pack {};
     proportion_t tension {};

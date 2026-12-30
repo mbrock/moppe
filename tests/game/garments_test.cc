@@ -10,6 +10,29 @@
 
 using namespace moppe;
 
+MOPPE_TEST (rain_and_headwinds_narrow_exposed_eyes) {
+  using namespace game;
+  using namespace game::figure;
+  auto face = [] (Exposure sky, bool indoors, Eyewear glasses) {
+    Wardrobe wardrobe;
+    const ScopedWeather live (wardrobe, sky, false);
+    const ScopedGarments player (0, 1.f * u::s, {}, false, indoors, false);
+    AvatarSkeleton k;
+    AvatarCustomization style;
+    style.eyewear = glasses;
+    fit_garments (k, style, {}, 0);
+    return k.eyes_closed;
+  };
+  const Exposure rain { .rain = 1.f * scale_factor[one] };
+  const auto bare = face (rain, false, Eyewear::None);
+  MOPPE_CHECK (bare > face (rain, false, Eyewear::Glasses));
+  MOPPE_CHECK (face (rain, true, Eyewear::None) == blend_weight_t {});
+  const Exposure gust { .wind = velocity (Vec3 (0, 0, -10)) };
+  const Exposure tail { .wind = velocity (Vec3 (0, 0, 10)) };
+  MOPPE_CHECK (face (gust, false, Eyewear::None) >
+               face (tail, false, Eyewear::None));
+}
+
 MOPPE_TEST (water_persists_on_shore_and_a_breeze_and_sun_dry_the_jacket) {
   using namespace game::figure;
   Fabric lake;

@@ -43,6 +43,8 @@ namespace moppe::game {
     // A new world's day: its weather from its seed, and the clock set to
     // the first hour.
     void begin (GameLogicState& logic, std::uint32_t seed);
+    void next_season (const GameLogicState& logic);
+    GameDate date_at (clock_time_t at) const;
 
     // The clouds, the weather, the sky, and the fog at `total_time` into
     // play, written into the logic. Weather remains part of the world
@@ -74,6 +76,8 @@ namespace moppe::game {
 
     proportion_t m_sun_height;
     Almanac m_almanac;
+    GameDate m_start_date;
+    bool m_seasonal_weather = false;
     Day m_day;
     day_pace_t m_running_pace = m_day.pace;
     std::optional<SkyKind> m_held_sky;

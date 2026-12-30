@@ -39,7 +39,9 @@ namespace moppe {
       if (const auto& yard = m_places.riga.fukusima;
           yard && !walk_name && demo_name.empty () && !show_opening &&
           !m_point.reel && !m_point.cruise && !environment ("MOPPE_TERMINAL") &&
-          !oversized && !(home && std::string_view (home) == "trailhead")) {
+          !oversized &&
+          !(home && (std::string_view (home) == "trailhead" ||
+                     std::string_view (home) == "city"))) {
         const auto ground = world_ground ();
         m_rider_home = home_start (ground, yard->driveway);
         if (const auto& start = m_rider_home) {
@@ -56,6 +58,16 @@ namespace moppe {
           std::cerr << "moppe: home on the Fukušima drive at "
                     << position_value (bike.position ()) << '\n';
         }
+      }
+      if (home && std::string_view (home) == "city" && !walk_name &&
+          demo_name.empty () && !show_opening) {
+        if (const auto door = m_places.city.arrival ()) {
+          session ().walker ().spawn (
+            world_ground ().on_ground (door->pavement), door->inward);
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+        } else
+          visit_station (m_places.rail);
       }
       if (walk_name && std::string_view (walk_name) == "ski") {
         if (const auto& run = m_heads_up.ski_run) {

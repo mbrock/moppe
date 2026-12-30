@@ -15,6 +15,7 @@ namespace moppe::mov {
     bool jump = false;
     bool swimming = false; // seek the whole velocity, without gravity
     bool sliding = false;  // gravity along the slope is already in the wish
+    bool crouching = false;
   };
 
   // A person-sized kinematic capsule moved with Box3D's mover planes. The
@@ -42,10 +43,12 @@ namespace moppe::mov {
       meters_t step_offset {};
       // Lost fraction of a horizontal step, carried into the next one.
       displacement_t travel_remainder {};
+      meters_t crouch_drop {};
     };
 
     static constexpr meters_t radius = 0.3f * u::m;
     static constexpr meters_t height = 1.8f * u::m;
+    static constexpr meters_t crouch_depth = .46f * u::m;
     static constexpr meters_t step_height = 0.45f * u::m;
     // Steeper ground than this cannot be stood on: the body slides off it.
     // The share of a unit normal that points up, the cosine of the slope.

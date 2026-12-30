@@ -363,12 +363,12 @@ namespace moppe {
           m_facing (unit_direction (Vec3 (0, 0, 1))) {}
 
     Walker::State Walker::state () const {
-      return { m_body.state (), m_heading, m_turn,           m_walk,
-               m_strafe,        m_run,     m_jump_request,   m_phase,
-               m_stride_speed,  m_facing,  m_turn_speed,     m_turning,
-               m_lag,           m_glance,  m_swim,           m_cloth_pitch,
-               m_cloth_sway,    m_idle,    m_adjusting_pack, m_tension,
-               m_runners };
+      return { m_body.state (), m_heading,  m_turn,           m_walk,
+               m_strafe,        m_run,      m_jump_request,   m_phase,
+               m_stride_speed,  m_facing,   m_turn_speed,     m_turning,
+               m_lag,           m_glance,   m_swim,           m_cloth_pitch,
+               m_cloth_sway,    m_idle,     m_adjusting_pack, m_tension,
+               m_runners,       m_crouching };
     }
 
     void Walker::restore (const State& state) {
@@ -393,6 +393,7 @@ namespace moppe {
       m_adjusting_pack = state.adjusting_pack;
       m_tension = state.tension;
       m_runners = state.runners;
+      m_crouching = state.crouching;
     }
 
     bool Walker::can_skate (const mov::WalkingGround& ground) const {
@@ -573,6 +574,7 @@ namespace moppe {
       m_turn = {};
       m_walk = {};
       m_strafe = {};
+      m_crouching = false;
       m_jump_request = false;
       m_swim = Swim::none;
       stow_runners ();
@@ -667,11 +669,14 @@ namespace moppe {
         stow_runners ();
       m_swim = move.swim;
 
-      // A brisk walk, or a run with Shift held. Wading slows either.
+      const bool crouching = m_crouching && !on_runners () && !swimming ();
+      const auto pace_limit =
+        crouching || m_body.state ().crouch_drop > meters_t {}
+          ? .48f * walk_speed
+        : m_run ? run_speed
+                : walk_speed;
       const speed_t speed =
-        swimming ()
-          ? swim::speed
-          : std::min (m_run ? run_speed : walk_speed, wading_speed (depth));
+        swimming () ? swim::speed : std::min (pace_limit, wading_speed (depth));
 
       const Vec3& ahead = direction_value (m_heading);
       const direction_t right =
@@ -752,7 +757,7 @@ namespace moppe {
         wish = skate_velocity (dt);
       const velocity_t before = m_body.velocity ();
       m_body.step (dt,
-                   { wish, move.jump, swimming (), skiing () },
+                   { wish, move.jump, swimming (), skiing (), crouching },
                    ground,
                    obstacles,
                    gravity_scale);
@@ -1022,7 +1027,7 @@ namespace moppe {
       const direction_t right = unit_direction (Vec3 (
         direction_value (m_heading)[2], 0.0f, -direction_value (m_heading)[0]));
       const meters_t lift =
-        body.step_offset + eye_height + bob - landing_dip ();
+        body.step_offset + eye_height + bob - landing_dip () - body.crouch_drop;
       return position () +
              quantity_cast<isq::position_vector> (
                along (right, sway) +

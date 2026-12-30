@@ -76,6 +76,32 @@ MOPPE_TEST (station_forecast_uses_world_hours_and_respects_held_skies) {
   MOPPE_CHECK (sky.sky ().clock == 23.5f * u::h);
 }
 
+MOPPE_TEST (summer_dawn_mist_clears_before_the_dew_dries) {
+  GameLogicState logic;
+  SkyClock sky (.62f * proportion[one]);
+  sky.begin (logic, 123);
+  sky.set_clock_hour (logic, 0.f * u::h, true);
+  for (int i = 0; i < 4; ++i) {
+    sky.next_season (logic);
+    if (sky.date_at (logic.m_day_hours).season () == Season::Summer)
+      break;
+  }
+  sky.set_weather_override (SkyKind::clear);
+  const auto june24 = [&] (hours_t hour) {
+    sky.set_clock_hour (logic, 23.f * 24.f * u::h + hour, true);
+    sky.update (logic, seconds_t {});
+    return logic.m_weather;
+  };
+  const auto dawn = june24 (2.7f * u::h);
+  MOPPE_CHECK (dawn.mist > .2f * proportion[one]);
+  MOPPE_CHECK (dawn.wetness > .2f * proportion[one]);
+  const auto morning = june24 (4.8f * u::h);
+  MOPPE_CHECK (morning.mist == proportion_t {});
+  MOPPE_CHECK (morning.wetness > proportion_t {});
+  MOPPE_CHECK (june24 (12.f * u::h).wetness == proportion_t {});
+  MOPPE_CHECK (june24 (21.3f * u::h).mist == proportion_t {});
+}
+
 MOPPE_TEST (lightning_strikes_only_in_a_storm) {
   float calm = 0.0f, storm = 0.0f;
   for (double t = 0.0; t < 120.0; t += 1.0 / 60.0) {

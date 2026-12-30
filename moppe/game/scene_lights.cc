@@ -286,6 +286,15 @@ namespace moppe::game {
            false });
   }
 
+  void SceneLights::add_city_car (Machine kind,
+                                  const CarPose& car,
+                                  RoadSignals signals) {
+    const auto body = mesh_primitives::body_frame_for (car);
+    // Keep low beams inside town. Other drivers still dip for these cars.
+    m_drivers.push_back (
+      { body, body, traffic::lamps (kind, {}), signals, true });
+  }
+
   void SceneLights::add_traffic (const FrameView& frame,
                                  const GameSession& session,
                                  std::span<const CompanionSnapshot> peers,

@@ -191,7 +191,7 @@ struct Project: View {
         HStack {
           Toggle("Voice chat", isOn: $voice).toggleStyle(.switch)
             .controlSize(.small)
-          Text("Hold Left Control to talk to everyone in multiplayer")
+          Text("Hold F5 to talk to everyone in multiplayer")
             .font(.callout).foregroundStyle(.secondary)
         }.help("Applies at launch. Relay audio goes to the whole room.")
       }

@@ -85,6 +85,7 @@ namespace moppe::game {
     degrees_t m_shake = 0.0f * u::deg;
     seconds_t m_shake_time = 0.0f * u::s;
     health_t m_health = 100.0f * health[mp_units::one];
+    seconds_t m_burning {};
     // How far speed has widened the chase camera's field of view.
     blend_weight_t m_fov_k = 0.0f * blend_weight[mp_units::one];
     int m_lives = 10;

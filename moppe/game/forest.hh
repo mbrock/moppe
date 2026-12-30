@@ -178,7 +178,7 @@ namespace moppe::game {
                          auto visit) const;
 
     bool m_streaming = false;
-    std::optional<Season> m_season;
+    std::optional<int> m_foliage_stage;
     RasterFiles m_stand_files;
     void refresh_stand (render::Renderer& renderer);
     ForestStreamContext m_ctx {};

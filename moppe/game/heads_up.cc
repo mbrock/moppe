@@ -3331,7 +3331,7 @@ namespace moppe::game {
           hud_state.notice = status;
           hud_state.notice_age = 1.f * u::s;
         } else {
-          hud.offer ("Left Ctrl", "Talk");
+          hud.offer ("F5", "Talk");
         }
       }
       hud.draw (dl, text, hud_state, width, height);

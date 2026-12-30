@@ -27,10 +27,10 @@ stick off
 wait 1
 tap F
 wait 1
-down Shift
+down Ctrl
 hold W 15
 wait 15
-up Shift"""
+up Ctrl"""
 
 SHUTTLE = """stick 0 0 1
 wait 2.8

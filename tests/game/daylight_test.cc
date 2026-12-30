@@ -65,6 +65,46 @@ MOPPE_TEST (riga_solar_noon_moves_with_the_latvian_clock) {
   MOPPE_CHECK (east ("2026-10-24", 37) < -.17f);
 }
 
+MOPPE_TEST (christmas_eve_has_the_latest_sunrise_and_earliest_sunset) {
+  const Almanac sky;
+  const auto crossing = [&] (GameDate date, bool morning) {
+    clock_time_t low = clock_time (morning ? 0 : 12);
+    clock_time_t high = low + 12.0 * u::h;
+    for (int i = 0; i < 20; ++i) {
+      const clock_time_t hour = low + (high - low) / 2;
+      const auto sun = sky.at (hour, date).sun;
+      if ((direction_value (sun)[1] > 0) == morning)
+        high = hour;
+      else
+        low = hour;
+    }
+    return high;
+  };
+  const auto eve = GameDate::from_month_day (12, 24);
+  const auto dawn = crossing (eve, true), dusk = crossing (eve, false);
+  MOPPE_CHECK (dawn > clock_time (8) && dusk < clock_time (16));
+  for (int day = 1; day < 360; ++day) {
+    MOPPE_CHECK (crossing (eve.after (day), true) < dawn);
+    MOPPE_CHECK (crossing (eve.after (day), false) > dusk);
+  }
+  const auto june = GameDate::from_month_day (6, 24);
+  MOPPE_CHECK (crossing (june, true) < clock_time (4));
+  MOPPE_CHECK (crossing (june, false) > clock_time (20));
+}
+
+MOPPE_TEST (the_full_moon_climbs_higher_in_winter) {
+  const Almanac sky;
+  // Five days after the opening waxing gibbous, near midnight.
+  const auto winter =
+    sky.at (clock_time (120), GameDate::from_month_day (12, 24));
+  const auto summer =
+    sky.at (clock_time (120), GameDate::from_month_day (6, 24));
+  MOPPE_CHECK (winter.moon_phase > .99f * proportion[one]);
+  MOPPE_CHECK (summer.moon_phase > .99f * proportion[one]);
+  MOPPE_CHECK (direction_value (winter.moon)[1] > .75f);
+  MOPPE_CHECK (direction_value (summer.moon)[1] < .2f);
+}
+
 MOPPE_TEST (the_day_passes_through_the_authored_sun) {
   // The sun the game was always lit by is this latitude's equinox sun at
   // a quarter past nine.

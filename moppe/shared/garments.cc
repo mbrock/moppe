@@ -229,6 +229,19 @@ namespace moppe::game::figure {
     const bool cloak = style.cloak != Cloak::None && !stowed;
     k.wetness = outfit.fabric.saturation;
     k.surface_water = outfit.fabric.surface_water;
+    if (!garments->indoors && !garments->swimming && !k.full_face_helmet &&
+        !(garments->slot == 0 && weather->preview)) {
+      const auto headwind = -dot (velocity_value (garments->wind),
+                                  direction_value (k.head_forward));
+      const auto rain = weather->sky.rain.numerical_value_in (one);
+      const auto veil = style.eyewear == Eyewear::None ? 1.f : .35f;
+      const auto squint =
+        veil *
+        std::min (.65f, .36f * rain + .32f * smoothstep (2.f, 11.f, headwind)) *
+        blend_weight[one];
+      k.eyes_closed = std::max (k.eyes_closed, squint);
+      k.focus = std::max (k.focus, 1.4f * squint);
+    }
     // More than one cascade can request this same body. In the colour
     // pass reuse the exact same solve, even if the camera origin differs.
     const bool fresh =

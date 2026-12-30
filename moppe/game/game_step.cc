@@ -46,13 +46,14 @@ namespace moppe::game {
                                 bool include_parked,
                                 const map::SurfaceGeometry* surface)
       : m_slot (buffers.borrow (
-          places.bus.buses () +
+          places.bus.buses () + places.city.cars ().size () +
           (places.layout.market ? places.layout.market->hauls.size () : 0))),
         m_bodies (m_slot->ref ()) {
     if (peers.size () > max_companions * machine_count)
       throw std::logic_error ("Companion fleet exceeds its roster");
     const auto here = session.subject_position ();
     m_bodies.write (peers).take_ready ();
+    m_bodies.write (places.city.cars ()).take_ready ();
     places.bus.each_bus (
       bus_time (session.logic ()), [&] (std::size_t, const BusPose& bus) {
         m_bodies.write (bus_body (bus, here, places.layout.period))
@@ -196,6 +197,18 @@ namespace moppe::game {
     if (logic ().m_game_over)
       return;
 
+    if (m_first_play && play_plan ().in_field () && !overlay_open ()) {
+      m_first_play = false;
+      if (environment ("MOPPE_SHOW_CONTROLS") ||
+          (!m_capture.taking_still () && !m_capture.video_planned () &&
+           m_demo.options ().name.empty () && !environment ("MOPPE_WALK"))) {
+        open_main_menu (m_heads_up.using_gamepad);
+        m_heads_up.wheel.navigate (WheelAction::controls);
+        m_heads_up.wheel.welcome = true;
+        m_live_input.clear ();
+        sync_pointer_capture ();
+      }
+    }
     if (m_point.tap_age < 1.f * u::s)
       m_point.tap_age += dt;
     tick_wheel (dt);
@@ -208,12 +221,23 @@ namespace moppe::game {
     if (logic ().m_doing != Doing::on_foot () || !plan.in_field () ||
         overlay_open ())
       m_live_input.clear_hands ();
+    if (!using_spyglass ())
+      m_sun_focus = {};
     if (plan.pilot == Pilot::paused)
       return;
 
     if (m_heads_up.map.open ())
       m_live_input.clear_arrows ();
-    InputFrame input = m_live_input.take_frame (dt);
+    const bool walking = logic ().m_doing == Doing::on_foot () &&
+                         !session ().walker ().on_runners () &&
+                         !session ().walker ().swimming () &&
+                         plan.in_field () &&
+                         !session ().logic ().m_camp.resting;
+    InputFrame input = m_live_input.take_frame (dt, walking);
+    if (using_spyglass ()) {
+      input.look_pitch *= .2f;
+      input.look_yaw *= .2f;
+    }
     if (plan.pilot == Pilot::coast)
       input = {};
     // Only a player's gesture can dismiss a glimpse. Scripted gaze
@@ -235,13 +259,48 @@ namespace moppe::game {
       logic ().m_day_hours += m_sky.day ().pace * dt;
     const seconds_t total_time =
       seconds (static_cast<float> (seconds_into_play (logic ().m_total_time)));
-    m_sky.update (logic (), total_time);
+    update_sky (total_time);
 
     step_scene (plan, input, dt, total_time, looking);
+    if (!plan.in_field () || logic ().m_on_moon ||
+        logic ().m_doing != Doing::on_foot () ||
+        m_places.city.room (session ().walker ().position ()) !=
+          AlpineCity::Room::pizzeria)
+      m_meal = Meal::outside;
+    else if (m_meal == Meal::outside)
+      m_meal = Meal::menu;
+    else if (m_meal == Meal::baking && (m_oven -= dt) <= seconds_t {})
+      m_meal = Meal::pizza;
+    if (!logic ().m_on_moon)
+      m_places.city.step (dt,
+                          world_ground (),
+                          session ().subject_position (),
+                          m_sky.sky ().clock,
+                          logic ().m_weather.wetness);
     // Camera cycling and mounting can both change the lens after point
     // steering runs. Release mouse look before the first frame back.
     sync_pointer_capture ();
-    update_frame_flare ();
+    update_frame_flare (dt);
+  }
+
+  void MoppeGame::update_sky (seconds_t total_time) {
+    m_sky.update (logic (), total_time);
+    const auto before = play_date ();
+    const auto today = m_sky.date_at (logic ().m_day_hours);
+    if (today.index == before.index)
+      return;
+    active_date () = today;
+    if (before.season () == today.season ())
+      return;
+    if (before.season () == Season::Winter ||
+        today.season () == Season::Winter) {
+      refresh_ice ();
+      build_home_base_marker ();
+      m_heads_up.skating_lake = world_ground ().skating_lake ();
+      m_heads_up.ski_run =
+        world_ground ().ski_run (session ().snowmobile ().position ());
+    }
+    m_teleport_cut = true;
   }
 
   void MoppeGame::step_scene (PlayPlan plan,
@@ -484,7 +543,7 @@ namespace moppe::game {
       m_point.target.reset ();
       session ().adventure.reset ();
     } else if ((m_point.enabled || m_point.assisting) &&
-               !logic ().m_sand.active) {
+               !logic ().m_sand.active && !using_spyglass ()) {
       follow_point (input, dt, around, nearby.all ());
     }
     // Route a clock hold through the bench's ordinary wait input. Sliding

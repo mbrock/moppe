@@ -1,4 +1,5 @@
 #include <moppe/game/affordances.hh>
+#include <moppe/game/alpine_city.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/car_render.hh>
@@ -9,6 +10,7 @@
 #include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
@@ -76,6 +78,38 @@ namespace {
     }
     network.roads.push_back (branch);
     return network;
+  }
+}
+
+MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
+  const auto span = bus_test_period * u::m;
+  const auto period = plan_extent (span, span);
+  const BusLine rail (
+    bus_test_loop (), { BusStop {} }, period, BusLine::Service::rail);
+  AlpineCity city;
+  for (bool flooded : { false, true }) {
+    const test::RoadFixture country ([] (float, float) { return 10.f * u::m; },
+                                     span,
+                                     128,
+                                     (flooded ? 12.f : 0.f) * u::m,
+                                     100.f * u::m);
+    PlacesPlan places;
+    city.plan (
+      country.ground (), rail, places, terrain::SiteEarthworks (period));
+    if (flooded) {
+      MOPPE_CHECK (places.clearings.empty ());
+      MOPPE_CHECK (city.colliders ().empty ());
+      MOPPE_CHECK (city.footprints ().empty ());
+      MOPPE_CHECK (city.earthworks ().empty ());
+    } else {
+      const auto door = city.arrival ();
+      MOPPE_CHECK (door && city.paved (door->pavement));
+      MOPPE_CHECK (city.paved (
+        door->pavement + plan (along (unit_direction (Vec3 (1, 0, 0)), span))));
+      MOPPE_CHECK (!city.paved (plan_position (0.f, 500.f)));
+      MOPPE_CHECK (
+        !city.paved (door->pavement + plan (along (door->inward, 7.f * u::m))));
+    }
   }
 }
 

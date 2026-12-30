@@ -13,6 +13,7 @@
 #include <moppe/color.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/shared/game_clock.hh>
+#include <moppe/shared/season.hh>
 
 #include <chrono>
 #include <optional>
@@ -91,7 +92,7 @@ namespace moppe::game {
     hours_t clock_for_sun_height (proportion_t sun_height) const;
 
     // The sky at this moment of the day's clock.
-    SkyReading at (clock_time_t when) const;
+    SkyReading at (clock_time_t when, std::optional<GameDate> date = {}) const;
 
     // The same sky lit from a fixed sun at the old `sun_height` and
     // azimuth, for views composed under one.

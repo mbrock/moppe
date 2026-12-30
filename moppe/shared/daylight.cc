@@ -254,7 +254,8 @@ namespace moppe::game {
                    0.16f * golden_blend);
   }
 
-  SkyReading Almanac::at (clock_time_t when) const {
+  SkyReading Almanac::at (clock_time_t when,
+                          std::optional<GameDate> date) const {
     const quantity<si::hour, double> hours =
       std::isfinite ((when - first_midnight).numerical_value_in (si::hour))
         ? when - first_midnight
@@ -267,7 +268,7 @@ namespace moppe::game {
                   (hours - day_hours * days).numerical_value_in (si::hour)) *
                 si::hour;
     sky.day = days;
-    const auto [hour_angle, declination] =
+    auto [hour_angle, declination] =
       m_start
         ? solar_angles (*m_start + std::chrono::days (days),
                         sky.clock,
@@ -277,13 +278,26 @@ namespace moppe::game {
             ((sky.clock - noon) / whole_day).numerical_value_in (one) * day_tau,
             {}
           };
-    sky.sun = body (hour_angle, declination);
     const radians_t elongation =
       first_elongation +
       elongation_per_day *
         static_cast<float> ((hours / day_hours).numerical_value_in (one));
-    sky.moon = body (hour_angle - elongation, moon_declination);
-    sky.moon_phase = 0.5f * (1.0f - libm::cos (elongation)) * proportion[one];
+    radians_t lunar_tilt = moon_declination;
+    if (date && !m_start) {
+      // One degree per game day, with the lowest arc on Christmas Eve.
+      constexpr auto shortest = GameDate::from_month_day (12, 24);
+      const radians_t phase = (date->index - shortest.index) * 1.f * u::deg;
+      declination = -23.44f * libm::cos (phase) * u::deg;
+      // The moon follows approximately the same tilted path as the sun.
+      // A full moon is half a turn ahead, high on winter nights.
+      lunar_tilt = -23.44f * libm::cos (phase + elongation) * u::deg;
+    }
+    sky.sun = body (hour_angle, declination);
+    sky.moon = body (hour_angle - elongation, lunar_tilt);
+    const auto alignment =
+      dot (direction_value (sky.sun), direction_value (sky.moon));
+    sky.moon_phase =
+      0.5f * (1.f - std::clamp (alignment, -1.f, 1.f)) * proportion[one];
     sky.pole = unit_direction (
       Vec3 (0.0f, libm::sin (m_latitude), -libm::cos (m_latitude)));
     sky.turn = hour_angle;

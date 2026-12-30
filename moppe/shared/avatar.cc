@@ -1482,6 +1482,8 @@ namespace moppe::game {
            : blend_weight_t {};
     // A long load fixes both hand heights. Sink the hips as it comes
     // down, through the whole transfer, even at the end of a stride.
+    const auto crouch =
+      ease (meters_t {}, mov::Character::crouch_depth, walker.crouch_drop);
     const blend_weight_t stoop =
       walker.lift
         ? std::clamp (
@@ -1979,10 +1981,12 @@ namespace moppe::game {
       moved (k.pelvis,
              along (up,
                     scaled ((walker.lift ? -.51f : -.37f) * u::m, stoop) -
-                      scaled (.114f * u::m, tend)) +
+                      scaled (.114f * u::m, tend) -
+                      scaled (.39f * u::m, crouch, complement (stoop))) +
                along (forward,
                       scaled ((walker.lift ? -.065f : -.14f) * u::m, stoop) +
-                        scaled (.09f * u::m, tend)));
+                        scaled (.09f * u::m, tend) -
+                        scaled (.12f * u::m, crouch, complement (stoop))));
 
     const auto sit = ease (0.f * part, 1.f * part, walker.sitting);
     if (sit > blend_weight_t {})
@@ -2073,6 +2077,7 @@ namespace moppe::game {
       scaled ((.11f + .041f * scalar_value (breath)) * u::rad, fishing) -
       scaled (.29f * u::rad, pull) + scaled (.098f * u::rad, bite) +
       scaled ((walker.lift ? 1.33f : .94f) * u::rad, stoop) +
+      scaled (.47f * u::rad, crouch, complement (stoop)) +
       scaled (.11f * u::rad, tend) +
       scaled (mix (0.056f * u::rad, 0.215f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +

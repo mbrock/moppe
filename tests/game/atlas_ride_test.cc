@@ -110,6 +110,59 @@ namespace moppe::test {
     MOPPE_CHECK (app->draws_cursor () && !platform::pointer_captured);
   }
 
+  MOPPE_TEST (spyglass_needs_continuous_sunlight_to_light_a_fire) {
+    using namespace game;
+    RecordingRenderer renderer;
+    auto app = loaded_game (renderer, false);
+    auto& session = app->session ();
+    session.start_on_foot ();
+    auto& state = app->logic ();
+    const auto initial = play_date ();
+    const auto june = GameDate::from_month_day (6, 24);
+    state.m_day_hours =
+      clock_time (24 * (june.index - initial.index + 360) + 12);
+    app->update_sky ({});
+    auto& walker = session.walker ();
+    walker.spawn (walker.position (), unit_direction (Vec3 (0, 0, 1)));
+    const auto sun = Almanac ().at (state.m_day_hours, june).sun;
+    const auto pitch =
+      std::asin (direction_value (sun)[1]) * inclination[u::rad];
+    const auto wait = [&] (int frames) {
+      for (int i = 0; i < frames; ++i)
+        app->tick_simulation (1.f * u::s / 60.f);
+    };
+    wait (15);
+    const auto hearth = fire_place (session, app->surroundings ());
+    MOPPE_CHECK (hearth.has_value ());
+    app->key (platform::Key::O, true);
+    state.m_look_pitch = pitch;
+    const auto before = state.m_health;
+    wait (60);
+    MOPPE_CHECK (state.m_health == before);
+    wait (300);
+    MOPPE_CHECK (state.m_health < before && !state.m_camp.fire);
+    const auto hurt = state.m_health;
+    const auto down =
+      std::asin (
+        normalized (displacement_value (*hearth - walker.eye_position ()))[1]) *
+      inclination[u::rad];
+    state.m_look_pitch = down;
+    wait (360);
+    MOPPE_CHECK (!state.m_camp.fire && state.m_health > hurt);
+    light_fire (session, *hearth);
+    douse_fire (session);
+    wait (180);
+    state.m_look_pitch = {};
+    wait (1);
+    state.m_look_pitch = down;
+    wait (315);
+    MOPPE_CHECK (!state.m_camp.fire);
+    wait (30);
+    MOPPE_CHECK (state.m_camp.fire && state.m_health == before);
+    app->key (platform::Key::O, false);
+    active_date () = initial;
+  }
+
   MOPPE_TEST (my_world_cycles_seasons_without_restarting_the_trip) {
     using namespace game;
     using platform::Key;
@@ -135,6 +188,20 @@ namespace moppe::test {
       MOPPE_CHECK (app->world_ground ().winter == (expected == Season::Winter));
       MOPPE_CHECK (app->logic ().m_day_hours == time);
       MOPPE_CHECK (app->logic ().m_coins == 7);
+    }
+    tap (Key::Escape);
+    tap (Key::Escape);
+    const auto midnight = std::floor (hours_since_midnight (time) / 24.) * 24.;
+    for (int step = 1; step <= 4; ++step) {
+      const auto boundary = midnight + step * 90 * 24;
+      app->logic ().m_day_hours = clock_time (boundary - .01);
+      app->tick_simulation (1.f * u::s / 120.f);
+      MOPPE_CHECK (play_season () == Season ((int (initial) + step - 1) % 4));
+      app->logic ().m_day_hours = clock_time (boundary);
+      app->tick_simulation (1.f * u::s / 120.f);
+      const auto expected = Season ((int (initial) + step) % 4);
+      MOPPE_CHECK (play_season () == expected);
+      MOPPE_CHECK (app->world_ground ().winter == (expected == Season::Winter));
     }
   }
 

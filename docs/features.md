@@ -22,6 +22,18 @@ build, test, and change the code; read this when working on a feature.
   to keep spans within 12 m of the ground or water, taking a detour where
   possible. Deep valleys can require taller spans to keep grades within 4%.
   Switchback stairs connect the platforms to the street.
+  Walk through an open shopfront to explore its ground floor. The camera
+  moves to eye level at the threshold. `MOPPE_HOME=city MOPPE_OPENING=none`
+  starts outside a KAFÉ when available. Walk inside and press `E` to order
+  a Margherita. Carrying an edible mushroom unlocks a more filling pizza
+  funghi with `Shift+E`. You keep your mushroom. After four seconds,
+  press `E` to eat the pizza.
+  The survey checks each terrace out to the street corners, leaving room
+  for existing roads, trails and water. Facing shops on similar ground
+  share a graded street bed. Look for zebra crossings between shopfronts.
+  Cars follow the paved blocks, yield to the player across both lanes at
+  crossings, brake for the vehicle ahead and take wet roads more slowly.
+  More pedestrians walk at commuting hours and fewer come out in the rain.
   Press `M` to expand the map, `Enter` for the atlas, then `Enter` again
   and type `alstad` to find the other city.
   `Tab` sets a waypoint there. `Enter` centres the station on the map.
@@ -167,13 +179,13 @@ build, test, and change the code; read this when working on a feature.
   Any key or click skips the eight-second scene. For captures use
   `MOPPE_CUSTOMIZER=santa`, or play directly with `MOPPE_AVATAR=santa`
   or `MOPPE_AVATAR=elf`.
-  The local calendar month at launch sets the season. Override it with
+  The local date at launch sets the starting season. Override it with
   `MOPPE_SEASON=spring|summer|autumn|winter`. From March to May the Hiker
   wears a flower on a cream cap and a green shirt. June to August brings
   a teal cap, sunglasses and a gold shirt. September to November brings
   rust and a pine cloak. December to February starts you as Santa.
   Birch and oak drop their leaves in winter. The leaf clusters grow
-  daily through spring (the spring override shows mid-April). Spruce
+  daily through spring (the spring override starts on March 1). Spruce
   and pine keep their needles. Sheltered terrain has a dusting of snow
   with more at the edges of the roof.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
@@ -267,7 +279,7 @@ build, test, and change the code; read this when working on a feature.
   Scroll for a closer or higher
   view. Hold the left button on the ground and sweep to guide the
   hiker. Reach farther ahead to run, bring the pointer close to walk,
-  or hold Shift to run along a route. Release the mouse to finish at
+  or hold Ctrl to crouch along a route. Release the mouse to finish at
   the last spot.
   Foreground branches part over the hiker. Tab cycles through cameras,
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
@@ -408,6 +420,9 @@ build, test, and change the code; read this when working on a feature.
   arcs. `tools/record OUT.mp4 ride --seconds 6` shows the trail and the
   jet. `snowmobile` shows the lit powder kicked up by the track. Use the
   default graphics preset for both. The low preset skips vehicle effects.
+- The controls guide opens once after the intro. Choose **Okay** or press
+  Enter to play. Reopen it through Esc → Controls. Scripted captures skip
+  the guide unless `MOPPE_SHOW_CONTROLS=1` is set.
 - Play begins behind the hiker, on foot beside the bike and facing the
   yard at Fukušima when a driveway fits. The bike points toward the road.
   The 4 m drive turns from the lane to face the yard where the banks
@@ -422,9 +437,17 @@ build, test, and change the code; read this when working on a feature.
   with the mouse or hold
   the arrow keys to turn and tilt the view. The arrows also work while
   riding and when `L` releases the mouse. `W`/`S` walk, `A`/`D` strafe,
-  `Shift` runs and `Space` jumps. `Tab` or `F5` cycles through chase,
+  `Ctrl` crouches, `Shift+W` sprints and `Space` jumps.
+  `Tab` (or `F5` when not using multiplayer voice) cycles through chase,
   front and first person. `F` near a vehicle gets in or out. Walking
   and riding each remember their last camera.
+  Hold `O` on foot to look through the spyglass. Use the arrows to aim.
+  Stand within 1.6 m of an old fire ring or a campfire you put out.
+  Look down and centre the tinder until the gold bar fills. Full sunlight
+  takes 5½ seconds. Low sun, cloud and damp ground slow ignition. Rain,
+  shade or looking away resets the bar. Staring at the sun instead warns
+  you, then costs health and leaves a fading blind spot. The spyglass
+  makes injury faster. Never look at the real sun through a spyglass.
   The gaze and walking direction turn together
   (`Walker::heading`). The head leads the chest round, and beyond
   about seventy degrees the feet step round too. During a fast spin
@@ -690,7 +713,9 @@ build, test, and change the code; read this when working on a feature.
   settling in. The fabric, pillow and hiker share the same swing.
   `T` lights a fire a step ahead on dry, fairly level
   ground, and `T` near it puts it out. Sparks and woodsmoke follow the
-  breeze. Each nearby fire lights the ground and mist through the same
+  breeze. Stepping into your campfire or a burning tree sets your clothes
+  alight. Wet fabric burns for less time. Swimming puts the flames out.
+  Each nearby fire lights the ground and mist through the same
   grid as vehicle lights. Heat ripples above the nearest fire.
   Snow melts slowly from the embers outward, reaching a radius of
   1.5 metres after a full minute of play. After you put the fire out,
@@ -770,13 +795,13 @@ build, test, and change the code; read this when working on a feature.
   game_camp.cc).
   `MOPPE_WALK=boat-fish` (`tools/record OUT.mp4 boat-fish`) takes the
   boat out, drifts, lands two, and drives off.
-- The day turns (`moppe/shared/daylight.hh`): the world lies at 60 degrees
-  north on the autumn equinox with north along -Z, which makes the sun
-  the game was always lit by a quarter-past-nine morning sun, so play
-  begins there and the opening is lit as authored. The sun rises due
-  east at six and sets due west at eighteen; at night the moon (waxing
-  gibbous on the first day, down by half past two) is the key light that
-  shades and shadows the world, the stars turn about the pole, and the
+- The day turns (`moppe/shared/daylight.hh`): the world lies near 60 degrees
+  north with north along -Z. Each month has 30 days (the 31st starts on
+  the 30th). At midnight the calendar advances, with a new season every
+  90 days. The sun follows its lowest, shortest arc on December 24 and
+  its highest, longest arc on June 24. A full moon climbs high on winter
+  nights and skims the horizon in summer. Its lit face sets the strength
+  of moonlight on the ground. The stars turn about the pole, and the
   Milky Way shows in the dark hours. In winter, green and violet
   aurora curtains move behind the clouds from 19:00 until 20:00.
   Try `MOPPE_SEASON=winter MOPPE_CLOCK=19.5 MOPPE_WEATHER=clear`.
@@ -797,7 +822,7 @@ build, test, and change the code; read this when working on a feature.
   for 56.95° N, 24.11° E and
   [Latvia's current summer time rule](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).
   Every game day has 24 clock hours, even on a clock change weekend.
-  The default equinox lighting returns when the date is unset.
+  Seasonal game lighting returns when the Riga date is unset.
 - Scripted walks for captures:
   `MOPPE_WALK=walk|run|jump|tour|turn|gait|forage|camp|haul|bump`
   starts on foot (even with `MOPPE_DEMO=forest`) and drives a deterministic
@@ -1055,9 +1080,9 @@ build, test, and change the code; read this when working on a feature.
   - Controls opens on Basics or Controller according to the last input.
     Click a tab, scroll, or use A/D, the arrows or bumpers to turn pages.
     The Outdoors page covers the camp and vehicle shortcuts.
-  - In solo play, **My world** changes the sky while you watch. Select
-    **Season** to cycle through spring, summer, autumn and winter. The
-    trees, snow and lake ice change without starting a new trip. Select
+  - In solo play, **My world** shows the date and changes the sky while
+    you watch. Select **Season** to start the next season at the same hour.
+    Trees, snow and lake ice change without starting a new trip. Select
     Weather repeatedly to cycle through clear, fair, overcast, mist,
     drizzle, rain, storm and back to changing weather. Next hour moves
     to the next full hour. Freeze time holds the light while you play;
@@ -2204,7 +2229,7 @@ build, test, and change the code; read this when working on a feature.
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
   Desktop voice chat is enabled by Starter's Voice chat switch
-  (`MOPPE_VOICE=1`). Join with J, then hold **Left Control** to talk
+  (`MOPPE_VOICE=1`). Join with J, then hold **F5** to talk
   and release to mute. On the first Mac permission prompt, allow microphone
   access and press again. Use headphones. Everyone in the relay room can
   receive the audio, including players in different worlds. Use a private
@@ -2240,7 +2265,9 @@ build, test, and change the code; read this when working on a feature.
   mostly at dawn, thunder mostly by night, lightning flashing the haze
   and the ground (`lightning_flash`). Summer holds clear skies and
   winter brings snow flurries. In spring and autumn the first morning
-  is fair, then the weather changes. The state is `GameLogicState::m_weather`
+  is fair, then the weather changes. Outside winter, clear nights leave
+  dew and a layer of dawn mist, thicker after rain. The rising sun clears
+  the valleys first, then dries the ground. The state is `GameLogicState::m_weather`
   and the log says `moppe: weather: rain from 15.1 h`.
   `MOPPE_WEATHER=clear|fair|overcast|mist|drizzle|rain|storm` holds one
   kind. A held sun keeps the drifting sky. The NHAL renderer draws the
@@ -2374,7 +2401,11 @@ build, test, and change the code; read this when working on a feature.
   badges so making a film leaves the player's progress alone.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
-  at the minimap) to pull out your smartphone and chat with your friend. When
+  at the minimap) to pull out your smartphone and chat with your friend.
+  Tap **Camera** or press the left arrow in chat. On foot, use **Space**
+  to switch between the view ahead and a selfie. Tap the shutter or press
+  **Enter** for a clean PNG in `screenshots/run-*/`. **Esc** returns to
+  your draft without sending a message. When
   connected to multiplayer friends (`J`), messages travel live over
   `CompanionLink` (`chat_seq`/`chat_text` in `CompanionSnapshot`) and arrive as
   frosted top-right notification banners with unread counts when tucked away.

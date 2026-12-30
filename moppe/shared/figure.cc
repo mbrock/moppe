@@ -76,6 +76,21 @@ namespace moppe::game::figure {
       // under the jaw and in the eye sockets even in diffuse light.
       // All of this is baked once for each rest vertex at load time.
       const auto down = std::clamp (-v.normal[1], 0.f, 1.f);
+      // The upper lid shades the iris. Keep a lighter crescent below
+      // the pupil and soften the whites where they meet the tear ducts.
+      if (paint == "iris" ||
+          (paint == "ivory" && z > .09f && std::abs (y - 1.693f) < .009f)) {
+        const auto lid = smoothstep (1.689f, 1.697f, y);
+        if (paint == "iris")
+          return mix_display ({ 1.48f, 1.43f, 1.32f },
+                              { .59f, .61f, .66f },
+                              lid * blend_weight[one]);
+        const auto corner =
+          smoothstep (.005f, .013f, std::abs (std::abs (x) - .031f));
+        return mix_display (white,
+                            { .79f, .59f, .56f },
+                            std::max (corner, lid) * blend_weight[one]);
+      }
       if (paint == "skin") {
         const auto falloff = [] (float a) { return a * a; };
         const auto face =
@@ -1321,11 +1336,13 @@ namespace moppe::game::figure {
       // pack can coincide. Limit their sum to the sealed lid arc.
       const auto excursion =
         std::clamp (k.eyes_aside, -.008f * u::m, .008f * u::m);
-      const auto glance = libm::atan2 (excursion, .020f * u::m);
-      const auto c = libm::cos (glance), s = libm::sin (glance);
-      const auto turn = [c, s] (const Vec3& v) {
-        return Vec3 (c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]);
-      };
+      // Centre each iris in its lid opening. Fade the inward correction
+      // on side glances so neither eye exceeds the closed lid arc.
+      const auto inset = .32f * (.008f * u::m - abs (excursion));
+      const auto left = libm::atan2 (excursion + inset, .020f * u::m);
+      const auto right = libm::atan2 (excursion - inset, .020f * u::m);
+      const std::array cosine { libm::cos (left), libm::cos (right) };
+      const std::array sine { libm::sin (left), libm::sin (right) };
       for (const auto* part : parts) {
         if (!part)
           continue;
@@ -1361,6 +1378,11 @@ namespace moppe::game::figure {
           Vec3 p = vec (v.position);
           Vec3 n = vec (v.normal);
           if (part == &model::pupils) {
+            const auto side = p[0] < 0.f ? 0 : 1;
+            const auto turn = [c = cosine[side],
+                               s = sine[side]] (const Vec3& v) {
+              return Vec3 (c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]);
+            };
             const auto eye =
               displacement (p[0] < 0.f ? -model::eye_x : model::eye_x,
                             model::eye_y,
@@ -1791,7 +1813,8 @@ namespace moppe::game::figure {
         deform (dressed,
                 style,
                 visible,
-                std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
+                std::max (eye_blink (time, dressed.body.fatigue),
+                          dressed.eyes_closed),
                 time,
                 cloak,
                 [&] (std::size_t i, const Vec3& p, const Vec3&) {

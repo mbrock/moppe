@@ -754,6 +754,7 @@ namespace moppe::game::session_detail {
                             40,
                             DisplayColor (1.0f, 0.5f, 0.1f));
       --logic.m_lives;
+      logic.m_burning = {};
       if (logic.m_lives <= 0) {
         logic.m_game_over = true;
       } else {

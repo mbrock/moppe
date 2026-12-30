@@ -174,7 +174,10 @@ namespace moppe::mov {
     const auto size = m_size.numerical_value_in (one);
     const auto width = radius * size;
     const auto low_end = capsule_low * size;
-    const auto high_end = capsule_high * size;
+    const auto high_end =
+      (capsule_high -
+       displacement (meters_t {}, m_state.crouch_drop, meters_t {})) *
+      size;
     // Box3D's mover loop: gather the planes the capsule touches, solve the
     // displacement that honours them, sweep it so nothing tunnels, repeat
     // from where it stopped.
@@ -301,6 +304,28 @@ namespace moppe::mov {
                                    ? intent.wish_velocity
                                    : moppe::velocity (Vec3 ());
     const auto size = m_size.numerical_value_in (one);
+    const auto change = 2.6f * u::m / u::s * dt;
+    if (intent.crouching)
+      s.crouch_drop = std::min (crouch_depth, s.crouch_drop + change);
+    else if (s.crouch_drop > meters_t {}) {
+      // Sweep the top of the capsule before standing under a low roof.
+      auto rise = std::min (change, s.crouch_drop);
+      if (obstacles) {
+        const auto top =
+          (capsule_high -
+           displacement (meters_t {}, s.crouch_drop, meters_t {})) *
+          size;
+        rise *=
+          obstacles
+            ->cast_mover (feet,
+                          top,
+                          top,
+                          radius * size,
+                          displacement (meters_t {}, rise * size, meters_t {}))
+            .numerical_value_in (one);
+      }
+      s.crouch_drop -= rise;
+    }
     // Similar jumps under the same gravity take sqrt(size) as long.
     const auto pace = std::sqrt (size);
     velocity_t wish = horizontal (safe_wish);

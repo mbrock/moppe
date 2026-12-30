@@ -33,6 +33,15 @@ namespace moppe::game {
 
       using Rect = render::ScreenRect;
 
+      std::array<Rect, 3> camera_buttons (points_t width, points_t height) {
+        const auto x = width * .5f, y = height - 72.f * u::pt;
+        return {
+          { { x - 145.f * u::pt, y, 100.f * u::pt, 48.f * u::pt },
+            { x - 30.f * u::pt, y - 6.f * u::pt, 60.f * u::pt, 60.f * u::pt },
+            { x + 45.f * u::pt, y, 100.f * u::pt, 48.f * u::pt } }
+        };
+      }
+
       struct PhoneLayout {
         Rect body;
         Rect screen;
@@ -40,7 +49,7 @@ namespace moppe::game {
         Rect header;
         Rect switch_app, goals;
         Arcade::Area games;
-        Rect close_btn;
+        Rect camera, close_btn;
         Rect chat_area;
         std::array<Rect, 3> chips;
         Rect composer;
@@ -93,6 +102,9 @@ namespace moppe::game {
                         l.header.y + 0.5f * (l.header.h - close_sz),
                         close_sz,
                         close_sz };
+        l.camera = {
+          l.close_btn.x - 66.f * u::pt, l.close_btn.y, 60.f * u::pt, close_sz
+        };
 
         const points_t home_h = 24.0f * u::pt;
         const points_t comp_h = 42.0f * u::pt;
@@ -630,6 +642,7 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     m_anim_clock += dt;
+    m_flash = std::max (seconds_t {}, m_flash - dt);
     if (m_open && m_app == App::games)
       m_arcade.tick (dt);
     m_toast_age = std::min (100.0f * u::s, m_toast_age + dt);
@@ -761,6 +774,8 @@ namespace moppe::game {
 
   void Phone::switch_app (App app) {
     m_app = app;
+    m_selfie = m_shutter = false;
+    m_flash = {};
     if (m_app == App::chat) {
       m_unread = 0;
       m_toast_age = 100.f * u::s;
@@ -779,6 +794,19 @@ namespace moppe::game {
     using namespace phone_parts;
     if (!m_open || !down)
       return std::nullopt;
+    if (camera ()) {
+      if (k == platform::Key::Escape || k == platform::Key::Tab)
+        switch_app (App::chat);
+      else if (k == platform::Key::Enter)
+        m_shutter = true;
+      else if (k == platform::Key::Space && ctx.doing == Doing::on_foot ())
+        m_selfie = !m_selfie;
+      return std::nullopt;
+    }
+    if (m_app == App::chat && k == platform::Key::Left) {
+      switch_app (App::camera);
+      return std::nullopt;
+    }
     if (k == platform::Key::Tab) {
       if (m_app == App::chat && m_dispatch)
         return respond (ctx);
@@ -846,7 +874,21 @@ namespace moppe::game {
     if (!m_open || !down || button != platform::PointerButton::Primary)
       return std::nullopt;
 
+    if (camera ()) {
+      const auto [back, shutter, flip] = camera_buttons (width, height);
+      if (back.contains (x, y))
+        return handle_key (platform::Key::Escape, true, ctx);
+      if (shutter.contains (x, y))
+        return handle_key (platform::Key::Enter, true, ctx);
+      if (flip.contains (x, y))
+        return handle_key (platform::Key::Space, true, ctx);
+      return std::nullopt;
+    }
     const PhoneLayout l = compute_layout (width, height, m_slide);
+    if (m_app == App::chat && l.camera.contains (x, y)) {
+      switch_app (App::camera);
+      return std::nullopt;
+    }
     if (l.close_btn.contains (x, y) || !l.body.contains (x, y)) {
       m_open = false;
       return std::nullopt;
@@ -1151,6 +1193,42 @@ namespace moppe::game {
         height <= 0.0f * u::pt)
       return;
 
+    if (camera ()) {
+      const auto [back, shutter, flip] = camera_buttons (width, height);
+      const auto solid = 1.f * opacity[one];
+      const auto button = [&] (Rect rect, const char* label) {
+        fill_rounded_rect (dl, rect, 24.f * u::pt, screen_bg, .85f * solid);
+        if (font)
+          font->draw (text,
+                      points_value (rect.x + rect.w * .5f),
+                      points_value (rect.y + 29.f * u::pt),
+                      label,
+                      make_style (13.f * u::pt, text_bright, solid),
+                      render::TextAlign::Center);
+      };
+      button (back, touch ? "Back" : "Back [Esc]");
+      if (ctx.doing == Doing::on_foot ())
+        button (flip,
+                selfie () ? (touch ? "Rear" : "Rear [Space]")
+                          : (touch ? "Selfie" : "Selfie [Space]"));
+      const auto x = width * .5f, y = shutter.y + shutter.h * .5f;
+      fill_circle (dl, x, y, 30.f * u::pt, text_bright, solid);
+      fill_circle (dl, x, y, 27.f * u::pt, screen_bg, solid);
+      fill_circle (dl,
+                   x,
+                   y,
+                   24.f * u::pt,
+                   m_flash > seconds_t {} ? online_mint : text_bright,
+                   solid);
+      if (font && !touch)
+        font->draw (text,
+                    points_value (x),
+                    points_value (y + 4.f * u::pt),
+                    "Enter",
+                    make_style (12.f * u::pt, screen_bg, solid),
+                    render::TextAlign::Center);
+      return;
+    }
     if (!visible () && font && m_goals.celebration ())
       celebrate (dl, text, *font, width, m_goals);
     // 1. Incoming-message toast banner when the phone is tucked away.
@@ -1414,6 +1492,14 @@ namespace moppe::game {
     }
 
     // Contact avatar & online indicator dot.
+    fill_rounded_rect (dl, l.camera, 13.f * u::pt, chip_hover, alpha);
+    if (font)
+      font->draw (text,
+                  points_value (l.camera.x + l.camera.w * .5f),
+                  points_value (l.camera.y + 17.f * u::pt),
+                  "Camera",
+                  make_style (12.f * u::pt, text_bright, alpha),
+                  render::TextAlign::Center);
     const bool has_peers = !ctx.peers.empty ();
     const DisplayColor contact_col =
       has_peers ? ctx.peers.front ().jacket : freja_green;
@@ -1657,20 +1743,24 @@ namespace moppe::game {
                 render::TextAlign::Center);
     const render::TextStyle name_st =
       make_style (14.5f * u::pt, text_bright, alpha);
-    font->draw (text,
-                points_value (l.header.x + 49.0f * u::pt),
-                points_value (l.header.y + 21.0f * u::pt),
-                contact_name,
-                name_st,
-                render::TextAlign::Left);
+    font->draw (
+      text,
+      points_value (l.header.x + 49.0f * u::pt),
+      points_value (l.header.y + 21.0f * u::pt),
+      clip_head_to_width (
+        font, contact_name, name_st, l.camera.x - l.header.x - 54.f * u::pt),
+      name_st,
+      render::TextAlign::Left);
     const render::TextStyle sub_st = make_style (
       10.5f * u::pt, m_friend_typing ? online_mint : text_muted, alpha);
-    font->draw (text,
-                points_value (l.header.x + 49.0f * u::pt),
-                points_value (l.header.y + 36.0f * u::pt),
-                status_sub,
-                sub_st,
-                render::TextAlign::Left);
+    font->draw (
+      text,
+      points_value (l.header.x + 49.0f * u::pt),
+      points_value (l.header.y + 36.0f * u::pt),
+      clip_head_to_width (
+        font, status_sub, sub_st, l.camera.x - l.header.x - 54.f * u::pt),
+      sub_st,
+      render::TextAlign::Left);
     // Render message bubble text & timestamps.
     for (const BubbleDraw& b : visible_bubbles) {
       if (b.show_sender) {

@@ -56,7 +56,7 @@ namespace moppe::platform::sdl {
     const char* status () const override {
       if (m_failed)
         return "Microphone unavailable. Check microphone permission.";
-      return m_input ? "Talking   /   Release Left Control to mute" : nullptr;
+      return m_input ? "Talking   /   Release F5 to mute" : nullptr;
     }
 
     bool capture (VoiceFrame& frame) override {

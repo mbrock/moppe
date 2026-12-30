@@ -4,9 +4,11 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/sand_controls.hh>
+#include <moppe/game/surroundings.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/game/water_trailer.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/platform/voice.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/model_mesh.hh>
@@ -1162,7 +1164,9 @@ namespace moppe {
         m_heads_up.map.show (MapSheet::View::Closed);
         return;
       }
-      if (wheel.navigate (action)) {
+      if (wheel.welcome)
+        action.reset ();
+      else if (wheel.navigate (action)) {
         if (wheel.placing && m_renderer) {
           m_heads_up.map.show (MapSheet::View::Whole);
           m_heads_up.map_pointer =
@@ -1185,19 +1189,7 @@ namespace moppe {
             kind = static_cast<SkyKind> (int (*kind) + 1);
           m_sky.set_weather_override (kind);
         } else if (action->kind == WheelAction::season) {
-          const auto before = play_season ();
-          const auto next = before == Season::Winter
-                              ? Season::Spring
-                              : Season (int (before) + 1);
-          active_season () = next;
-          if (before == Season::Winter || next == Season::Winter) {
-            refresh_ice ();
-            build_home_base_marker ();
-            m_heads_up.skating_lake = world_ground ().skating_lake ();
-            m_heads_up.ski_run =
-              world_ground ().ski_run (session ().snowmobile ().position ());
-          }
-          m_teleport_cut = true;
+          m_sky.next_season (logic ());
         } else {
           // Keep the day number, including when rounding up past midnight.
           auto hour = hours_since_midnight (logic ().m_day_hours);
@@ -1210,9 +1202,9 @@ namespace moppe {
           settings.clock = m_sky.sky ().clock;
         }
         // The solo menu stops simulation ticks, including sky updates.
-        m_sky.update (logic (),
-                      seconds (static_cast<float> (
-                        seconds_into_play (logic ().m_total_time))));
+        update_sky (seconds (
+          static_cast<float> (seconds_into_play (logic ().m_total_time))));
+        settings.weather = m_sky.held_weather ();
         return;
       }
       const auto settings = m_heads_up.wheel.settings;
@@ -1680,6 +1672,14 @@ namespace moppe {
 
     void MoppeGame::handle_key (platform::Key k, bool down, bool pad) {
       using platform::Key;
+      // The desktop host owns push-to-talk. Don't also cycle the camera.
+      if (k == Key::F5 && platform::voice && m_company.link)
+        return;
+      if (k == Key::O && !down) {
+        m_live_input.key (k, false);
+        m_sun_focus = {};
+        return;
+      }
       if (m_capture.editing_note ()) {
         if (down && m_capture.note_key (k)) {
           platform::set_text_input (false);
@@ -1879,6 +1879,20 @@ namespace moppe {
                         !logic ().m_camp.resting && !logic ().m_sauna.busy () &&
                         !m_point.gripping && !m_point.pending_grab &&
                         !session ().carry.carried_by;
+      if (free && k == Key::E && m_meal != Meal::outside) {
+        if (!down)
+          return;
+        if (m_meal == Meal::menu) {
+          m_funghi =
+            m_live_input.shift_held () && logic ().m_basket.total () > 0;
+          m_meal = Meal::baking;
+          m_oven = 4.f * u::s;
+        } else if (m_meal == Meal::pizza) {
+          logic ().m_body.eat ((m_funghi ? .55f : .45f) * proportion[one]);
+          m_meal = Meal::finished;
+        }
+        return;
+      }
       if (!pad && (k == Key::Q || k == Key::E)) {
         const int side = k == Key::Q ? 1 : 0;
         if (!down) {
@@ -2246,6 +2260,14 @@ namespace moppe {
       return bus_time (logic ()) + m_simulation_clock.phase ();
     }
 
+    bool MoppeGame::using_spyglass () const {
+      return m_live_input.spyglass () && !overlay_open () &&
+             logic ().m_doing == Doing::on_foot () && !logic ().m_game_over &&
+             !logic ().m_camp.resting && !logic ().m_sauna.busy () &&
+             !logic ().m_sand.active && !session ().walker ().swimming () &&
+             !m_studio.camera_active () && play_plan ().in_field ();
+    }
+
     FrameViewInput MoppeGame::frame_view_input (float aspect) const {
       FrameSceneMode scene = FrameSceneMode::Gameplay;
       FrameCameraReading camera = {
@@ -2424,6 +2446,29 @@ namespace moppe {
         eye.view = eye.view * Mat4::translation (position_value (before) -
                                                  position_value (eye.position));
       }
+      const bool glass = using_spyglass ();
+      if (glass || (play_view && !logic ().m_on_moon &&
+                    logic ().m_doing == Doing::on_foot () &&
+                    m_places.city.room (session ().walker ().position ()) !=
+                      AlpineCity::Room::outside)) {
+        const auto& walker = session ().walker ();
+        const auto ahead = direction_value (walker.heading ());
+        const Vec3 up (0, 1, 0);
+        const auto gaze = Quaternion::rotate (
+          ahead, cross (ahead, up), radians_t (logic ().m_look_pitch));
+        auto& lens = input.selected_camera;
+        lens.position =
+          walker.position () + (walker.eye_position () - walker.position ()) *
+                                 avatar.scale ().numerical_value_in (one);
+        lens.eye_residual = {};
+        lens.forward = unit_direction (gaze);
+        lens.view = Mat4::look_at (Vec3 (), gaze, up) *
+                    Mat4::translation (-position_value (lens.position));
+        // Keep the ring in view when the lens is over the tinder.
+        const auto focus = m_sun_focus > seconds_t {} ? 42.f : 14.f;
+        input.capture_field_of_view = (glass ? focus : 78.f) * u::deg;
+        input.hide_player = true;
+      }
       // Scale the landing view, not the flight path across the world.
       if (selected == PlayScene::return_trip)
         input.selected_camera =
@@ -2432,11 +2477,87 @@ namespace moppe {
       return input;
     }
 
-    void MoppeGame::update_frame_flare () {
+    void MoppeGame::update_frame_flare (seconds_t dt) {
       const FrameView frame = compose_frame_view (frame_view_input (1.0f));
       const proportion_t target =
         sun_visibility_target (frame, world (), active_surface ());
       logic ().m_flare += (target - logic ().m_flare) * 0.12f;
+      if (dt <= seconds_t {})
+        return;
+      m_afterimage = std::max (seconds_t {}, m_afterimage - dt);
+      const auto previous = m_sun_focus;
+      m_sun_focus = {};
+      const auto gaze = m_sun_gaze;
+      m_sun_gaze = {};
+      if (!play_plan ().in_field () || overlay_open () ||
+          logic ().m_doing != Doing::on_foot () || logic ().m_on_moon ||
+          logic ().m_camp.resting || m_studio.camera_active ())
+        return;
+      const auto& sun = m_sky.sky ().sun;
+      const auto elevation = direction_value (sun)[1];
+      const auto& weather = logic ().m_weather;
+      // A clear sky allows up to 30% cloud cover. Below that the lens
+      // gets full beam strength, attenuated by the longer path at low sun.
+      const auto beam =
+        std::min (1.f, target.numerical_value_in (one) / .805f) *
+        weather.sunlight.numerical_value_in (one) *
+        std::clamp (elevation / .45f, 0.f, 1.f);
+      const auto forward = direction_value (frame.camera.frame_forward);
+      const bool staring = dot (forward, direction_value (sun)) >= .99939f;
+      const auto& walker = session ().walker ();
+      if (beam < .18f || (!staring && !using_spyglass ()) ||
+          m_places.city.room (walker.position ()) != AlpineCity::Room::outside)
+        return;
+
+      // Trace incoming sunlight from the tinder, not the player's eyes.
+      auto source = frame.camera.position;
+      const auto& camp = logic ().m_camp;
+      if (!staring) {
+        if (camp.fire || !walker.grounded () || forward[1] >= 0.f ||
+            weather.rain > scale_factor_t {})
+          return;
+        auto hearth = hearth_at_hand (m_places.layout, walker.position ());
+        if (hearth_laid (camp) &&
+            (camp.hearth - walker.position ()).magnitude () < 1.6f * u::m)
+          hearth = camp.hearth;
+        if (!hearth ||
+            (*hearth - walker.position ()).magnitude () > 1.6f * u::m ||
+            y_of (*hearth) >= y_of (source) ||
+            dot (forward, normalized (displacement_value (*hearth - source))) <
+              .9962f ||
+            fire_at_hand (session (), surroundings ()))
+          return;
+        source = *hearth;
+      }
+      if (m_trunk_field.cast_mover (
+            source, {}, {}, .04f * u::m, along (sun, 90.f * u::m)) <
+          1.f * proportion[one])
+        return;
+      // The distant flare probe starts at 90 m. Check the local ridge too.
+      for (int i = 1; i < 45; ++i) {
+        const auto p = spatial::moved (source, along (sun, (2.f * i) * u::m));
+        if (y_of (world_ground ().on_ground (plan (p))) > y_of (p))
+          return;
+      }
+      if (staring) {
+        m_sun_gaze = gaze + dt * beam * (using_spyglass () ? 3.f : 1.f);
+        if (m_sun_gaze >= 6.f * u::s) {
+          if (gaze < 6.f * u::s)
+            logic ().m_health = std::max (
+              1.f * health[one], logic ().m_health - 15.f * health[one]);
+          m_afterimage = 8.f * u::s;
+        }
+        return;
+      }
+      if (source == m_focus_hearth)
+        m_sun_focus = previous;
+      m_focus_hearth = source;
+      m_sun_focus +=
+        dt * beam / (1.f + weather.wetness.numerical_value_in (one));
+      if (m_sun_focus >= ignition_time) {
+        light_fire (session (), source);
+        m_sun_focus = {};
+      }
     }
 
     void MoppeGame::leave_cinematic () {
@@ -2622,6 +2743,7 @@ namespace moppe {
       if (logic ().m_on_moon)
         return_to_earth ();
       m_fire_notice_age = 100.0f * u::s;
+      m_sun_gaze = m_afterimage = m_sun_focus = {};
       m_drive_fall_cooldown = 12.0f * u::s;
       m_chimney_smoke_clock = 0.0f * u::s;
       m_snow_origin = {};

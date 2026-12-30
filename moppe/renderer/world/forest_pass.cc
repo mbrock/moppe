@@ -597,8 +597,8 @@ namespace moppe::nhal::world {
 
   void ForestPass::ensure_draw_resources () {
     Device& device = m_frame.device ();
-    if (m_season != game::play_season ()) {
-      m_season = game::play_season ();
+    if (m_foliage_stage != game::play_date ().foliage_stage ()) {
+      m_foliage_stage = game::play_date ().foliage_stage ();
       for (auto* b : { &m_indices, &m_vertices })
         if (*b)
           device.destroy (*b), *b = {};

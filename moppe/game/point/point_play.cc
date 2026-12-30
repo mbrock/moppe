@@ -245,6 +245,8 @@ namespace moppe::game {
   }
 
   bool MoppeGame::pointer_free () const {
+    if (m_ready && using_spyglass ())
+      return false;
     if (m_ready && m_heads_up.map.expanded ())
       return true;
     if (!m_ready || !m_point.enabled)

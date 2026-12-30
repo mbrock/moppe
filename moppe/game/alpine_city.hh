@@ -1,16 +1,21 @@
 #ifndef MOPPE_GAME_ALPINE_CITY_HH
 #define MOPPE_GAME_ALPINE_CITY_HH
 
+#include <moppe/game/rescue.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/building_materials.hh>
 #include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace moppe::game {
   class BusLine;
+  struct FrameView;
   struct PlacesPlan;
+  class SceneLights;
   struct WorldGround;
 
   class AlpineCity {
@@ -23,8 +28,27 @@ namespace moppe::game {
                const terrain::SiteEarthworks& graded);
     void rebuild (render::Renderer& renderer);
     void draw (render::Renderer& renderer, const position_t& camera) const;
+    void illuminate (SceneLights&, const FrameView&, const WorldGround&) const;
     void draw_water (render::Renderer& renderer,
                      const position_t& camera) const;
+    struct Entrance {
+      plan_position_t pavement;
+      direction_t inward;
+    };
+    std::optional<Entrance> arrival () const;
+    enum class Room { outside, shop, pizzeria };
+    Room room (position_t feet) const;
+    bool paved (plan_position_t at) const;
+    void step (seconds_t dt,
+               const WorldGround& ground,
+               position_t traveller,
+               hours_t hour,
+               proportion_t wetness);
+    void draw_streets (render::Renderer&,
+                       render::DrawList&,
+                       const WorldGround&,
+                       position_t camera,
+                       seconds_t time) const;
 
     // Physical lots in drawing order, with the stone under the roofs.
     struct Footprint {
@@ -38,6 +62,12 @@ namespace moppe::game {
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
+    }
+    std::span<const mov::SolidBox> rooms () const {
+      return m_rooms;
+    }
+    std::span<const MachineBody> cars () const {
+      return m_cars;
     }
     // A level pad under each plot and its half of the streets, for the
     // world's earthworks: the paving is laid on the graded ground.
@@ -82,14 +112,34 @@ namespace moppe::game {
       std::vector<Flag> flags;
       std::vector<Fixture> fixtures;
       render::MeshPtr paving;
+      bool complete_lane = true;
+      bool crossing = false;
     };
     struct Facade {
       render::MeshPtr near, far;
     };
+    struct Driver {
+      meters_t distance {};
+      speed_t speed {};
+      radians_t glance {};
+      bool braking = false;
+    };
+    struct Block {
+      std::size_t shop;
+      std::array<Driver, 2> drivers;
+      std::array<Driver, 4> walkers;
+      std::array<bool, 2> crossings {};
+      int outside = 0;
+    };
+    std::vector<Block> m_blocks;
+    std::vector<mov::SolidBox> m_rooms;
+    std::vector<MachineBody> m_cars;
     plan_extent_t m_period {};
     std::vector<Plot> m_plots;
     std::vector<mov::Trunk> m_colliders;
     terrain::SiteEarthworks m_earthworks;
+    BuildingMaterials m_materials;
+    render::TexturePtr m_asphalt, m_pavement;
     std::vector<Facade> m_designs;
     std::array<render::MeshPtr, items> m_items;
     render::MeshPtr m_water;

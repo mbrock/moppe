@@ -2045,7 +2045,7 @@ namespace moppe::game {
     m_tiles_x = forest_tile_count (width);
     m_tiles_z = forest_tile_count (depth);
     m_stand_files = files;
-    m_season.reset ();
+    m_foliage_stage.reset ();
     m_tiles.reset ({
       .columns = m_tiles_x,
       .rows = m_tiles_z,
@@ -2071,7 +2071,7 @@ namespace moppe::game {
   }
 
   void ForestLandscape::refresh_stand (render::Renderer& renderer) {
-    m_season = play_season ();
+    m_foliage_stage = play_date ().foliage_stage ();
     m_tiles.discard_visuals ();
     GlobalStandRasters stand = synthesize_global_stand (
       *m_ctx.generated, m_ctx.seed, m_ctx.places, m_stand_files);
@@ -2116,7 +2116,7 @@ namespace moppe::game {
                                           FrameWorkers::Batch* batch) {
     if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
       return;
-    if (m_season != play_season ())
+    if (m_foliage_stage != play_date ().foliage_stage ())
       refresh_stand (renderer);
     const auto fine =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;

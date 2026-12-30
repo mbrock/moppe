@@ -1,8 +1,8 @@
 """The station quarters. Rebuild with Blender -b -t 4 --factory-startup
 --python tools/figure/city.py, then export_model.py -- city_model.
 
-Each block fills a 12 by 10 m plot, front door on +Z. The stone basement
-and shop door extend below street grade so each plot can step independently.
+Each block fills a 12 by 10 m plot, open front door on +Z. The basement
+and jambs extend below street grade so each plot can step independently.
 The second row in Blender is the distant silhouette of the first.
 """
 
@@ -67,8 +67,11 @@ def palette():
         'amber': dict(emit=True, emission=1.6),
         'light': dict(emit=True, emission=1.2),
     }
-    return {key: material(key, tuple(v / 255 for v in bytes.fromhex(rgb)),
-                          **finish.get(key, {})) for key, rgb in paints.items()}
+    result = {key: material(key, tuple(v / 255 for v in bytes.fromhex(rgb)),
+                            **finish.get(key, {})) for key, rgb in paints.items()}
+    for key in ('stone', 'granite', 'oak', 'cane', 'slate', 'copper', 'tile'):
+        result[key]['moppe_named_paint'] = True
+    return result
 
 
 class Block:
@@ -155,17 +158,39 @@ class Block:
         bpy.ops.object.convert(target='MESH')
         bpy.ops.object.select_all(action='DESELECT')
 
+    def entrance(self, wall, trim, half, inside, outside, top):
+        # A 2 m clear passage, including through the church tower.
+        depth = outside - inside
+        mid = (inside + outside)/2
+        for s in (-1, 1):
+            self.box(wall, s*(half+1)/2, (top-1.4)/2, mid,
+                     half-1, top+1.4, depth)
+            self.box(trim, s*1.1, .8, outside, .2, 4.4, .27)
+            self.box('gilt', s*1.05, .8, outside+.15, .05, 4.4, .05)
+        self.box(wall, 0, (top+3)/2, mid, 2, top-3, depth)
+        self.box(trim, 0, 3.05, outside, 2.4, .3, .27)
+        self.box('amber', 0, 3, outside+.15, 1.93, .12, .05)
+        if not self.far:
+            # A dressed sill bridges the paving and the lower oak floor.
+            self.box('granite', 0, .05, mid, 2, .12, depth)
+            for s in (-1, 1):
+                # Open leaves folded into the reveals, brass pull and kick plate.
+                self.box('oak', s*.976, 1.47, outside-.49, .048, 2.72, .96)
+                self.box('gilt', s*.949, .24, outside-.49, .008, .24, .92)
+                self.box('gilt', s*.913, 1.18, outside-.82, .035, .42, .035)
+                for y in (.99, 1.37):
+                    self.box('gilt', s*.93, y, outside-.82, .065, .025, .025)
+
     def storefront(self, trim, title):
         marquee = title.startswith('BIO') or title.endswith('HOTELL')
         canvas = title in ('BAGERI', 'KAFÉ', 'BLOMMOR', 'FISK', 'KONDITORI')
         self.box(trim, 0, 3.5, 5.1, 11.9, .78, .24)
-        self.box(trim, 0, .92, 5.08, 1.9, 4.4, .2)
         if marquee:
             self.box(trim, 0, 3.44, 5.77, 11.52, .83, 1.82)
             for y in (3.06, 3.83):
                 self.box('amber', 0, y, 5.79, 11.62, .08, 1.88)
         if title == 'RÅDHUS':
-            for x in (-5.5, -1.3, 1.3, 5.5):
+            for x in (-5.5, -1.5, 1.5, 5.5):
                 self.roof('ivory', [(-1.3, .33, .33), (.5, .33, .33),
                                     (.58, .24, .24), (3.6, .24, .24),
                                     (3.8, .4, .4)], 8, x, 5.65)
@@ -180,11 +205,6 @@ class Block:
                 self.box('light', i*.4, 3, 6.44, .11, .09, .11)
         else:
             self.title(title)
-        self.pane('glass', 0, 1.86, 5.2, 1.44, 2.15)
-        self.pane('amber', 0, 2.78, 5.22, 1.34, .26)
-        self.pane('gilt', 0, .66, 5.22, 1.39, .08)
-        self.pane('oak', 0, 1.73, 5.23, .09, 1.92)
-        self.box('gilt', -.61, 1.13, 5.27, .05, .53, .1)
         self.box('gilt', 0, 3.16, 5.24, 11.9, .045, .05)
         for x in (-3.3, 3.3):
             self.box(trim, x, -.36, 5.05, 4.3, 1.9, .36)
@@ -278,6 +298,12 @@ class Block:
                         self.pane('ivory', x, y+.67, z+.05, 1.32, .48)
                     self.pane('cream', x, y, z+.06, .064, 1.86)
                     self.pane('cream', x, y+.32, z+.08, 1.4, .065)
+                    if not side and row:
+                        # Projecting jambs cast real shadows onto the sash.
+                        for s in (-1, 1):
+                            self.box('ivory', x+s*.735, y, depth+.12,
+                                     .135, 2.02, .24)
+                        self.box('ivory', x, y+.98, depth+.12, 1.6, .1, .24)
                     self.box('granite', x, y-1.04, depth+.12, 1.8, .14, .34)
                     if not hotel and row == floors:
                         self.box('cream', x, y+1.05, depth+.08, 1.75, .18, .3)
@@ -326,9 +352,13 @@ class Block:
     def church(self, wall, roof):
         """Ålstad's brick church: a nave with lancets and a west tower
         carrying a copper broach spire over the street."""
-        self.box('stone', 0, -1.52, 0, 9.3, 3.94, 10.08)
-        self.box('granite', 0, .7, -.6, 8.2, 1, 8.8)
-        self.box(wall, 0, 5.1, -.6, 8, 8.8, 8.6)
+        self.box('stone', 0, -1.75, -.6, 8.2, 3.5, 8.8)
+        self.box('stone', 0, -1.75, 4.75, 4.6, 3.5, 1.9)
+        for s in (-1, 1):
+            self.box(wall, s*3.8, 4.75, -.6, .4, 9.5, 8.6)
+            self.box(wall, s*2.95, 4.75, 3.55, 1.3, 9.5, .3)
+        self.box(wall, 0, 4.75, -4.45, 7.2, 9.5, .9)
+        self.entrance(wall, 'ivory', 2.3, 3.4, 5.7, 9.5)
         self.gable(wall, roof, 9.5, 8, 8.6, 5.2, z=-.6, eave=.4)
         self.box('ivory', 0, 9.4, -.6, 8.3, .25, 8.9)
         for side in (1, 3):
@@ -347,8 +377,7 @@ class Block:
         self.face(0)
         # The tower, flush with the shopfronts and stepping in once.
         t = 3.4
-        self.box('stone', 0, -1.5, t, 4.7, 4, 4.7)
-        self.box(wall, 0, 8, t, 4.6, 16, 4.6)
+        self.box(wall, 0, 12.75, t, 4.6, 6.5, 4.6)
         self.box('ivory', 0, 16.1, t, 4.9, .35, 4.9)
         self.box(wall, 0, 19, t, 4.1, 6, 4.1)
         self.box('ivory', 0, 22.1, t, 4.5, .4, 4.5)
@@ -361,8 +390,6 @@ class Block:
                 self.arch('shadow', x0 + x, 21.1, z0 + 2.06, .8, .5)
         self.face(0)
         # West door, a rose window and a clockless face of brick lacework.
-        self.pane('ivory', 0, 1.65, t + 2.31, 2.1, 3.3)
-        self.pane('oak', 0, 1.5, t + 2.33, 1.6, 2.9)
         self.roof('ivory', [(3.2, 1.05, .1), (4.3, .1, .1)], 4, 0, t + 2.3)
         self.parts['ivory'].append(loft(
             [(V((0, 8.5, t + 2.3)), 1.2, 1.2),
@@ -397,12 +424,134 @@ class Block:
         c.faces = [[0, 1, 2]]
         self.parts[paint].append(c)
 
+    def interior(self, name, trim, title):
+        church = name == 'church'
+        half = 3.6 if church else 4.65
+        front = 3.4 if church else 4
+        ceiling = 9.275 if church else 3.825
+        # Oak boards, an inlaid runner and a painted dado.
+        for i in range(16):
+            self.box('cane' if i % 3 else 'oak', (i-7.5)*half/8,
+                     .025, front/2-2, half/8, .05, front+4)
+        self.box('wine' if church else trim, 0, .055, 0, 1.85, .01, 6.5)
+        for s in (-1, 1):
+            self.box('flax', s*.83, .065, 0, .055, .01, 6.46)
+            self.box('oak', s*(half-.04), .55, front/2-2, .1, 1.05, front+4)
+            self.box('gilt', s*(half-.05), 1.1, front/2-2, .14, .07, front+4)
+            for z in (-2.45, 0, 2.45):
+                x = s*(half-.13)
+                self.box(trim, x, 2.12, z, .1, 1.68, 1.58)
+                self.box('light', x-s*.06, 2.12, z, .04, 1.47, 1.38)
+                self.box('oak', x-s*.1, 2.12, z, .05, 1.53, .06)
+                self.box('oak', x-s*.1, 2.36, z, .05, .06, 1.41)
+            # Pendant lights above the two rows of fittings.
+            x = s*(2.1 if church else 2.8)
+            for z in (-1.5, 1.5):
+                self.box('iron', x, (ceiling+3)/2, z, .04, ceiling-3, .04)
+                self.roof('gilt', [(2.89, .41, .41), (3.12, .1, .1)], 8, x, z)
+                self.roof('light', [(2.68, .13, .13), (2.9, .32, .32)], 8, x, z)
+            self.fittings(name, trim, x)
+
+        self.box('cream', 0, 1.91, -3.96, half*2, 3.8, .1)
+        if church:
+            for x in (-2, 0, 2):
+                self.pane('navy', x, 4.5, -3.88, 1.48, 4.8)
+                self.arch('navy', x, 6.9, -3.88, 1.48, .91)
+                for i, c in enumerate(('amber', 'rose', 'light')):
+                    self.pane(c, x+(i-1)*.42, 4.5, -3.85, .35, 4.46)
+            self.box('gilt', 0, 2.6, -3.71, .16, 2.9, .14)
+            self.box('gilt', 0, 3.2, -3.7, 1.38, .16, .14)
+        elif name == 'cinema':
+            self.box('iron', 0, 2, -3.84, 5.4, 2.85, .16)
+            self.pane('light', 0, 2, -3.74, 5.16, 2.63)
+            self.title('RÖDA KVARN', 2, -3.71, .52, 'wine')
+            for s in (-1, 1):
+                for i in range(6):
+                    self.box('wine' if i % 2 else 'oxblood', s*(2.8+i*.27),
+                             1.92, -3.78, .28, 3.78, .29 if i % 2 else .47)
+        else:
+            self.box(trim, 0, 2.95, -3.84, 7, .84, .18)
+            self.title(title, 2.95, -3.72, .56)
+            for y in (.62, 1.21, 1.8, 2.39):
+                self.box('oak', 0, y, -3.71, 6.6, .08, .46)
+            for x in (-3.25, -1.1, 1.1, 3.25):
+                self.box('bark', x, 1.23, -3.73, .09, 2.4, .39)
+            colours = ('pine', 'brick', 'cane', 'navy', 'sage', 'wine')
+            for row in range(3):
+                for i in range(18):
+                    x = (i-8.5)*.36
+                    y = .66 + row*.59
+                    h = .26+.05*((i*3+row) % 5)
+                    self.box(colours[(i+row) % 6], x, y+h/2, -3.71,
+                             .24, h, .28)
+                    self.pane('ivory', x, y+.16, -3.56, .15, .06)
+
+    def fittings(self, name, trim, x):
+        # One collision rectangle per side: 1.4 by 4 m, centred at (x, 0).
+        if name in ('church', 'cinema'):
+            for z in (-1.6, 0, 1.6):
+                for dx in (-.64, .64):
+                    self.box('oak', x+dx, .38, z, .12, .66, .68)
+                self.box('oak', x, .5, z, 1.4, .1, .72)
+                self.box('oak', x, .77, z+.32, 1.4, .72, .13)
+                if name == 'cinema':
+                    for dx in (-.32, .32):
+                        self.box('wine', x+dx, .61, z-.05, .59, .12, .55)
+                        self.box('wine', x+dx, .96, z+.21, .59, .62, .15)
+            return
+        if name == 'cream' or (x < 0 and name in ('hotel', 'grand', 'guild')):
+            for z in (-1, 1):
+                self.roof('iron', [(.05, .34, .34), (.11, .06, .06),
+                                   (.82, .06, .06)], 8, x, z)
+                self.roof('ivory', [(.82, .55, .55), (.9, .55, .55)], 12, x, z)
+                self.box('amber', x, 1, z, .12, .2, .12)
+                for s in (-1, 1):
+                    self.box('oak', x, .26, z+s*.73, .48, .42, .4)
+                    self.box(trim, x, .51, z+s*.73, .55, .1, .49)
+                    self.box(trim, x, .78, z+s*.95, .55, .53, .1)
+            return
+        self.box(trim, x, .52, 0, 1.28, .94, 3.88)
+        self.box('gilt', x, .92, 0, 1.31, .04, 3.92)
+        self.box('oak', x, 1.05, 0, 1.4, .12, 4)
+        if name in ('hall', 'hotel', 'grand'):
+            self.box('pine', x, 1.12, 0, .91, .02, 1.45)
+            self.box('ivory', x, 1.15, 0, .59, .04, .42)
+            self.roof('gilt', [(1.11, .17, .17), (1.24, .06, .06)], 8, x, 1)
+            self.box('gilt', x, 1.39, -1, .05, .56, .05)
+            self.roof('amber', [(1.58, .29, .29), (1.9, .17, .17)], 8, x, -1)
+            return
+        for i in range(6):
+            z = (i-2.5)*.63
+            c = ('rose', 'pine', 'gold', 'navy')[i % 4]
+            if name in ('saffron', 'guild', 'sea'):
+                self.box('ivory', x, 1.14, z, 1.15, .06, .5)
+                food = {'saffron': 'gold', 'guild': 'rose', 'sea': 'sky'}
+                self.parts[food[name]].append(blob(
+                    V((x, 1.29, z)), (.49, .14, .21), 8, 4))
+            elif name == 'flora':
+                self.roof('tile', [(1.11, .16, .16), (1.44, .25, .25)], 8, x, z)
+                self.parts['leaf'].append(blob(V((x, 1.57, z)), (.29,)*3, 6, 3))
+                self.parts[c].append(blob(V((x, 1.82, z)), (.18,)*3, 6, 3))
+            elif name in ('brick', 'jugend'):
+                self.roof(c, [(1.11, .2, .2), (1.49, .2, .2),
+                              (1.56, .08, .08)], 8, x, z)
+                self.box('gilt', x, 1.6, z, .16, .09, .16)
+            else:
+                for j in range(2+i % 3):
+                    self.box(c, x, 1.16+j*.1, z, .68, .1, .46)
+                    self.box('ivory', x, 1.16+j*.1, z, .69, .06, .44)
+
     def house(self, name, floors, wall, roof, trim, title):
+        if not self.far:
+            self.interior(name, trim, title)
         if name == 'church':
             return self.church(wall, roof)
         h = 4 + 3*floors
-        self.box('stone', 0, -1.52, 0, 12.08, 3.94, 10.08)
-        self.box('granite', 0, 2.15, 0, 12, 3.8, 10)
+        self.box('stone', 0, -1.75, 0, 12.08, 3.5, 10.08)
+        for x in (-5.325, 5.325):
+            self.box('granite', x, 2, 0, 1.35, 4, 10)
+        self.box('granite', 0, 2, -4.5, 9.3, 4, 1)
+        self.entrance('granite', trim, 4.65, 4, 5, 4)
         self.box(wall, 0, h/2+2, 0, 12, h-4, 10)
         self.box('cream', 0, 4, 0, 12.45, .35, 10.45)
         self.box('ivory', 0, h, 0, 12.53, .43, 10.53)
@@ -772,6 +921,10 @@ for i, spec in enumerate(HOUSES):
         origin = V((i*16, 0, -17 if tier else 0))
         block = Block(assembly(name, collection, origin, mesh=name),
                       paints, bool(tier))
+        if not tier:
+            # Sample broad walls under cornices and awnings. Keep the grid
+            # wider than a sash so small fittings stay at authored density.
+            block.target['moppe_ao_spacing'] = 2.1
         block.house(*spec)
         block.finish()
 # Coat, legs, hair, then seated, skirt, hat and bag.

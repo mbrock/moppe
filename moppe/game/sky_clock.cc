@@ -1,5 +1,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/sky_clock.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/shared/play_season.hh>
 
 #include <algorithm>
@@ -10,6 +11,14 @@
 
 namespace moppe::game {
   namespace {
+    std::optional<SkyKind> seasonal_sky (Season season) {
+      if (season == Season::Summer)
+        return SkyKind::clear;
+      if (season == Season::Winter)
+        return SkyKind::fair;
+      return std::nullopt;
+    }
+
     SkyClock::Day plan_day () {
       SkyClock::Day day;
       const char* minutes = moppe::environment ("MOPPE_DAY");
@@ -32,7 +41,8 @@ namespace moppe::game {
   }
 
   SkyClock::SkyClock (proportion_t sun_height)
-      : m_sun_height (sun_height), m_day (plan_day ()) {
+      : m_sun_height (sun_height), m_start_date (play_date ()),
+        m_day (plan_day ()) {
     if (const char* date = moppe::environment ("MOPPE_RIGA_DATE")) {
       if (auto local = Almanac::riga (date)) {
         m_almanac = *local;
@@ -42,7 +52,7 @@ namespace moppe::game {
         std::cerr << "moppe: Riga sunlight from " << date << " local time\n";
       } else {
         std::cerr << "moppe: invalid MOPPE_RIGA_DATE, expected YYYY-MM-DD"
-                     " (using equinox)\n";
+                     " (using seasonal sunlight)\n";
       }
     }
     m_sky = m_almanac.held (m_sun_height);
@@ -53,14 +63,7 @@ namespace moppe::game {
         std::cerr << "moppe: weather: no kind named " << name
                   << "; the weather changes" << std::endl;
     }
-    if (!moppe::environment ("MOPPE_WEATHER")) {
-      if (play_season () == Season::Summer)
-        m_held_sky = SkyKind::clear;
-      if (play_season () == Season::Winter) {
-        m_held_sky = SkyKind::fair;
-        m_flurries = true;
-      }
-    }
+    m_seasonal_weather = !moppe::environment ("MOPPE_WEATHER");
     // After the rain: puddles under whatever sky is held.
     if (const char* wet = moppe::environment ("MOPPE_WETNESS"))
       m_wetness_override =
@@ -68,6 +71,7 @@ namespace moppe::game {
   }
 
   void SkyClock::begin (GameLogicState& logic, std::uint32_t seed) {
+    m_start_date = play_date ();
     m_weather_timeline.emplace (seed);
     m_logged_sky.reset ();
     logic.m_day_hours = clock_time (
@@ -85,7 +89,18 @@ namespace moppe::game {
                 << " minutes" << std::endl;
   }
 
+  GameDate SkyClock::date_at (clock_time_t at) const {
+    return m_start_date.after (
+      int (std::floor (hours_since_midnight (at) / 24.)));
+  }
+
+  void SkyClock::next_season (const GameLogicState& logic) {
+    const auto today = date_at (logic.m_day_hours);
+    m_start_date = m_start_date.after (90 - today.index % 90);
+  }
+
   void SkyClock::update (GameLogicState& logic, seconds_t total_time) {
+    read_sky (logic);
     const seconds_t safe_time =
       std::isfinite (seconds_value (total_time)) ? total_time : 0.0f * u::s;
     // The phase of a slow drift of the clouds, at `rate` a second.
@@ -98,6 +113,30 @@ namespace moppe::game {
        std::sin (phase (0.02f / si::second)) * 0.05f) *
       cloud_cover[one];
     Weather weather = read_weather (logic);
+    cloudiness =
+      std::clamp (cloudiness, weather.cloud_floor, weather.cloud_ceiling);
+    if (m_clouds_override)
+      cloudiness = *m_clouds_override;
+    logic.m_cloudiness = cloudiness;
+
+    // Open skies let the ground cool overnight. Use the rising sun rather
+    // than a fixed hour so dew and valley fog follow the moving sunrise.
+    if (m_day.turning &&
+        date_at (logic.m_day_hours).season () != Season::Winter) {
+      const auto sun = direction_value (m_sky.sun);
+      const auto cooling =
+        smoothstep (0.f, .4f, sun[0]) *
+        (1.f - smoothstep (.3f, .85f, cloudiness.numerical_value_in (one)));
+      const proportion_t dew = .26f * cooling *
+                               (1.f - smoothstep (.02f, .30f, sun[1])) *
+                               proportion[one];
+      weather.wetness = std::max (weather.wetness, dew);
+      // The valleys clear before the ground dries. Recent rain leaves
+      // enough water for a thicker bank of mist.
+      const auto dawn = smoothstep (-.22f, -.04f, sun[1]) *
+                        (1.f - smoothstep (.01f, .16f, sun[1]));
+      weather.mist = std::max (weather.mist, cooling * dawn * weather.wetness);
+    }
     if (m_mist_override)
       weather.mist = *m_mist_override;
     if (m_rain_override)
@@ -105,15 +144,9 @@ namespace moppe::game {
     if (m_wetness_override)
       weather.wetness = *m_wetness_override;
     logic.m_weather = weather;
-    cloudiness =
-      std::clamp (cloudiness, weather.cloud_floor, weather.cloud_ceiling);
-    if (m_clouds_override)
-      cloudiness = *m_clouds_override;
-    logic.m_cloudiness = cloudiness;
 
     // Fog stays mostly sky-blue. Directional warmth is added in the
     // shaders only when looking toward the sun.
-    read_sky (logic);
     logic.m_sun_above_horizon =
       std::max (0.f, direction_value (m_sky.sun)[1]) * proportion[one];
     // By night the haze keeps the sky's own dark blue, and an overcast
@@ -130,8 +163,10 @@ namespace moppe::game {
   }
 
   std::optional<SkyKind> SkyClock::forecast (clock_time_t at) const {
-    if (m_held_sky || !m_day.turning || !m_weather_timeline)
-      return m_held_sky;
+    const auto held =
+      m_seasonal_weather ? seasonal_sky (date_at (at).season ()) : m_held_sky;
+    if (held || !m_day.turning || !m_weather_timeline)
+      return held;
     return m_weather_timeline->kind_at (at);
   }
 
@@ -166,6 +201,7 @@ namespace moppe::game {
   }
 
   void SkyClock::set_weather_override (std::optional<SkyKind> kind) {
+    m_seasonal_weather = false;
     m_flurries = false;
     m_held_sky = kind;
   }
@@ -181,7 +217,12 @@ namespace moppe::game {
   }
 
   void SkyClock::read_sky (const GameLogicState& logic) {
-    m_sky = m_day.turning ? m_almanac.at (logic.m_day_hours)
+    const auto date = date_at (logic.m_day_hours);
+    if (m_seasonal_weather) {
+      m_flurries = date.season () == Season::Winter;
+      m_held_sky = seasonal_sky (date.season ());
+    }
+    m_sky = m_day.turning ? m_almanac.at (logic.m_day_hours, date)
                           : m_almanac.held (m_sun_height);
   }
 }

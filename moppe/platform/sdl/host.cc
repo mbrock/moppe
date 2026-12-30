@@ -114,6 +114,9 @@ namespace {
     case SDL_SCANCODE_LSHIFT:
     case SDL_SCANCODE_RSHIFT:
       return Key::Shift;
+    case SDL_SCANCODE_LCTRL:
+    case SDL_SCANCODE_RCTRL:
+      return Key::Control;
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
       return Key::Enter;
@@ -147,6 +150,8 @@ namespace {
       return Key::M;
     case SDLK_N:
       return Key::N;
+    case SDLK_O:
+      return Key::O;
     case SDLK_R:
       return Key::R;
     case SDLK_T:
@@ -949,7 +954,7 @@ namespace moppe::platform {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
           const bool down = event.type == SDL_EVENT_KEY_DOWN;
-          if (event.key.scancode == SDL_SCANCODE_LCTRL && !event.key.repeat)
+          if (event.key.scancode == SDL_SCANCODE_F5 && !event.key.repeat)
             m_talk = down && !text_input_active;
           if (down && text_input_active &&
               (event.key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) &&

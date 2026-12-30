@@ -159,6 +159,7 @@ namespace moppe {
       // per world.
       void build_home_base_marker ();
       void refresh_ice ();
+      void update_sky (seconds_t total_time);
 
       void draw_home_base_marker (render::DrawList& dl) const;
 
@@ -296,6 +297,7 @@ namespace moppe {
       PlayPlan play_plan () const;
       bool dialog_open () const;
       bool overlay_open () const;
+      bool using_spyglass () const;
       void tick_simulation (seconds_t interval);
       void tick_wheel (seconds_t dt);
       void step_scene (PlayPlan plan,
@@ -382,7 +384,7 @@ namespace moppe {
       FrameViewInput frame_view_input (float aspect) const;
       play_time_t rail_frame_time () const;
 
-      void update_frame_flare ();
+      void update_frame_flare (seconds_t dt = {});
 
       position_t subject_position () const {
         return session ().subject_position ();
@@ -447,6 +449,7 @@ namespace moppe {
       Scanner m_scan;
       Atmosphere m_atmosphere;
       bool m_skip_cinematic_requested = false;
+      bool m_first_play = true;
       // The opening (opening_director.hh).
       OpeningDirector m_opening;
       std::optional<AirMail> m_air_mail;
@@ -455,6 +458,14 @@ namespace moppe {
       seconds_t m_drive_fall_cooldown = 12.0f * u::s;
       WayBack m_way_back;
       InputFrameAdapter m_live_input;
+      static constexpr seconds_t ignition_time = 5.5f * u::s;
+      seconds_t m_sun_focus {};
+      position_t m_focus_hearth {};
+      seconds_t m_sun_gaze {}, m_afterimage {};
+      enum class Meal { outside, menu, baking, pizza, finished };
+      Meal m_meal = Meal::outside;
+      bool m_funghi = false;
+      seconds_t m_oven {};
       SimulationClock m_simulation_clock;
       PlayDirector m_director;
       WaterfallSurface m_waterfall_surface;

@@ -58,6 +58,7 @@ namespace moppe::game {
                                         .has_value ();
           const bool hard = logic ().m_sauna.under_roof ||
                             logic ().m_riga.in_hot_room || in_tunnel_foot ||
+                            m_places.city.paved (at) ||
                             ground.on_road (at, .08f * u::m, true);
           scene.boots.hardness =
             (hard ? .93f : .32f) * (full - ground.snow_cover (at));

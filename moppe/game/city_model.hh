@@ -11,96 +11,103 @@ namespace moppe::game::city_model {
   inline constexpr model_mesh::Mesh bench { "city", 0u, 360u, 0u, 180u, false };
   inline constexpr model_mesh::Mesh bicycle { "city", 360u, 916u,
                                               180u,   464u, false };
-  inline constexpr model_mesh::Mesh brick { "city", 1276u, 6394u,
-                                            644u,   3240u, false };
-  inline constexpr model_mesh::Mesh brick_far { "city", 7670u, 856u,
-                                                3884u,  428u,  false };
-  inline constexpr model_mesh::Mesh cafe { "city", 8526u, 1148u,
-                                           4312u,  580u,  false };
-  inline constexpr model_mesh::Mesh church { "city", 9674u, 1334u,
-                                             4892u,  676u,  false };
-  inline constexpr model_mesh::Mesh church_far { "city", 11008u, 1222u,
-                                                 5568u,  620u,   false };
-  inline constexpr model_mesh::Mesh cinema { "city", 12230u, 6720u,
-                                             6188u,  3534u,  false };
-  inline constexpr model_mesh::Mesh cinema_far { "city", 18950u, 1092u,
-                                                 9722u,  546u,   false };
-  inline constexpr model_mesh::Mesh cream { "city", 20042u, 8376u,
-                                            10268u, 4124u,  false };
-  inline constexpr model_mesh::Mesh cream_far { "city", 28418u, 696u,
-                                                14392u, 348u,   false };
-  inline constexpr model_mesh::Mesh flora { "city", 29114u, 6184u,
-                                            14740u, 3178u,  false };
-  inline constexpr model_mesh::Mesh flora_far { "city", 35298u, 640u,
-                                                17918u, 320u,   false };
-  inline constexpr model_mesh::Mesh folk_coat { "city", 35938u, 332u,
-                                                18238u, 552u,   false };
-  inline constexpr model_mesh::Mesh folk_dress { "city", 36270u, 326u,
-                                                 18790u, 504u,   false };
-  inline constexpr model_mesh::Mesh folk_jacket { "city", 36596u, 292u,
-                                                  19294u, 476u,   false };
-  inline constexpr model_mesh::Mesh folk_mac { "city", 36888u, 356u,
-                                               19770u, 564u,   false };
-  inline constexpr model_mesh::Mesh folk_reader { "city", 37244u, 342u,
-                                                  20334u, 568u,   false };
-  inline constexpr model_mesh::Mesh folk_seated { "city", 37586u, 282u,
-                                                  20902u, 456u,   false };
-  inline constexpr model_mesh::Mesh fountain { "city", 37868u, 2492u,
-                                               21358u, 1372u,  false };
-  inline constexpr model_mesh::Mesh grand { "city", 40360u, 9353u,
-                                            22730u, 4911u,  false };
-  inline constexpr model_mesh::Mesh grand_far { "city", 49713u, 1454u,
-                                                27641u, 878u,   false };
-  inline constexpr model_mesh::Mesh guild { "city", 51167u, 7149u,
-                                            28519u, 3557u,  false };
-  inline constexpr model_mesh::Mesh guild_far { "city", 58316u, 940u,
-                                                32076u, 462u,   false };
-  inline constexpr model_mesh::Mesh hall { "city", 59256u, 7019u,
-                                           32538u, 3767u,  false };
-  inline constexpr model_mesh::Mesh hall_far { "city", 66275u, 2696u,
-                                               36305u, 1518u,  false };
-  inline constexpr model_mesh::Mesh hotel { "city", 68971u, 10840u,
-                                            37823u, 5480u,  false };
-  inline constexpr model_mesh::Mesh hotel_far { "city", 79811u, 1500u,
-                                                43303u, 754u,   false };
-  inline constexpr model_mesh::Mesh jugend { "city", 81311u, 5856u,
-                                             44057u, 3034u,  false };
-  inline constexpr model_mesh::Mesh jugend_far { "city", 87167u, 1092u,
-                                                 47091u, 602u,   false };
-  inline constexpr model_mesh::Mesh kiosk { "city", 88259u, 336u,
-                                            47693u, 192u,   false };
-  inline constexpr model_mesh::Mesh lamp { "city", 88595u, 352u,
-                                           47885u, 192u,   false };
-  inline constexpr model_mesh::Mesh linden { "city", 88947u, 683u,
-                                             48077u, 1210u,  false };
-  inline constexpr model_mesh::Mesh linden_far { "city", 89630u, 209u,
-                                                 49287u, 318u,   false };
-  inline constexpr model_mesh::Mesh mansard { "city", 89839u, 5501u,
-                                              49605u, 2787u,  false };
-  inline constexpr model_mesh::Mesh mansard_far { "city", 95340u, 852u,
-                                                  52392u, 426u,   false };
-  inline constexpr model_mesh::Mesh maple { "city", 96192u, 683u,
-                                            52818u, 1210u,  false };
-  inline constexpr model_mesh::Mesh maple_far { "city", 96875u, 209u,
-                                                54028u, 318u,   false };
-  inline constexpr model_mesh::Mesh planter { "city", 97084u, 306u,
-                                              54346u, 432u,   false };
-  inline constexpr model_mesh::Mesh rose { "city", 97390u, 6702u,
-                                           54778u, 3430u,  false };
-  inline constexpr model_mesh::Mesh rose_far { "city", 104092u, 860u,
-                                               58208u, 438u,    false };
-  inline constexpr model_mesh::Mesh saffron { "city", 104952u, 7529u,
-                                              58646u, 3753u,   false };
-  inline constexpr model_mesh::Mesh saffron_far { "city", 112481u, 712u,
-                                                  62399u, 356u,    false };
-  inline constexpr model_mesh::Mesh sea { "city", 113193u, 4775u,
-                                          62755u, 2413u,   false };
-  inline constexpr model_mesh::Mesh sea_far { "city", 117968u, 624u,
-                                              65168u, 312u,    false };
-  inline constexpr model_mesh::Mesh warehouse { "city", 118592u, 6675u,
-                                                65480u, 3427u,   false };
-  inline constexpr model_mesh::Mesh warehouse_far { "city", 125267u, 1070u,
-                                                    68907u, 550u,    false };
+  inline constexpr model_mesh::Mesh brick { "city", 1276u, 14830u,
+                                            644u,   8438u, false };
+  inline constexpr model_mesh::Mesh brick_far { "city", 16106u, 1096u,
+                                                9082u,  548u,   false };
+  inline constexpr model_mesh::Mesh cafe { "city", 17202u, 1148u,
+                                           9630u,  580u,   false };
+  inline constexpr model_mesh::Mesh church { "city", 18350u, 5241u,
+                                             10210u, 3367u,  false };
+  inline constexpr model_mesh::Mesh church_far { "city", 23591u, 1502u,
+                                                 13577u, 760u,   false };
+  inline constexpr model_mesh::Mesh cinema { "city", 25093u, 13549u,
+                                             14337u, 8068u,  false };
+  inline constexpr model_mesh::Mesh cinema_far { "city", 38642u, 1332u,
+                                                 22405u, 666u,   false };
+  inline constexpr model_mesh::Mesh cream { "city", 39974u, 15725u,
+                                            23071u, 8584u,  false };
+  inline constexpr model_mesh::Mesh cream_far { "city", 55699u, 936u,
+                                                31655u, 468u,   false };
+  inline constexpr model_mesh::Mesh flora { "city", 56635u, 14003u,
+                                            32123u, 7702u,  false };
+  inline constexpr model_mesh::Mesh flora_far { "city", 70638u, 880u,
+                                                39825u, 440u,   false };
+  inline constexpr model_mesh::Mesh folk_coat { "city", 71518u, 332u,
+                                                40265u, 552u,   false };
+  inline constexpr model_mesh::Mesh folk_dress { "city", 71850u, 326u,
+                                                 40817u, 504u,   false };
+  inline constexpr model_mesh::Mesh folk_jacket { "city", 72176u, 292u,
+                                                  41321u, 476u,   false };
+  inline constexpr model_mesh::Mesh folk_mac { "city", 72468u, 356u,
+                                               41797u, 564u,   false };
+  inline constexpr model_mesh::Mesh folk_reader { "city", 72824u, 342u,
+                                                  42361u, 568u,   false };
+  inline constexpr model_mesh::Mesh folk_seated { "city", 73166u, 282u,
+                                                  42929u, 456u,   false };
+  inline constexpr model_mesh::Mesh fountain { "city", 73448u, 2492u,
+                                               43385u, 1372u,  false };
+  inline constexpr model_mesh::Mesh grand { "city", 75940u, 17990u,
+                                            44757u, 10412u, false };
+  inline constexpr model_mesh::Mesh grand_far { "city", 93930u, 1694u,
+                                                55169u, 998u,   false };
+  inline constexpr model_mesh::Mesh guild { "city", 95624u, 14979u,
+                                            56167u, 8310u,  false };
+  inline constexpr model_mesh::Mesh guild_far { "city", 110603u, 1180u,
+                                                64477u, 582u,    false };
+  inline constexpr model_mesh::Mesh hall { "city", 111783u, 13988u,
+                                           65059u, 8348u,   false };
+  inline constexpr model_mesh::Mesh hall_far { "city", 125771u, 2936u,
+                                               73407u, 1638u,   false };
+  inline constexpr model_mesh::Mesh hotel { "city", 128707u, 21660u,
+                                            75045u, 12626u,  false };
+  inline constexpr model_mesh::Mesh hotel_far { "city", 150367u, 1740u,
+                                                87671u, 874u,    false };
+  inline constexpr model_mesh::Mesh jugend { "city", 152107u, 13896u,
+                                             88545u, 8008u,   false };
+  inline constexpr model_mesh::Mesh jugend_far { "city", 166003u, 1332u,
+                                                 96553u, 722u,    false };
+  inline constexpr model_mesh::Mesh kiosk { "city", 167335u, 336u,
+                                            97275u, 192u,    false };
+  inline constexpr model_mesh::Mesh lamp { "city", 167671u, 352u,
+                                           97467u, 192u,    false };
+  inline constexpr model_mesh::Mesh linden { "city", 168023u, 683u,
+                                             97659u, 1210u,   false };
+  inline constexpr model_mesh::Mesh linden_far { "city", 168706u, 209u,
+                                                 98869u, 318u,    false };
+  inline constexpr model_mesh::Mesh mansard { "city", 168915u, 13447u,
+                                              99187u, 7532u,   false };
+  inline constexpr model_mesh::Mesh mansard_far { "city",  182362u, 1092u,
+                                                  106719u, 546u,    false };
+  inline constexpr model_mesh::Mesh maple { "city",  183454u, 683u,
+                                            107265u, 1210u,   false };
+  inline constexpr model_mesh::Mesh maple_far { "city",  184137u, 209u,
+                                                108475u, 318u,    false };
+  inline constexpr model_mesh::Mesh planter { "city",  184346u, 306u,
+                                              108793u, 432u,    false };
+  inline constexpr model_mesh::Mesh rose { "city",  184652u, 15188u,
+                                           109225u, 8554u,   false };
+  inline constexpr model_mesh::Mesh rose_far { "city",  199840u, 1100u,
+                                               117779u, 558u,    false };
+  inline constexpr model_mesh::Mesh saffron { "city",  200940u, 15438u,
+                                              118337u, 8386u,   false };
+  inline constexpr model_mesh::Mesh saffron_far { "city",  216378u, 952u,
+                                                  126723u, 476u,    false };
+  inline constexpr model_mesh::Mesh sea { "city",  217330u, 12120u,
+                                          127199u, 6648u,   false };
+  inline constexpr model_mesh::Mesh sea_far { "city",  229450u, 864u,
+                                              133847u, 432u,    false };
+  inline constexpr model_mesh::Mesh warehouse { "city",  230314u, 15835u,
+                                                134279u, 9076u,   false };
+  inline constexpr model_mesh::Mesh warehouse_far { "city",  246149u, 1310u,
+                                                    143355u, 670u,    false };
+  inline constexpr unsigned paint_oak = 1;
+  inline constexpr unsigned paint_cane = 2;
+  inline constexpr unsigned paint_granite = 14;
+  inline constexpr unsigned paint_slate = 20;
+  inline constexpr unsigned paint_stone = 21;
+  inline constexpr unsigned paint_copper = 23;
+  inline constexpr unsigned paint_tile = 28;
 
   // Points in model space.
 }

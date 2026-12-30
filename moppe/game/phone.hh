@@ -92,6 +92,20 @@ namespace moppe::game {
       return m_open;
     }
 
+    bool camera () const {
+      return m_open && m_app == App::camera;
+    }
+    bool selfie () const {
+      return camera () && m_selfie;
+    }
+    bool take_photo () {
+      if (!camera () || !m_shutter)
+        return false;
+      m_shutter = false;
+      m_flash = .65f * u::s;
+      return true;
+    }
+
     bool visible () const noexcept {
       return m_open || m_slide > 0.01f * proportion[one];
     }
@@ -197,7 +211,9 @@ namespace moppe::game {
                                 const PhoneContext& ctx);
     void ensure_greeting (const PhoneContext& ctx);
 
-    enum class App { chat, games, goals };
+    enum class App { chat, games, goals, camera };
+    bool m_selfie = false, m_shutter = false;
+    seconds_t m_flash {};
     void switch_app (App app);
     TrailGoals m_goals;
     Arcade m_arcade;
