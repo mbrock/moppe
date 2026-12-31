@@ -10,6 +10,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace moppe::game {
@@ -47,8 +48,28 @@ namespace moppe::game {
     };
     std::optional<Entrance> arrival () const;
     std::optional<Entrance> sports_entrance () const;
+    std::optional<Entrance> hotel_entrance () const;
     position_t sports_camera (position_t feet, direction_t heading) const;
-    enum class Room { outside, shop, pizzeria, pitch, skatepark };
+    enum class Room {
+      outside,
+      shop,
+      pizzeria,
+      pitch,
+      skatepark,
+      lobby,
+      landing,
+      vent,
+      suite
+    };
+    enum class Hunt { idle, counting, seeking, found, hidden };
+    Hunt hunt () const {
+      return m_hunt;
+    }
+    void hotel_lift (Walker&, bool sneak);
+    std::string hotel_hint (Room) const;
+    bool guest () const {
+      return m_guest;
+    }
     bool kick (position_t feet, direction_t heading);
     bool in_reach (position_t feet) const;
     int goals () const {
@@ -175,6 +196,12 @@ namespace moppe::game {
     plan_extent_t m_period {};
     std::vector<Plot> m_plots;
     std::optional<std::size_t> m_pitch;
+    std::optional<std::size_t> m_hotel;
+    bool m_guest = false;
+    Hunt m_hunt = Hunt::idle;
+    seconds_t m_search {};
+    position_t m_seeker {};
+    direction_t m_seeker_heading = unit_direction (Vec3 (0, 0, 1));
     meters_t m_ball_x {}, m_ball_z {};
     speed_t m_roll_x {}, m_roll_z {};
     struct Rival {

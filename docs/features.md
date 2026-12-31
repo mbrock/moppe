@@ -31,6 +31,13 @@ build, test, and change the code; read this when working on a feature.
   Outside, tap `E` beside a pedestrian to say hello, then again for a tip.
   To high-five a multiplayer friend, stand face to face about 80 cm apart
   with your right hands free and both hold `Q`.
+  Take a taxi to **Hotel** or start with `MOPPE_HOME=hotel MOPPE_OPENING=none`.
+  In the lobby, press `E` to check in for the session. Upstairs, use either
+  side door or hold `Ctrl+W` to crawl through the central vent. Press `E`
+  in the suite to sleep eight hours or on the landing to return downstairs.
+  To sneak upstairs without checking in, press `Shift+E` in the lobby.
+  You have eight seconds to hide before Liv searches for sixteen seconds.
+  Stay out of sight or hide in the vent. Press `E` after the round to return.
   Take a taxi to **Sports centre** or start with `MOPPE_HOME=sports
   MOPPE_OPENING=none`. On the indoor pitch, walk up to the ball and aim
   the yellow dots with the mouse. Click or press `E` to shoot at the teal

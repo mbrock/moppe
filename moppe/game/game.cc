@@ -1894,6 +1894,25 @@ namespace moppe {
       if (free && k == Key::E && !logic ().m_on_moon) {
         auto& walker = session ().walker ();
         const auto room = m_places.city.room (walker.position ());
+        if (room == AlpineCity::Room::lobby ||
+            room == AlpineCity::Room::landing ||
+            room == AlpineCity::Room::vent || room == AlpineCity::Room::suite) {
+          if (!down)
+            return;
+          auto& city = m_places.city;
+          if (room == AlpineCity::Room::suite && city.guest () &&
+              city.hunt () == AlpineCity::Hunt::idle) {
+            logic ().m_body.sleep (28800.f * u::s);
+            logic ().m_day_hours += 8.0 * u::h;
+          } else if (room == AlpineCity::Room::lobby ||
+                     room == AlpineCity::Room::landing ||
+                     city.hunt () == AlpineCity::Hunt::found ||
+                     city.hunt () == AlpineCity::Hunt::hidden) {
+            city.hotel_lift (walker, m_live_input.shift_held ());
+            session ().settle_camera (surface ());
+          }
+          return;
+        }
         if (room == AlpineCity::Room::skatepark || walker.boarding ()) {
           if (down) {
             if (walker.boarding ())

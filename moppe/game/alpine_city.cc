@@ -93,6 +93,43 @@ namespace moppe::game {
             : value (displacement (Vec3 (x, y, z))) {}
       };
 
+      // First floor inside the tower shell. The two doors flank a low
+      // ventilation trunk that comes out between the twin beds.
+      void guest_floor (auto box) {
+        constexpr DisplayColor oak (.42f, .24f, .15f), linen (.96f, .88f, .72f),
+          navy (.12f, .24f, .31f), brass (.89f, .62f, .29f),
+          zinc (.38f, .47f, .50f);
+        box ({ 0, 4.3f, 0 }, { 8.8f, .2f, 6.8f }, oak, true);
+        box ({ 0, 7.4f, 0 }, { 8.8f, .2f, 6.8f }, linen);
+        for (int s : { -1, 1 }) {
+          box (
+            { 0, 5.85f, s * 3.3f }, { 8.8f, 2.9f, .2f }, s > 0 ? navy : linen);
+          box ({ s * 4.3f, 5.85f, 0 }, { .2f, 2.9f, 6.4f }, linen);
+          box ({ s * 3.7f, 5.85f, 1 }, { 1, 2.9f, .2f }, navy);
+          box ({ s * 1.25f, 5.85f, 1 }, { 1, 2.9f, .2f }, navy);
+          box ({ s * 2.48f, 7.0f, 1 }, { 1.46f, .6f, .2f }, navy);
+          for (meters_t x : { 1.75f * u::m, 3.2f * u::m })
+            box (
+              { s * meters_value (x), 5.55f, 1 }, { .07f, 2.3f, .26f }, brass);
+          box ({ s * .82f, 5.85f, -.15f }, { .16f, 2.9f, 2.5f }, zinc);
+          box ({ s * 3.46f, 4.64f, -1.98f }, { 1.4f, .48f, 2.24f }, oak);
+          box ({ s * 3.46f, 4.98f, -1.98f }, { 1.4f, .2f, 2.24f }, linen);
+          box ({ s * 3.46f, 5.11f, -1.63f },
+               { 1.42f, .08f, 1.58f },
+               s > 0 ? navy : DisplayColor (.68f, .23f, .17f));
+          box ({ s * 3.46f, 5.16f, -2.76f }, { 1.05f, .16f, .48f }, linen);
+          box ({ s * 3.46f, 5.33f, -3.12f }, { 1.46f, 1.86f, .13f }, oak);
+          box ({ s * 2.4f, 6.45f, -3.06f }, { .64f, .82f, .08f }, brass);
+          box ({ s * 2.4f, 6.45f, -3.f }, { .56f, .74f, .05f }, navy);
+          box ({ s * 2.4f, 7.22f, 0 }, { .92f, .15f, .92f }, linen);
+        }
+        box ({ 0, 6.58f, -.15f }, { 1.5f, 1.44f, 2.5f }, zinc);
+        for (int i = 0; i < 6; ++i) {
+          box ({ 0, 5.9f, 1.f - i * .46f }, { 1.5f, .12f, .056f }, navy);
+          box ({ 0, 6.1f + i * .16f, 1.13f }, { 1.41f, .07f, .08f }, navy);
+        }
+      }
+
       // Two adjacent 14 m bays. Use the same cut list for the model and
       // collision boxes, including the changing pitch of the half-pipe.
       void sports_hall (bool park, auto box) {
@@ -212,6 +249,9 @@ namespace moppe::game {
     m_chat_time = {};
     m_reply = nullptr;
     m_plots.clear ();
+    m_hotel.reset ();
+    m_guest = false;
+    m_hunt = Hunt::idle;
     m_pitch.reset ();
     m_ball_x = m_ball_z = {};
     m_roll_x = m_roll_z = {};
@@ -396,6 +436,8 @@ namespace moppe::game {
         lot.index = m_plots.size ();
         if (lot.design == pitch)
           m_pitch = lot.index;
+        if (lot.design == hotel)
+          m_hotel = lot.index;
         // Level each threshold and its half of the street only once both
         // wings of the hall have agreed on a shared finished floor.
         if (lot.design != quarters::green) {
@@ -729,28 +771,31 @@ namespace moppe::game {
         const auto tree = station ? maple : linden;
         place (lamp, 5.f * m, 6.25f * m, .5f * u::m);
         place (tree, -4.f * m, 6.25f * m, 1.85f * u::m);
-        if (design == pitch || design == skatepark) {
-          sports_hall (design == skatepark,
-                       [&] (Dimensions center,
-                            Dimensions size,
-                            DisplayColor,
-                            bool floor = false,
-                            radians_t angle = {}) {
-                         const auto c = std::cos (radians_value (angle)),
-                                    s = std::sin (radians_value (angle));
-                         m_rooms.push_back (
-                           { position (frame.transform_point (
-                               displacement_value (center.value))),
-                             unit_direction (direction_value (left) * c +
-                                             direction_value (up) * s),
-                             unit_direction (direction_value (up) * c -
-                                             direction_value (left) * s),
-                             site.front,
-                             spatial_extent_in_metres (
-                               displacement_value (size.value) * .5f),
-                             floor });
-                       });
-          continue;
+        if (design == pitch || design == skatepark || design == hotel) {
+          const auto solid = [&] (Dimensions center,
+                                  Dimensions size,
+                                  DisplayColor,
+                                  bool floor = false,
+                                  radians_t angle = {}) {
+            const auto c = std::cos (radians_value (angle)),
+                       s = std::sin (radians_value (angle));
+            m_rooms.push_back ({ position (frame.transform_point (
+                                   displacement_value (center.value))),
+                                 unit_direction (direction_value (left) * c +
+                                                 direction_value (up) * s),
+                                 unit_direction (direction_value (up) * c -
+                                                 direction_value (left) * s),
+                                 site.front,
+                                 spatial_extent_in_metres (
+                                   displacement_value (size.value) * .5f),
+                                 floor });
+          };
+          if (design == hotel)
+            guest_floor (solid);
+          else {
+            sports_hall (design == skatepark, solid);
+            continue;
+          }
         }
         if (design == square) {
           for (int x : { -4, 4 }) {
@@ -920,6 +965,63 @@ namespace moppe::game {
                       -hall.front };
   }
 
+  std::optional<AlpineCity::Entrance> AlpineCity::hotel_entrance () const {
+    if (!m_hotel)
+      return {};
+    const auto& h = m_plots[*m_hotel];
+    return Entrance {
+      moppe::plan (h.at) + moppe::plan (along (h.front, 7.4f * u::m)), -h.front
+    };
+  }
+
+  void AlpineCity::hotel_lift (Walker& player, bool sneak) {
+    const auto here = room (player.position ());
+    if (here != Room::lobby && here != Room::landing && here != Room::vent &&
+        here != Room::suite)
+      return;
+    const auto& h = m_plots[*m_hotel];
+    const auto at = terrain::nearest_image (h.at, player.position (), m_period);
+    const auto model = model_mesh::body_frame (at, h.front, quarters::up);
+    m_hunt = Hunt::idle;
+    if (here != Room::lobby) {
+      player.spawn (position (model.transform_point (Vec3 (0, .08f, 2.5f))),
+                    h.front);
+      return;
+    }
+    if (sneak) {
+      m_hunt = Hunt::counting;
+      m_search = -8.f * u::s;
+      m_seeker = position (model.transform_point (Vec3 (-2.4f, 4.4f, 2.3f)));
+      m_seeker_heading = h.front;
+    } else
+      m_guest = true;
+    player.spawn (position (model.transform_point (Vec3 (0, 4.41f, 2.55f))),
+                  -h.front);
+  }
+
+  std::string AlpineCity::hotel_hint (Room here) const {
+    if (here == Room::lobby)
+      return m_guest ? "E  My room  /  Shift+E  Hide & seek"
+                     : "E  Check in  /  Shift+E  Hide & seek";
+    if (m_hunt == Hunt::found || m_hunt == Hunt::hidden)
+      return m_hunt == Hunt::found ? "Liv found you!  E  Lobby"
+                                   : "You win!  E  Lobby";
+    if (m_hunt == Hunt::counting)
+      return "Hide!  " +
+             std::to_string (int (std::ceil (-seconds_value (m_search)))) +
+             "   /   Ctrl + W  Crawl";
+    if (m_hunt == Hunt::seeking)
+      return (here == Room::vent ? "In vent  /  " : "Liv is looking  /  ") +
+             std::to_string (
+               int (std::ceil (16.f - seconds_value (m_search)))) +
+             " s";
+    if (here == Room::landing)
+      return "Ctrl + W  Vent   /   E  Lobby";
+    if (here == Room::vent)
+      return "Crawling   /   W or S";
+    return "E  Sleep 8 hours   /   Lift in hall";
+  }
+
   bool AlpineCity::paved (plan_position_t at) const {
     for (const auto& plot : m_plots) {
       const auto center = moppe::plan (plot.at);
@@ -964,7 +1066,8 @@ namespace moppe::game {
   AlpineCity::Room AlpineCity::room (position_t feet) const {
     for (const auto& shop : m_plots) {
       if (shop.design >= quarters::square ||
-          abs (y_of (feet) - y_of (shop.at)) > 3.5f * u::m)
+          abs (y_of (feet) - y_of (shop.at)) >
+            (shop.design == quarters::hotel ? 7.3f : 3.5f) * u::m)
         continue;
       const auto delta =
         terrain::nearest_image (feet, shop.at, m_period) - shop.at;
@@ -974,6 +1077,16 @@ namespace moppe::game {
         cross (direction_value (quarters::up), direction_value (shop.front)));
       const auto z = dot (delta, shop.front);
       const auto x = abs (dot (delta, left));
+      if (shop.design == quarters::hotel && x < 4.5f * u::m &&
+          abs (z) < 4.f * u::m) {
+        if (y_of (delta) < 4.f * u::m)
+          return Room::lobby;
+        if (z > 1.1f * u::m)
+          return Room::landing;
+        if (x < .8f * u::m && z > -1.4f * u::m)
+          return Room::vent;
+        return Room::suite;
+      }
       if (x <= 7.f * u::m && abs (z) <= 5.f * u::m) {
         if (shop.design == quarters::pitch)
           return Room::pitch;
@@ -1124,6 +1237,50 @@ namespace moppe::game {
                          bool on_foot) {
     m_cars.clear ();
     const auto where = on_foot ? room (traveller) : Room::outside;
+    if (m_hunt != Hunt::idle && on_foot) {
+      if (where != Room::suite && where != Room::landing && where != Room::vent)
+        m_hunt = Hunt::idle;
+      else if (m_hunt == Hunt::counting || m_hunt == Hunt::seeking) {
+        m_search += dt;
+        if (m_search >= seconds_t {}) {
+          m_hunt = Hunt::seeking;
+          const auto& h = m_plots[*m_hotel];
+          const auto at = terrain::nearest_image (h.at, traveller, m_period);
+          const auto model = model_mesh::body_frame (at, h.front, quarters::up);
+          // Walk the hall and check both beds through the side doors.
+          // The duct is too low for the seeker. Walls block the sight line.
+          const bool left = m_search < 8.f * u::s;
+          const seconds_t phase =
+            left ? m_search : std::min (8.f * u::s, m_search - 8.f * u::s);
+          const meters_t x =
+            (left ? -1 : 1) *
+            (2.4f * u::m -
+             2.4f * u::m / u::s * std::max (seconds_t {}, phase - 6.f * u::s));
+          const meters_t z =
+            2.3f * u::m -
+            1.4f * u::m / u::s *
+              std::max (seconds_t {}, 3.f * u::s - abs (phase - 3.f * u::s));
+          const auto next = position (model.transform_point (
+            Vec3 (meters_value (x), 4.4f, meters_value (z))));
+          if ((next - m_seeker).magnitude () > .001f * u::m)
+            m_seeker_heading = unit_direction (
+              normalized (displacement_value (next - m_seeker)));
+          m_seeker = next;
+          const auto delta =
+            terrain::nearest_image (traveller, next, m_period) - next;
+          const auto range = delta.magnitude ();
+          const auto eye = displacement (Vec3 (0, 1.48f, 0));
+          if (where != Room::vent && range < 5.f * u::m &&
+              (range < 1.1f * u::m ||
+               dot (delta, m_seeker_heading) > range * .38f) &&
+              ground.trunks.cast_mover (next, eye, eye, .025f * u::m, delta) >=
+                1.f * proportion[one])
+            m_hunt = Hunt::found;
+          else if (m_search >= 16.f * u::s)
+            m_hunt = Hunt::hidden;
+        }
+      }
+    }
     on_foot = on_foot && where == Room::outside;
     auto& rival = m_rival;
     rival.speed = {};
@@ -1383,6 +1540,22 @@ namespace moppe::game {
                                const WorldGround& ground,
                                const CityStyle& style) const {
     const auto eye = frame.camera.position;
+    if (m_hotel) {
+      const auto& h = m_plots[*m_hotel];
+      const auto at = terrain::nearest_image (h.at, eye, m_period);
+      if ((at - eye).magnitude () < 12.f * u::m) {
+        const auto model = model_mesh::body_frame (at, h.front, quarters::up);
+        for (meters_t x : { -2.4f * u::m, 2.4f * u::m })
+          lights.add ({ .source = position (model.transform_point (
+                          Vec3 (meters_value (x), 7.f, 0))),
+                        .axis = -quarters::up,
+                        .reach = 5.f * u::m,
+                        .color = { 1.f, .82f, .64f },
+                        .shape = render::LocalLight::Shape::pendant,
+                        .intensity = 4.f * scale_factor[one],
+                        .lens = false });
+      }
+    }
     const auto dusk =
       1.f -
       smoothstep (.16f, .55f, frame.lighting.daylight.numerical_value_in (one));
@@ -1478,6 +1651,19 @@ namespace moppe::game {
                                  const Walker* player,
                                  position_t camera,
                                  seconds_t time) const {
+    if (m_hunt != Hunt::idle &&
+        (camera - m_seeker).magnitude () < 12.f * u::m) {
+      WalkerPose liv;
+      liv.position = m_seeker;
+      liv.heading = m_seeker_heading;
+      if (m_hunt == Hunt::seeking) {
+        liv.stride_speed = 1.4f * u::m / u::s;
+        liv.stride_phase =
+          std::fmod (seconds_value (m_search), 1.f) * proportion[one];
+      }
+      const figure::ScopedStream seeker (r, 0x89ff0001u, time);
+      render_walker (dl, liv, time, {}, Outfit::berry_jacket);
+    }
     if (m_pitch) {
       const auto& hall = m_plots[*m_pitch];
       const auto at = terrain::nearest_image (hall.at, camera, m_period);
@@ -1831,7 +2017,7 @@ namespace moppe::game {
         }
         dl.end ();
       }
-      if (plot.design == quarters::pitch ||
+      if (plot.design == quarters::hotel || plot.design == quarters::pitch ||
           plot.design == quarters::skatepark) {
         dl.set_texture (nullptr, false);
         const auto box = [&] (quarters::Dimensions p,
@@ -1847,6 +2033,11 @@ namespace moppe::game {
           dl.cube (1.f * u::m);
           dl.pop ();
         };
+        if (plot.design == quarters::hotel) {
+          quarters::guest_floor (box);
+          plot.paving = renderer.create_mesh (dl);
+          continue;
+        }
         quarters::sports_hall (plot.design == quarters::skatepark, box);
         constexpr DisplayColor chalk (.99f, .98f, .88f);
         const auto accent = plot.design == quarters::pitch

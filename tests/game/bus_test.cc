@@ -98,6 +98,7 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       country.ground (), rail, places, terrain::SiteEarthworks (period));
     if (flooded) {
       MOPPE_CHECK (!city.sports_entrance ());
+      MOPPE_CHECK (!city.hotel_entrance ());
       MOPPE_CHECK (places.clearings.empty ());
       MOPPE_CHECK (city.colliders ().empty ());
       MOPPE_CHECK (city.footprints ().empty ());
@@ -110,6 +111,34 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       MOPPE_CHECK (!city.paved (plan_position (0.f, 500.f)));
       MOPPE_CHECK (
         !city.paved (door->pavement + plan (along (door->inward, 7.f * u::m))));
+      const auto hotel = city.hotel_entrance ();
+      MOPPE_CHECK (hotel.has_value ());
+      Walker guest;
+      guest.spawn (
+        at_height (hotel->pavement + plan (along (hotel->inward, 5.f * u::m)),
+                   10.f * u::m),
+        hotel->inward);
+      MOPPE_CHECK (city.room (guest.position ()) == AlpineCity::Room::lobby);
+      city.hotel_lift (guest, true);
+      MOPPE_CHECK (!city.guest () &&
+                   city.hunt () == AlpineCity::Hunt::counting);
+      const auto landing = guest.position ();
+      const auto duct =
+        at_height (plan (landing) + plan (along (hotel->inward, 2.5f * u::m)),
+                   y_of (landing));
+      MOPPE_CHECK (city.room (duct) == AlpineCity::Room::vent);
+      for (int i = 0; i < 25; ++i)
+        city.step (1.f * u::s, country.ground (), duct, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.hunt () == AlpineCity::Hunt::hidden);
+      city.hotel_lift (guest, false);
+      city.hotel_lift (guest, true);
+      for (int i = 0; i < 25; ++i)
+        city.step (
+          1.f * u::s, country.ground (), landing, 12.f * u::h, {}, true);
+      MOPPE_CHECK (city.hunt () == AlpineCity::Hunt::found);
+      city.hotel_lift (guest, false);
+      city.hotel_lift (guest, false);
+      MOPPE_CHECK (city.guest () && city.hunt () == AlpineCity::Hunt::idle);
       const auto hall = city.sports_entrance ();
       MOPPE_CHECK (hall && city.paved (hall->pavement));
       const auto centre =

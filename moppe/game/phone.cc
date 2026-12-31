@@ -60,10 +60,12 @@ namespace moppe::game {
           };
         }
         Rect stop (std::size_t i) const {
+          const auto pitch =
+            std::min (47.f * u::pt, (screen.h - 88.f * u::pt) / 8.f);
           return { screen.x + 12.f * u::pt,
-                   header.y + header.h + (12.f + 47.f * float (i)) * u::pt,
+                   header.y + header.h + 12.f * u::pt + pitch * float (i),
                    screen.w - 24.f * u::pt,
-                   40.f * u::pt };
+                   pitch - 6.f * u::pt };
         }
         Rect chat_area;
         std::array<Rect, 3> chips;

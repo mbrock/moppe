@@ -766,6 +766,11 @@ namespace moppe {
         const auto room = m_places.city.room (walker.position ());
         if (walker.boarding ())
           sports = "W Ride  S Brake  Space Jump  E Off";
+        else if (room == AlpineCity::Room::lobby ||
+                 room == AlpineCity::Room::landing ||
+                 room == AlpineCity::Room::vent ||
+                 room == AlpineCity::Room::suite)
+          sports = m_places.city.hotel_hint (room);
         else if (room == AlpineCity::Room::skatepark)
           sports = "E   Ride skateboard";
         else if (room == AlpineCity::Room::pitch)

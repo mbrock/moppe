@@ -238,6 +238,8 @@ namespace moppe::game {
     if (doing == Doing::on_foot ()) {
       const auto room = m_places.city.room (session ().walker ().position ());
       if (room == AlpineCity::Room::pitch ||
+          room == AlpineCity::Room::landing || room == AlpineCity::Room::vent ||
+          room == AlpineCity::Room::suite ||
           room == AlpineCity::Room::skatepark ||
           session ().walker ().boarding ())
         return false;

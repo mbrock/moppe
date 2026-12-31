@@ -115,6 +115,8 @@ namespace moppe {
           offer ("City centre", city->pavement, city->inward);
         if (const auto sports = m_places.city.sports_entrance ())
           offer ("Sports centre", sports->pavement, sports->inward);
+        if (const auto hotel = m_places.city.hotel_entrance ())
+          offer ("Hotel", hotel->pavement, hotel->inward);
         offer ("Home", home);
         if (m_places.riga.hola)
           offer ("Hola",
