@@ -733,9 +733,10 @@
                                            (default-bounce-albedo p-hit relief)
                                            lit crown-lift))
              (sun-light (swizzle sun-diffuse :xyz))
-             (frost (crown-frost (swizzle ambient :w) p-hit n ao relief
+             (frost (crown-frost (swizzle ambient :w) (swizzle sun-diffuse :w)
+                                 p-hit n ao relief
                                  (swizzle n :y)))
-             (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+             (surface-lit (winter-crown surface frost))
              (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                        (+ 0.98 (* 0.32 frost))))
                                        (* occlusion

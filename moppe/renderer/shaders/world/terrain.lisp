@@ -2083,15 +2083,26 @@
          (frozen-shore (max winter (smoothstep 0.56 0.68 rise)))
          (snow-sunk (mix sunk (smoothstep 0.35 1.10 (* -1.0 shore))
                          frozen-shore))
+         ;; Crowns intercept snow. Break through to last year's litter in
+         ;; the low woods, leaving deeper pockets in gaps and lee hollows.
+         (woods (* winter (- 1.0 (smoothstep 0.20 0.57 rise))
+                   (smoothstep 0.02 0.39 (max (swizzle stand :x)
+                                               (swizzle land :w)))))
+         (opening (smoothstep -0.06 0.05
+                    (+ edge (* 0.22 (- drift 0.5)) (* 0.08 woods)
+                       (* -0.10 (swizzle land :z)))))
          (snow (* (snow-coverage winter normal rise (swizzle floor :y)
                                  (swizzle land :z) drift edge)
+                  (- 1.0 (* (smoothstep 0.0 0.55 woods) opening))
                   (- 1.0 cliff)
                   (- 1.0 snow-sunk)
                   (- 1.0 (band (swizzle floor :z) 0.80))))
          ;; Wind scours shallow flutes across the fell. Their spacing and
          ;; direction wander, so a distant snowfield doesn't read as stripes.
          (wind-snow (snow-tone world patch fleck))
-         (snowy (mix trodden
+         (winter-bed (mix trodden (mix (* 0.74 humus) litter 0.32)
+                          (* woods (- 1.0 (max cliff trail-w burn)))))
+         (snowy (mix winter-bed
                      (mix (vec3 0.90 0.95 1.0) (vec3 0.995 0.998 1.0)
                           (swizzle wind-snow :x))
                      snow))

@@ -197,7 +197,11 @@ build, test, and change the code; read this when working on a feature.
   rust and a pine cloak. December to February starts you as Santa.
   Birch and oak drop their leaves in winter. The leaf clusters grow
   daily through spring (the spring override starts on March 1). Spruce
-  and pine keep their needles. Sheltered terrain has a dusting of snow
+  and pine keep their needles. Compare the same lowland stand with
+  `MOPPE_SEASON=winter MOPPE_WEATHER=overcast` and `MOPPE_WEATHER=storm`:
+  low branches shed snow between storms, while the upper slopes hold it.
+  Under trees, uneven snow reveals the brown forest floor.
+  Sheltered terrain has a dusting of snow
   with more at the edges of the roof.
   Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
   All four Hiker looks are available year-round under **Outfits**.

@@ -15,7 +15,7 @@
       (camera-position :vec4)      ; w: seconds
       (previous-camera-position :vec4) ; last frame's eye; w: previous seconds
       (sun-direction :vec4)        ; toward the sun; w: cloud cover
-      (sun-diffuse :vec4)
+      (sun-diffuse :vec4)          ; w: fresh snow on the crowns
       (sun-specular :vec4)
       (ambient :vec4)              ; w: winter snow down to sea level
       (fog-color :vec4)            ; w: fog scale

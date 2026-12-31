@@ -128,31 +128,36 @@
          (tilt (/ (swizzle face :y) (max 1.0e-12 (sqrt (dot face face))))))
     (if (< (dot face to-eye) 0.0) (- 0.0 tilt) tilt)))
 
-;;; Alpine rime catches the upper crown. In winter every bough carries
-;;; its own load, heaped on whatever faces the sky and worn through
-;;; where the twigs spring back. The clumps are fixed in the world. FACE
-;;; is how far the bough itself opens to the sky, so its underside stays
-;;; green all the way up the tree.
-(define-shader-function crown-frost (winter world normal ao relief face)
+;;; Lowland boughs shed their load between snowfalls. Higher up the snow
+;;; stays, heaped on the sky-facing side of each spray. Move the threshold
+;;; through the clumps rather than washing every needle the same grey.
+(define-shader-function crown-frost (winter fresh world normal ao relief face)
   (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
                   (max (swizzle relief :y) 1.0)))
          (rime (* 0.45 (smoothstep 0.68 0.86 rise)
                   (smoothstep 0.34 0.82 (swizzle normal :y))
                   (smoothstep 0.55 0.92 ao)))
+         (held (max fresh (smoothstep 0.20 0.57 rise)))
          (load
-           (only-where (> winter 0.0) 0.0
+           (only-where (> (* winter held) 0.0) 0.0
              (let* ((at (+ (swizzle world :xz)
                            (* (swizzle world :y) (vec2 0.61 0.83))))
                     ;; Leaves hide how regular these waves are.
                     (heap (* (sin (* 4.1 (swizzle at :x)))
                              (sin (* 3.7 (swizzle at :y)))))
                     (twig (sin (dot at (vec2 13.7 17.9)))))
-               (* 0.95
+               (* 0.95 held
                   (smoothstep -0.04 0.30
-                    (+ 0.12 (mix (swizzle normal :y) face 0.44)
+                    (+ (mix -0.84 0.12 held) (mix (swizzle normal :y) face 0.44)
                        (* 0.20 heap)
                        (* 0.09 twig) (* 0.30 (- ao 0.6)))))))))
     (mix rime load winter)))
+
+;;; Keep the same subdued olive under the snow at every canopy tier.
+(define-shader-abstraction winter-crown (surface frost)
+  `(mix (* ,surface (mix (vec3 1.0 1.0 1.0) (vec3 0.84 0.65 0.89)
+                         (swizzle ambient :w)))
+        (srgb (vec3 0.93 0.96 0.99)) ,frost))
 
 ;;; Shared foliage optical finish across 3D trees and far canopy: waxy cuticle
 ;;; sheen, warm backlit leaf transmission (amplified at golden hour), grazing
@@ -1466,13 +1471,14 @@
                                                                 relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (frost (crown-frost (swizzle ambient :w) world-position n ao relief
+           (frost (crown-frost (swizzle ambient :w) (swizzle sun-diffuse :w)
+                               world-position n ao relief
                                (bough-face here-dx here-dy
                                            (swizzle view-right :xyz)
                                            (swizzle view-up :xyz)
                                            (swizzle view-forward :xyz)
                                            to-eye)))
-           (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+           (surface-lit (winter-crown surface frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
                                      (* occlusion
@@ -1842,6 +1848,7 @@
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
            (frost (* foliage (crown-frost (swizzle ambient :w)
+                                          (swizzle sun-diffuse :w)
                                           world-position n ao relief
                                           (bough-face here-dx here-dy
                                                       (swizzle view-right :xyz)
@@ -1851,7 +1858,7 @@
            (detail (+ 0.49 (* 0.35 (swizzle blade :x))
                         (* 0.45 (swizzle blade :w))))
            (surface (* albedo (mix 1.0 detail weight)))
-           (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+           (surface-lit (winter-crown surface frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
                                      (* occlusion
@@ -1948,13 +1955,14 @@
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
            (frost (* foliage (crown-frost (swizzle ambient :w)
+                                          (swizzle sun-diffuse :w)
                                           world-position n ao relief
                                           (bough-face here-dx here-dy
                                                       (swizzle view-right :xyz)
                                                       (swizzle view-up :xyz)
                                                       (swizzle view-forward :xyz)
                                                       to-eye))))
-           (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
+           (surface-lit (winter-crown albedo frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
                                      (* occlusion

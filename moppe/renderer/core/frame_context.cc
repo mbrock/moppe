@@ -377,7 +377,13 @@ namespace moppe::nhal::core {
       lanes (position_value (m_previous_camera), seconds_value (previous_time));
     frame.sun_direction = lanes (direction_value (params.sun_dir),
                                  params.cloud_cover.numerical_value_in (one));
-    frame.sun_diffuse = linear (params.sun_diffuse);
+    // Light flurries mostly fall through. Sustained snow loads the boughs.
+    frame.sun_diffuse = linear (
+      params.sun_diffuse,
+      params.winter
+        ? std::clamp (
+            (params.rain.numerical_value_in (one) - 1.f) / 1.5f, 0.f, 1.f)
+        : 0.f);
     frame.sun_specular = linear (params.sun_specular);
     frame.ambient = linear (params.ambient, params.winter ? 1.f : 0.f);
     frame.fog_color =
