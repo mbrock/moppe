@@ -130,6 +130,20 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     target_link_libraries(moppe-sdl PUBLIC "-framework AVFoundation")
     target_compile_options(moppe-sdl PRIVATE
       $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+
+    # FTLC emits a standalone executable. Keep Objective-C++ and Apple's
+    # frameworks on the native side of its dlopen boundary.
+    add_library(moppe-metal SHARED EXCLUDE_FROM_ALL
+      tools/ftlc/native.cc moppe/platform/sdl/device_metal.mm
+      moppe/renderer/world_shaders_metal.cc moppe/terrain/orogeny_metal.mm)
+    add_dependencies(moppe-metal moppe_nhal_world_msl moppe_nhal_orogeny_msl)
+    target_include_directories(moppe-metal PRIVATE
+      ${CMAKE_BINARY_DIR}/ftlc/bridge ${CMAKE_BINARY_DIR}/nhal-world
+      ${CMAKE_BINARY_DIR}/nhal-orogeny ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+    target_compile_options(moppe-metal PRIVATE
+      $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_link_libraries(moppe-metal PRIVATE moppe-nhal-device
+      mp-units::mp-units SDL3::SDL3 "-framework AVFoundation")
   elseif(NOT TARGET moppe-nhal-device)
     moppe_link_vulkan(moppe-sdl)
   endif()

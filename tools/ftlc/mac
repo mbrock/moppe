@@ -1,0 +1,39 @@
+#!/bin/bash
+# Bootstrap the patched Apple Silicon compiler once per build tree.
+set -euo pipefail
+if [[ $(uname -sm) != 'Darwin arm64' ]]; then
+  echo 'make ftlc requires an Apple Silicon Mac' >&2
+  exit 1
+fi
+build=$1
+shift
+mkdir -p "$build"
+build=$(cd "$build" && pwd)
+if [[ ! -f "$build/build.ninja" ]]; then
+  cmake -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON
+fi
+revision=a00807dc5620733fee04e3f9903dcdac073de6f8
+if [[ -z ${FTLC_ROOT:-} ]]; then
+  export FTLC_ROOT="$build/compiler-$revision"
+  if [[ ! -x "$FTLC_ROOT/build/ftlc" ]]; then
+    (
+      git init -q "$FTLC_ROOT"
+      cd "$FTLC_ROOT"
+      git fetch --depth=1 https://github.com/mbrock/ftlc.git "$revision"
+      git checkout -q --detach FETCH_HEAD
+      mkdir -p build/gen
+      curl -fsSL -o build/bootstrap \
+        https://github.com/rysana-os/ftlc/releases/download/0.5.9/ftlc-a64-macos
+      echo '71eab335ec5b3bbb4eaaf2a30d8b0dd761892a4c21e5e1df530fdffff7f7f52a  build/bootstrap' | shasum -a 256 -c -
+      chmod +x build/bootstrap
+      flags=(-std=c++23 -DFTL_ARCH_A64 -DFTL_OS_MACOS -Isrc -Ibuild/gen)
+      build/bootstrap -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed
+      build/mkembed src build/gen a64-macos
+      build/bootstrap "${flags[@]}" -O0 src/tools/mkimage.cpp -o build/mkimage
+      build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+      build/bootstrap "${flags[@]}" -O3 src/unity.cpp -o build/ftlc
+    )
+  fi
+fi
+exec python3 tools/ftlc/build.py "$build" "$@"

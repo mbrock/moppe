@@ -1,5 +1,5 @@
 
-.PHONY: all lavoir moppe run archive atelier flight etalon etalon-test etalon-watch \
+.PHONY: all lavoir moppe ftlc run archive atelier flight etalon etalon-test etalon-watch \
 	callgraph callgraph-analyze callgraph-cache callgraph-diff \
 	check-format check-generation-math check-push check-world \
 	animals complexity figure figure-model format models hooks plan plan-graph phone profile \
@@ -62,6 +62,10 @@ lavoir:
 # Configure an optimized gameplay build and build only the desktop game.
 moppe:
 	cmake -P cmake/BuildMoppe.cmake
+
+FTLC_BUILD ?= build-ftlc
+ftlc:
+	bash tools/ftlc/mac "$(FTLC_BUILD)" $(FTLC_FLAGS)
 
 run: moppe
 ifeq ($(shell uname -s),Darwin)
