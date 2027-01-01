@@ -47,6 +47,32 @@ func run(_ folder: URL, _ args: [String],
   }.value
 }
 
+// Optional starter.json beside the saves. Each entry selects an existing
+// file and can resume a specific player when a world has multiple players.
+struct LuvWorld: Decodable {
+  let label: String
+  let file: String
+  let playerID: String?
+  let name: String?
+
+  static let directory = ProcessInfo.processInfo.environment["XDG_DATA_HOME"]
+    .map { URL(filePath: $0) } ?? URL.homeDirectory.appending(path: ".local/share")
+  static let worlds = directory.appending(path: "luvcraft/worlds")
+
+  static func load() throws -> [Self] {
+    let url = worlds.appending(path: "starter.json")
+    guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+    return try JSONDecoder().decode([Self].self, from: Data(contentsOf: url))
+  }
+
+  var arguments: [String] {
+    var args = ["--world", Self.worlds.appending(path: file).path]
+    if let playerID { args += ["--player-id", playerID] }
+    if let name { args += ["--name", name] }
+    return args
+  }
+}
+
 struct Project: View {
   let name: String
   var moppe: Bool { name == "Moppe" }
@@ -54,6 +80,9 @@ struct Project: View {
   @AppStorage("moppeVoice") private var voice = true
   @AppStorage("moppeSeason") private var season = "summer"
   @AppStorage("moppeWeather") private var weather = "auto"
+  @AppStorage("luvWorld") private var worldFile = ""
+  @State private var worlds = [LuvWorld]()
+  @State private var worldError = ""
   @State private var branch = ""
   @State private var dirty = false
   @State private var history = [String]()
@@ -66,6 +95,17 @@ struct Project: View {
   @Environment(\.controlActiveState) var active
 
   func refresh() async {
+    if !moppe {
+      do {
+        worlds = try LuvWorld.load()
+        if !worlds.contains(where: { $0.file == worldFile }) {
+          worldFile = worlds.first?.file ?? ""
+        }
+        worldError = ""
+      } catch {
+        worldError = "Cannot read starter.json. " + error.localizedDescription
+      }
+    }
     let status = await run(folder, ["git", "status", "--porcelain", "-b"])
     let lines = status.text.components(separatedBy: "\n")
     branch = status.ok ? String(lines[0].dropFirst(3))
@@ -180,9 +220,19 @@ struct Project: View {
             Button("Build") {
               perform("Building", ["make", "luvcraft"])
             }
+            if !worlds.isEmpty {
+              Picker("World", selection: $worldFile) {
+                ForEach(worlds, id: \.file) { world in
+                  Text(world.label).tag(world.file)
+                }
+              }.pickerStyle(.segmented).fixedSize()
+              .help("Close Luvcraft before switching worlds.")
+            }
             Button {
-              perform("Starting Luvcraft", ["./sly", "play"])
+              let world = worlds.first { $0.file == worldFile }
+              perform("Starting Luvcraft", ["./sly", "play"] + (world?.arguments ?? []))
             } label: { Label("Start", systemImage: "play.fill") }
+            .disabled(!worldError.isEmpty)
             .buttonStyle(.borderedProminent).help("Start Luvcraft")
           }
         }.disabled(!busy.isEmpty)
@@ -195,6 +245,7 @@ struct Project: View {
             .font(.callout).foregroundStyle(.secondary)
         }.help("Applies at launch. Relay audio goes to the whole room.")
       }
+      if !worldError.isEmpty { Text(worldError).foregroundStyle(.red) }
       Divider()
       ForEach(history, id: \.self) { line in
         let fields = line.components(separatedBy: "\t")
