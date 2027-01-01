@@ -8,6 +8,8 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 
 
@@ -97,6 +99,10 @@ def pack_garden(folder, spec, parent, html, compact):
     if 'data-garden=""' not in html:
         raise ValueError('Rebuild the garden page first')
     (folder/'index.html').write_text(html.replace('data-garden=""', attr))
+    if spec.get('levels'):
+        exporter = Path(__file__).resolve().parents[1]/'garden/web/levels/export.py'
+        subprocess.run([sys.executable, exporter, base, folder/'mat'],
+                       check=True)
     return sum(e['size'] for e in entries)
 
 

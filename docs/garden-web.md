@@ -77,6 +77,16 @@ MOPPE_WEB_HOST=127.0.0.1 MOPPE_WEB_HOME=index.html \
   MOPPE_WEB_DIR=/tmp/darzs-site bun run tools/serve-web.ts
 ```
 
+For a Swedish ground-profile map, add `"levels": true` alongside `"files"`
+in the desired inventory entry. Install Bun, NumPy and Pillow. List the
+active survey manifest and its finest grid's `.height` and `.rgb` files;
+include `trees.txt` for crowns. Each package rebuilds `<route>/mat/` from
+these reviewed inputs. Link to it from the site's landing page two levels
+above, for example `<a href="./spela/mat/">Mät höjdskillnader</a>`.
+The page needs neither WebGPU nor the game. It includes private terrain,
+so give it the same access rules as the plot. Test the profile calculations
+with `bun test garden/web/levels/profile.test.ts`.
+
 Use `--compact` with NumPy for better compression of large height,
 colour and vertex arrays. Each file is split into individually compressed
 parts. The browser reverses the filter, validates the byte count and hash,

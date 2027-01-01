@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f7f5ed">
+<title>Mät höjdskillnader</title>
+<style>
+  * { box-sizing:border-box }
+  body { background:#f7f5ed; color:#173d34; margin:0; font:15px system-ui }
+  main { max-width:620px; margin:auto; padding:0 16px 24px }
+  header,section,footer { display:flex; align-items:center;
+    justify-content:space-between; gap:8px }
+  a,button { color:inherit; background:transparent; border:0; font:inherit;
+    font-weight:600; text-decoration:none; padding:13px 0; cursor:pointer }
+  button:disabled { opacity:.45 }
+  h1 { font:normal clamp(26px,7.6vw,40px) Georgia,serif; margin:0 0 6px }
+  p { margin:0 0 12px }
+  #map { position:relative; border-radius:14px; overflow:hidden }
+  img,canvas { width:100%; display:block }
+  img { pointer-events:none }
+  canvas { touch-action:none; cursor:crosshair; user-select:none }
+  #line { position:absolute; inset:0; height:100% }
+  #chart { height:clamp(120px,17svh,164px); cursor:ew-resize }
+  footer,details { font-size:13px; color:#466258; margin:8px 0 12px }
+  summary { padding:10px 0; cursor:pointer }
+  section { border-top:1px solid #c9d1c8; padding:12px 0; font-size:13px }
+  b { display:block; font-size:clamp(17px,5vw,24px); margin-top:3px }
+  output { font-weight:600; font-variant-numeric:tabular-nums }
+  #read { text-align:center; padding:9px 0; border-radius:10px;
+    color:#fff; background:#16483d; font-size:14px }
+  #hint { font-size:13px; text-align:center; margin:6px 0 }
+  @media (min-width:900px) {
+    main { max-width:1100px; padding:4vh 32px }
+    article { display:grid; grid-template-columns:1.2fr 1fr; gap:32px;
+      align-items:center; margin-top:22px }
+    #chart { height:220px }
+  }
+</style>
+<main>
+  <header><a href="../../">‹ Tillbaka</a><button id="reverse">⇄ Vänd A och B</button></header>
+  <h1>Mät höjdskillnader</h1>
+  <p id="help">Dra en linje på kartan eller flytta A och B.</p>
+  <article>
+    <div>
+      <div id="map">
+        <img src="data:image/webp;base64,MAP_DATA" alt="Tomten med höjdkurvor">
+        <canvas id="line" aria-label="Mätlinje på kartan"></canvas>
+      </div>
+      <footer><span>Guld 50 cm · Ljust 25 cm</span><span>Vit linje: tomtgräns</span></footer>
+    </div>
+    <div>
+      <section>
+        <span>Höjdskillnad<b id="rise"></b></span>
+        <span>Avstånd<b id="run"></b></span>
+        <span>Lutning<b id="grade"></b></span>
+      </section>
+      <canvas id="chart" tabindex="0" role="slider" aria-label="Avstånd från A"
+        aria-valuemin="0" aria-valuemax="100"></canvas>
+      <div id="read"><output id="position"></output></div>
+      <p id="hint">Dra längs kurvan för att följa punkten på kartan.</p>
+      <details><summary>Så läser du profilen</summary>
+        <p>Längs marken: <strong id="surface"></strong>. Avståndet ovan mäts
+          vågrätt. Lutningen är ett genomsnitt från A till B. Höjdskalan
+          anpassas till varje linje.</p>
+        <p>Profilen följer marken under träd och hus. Höjder och gränser är
+          ungefärliga. Använd dem för planering, inte för utsättning.</p>
+        <p id="credit"></p>
+      </details>
+    </div>
+  </article>
+</main>
+<script type="application/json" id="data">GRID_DATA</script>
+<script type="module">RULER_JS</script>
+</html>
