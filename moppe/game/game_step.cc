@@ -152,6 +152,16 @@ namespace moppe::game {
     if (m_point.pad)
       aim_pad (interval);
     keep_company (interval);
+    auto& gallery = m_heads_up.gallery;
+    gallery.tick (interval);
+    gallery.tagged = m_company.link && m_company.link->tagged ();
+    for (auto player : gallery.hits)
+      if (m_company.link && m_company.link->tag_player (player)) {
+        gallery.last += 20;
+        gallery.score += 20;
+        gallery.scored_tag = true;
+      }
+    gallery.hits.clear ();
 
     // A video advances the world in exact 60 Hz steps, however slowly the
     // frames are written, so recorded motion is even. The steps whose

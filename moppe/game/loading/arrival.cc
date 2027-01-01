@@ -774,6 +774,54 @@ namespace moppe {
       log_memory_phase ("activate.after_pressure_relief");
 #endif
       m_loading.release_survey ();
+      auto& range = m_heads_up.gallery;
+      range = {};
+      const auto field = world_ground ();
+      // Look beyond the buildings first. Sample the full lane, not just
+      // its corners, so neither the bench nor the targets land in water.
+      const auto spawn = plan (field.trail_spawn ());
+      const auto suitable = [&] (plan_position_t p) {
+        if (m_places.sauna &&
+            length (p - plan (m_places.sauna->at)) < 60.f * u::m)
+          return false;
+        if (field.on_road (p, 10.f * u::m, true))
+          return false;
+        const auto level = field.elevation (p);
+        for (int z : { -7, 0, 7 })
+          for (int x : { -6, 0, 6 }) {
+            const auto pt = p + plan_displacement (x * u::m, z * u::m);
+            if (field.still_water (pt) > field.elevation (pt) - .65f * u::m ||
+                abs (field.elevation (pt) - level) > .85f * u::m)
+              return false;
+          }
+        return field.open (p, 10.f * u::m, 2.1f * u::m);
+      };
+      const auto choose = [&] {
+        for (int ring = 9; ring <= 85; ++ring)
+          for (int step = -ring; step < ring; ++step)
+            for (int side : { -1, 1 })
+              for (bool swap : { false, true }) {
+                const auto dx = (swap ? side * ring : step) * 4.f * u::m;
+                const auto dz = (swap ? step : side * ring) * 4.f * u::m;
+                const auto site = spawn + plan_displacement (dx, dz);
+                if (suitable (site))
+                  return site;
+              }
+        return field.open_near (spawn, 8.f * u::m, 3.f * u::m, 90.f * u::m);
+      };
+      const auto site = choose ();
+      range.line =
+        field.on_ground (site + plan_displacement (0.f * u::m, -7.f * u::m));
+      for (int i = 0; i < 8; ++i) {
+        const auto x = (i < 5 ? (i - 2) * 2.65f : (i - 6) * 1.55f) * u::m;
+        const auto z = (i < 5 ? 7.f : .5f) * u::m;
+        const auto lift =
+          i < 5 ? (i % 2 ? 2.45f : 1.94f) * u::m : TargetRange::crate;
+        range.props[i] =
+          field.on_ground (site + plan_displacement (x, z), lift);
+      }
+      std::cerr << "moppe: shooting range " << meters_value (x_of (site)) << " "
+                << meters_value (z_of (site)) << '\n';
       m_ready = true;
       sync_pointer_capture ();
       if (m_pending_multiplayer) {

@@ -22,9 +22,11 @@
 #include <moppe/game/market_chart.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/opening_director.hh>
+#include <moppe/game/pointing.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/game/target_range_render.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_places.hh>
@@ -2152,6 +2154,12 @@ namespace moppe::game {
                        .heading = w.session.subject_heading (),
                        .colour = dark,
                        .name = "" });
+    marks.push_back ({ .kind = Mark::Kind::Place,
+                       .position = on_map (gallery.line),
+                       .colour = DisplayColor (.85f, .12f, .045f),
+                       .name = "Shooting range",
+                       .place = terrain::RoadPlace::Kind::Landing,
+                       .max_span = 5000.f * u::m });
     const auto& landscape =
       wheel.placing ? wheel.settings->landscape : w.ground.world.landscape;
     for (const auto& pin : landscape.pins)
@@ -3151,6 +3159,91 @@ namespace moppe::game {
       }
       return;
     }
+    if (gallery.active) {
+      gallery.width = width;
+      gallery.height = height;
+      gallery.shields.clear ();
+      gallery.friends.clear ();
+      const pointing_detail::Lens lens (frame.camera, r);
+      gallery.eye = frame.camera.position;
+      gallery.right = lens.right;
+      gallery.up = lens.up;
+      gallery.ahead = lens.ahead;
+      gallery.focal = lens.focal;
+      gallery.principal = { lens.cx - safe_insets.left,
+                            lens.cy - safe_insets.top };
+      const auto period = w.ground.period ();
+      gallery.near =
+        length (terrain::torus_offset (
+          plan (gallery.eye), plan (gallery.line), period)) < 60.f * u::m;
+      for (int i = 0; i < 8; ++i) {
+        const auto centre =
+          terrain::nearest_image (gallery.props[i], gallery.eye, period);
+        gallery.visible[i] = centre;
+        gallery.clear[i] =
+          gallery.near && !gallery.down[i] &&
+          lens.project (centre).has_value () &&
+          w.ground.trunks.cast_mover (
+            gallery.eye, {}, {}, .02f * u::m, centre - gallery.eye) >=
+            1.f * proportion[one];
+        if (gallery.clear[i]) {
+          // A rise in the ground can hide the range from a nearby trail.
+          for (int step = 1; step < 12; ++step) {
+            const auto at = pointing_detail::offset (
+              gallery.eye, (centre - gallery.eye) * (step / 12.f));
+            if (y_of (at) < y_of (w.ground.on_ground (plan (at)))) {
+              gallery.clear[i] = false;
+              break;
+            }
+          }
+        }
+      }
+      const auto protect = [&] (position_t feet,
+                                meters_t size,
+                                meters_t limit,
+                                std::uint64_t player = 0) {
+        const auto at = terrain::nearest_image (
+          feet, frame.camera.position, w.ground.period ());
+        const auto body = pointing_detail::offset (
+          at, displacement (0.f * u::m, size * .48f, 0.f * u::m));
+        const meters_t distance =
+          dot (displacement_value (body - frame.camera.position),
+               direction_value (lens.ahead)) *
+          u::m;
+        if (distance > limit)
+          return;
+        if (const auto pt = lens.project (body)) {
+          const auto x = pt->first - safe_insets.left;
+          const auto y = pt->second - safe_insets.top;
+          const auto radius = std::max (
+            9.f * u::pt,
+            lens.focal * scalar_value (size / std::max (.1f * u::m, distance)));
+          if (x + radius >= points_t {} && x - radius <= width &&
+              y + radius >= points_t {} && y - radius <= height) {
+            if (player)
+              gallery.friends.push_back ({ { x, y }, radius * .65f, player });
+            else
+              gallery.shields.push_back ({ { x, y }, radius });
+          }
+        }
+      };
+      for (const auto& animal : w.session.animals ().animals ())
+        protect (animal.position, traits (animal.species).length, 450.f * u::m);
+      for (const auto& bird : w.session.hens ().birds ())
+        protect (bird.position, .55f * u::m, 90.f * u::m);
+      for (const auto& guest : w.company.snapshots ())
+        if (const auto at = w.company.locate (w.session, guest))
+          protect (at->position,
+                   guest.walker ? 1.65f * u::m : 2.5f * u::m,
+                   450.f * u::m,
+                   guest.player);
+      draw_gallery (gallery, dl, text, hud.font ());
+      text.translate (in_points (safe_insets.left),
+                      in_points (safe_insets.top));
+      r.draw_hud_text (text);
+      r.draw_hud (dl);
+      return;
+    }
     // An open menu must remain usable even during the bus flyover or
     // with scenery-only capture switches enabled.
     const auto& mode = w.session.logic ().m_doing;
@@ -3364,6 +3457,10 @@ namespace moppe::game {
         hud_state.phone_open = w.phone->visible ();
         if (!map.open () && !hud_state.adventure)
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
+      }
+      if (gallery.tagged) {
+        hud_state.notice = "Tagged!   Shift-Tab to play";
+        hud_state.notice_age = 1.f * u::s;
       }
       if (platform::voice && w.company.link && w.company.link->peer_count ()) {
         if (const char* status = platform::voice->status ()) {

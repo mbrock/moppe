@@ -10,9 +10,9 @@
       "escapes": 40
     },
     "Companion / multiplayer": {
-      "share": 98.4,
+      "share": 98.5,
       "files": 12,
-      "typed": 312,
+      "typed": 318,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 127
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 349,
-      "typed": 10763,
+      "files": 352,
+      "typed": 10837,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4551
+      "escapes": 4596
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,10 +60,10 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2063,
+      "typed": 2069,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 674
+      "escapes": 681
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -71,7 +71,7 @@
       "typed": 809,
       "raw_float": 263,
       "raw_vector": 31,
-      "escapes": 408
+      "escapes": 409
     },
     "Other game code": {
       "share": 100.0,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.5,
-      "files": 157,
-      "typed": 5567,
+      "files": 158,
+      "typed": 5578,
       "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2633
+      "escapes": 2648
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -124,26 +124,26 @@
     "Terrain & world generation": {
       "share": 94.3,
       "files": 82,
-      "typed": 3054,
+      "typed": 3069,
       "raw_float": 140,
       "raw_vector": 44,
-      "escapes": 900
+      "escapes": 906
     },
     "Tests": {
       "share": 71.9,
       "files": 198,
-      "typed": 3145,
+      "typed": 3148,
       "raw_float": 965,
       "raw_vector": 265,
-      "escapes": 2794
+      "escapes": 2799
     },
     "Vehicles & on-foot body": {
-      "share": 92.1,
+      "share": 92.2,
       "files": 68,
-      "typed": 4558,
+      "typed": 4568,
       "raw_float": 87,
       "raw_vector": 302,
-      "escapes": 1673
+      "escapes": 1682
     }
   }
 }

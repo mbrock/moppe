@@ -16,6 +16,7 @@
 #include <moppe/game/programming_terminal.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/target_range.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/render/draw.hh>
@@ -87,6 +88,7 @@ namespace moppe::game {
   struct LoadingStatus;
   class HeadsUp {
   public:
+    TargetRange gallery;
     void draw_survey (render::Renderer&, const LoadingStatus&);
 
     // The HUD over the frame, kept inside the safe area (notch, home

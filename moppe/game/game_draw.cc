@@ -23,6 +23,7 @@
 #include <moppe/game/showroom.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/target_range_world.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_slide.hh>
 #include <moppe/game/waterfowl.hh>
@@ -335,6 +336,14 @@ namespace moppe {
         r.draw_list (m_caster_dl);
         m_caster_dl.clear ();
       }
+      m_caster_dl.clear (frame.camera.position);
+      draw_range_props (m_caster_dl,
+                        m_heads_up.gallery,
+                        frame.camera.position,
+                        places_period ());
+      if (!m_caster_dl.empty ())
+        r.draw_list (m_caster_dl);
+      m_caster_dl.clear ();
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
       {
@@ -644,6 +653,14 @@ namespace moppe {
 
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl.next ());
+      draw_range_props (m_world_dl.next (),
+                        m_heads_up.gallery,
+                        frame.camera.position,
+                        places_period ());
+      if (m_heads_up.gallery.active && !m_company.watching)
+        draw_range_weapon (m_world_dl.next (),
+                           m_heads_up.gallery,
+                           pointing_detail::Lens (frame.camera, r));
       m_signs.draw (r, frame.camera);
 
       // In first person the driver sees their own hands and knees.

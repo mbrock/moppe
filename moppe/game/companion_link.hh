@@ -71,6 +71,9 @@ namespace moppe::game {
     // from that peer.
     void receive (std::vector<CompanionSnapshot>& arrived);
 
+    bool tag_player (std::uint64_t player);
+    bool tagged () const;
+
     // A companion side channel for the shared bathhouse. A local action
     // returns immediately. Only newly accepted remote actions become cues.
     bool tend_sauna (Sauna&, SaunaAction);
