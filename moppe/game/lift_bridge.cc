@@ -92,6 +92,14 @@ namespace moppe::game {
     constexpr DisplayColor pane (0.08f, 0.24f, 0.32f);
     constexpr DisplayColor silver (0.67f, 0.72f, 0.74f);
 
+    void enamel (render::DrawList& dl) {
+      dl.material (p0,
+                   .53f * proportion[one],
+                   .16f * proportion[one],
+                   p0,
+                   .29f * proportion[one]);
+    }
+
     void brace (render::DrawList& dl,
                 displacement_t a,
                 displacement_t b,
@@ -108,15 +116,29 @@ namespace moppe::game {
     // Local +Z is into the span. The heavy outer blocks travel down
     // their guides as the inner shoes and the truss rise.
     void tower (render::DrawList& dl, meters_t base, bool weights) {
+      enamel (dl);
       if (!weights) {
+        // A battered pier under a projecting, dry bearing ledge.
+        dl.material (p0, .87f * proportion[one], p0, p0);
+        const auto pier = [&] (meters_t x) {
+          return std::array { panel_point (x, base, 2.2f * m),
+                              panel_point (x, base, -2.2f * m),
+                              panel_point (x, -1.88f * m, -2.02f * m),
+                              panel_point (x, -1.88f * m, 2.02f * m) };
+        };
+        section_mesh (dl,
+                      pier (-3.68f * m),
+                      pier (3.68f * m),
+                      DisplayColor (.43f, .42f, .38f));
         emit_box (dl,
                   -3.8f * m,
-                  base,
+                  -1.88f * m,
                   -2.2f * m,
                   3.8f * m,
                   -1.5f * m,
                   2.2f * m,
-                  DisplayColor (0.54f, 0.52f, 0.48f));
+                  DisplayColor (0.64f, 0.62f, 0.57f));
+        enamel (dl);
         emit_box (dl,
                   -3.6f * m,
                   15.6f * m,
@@ -133,6 +155,7 @@ namespace moppe::game {
                   18.1f * m,
                   1.4f * m,
                   cream);
+        dl.material (p0, .16f * proportion[one], p1, p0);
         emit_box (dl,
                   -2.12f * m,
                   16.9f * m,
@@ -141,6 +164,30 @@ namespace moppe::game {
                   17.8f * m,
                   1.42f * m,
                   pane);
+        enamel (dl);
+        // Frame the wraparound windows so the roof bears on corner posts.
+        for (int j : { -1, 1 }) {
+          const auto z = j * 1.4f * m;
+          for (int i : { -3, -1, 1, 3 }) {
+            const auto x = i * .7f * m;
+            emit_box (dl,
+                      x - .065f * m,
+                      16.86f * m,
+                      z - .07f * m,
+                      x + .065f * m,
+                      18.1f * m,
+                      z + .07f * m,
+                      cream);
+          }
+        }
+        emit_box (dl,
+                  -2.23f * m,
+                  16.78f * m,
+                  -1.53f * m,
+                  2.23f * m,
+                  16.91f * m,
+                  1.53f * m,
+                  oxide);
         emit_box (dl,
                   -2.4f * m,
                   18.1f * m,
@@ -174,14 +221,36 @@ namespace moppe::game {
         }
         for (int j : { -1, 1 }) {
           const auto z = j * 1.7f * m;
+          // Recess the web between two bright flange edges. Keep the
+          // inside face clear of the travelling shoe and counterweight.
           emit_box (dl,
-                    x - 0.61f * m,
+                    x - .75f * m,
                     -1.5f * m,
-                    z - 0.24f * m,
-                    x + 0.61f * m,
+                    z - .38f * m,
+                    x + .75f * m,
+                    -1.22f * m,
+                    z + .38f * m,
+                    iron);
+          emit_box (dl,
+                    x - 0.39f * m,
+                    -1.5f * m,
+                    z - 0.18f * m,
+                    x + 0.39f * m,
                     16.6f * m,
-                    z + 0.24f * m,
-                    oxide);
+                    z + 0.18f * m,
+                    DisplayColor (.48f, .105f, .065f));
+          for (int face : { -1, 1 }) {
+            const auto centre = z + face * .21f * m;
+            emit_box (dl,
+                      x - .62f * m,
+                      -1.27f * m,
+                      centre - .055f * m,
+                      x + .62f * m,
+                      16.64f * m,
+                      centre + .055f * m,
+                      oxide);
+          }
+          dl.material (.72f * proportion[one], .41f * proportion[one], p0, p0);
           emit_cyl_y (dl,
                       x,
                       j * 0.87f * m,
@@ -191,11 +260,22 @@ namespace moppe::game {
                       0.06f * m,
                       8,
                       iron);
+          enamel (dl);
         }
         for (int i = 0; i < 5; ++i) {
           const auto y = (-1.4f + 3.4f * i) * m;
           const auto z = (i % 2 ? -1.7f : 1.7f) * m;
           const auto edge = x + side * 0.72f * m;
+          // The diagonal and cross tie meet on a common gusset.
+          const auto plate = edge + side * .15f * m;
+          emit_box (dl,
+                    plate - .04f * m,
+                    y - .08f * m,
+                    z - .39f * m,
+                    plate + .04f * m,
+                    y + .48f * m,
+                    z + .39f * m,
+                    oxide);
           brace (dl,
                  panel_point (edge, y, z),
                  panel_point (edge, y + 3.4f * m, -z),
@@ -222,6 +302,7 @@ namespace moppe::game {
                     20,
                     iron,
                     ochre);
+        dl.material (.74f * proportion[one], .36f * proportion[one], p0, p0);
         emit_cyl_z (dl,
                     m0,
                     16.7f * m,
@@ -231,13 +312,16 @@ namespace moppe::game {
                     0.33f * m,
                     12,
                     iron,
-                    iron);
+                    silver);
         dl.pop ();
+        enamel (dl);
       }
     }
 
     void bay (render::DrawList& dl, meters_t end, int index) {
+      enamel (dl);
       emit_box (dl, -2.1f * m, -1.5f * m, -end, 2.1f * m, -0.3f * m, end, iron);
+      dl.material (p0, .86f * proportion[one], p0, p0);
       for (int j = -2; j <= 2; ++j) {
         const auto z = j * 0.8f * m;
         emit_box (dl,
@@ -251,6 +335,7 @@ namespace moppe::game {
       }
       for (int side : { -1, 1 }) {
         const auto rail = side * 0.75f * m;
+        dl.material (.82f * proportion[one], .32f * proportion[one], p0, p0);
         emit_box (dl,
                   rail - 0.07f * m,
                   -0.16f * m,
@@ -259,6 +344,7 @@ namespace moppe::game {
                   m0,
                   end,
                   silver);
+        enamel (dl);
         const auto x = side * 1.99f * m;
         const auto z = (index % 2 ? end : -end);
         brace (dl,

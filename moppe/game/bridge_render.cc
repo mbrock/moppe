@@ -213,11 +213,13 @@ namespace moppe::game {
                displacement_t p3,
                const direction_t& facing,
                const scale_factor_t* stock = nullptr,
-               SectionFinish finish = {}) {
+               SectionFinish finish = {},
+               std::optional<std::array<meters_t, 2>> stations = {}) {
       // The corners' cross product, square metres: its way is the normal.
       Vec3 n =
         cross (displacement_value (p1 - p0), displacement_value (p3 - p0));
-      if (dot (n, direction_value (facing)) < 0.0f) {
+      const bool flipped = dot (n, direction_value (facing)) < 0.0f;
+      if (flipped) {
         std::swap (p1, p3);
         n = -n;
       }
@@ -232,8 +234,15 @@ namespace moppe::game {
         if (stock) {
           const auto cut = stock->numerical_value_in (one);
           const auto x = .5f * i * a, y = .5f * j * b;
-          dl.uv (7.f * cut + (a < b ? x : y) / 1.14f,
-                 13.f * cut + (a < b ? y : x) / 2.45f);
+          if (stations) {
+            // Grain follows the survey through short and clipped pieces,
+            // even when the mitre is wider than the remaining run.
+            const auto s = (*stations)[(flipped ? j : i) > 0];
+            dl.uv (7.f * cut + (flipped ? x : y) / 1.14f,
+                   13.f * cut + meters_value (s) / 2.45f);
+          } else
+            dl.uv (7.f * cut + (a < b ? x : y) / 1.14f,
+                   13.f * cut + (a < b ? y : x) / 2.45f);
         } else
           structure_uv (dl, finish.detail, normal, at);
         dl.vertex (at);
@@ -983,7 +992,7 @@ namespace moppe::game {
         FineParts fine;
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
-        meters_t next_post = 0.0f * u::m;
+        int post = 0;
         const meters_t pier_step =
           is_highway ? 18.0f * u::m : (is_track ? 9.5f * u::m : 12.0f * u::m);
         meters_t next_trestle = pier_step;
@@ -996,6 +1005,16 @@ namespace moppe::game {
                   u::m;
         if (span < 1e-3f * u::m)
           continue;
+        const auto post_step = (is_highway ? 2.4f : 2.2f) * u::m;
+        const int bays =
+          std::max (1, int (std::round (scalar_value (span / post_step))));
+        const auto drop = is_foot ? meters_t {} : .06f * u::m;
+        const auto depth = (is_track ? .055f : .04f) * u::m;
+        const auto soffit = drop + 2.f * depth;
+        const auto rail_height = (is_highway ? 1.08f
+                                  : is_foot  ? .96f
+                                             : 1.05f) *
+                                 u::m;
         // Sawn stringers under every road's planks, the outer pair at
         // the deck's edges and the rest at most 85 cm apart.
         const meters_t stringer_off =
@@ -1062,6 +1081,13 @@ namespace moppe::game {
             };
             auto& list = grain ? deck : dl;
             const auto* stock = grain ? &shade : nullptr;
+            // The only timber centred on the road is the transverse deck.
+            std::optional<std::array<meters_t, 2>> grain_run;
+            if (grain && offset != meters_t {})
+              grain_run =
+                std::array { walked + run * part.first.numerical_value_in (one),
+                             walked +
+                               run * part.last.numerical_value_in (one) };
             list.color (scale_display (colour, shade));
             for (const int sign : { -1, 1 }) {
               quad (list,
@@ -1071,7 +1097,8 @@ namespace moppe::game {
                     corner (false, 1, sign),
                     sign > 0 ? up : -up,
                     stock,
-                    finish);
+                    finish,
+                    grain_run);
               quad (list,
                     corner (false, sign, -1),
                     corner (true, sign, -1),
@@ -1079,7 +1106,8 @@ namespace moppe::game {
                     corner (false, sign, 1),
                     sign > 0 ? side : -side,
                     stock,
-                    finish);
+                    finish,
+                    grain_run);
             }
             for (const bool end : { false, true }) {
               if (end ? &section != &sections.back () &&
@@ -1149,7 +1177,7 @@ namespace moppe::game {
               const meters_t edge =
                 static_cast<float> (sign) * (half + 0.34f * u::m);
               timber (edge,
-                      1.08f * u::m,
+                      rail_height,
                       0.055f * u::m,
                       0.055f * u::m,
                       parapet_steel,
@@ -1259,7 +1287,6 @@ namespace moppe::game {
             });
           } else {
             // Only walkers tread directly on the timber.
-            const auto drop = is_foot ? meters_t {} : .06f * u::m;
             const meters_t plank_step = is_track ? 0.44f * u::m : 0.36f * u::m;
             const int planks =
               std::max (1,
@@ -1270,7 +1297,6 @@ namespace moppe::game {
             // wedge of daylight on the outside.
             const auto inset = std::min (
               .2f, (.008f * u::m * planks / run).numerical_value_in (one));
-            const auto depth = (is_track ? .055f : .04f) * u::m;
             for (int p = 0; p < planks; ++p) {
               const auto begin = (static_cast<float> (p) + inset) / planks;
               const auto end = (static_cast<float> (p + 1) - inset) / planks;
@@ -1291,7 +1317,7 @@ namespace moppe::game {
               const auto x =
                 (2.f * float (k) / float (stringer_bays) - 1.f) * stringer_off;
               const auto deep = (is_foot ? .18f : outer ? .30f : .24f) * u::m;
-              const auto y = -2.f * depth - drop - deep;
+              const auto y = -soffit - deep;
               const auto shade = shade_of (.94f, .12f, jitter (++detail_seed));
               // Unlike the tarred stringers within, the edge beams are
               // left to weather silver: the span's line from the bank.
@@ -1319,25 +1345,28 @@ namespace moppe::game {
             }
             for (const auto& part : edges) {
               const auto sign = part.side;
-              if (!is_foot)
+              if (!is_foot) {
+                // Seat the wheel kerb on the boards below the road ribbon.
+                const auto crown = (is_track ? .24f : .20f) * u::m;
                 timber (static_cast<float> (sign) * (half + 0.12f * u::m),
-                        0.10f * u::m,
+                        .5f * (crown - drop),
                         0.12f * u::m,
-                        (is_track ? 0.14f : 0.10f) * u::m,
+                        .5f * (crown + drop),
                         is_track ? tarred : rail,
                         0.9f * scale_factor[one],
                         part,
                         true);
+              }
               // CountryRoad gets dual railings; Trail gets a single rustic
               // handrail on +side; ForestTrack stays open with wheel kerbs.
               if (!is_track && (!is_foot || sign > 0)) {
                 const meters_t edge = static_cast<float> (sign) *
                                       (half + (is_foot ? 0.12f : 0.30f) * u::m);
                 timber (edge,
-                        (is_foot ? 0.96f : 1.05f) * u::m,
-                        0.05f * u::m,
+                        rail_height,
+                        0.078f * u::m,
                         0.06f * u::m,
-                        rail,
+                        plank,
                         1.0f * scale_factor[one],
                         part,
                         true);
@@ -1355,8 +1384,12 @@ namespace moppe::game {
 
           // Parapet / railing posts (skipped on open ForestTrack bridges).
           if (!is_track) {
-            const meters_t post_step = is_highway ? 2.4f * u::m : 2.2f * u::m;
-            while (next_post <= walked + run) {
+            // Compute from the origin to land the last post on the end
+            // mitre even after hundreds of bays.
+            for (; post <= bays; ++post) {
+              const auto next_post = span * (float (post) / bays);
+              if (next_post > walked + run)
+                break;
               const blend_weight_t t =
                 std::clamp (meters_value (next_post - walked) /
                               meters_value (run),
@@ -1375,22 +1408,40 @@ namespace moppe::game {
                   (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
                 const auto s = static_cast<float> (sign);
                 const auto d = s * edge_off;
+                const auto foot = across (d, t);
+                const auto bottom =
+                  is_highway ? .26f * u::m : -soffit - .14f * u::m;
+                const auto top = rail_height - .04f * u::m;
                 box (is_highway ? dl : deck,
-                     across (d, t) + along (up, 0.52f * u::m),
+                     foot + along (up, .5f * (top + bottom)),
                      u,
                      side,
                      up,
                      (is_highway ? 0.05f : 0.06f) * u::m,
                      (is_highway ? 0.05f : 0.06f) * u::m,
-                     0.6f * u::m,
+                     .5f * (top - bottom),
                      is_highway ? parapet_steel : rail,
                      is_highway ? .85f * scale_factor[one]
                                 : shade_of (.8f, .14f, jitter (++detail_seed)),
                      !is_highway,
                      is_highway ? sheet.zinc : SectionFinish {});
+                // A galvanised strap closes the joint under the cap.
+                // Orange paint picks out the ends from the approach.
+                const bool terminal = post == 0 || post == bays;
+                fine.box (foot + along (up, rail_height - .15f * u::m),
+                          u,
+                          side,
+                          up,
+                          .072f * u::m,
+                          .072f * u::m,
+                          (terminal ? .095f : .046f) * u::m,
+                          terminal ? snow_pole_orange : parapet_steel,
+                          (terminal ? 1.f : .78f) * scale_factor[one],
+                          false,
+                          terminal ? Finish::paint : Finish::zinc);
                 if (is_highway) {
                   // A bolted base plate seats each post on the kerb.
-                  fine.box (across (d, t) + along (up, .272f * u::m),
+                  fine.box (foot + along (up, .272f * u::m),
                             u,
                             side,
                             up,
@@ -1401,22 +1452,23 @@ namespace moppe::game {
                             .8f * scale_factor[one],
                             false,
                             Finish::zinc);
-                } else if (!is_foot) {
+                } else {
                   // A needle beam under the planks and a knee brace up to
                   // each post hold the rail against a sliding wheel.
                   const auto shade =
                     shade_of (.78f, .14f, jitter (++detail_seed));
-                  fine.beam (across (s * (half - .55f * u::m), t) -
-                               along (up, .3f * u::m),
-                             across (s * (edge_off + .42f * u::m), t) -
-                               along (up, .3f * u::m),
-                             .06f * u::m,
-                             .13f * u::m,
-                             tarred,
-                             shade,
-                             true);
+                  beam (deck,
+                        across (s * (half - .55f * u::m), t) -
+                          along (up, soffit + .065f * u::m),
+                        across (s * (edge_off + .42f * u::m), t) -
+                          along (up, soffit + .065f * u::m),
+                        .06f * u::m,
+                        .13f * u::m,
+                        tarred,
+                        shade,
+                        true);
                   fine.beam (across (s * (edge_off + .36f * u::m), t) -
-                               along (up, .26f * u::m),
+                               along (up, soffit + .05f * u::m),
                              across (s * (edge_off + .04f * u::m), t) +
                                along (up, .5f * u::m),
                              .045f * u::m,
@@ -1426,10 +1478,6 @@ namespace moppe::game {
                              true);
                 }
               }
-              next_post +=
-                span / std::max (1.0f,
-                                 std::round (meters_value (span) /
-                                             meters_value (post_step)));
             }
           }
 
@@ -1600,7 +1648,7 @@ namespace moppe::game {
               if (tall > 1.4f * u::m)
                 for (const int f : { -1, 1 }) {
                   const auto face =
-                    along (u, float (f) * (is_foot ? .15f : .21f) * u::m);
+                    along (u, float (f) * (is_foot ? .14f : .19f) * u::m);
                   const auto on = [&] (int i, float k) {
                     return between (heads[i], feet[i], k * blend_weight[one]) +
                            face;
@@ -2021,14 +2069,15 @@ namespace moppe::game {
             const auto at = [&] (meters_t x, meters_t y) {
               return pp + along (side, x) + along (up, y);
             };
-            fine.beam (at (.2f * u::m, -.3f * u::m),
-                       at (fb_hw + .34f * u::m, -.3f * u::m),
-                       .045f * u::m,
-                       .1f * u::m,
-                       sleeper_wood,
-                       shade,
-                       true);
-            fine.beam (at (fb_hw + .29f * u::m, -.27f * u::m),
+            beam (deck,
+                  at (.2f * u::m, -.16f * u::m),
+                  at (fb_hw + .34f * u::m, -.16f * u::m),
+                  .045f * u::m,
+                  .1f * u::m,
+                  sleeper_wood,
+                  shade,
+                  true);
+            fine.beam (at (fb_hw + .29f * u::m, -.14f * u::m),
                        at (fb_hw - .03f * u::m, .4f * u::m),
                        .035f * u::m,
                        .07f * u::m,
