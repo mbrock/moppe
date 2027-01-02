@@ -111,6 +111,15 @@ namespace moppe {
     }
 
     void MoppeGame::keep_company (seconds_t interval) {
+      if (!m_company.link && !m_places.city.online ())
+        return;
+      const bool playing = m_company.link && !logic ().m_on_moon &&
+                           logic ().m_doing == Doing::on_foot ();
+      m_company.pitch = m_places.city.share_pitch (
+        playing ? m_company.link->player () : 0,
+        session ().walker ().position (),
+        playing ? m_company.snapshots ()
+                : std::span<const CompanionSnapshot> {});
       if (!m_company.link)
         return;
       const WorldSummary world = this_world_summary ();

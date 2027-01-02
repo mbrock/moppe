@@ -43,6 +43,11 @@ build, test, and change the code; read this when working on a feature.
   the yellow dots with the mouse. Click or press `E` to shoot at the teal
   goal. Alex guards the lane and attacks the orange goal. You have four
   seconds at each restart before Alex moves, or shoot to start play early.
+  For **Last Leaves** online, join the same multiplayer room with `J` and
+  walk onto the pitch together. Alex steps aside. Each friend moves with
+  `WASD` and presses `E` to kick. Either can make the pass. The other can
+  let the ball settle at their feet or shoot first time. Leave the pitch
+  to return to solo play. Both games need the pitch extension (wire 44).
   For two players on one keyboard, press `Enter` on the pitch. Now Alex
   is on your side. Move with `WASD` and the arrows. Whoever reaches the
   ball first passes (`E` for the walker, `Enter` for Alex). The other

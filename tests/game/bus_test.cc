@@ -219,6 +219,60 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
                  {},
                  true);
       MOPPE_CHECK (!city.paired () && !city.autumn ());
+
+      // Two independent games. Lose the first kick packet, then keep
+      // repeating it: one pass, one finish, one shared celebration.
+      AlpineCity away;
+      PlacesPlan other_places;
+      away.plan (country.ground (),
+                 rail,
+                 other_places,
+                 terrain::SiteEarthworks (period));
+      CompanionSnapshot home, visitor;
+      home.player = 11;
+      visitor.player = 22;
+      home.walker.emplace ().position = feet;
+      visitor.walker.emplace ().position = sideline;
+      const auto exchange = [&] {
+        home.pitch = city.share_pitch (11, feet, { &visitor, 1 });
+        visitor.pitch = away.share_pitch (22, sideline, { &home, 1 });
+      };
+      exchange ();
+      MOPPE_CHECK (city.online () && away.online ());
+      MOPPE_CHECK (!away.partner_key (Key::Enter, true));
+      // A press too early to reach the ball must not rearm each frame.
+      MOPPE_CHECK (away.kick (sideline, across));
+      exchange ();
+      exchange ();
+      play (20);
+      MOPPE_CHECK (city.kick (feet, across));
+      for (int i = 0; i < 40; ++i) {
+        play (1);
+        exchange ();
+      }
+      MOPPE_CHECK (away.in_reach (sideline) && !away.in_reach (feet));
+      MOPPE_CHECK (away.kick (sideline, across));
+      away.share_pitch (22, sideline, { &home, 1 });
+      exchange ();
+      auto packet = encode (visitor);
+      const auto heard = decode (packet);
+      MOPPE_CHECK (heard && heard->pitch.kicks == 2 &&
+                   heard->pitch.partner == 11);
+      packet.pop_back ();
+      MOPPE_CHECK (!decode (packet));
+      for (int i = 0; i < 60; ++i) {
+        exchange ();
+        play (1);
+      }
+      MOPPE_CHECK (city.goals () == 1 && away.goals () == 1 && city.autumn () &&
+                   away.autumn ());
+      const auto goal = decode (encode (home));
+      MOPPE_CHECK (goal && goal->pitch.goals == 1 &&
+                   goal->pitch.leaves > seconds_t {});
+      home.pitch.z = 4.f * u::m;
+      MOPPE_CHECK (!decode (encode (home)));
+      city.share_pitch (11, feet, {});
+      MOPPE_CHECK (!city.paired () && city.in_reach (feet));
     }
   }
 }

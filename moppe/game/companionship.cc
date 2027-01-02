@@ -1165,6 +1165,7 @@ namespace moppe::game {
     if (!link->due ())
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
+    mine.pitch = pitch;
     mine.camera = local_camera;
     mine.parking_marks = parking_marks;
     const std::uint32_t seq = snapshots_sent++;

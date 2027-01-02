@@ -279,6 +279,7 @@ namespace moppe::game {
     std::vector<RemotePeer> peers;
     std::vector<CompanionSnapshot> arrived;
     std::vector<CompanionSnapshot> active;
+    PitchSignal pitch;
     std::vector<Outfit> active_outfits;
     // Their machines as ours bump into them.
     std::vector<MachineBody> strangers;

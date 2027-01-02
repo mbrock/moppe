@@ -839,7 +839,8 @@ namespace moppe {
           const auto& city = m_places.city;
           const auto score = std::to_string (city.goals ()) + " : " +
                              std::to_string (city.conceded ());
-          sports = platform::touch_controls () ? score
+          sports = city.online () ? std::to_string (city.goals ())
+                   : platform::touch_controls () ? score
                    : city.paired ()
                      ? "WASD   E       +       Arrows   Enter"
                      : "E      " + score + "      + Alex   Enter";
@@ -859,7 +860,11 @@ namespace moppe {
             glare.add_line (x, y, x + .1f, y, y * .018f * i, spot, .16f * fade);
         }
         const auto size = std::min (18.f, x / 11.f);
-        const auto half_width = (chat && !danger ? 9.5f : 7.5f) * size;
+        const bool shared_score = pitch && !danger && m_places.city.online ();
+        const auto half_width = (shared_score      ? 3.f
+                                 : chat && !danger ? 9.5f
+                                                   : 7.5f) *
+                                size;
         // Leave the ball, aiming dots and board visible below the player.
         const auto at = y * (danger ? .52f : sports.empty () ? 1.45f : .27f);
         const bool special =
@@ -885,7 +890,7 @@ namespace moppe {
                         .94f);
         if (pitch && !danger) {
           for (int side : { -1, 1 }) {
-            const auto cx = x + side * 8.7f * size;
+            const auto cx = x + side * (half_width - .8f * size);
             const auto coat = side > 0 ? DisplayColor (1.f, .7f, .16f)
                                        : DisplayColor (.98f, .29f, .13f);
             glare.add_line (cx,

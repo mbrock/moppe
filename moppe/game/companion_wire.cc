@@ -19,9 +19,11 @@ namespace moppe::game {
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
       constexpr std::uint8_t wire_version = 43;
+      constexpr std::uint8_t pitch_version = 44;
       constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
       constexpr bool supported (std::uint8_t version) {
-        return (version & ~(cable_tail | country_tail)) == wire_version;
+        const auto base = version & ~(cable_tail | country_tail);
+        return base == wire_version || base == pitch_version;
       }
 
       constexpr std::uint32_t has_glider = 1u << 0;
@@ -828,9 +830,10 @@ namespace moppe::game {
 
       constexpr auto visit_snapshot = [] (auto& io, auto& s) {
         std::uint32_t magic = wire_magic;
-        std::uint8_t version = wire_version |
-                               (s.cable.outing ? cable_tail : 0) |
-                               (s.country.active ? country_tail : 0);
+        std::uint8_t version =
+          (s.pitch.partner ? pitch_version : wire_version) |
+          (s.cable.outing ? cable_tail : 0) |
+          (s.country.active ? country_tail : 0);
         io.fields (magic, version);
         if constexpr (io.is_reader) {
           if (!io.good () || magic != wire_magic || !supported (version)) {
@@ -1002,6 +1005,14 @@ namespace moppe::game {
         }
         // Keep ordinary packets byte-identical. Only outing participants
         // use the extended version, so a truncated suffix fails decoding.
+        if ((version & ~(cable_tail | country_tail)) == pitch_version) {
+          auto& f = s.pitch;
+          io.fields (f.partner, f.kicks, f.goals, f.x, f.z, f.goal, f.leaves);
+          io.check (f.partner && f.goals <= 0x7fffffff &&
+                    abs (f.x) <= 5.5f * u::m && abs (f.z) <= 3.55f * u::m &&
+                    f.goal >= seconds_t {} && f.goal <= 1.4f * u::s &&
+                    f.leaves >= seconds_t {} && f.leaves <= 5.f * u::s);
+        }
         if (version & cable_tail) {
           auto& c = s.cable;
           io.fields (c.outing,

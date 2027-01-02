@@ -95,6 +95,13 @@ namespace moppe::game {
     bool helmet = false;
   };
 
+  struct PitchSignal {
+    std::uint64_t partner = 0;
+    std::uint32_t kicks = 0, goals = 0;
+    meters_t x {}, z {};
+    seconds_t goal {}, leaves {};
+  };
+
   // How one player looks at one moment, as told to the others.
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
@@ -177,6 +184,7 @@ namespace moppe::game {
     // bit each, the first in the lowest (game/places.hh).
     std::uint32_t beacons = 0;
     CableSignal cable;
+    PitchSignal pitch;
 
     // Their frying pan, if it is on a fire: where, its handle's way,
     // how done (camp.hh's pan_cooked), and what fries in it.
