@@ -125,8 +125,8 @@ namespace moppe {
             unit_direction (normalized (-direction_value (forward) -
                                         direction_value (side) * (.4f * sign))),
             (sign > 0 ? 1.f : .76f) * scale_factor[one],
-            sign > 0 ? DisplayColor (.92f, .055f, .08f)
-                     : DisplayColor (.03f, .58f, .35f));
+            sign > 0 ? DisplayColor (.24f, .42f, .72f)
+                     : DisplayColor (.88f, .68f, .20f));
         }
       }
     }

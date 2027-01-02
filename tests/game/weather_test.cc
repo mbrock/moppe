@@ -1,5 +1,6 @@
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/weather.hh>
+#include <moppe/shared/play_season.hh>
 
 #include <tests/test.hh>
 
@@ -58,6 +59,22 @@ MOPPE_TEST (the_weather_turns_gradually_and_rains_now_and_then) {
   for (double h = 0.0; h < 24.0 * 30.0; h += 1.7)
     MOPPE_CHECK (forward.at (clock_time (h)).cloud_floor ==
                  backward.at (clock_time (h)).cloud_floor);
+}
+
+MOPPE_TEST (the_first_walk_stays_sunlit_even_near_the_solstice) {
+  GameLogicState logic;
+  SkyClock sky (.62f * proportion[one]);
+  for (int index : { 0, 90, 180, 240, 269, 270, 293, 359 }) {
+    const auto saved = active_date ().exchange (GameDate { index });
+    sky.begin (logic, 123);
+    active_date () = saved;
+    for (int minute = 0; minute <= 3; ++minute) {
+      sky.update (logic, minute * 60.f * u::s);
+      MOPPE_CHECK (logic.m_sun_above_horizon > .05f * proportion[one]);
+      MOPPE_CHECK (logic.m_weather.rain == scale_factor_t {});
+      logic.m_day_hours += 60. * si::second * sky.day ().pace;
+    }
+  }
 }
 
 MOPPE_TEST (station_forecast_uses_world_hours_and_respects_held_skies) {

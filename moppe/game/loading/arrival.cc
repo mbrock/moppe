@@ -670,7 +670,8 @@ namespace moppe {
             session ().settle_bike ();
             const auto& garage = m_places.base.vehicle_garage;
             if (garage.valid && garage.driveway.empty ()) {
-              const auto across = plan (garage.at) - spot;
+              // Look out of the motor yard toward the country.
+              const auto across = spot - plan (garage.at);
               if (length (across) > 1.f * u::m)
                 heading =
                   unit_direction (lift (plan_value (direction_of (across))));

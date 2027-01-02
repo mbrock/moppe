@@ -181,16 +181,19 @@ namespace moppe::test {
     tap (Key::Left);
     const auto initial = play_season ();
     const auto time = app->logic ().m_day_hours;
+    auto& avatar = app->logic ().m_customization.avatar;
     for (int step = 1; step <= 4; ++step) {
       tap (Key::Enter);
       const auto expected = Season ((int (initial) + step) % 4);
       MOPPE_CHECK (play_season () == expected);
+      MOPPE_CHECK (avatar == AvatarCustomization::for_season (expected));
       MOPPE_CHECK (app->world_ground ().winter == (expected == Season::Winter));
       MOPPE_CHECK (app->logic ().m_day_hours == time);
       MOPPE_CHECK (app->logic ().m_coins == 7);
     }
     tap (Key::Escape);
     tap (Key::Escape);
+    avatar.kind = AvatarKind::Elf;
     const auto midnight = std::floor (hours_since_midnight (time) / 24.) * 24.;
     for (int step = 1; step <= 4; ++step) {
       const auto boundary = midnight + step * 90 * 24;
@@ -199,6 +202,7 @@ namespace moppe::test {
       MOPPE_CHECK (play_season () == Season ((int (initial) + step - 1) % 4));
       app->logic ().m_day_hours = clock_time (boundary);
       app->tick_simulation (1.f * u::s / 120.f);
+      MOPPE_CHECK (avatar.kind == AvatarKind::Elf);
       const auto expected = Season ((int (initial) + step) % 4);
       MOPPE_CHECK (play_season () == expected);
       MOPPE_CHECK (app->world_ground ().winter == (expected == Season::Winter));

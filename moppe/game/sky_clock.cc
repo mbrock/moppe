@@ -11,11 +11,24 @@
 
 namespace moppe::game {
   namespace {
+    hours_t first_light (GameDate date) {
+      // Follow the shortening autumn morning from September to November.
+      // At midwinter the sun barely clears the trees even at noon.
+      switch (date.season ()) {
+      case Season::Spring:
+        return 9.f * si::hour;
+      case Season::Summer:
+        return 7.f * si::hour;
+      case Season::Autumn:
+        return 7.f * si::hour + (date.index - 180) * .05f * si::hour;
+      case Season::Winter:
+        return 11.5f * si::hour;
+      }
+    }
+
     std::optional<SkyKind> seasonal_sky (Season season) {
-      if (season == Season::Summer)
+      if (season == Season::Summer || season == Season::Winter)
         return SkyKind::clear;
-      if (season == Season::Winter)
-        return SkyKind::fair;
       return std::nullopt;
     }
 
@@ -74,10 +87,10 @@ namespace moppe::game {
     m_start_date = play_date ();
     m_weather_timeline.emplace (seed);
     m_logged_sky.reset ();
-    logic.m_day_hours = clock_time (
-      (m_day.first_hour ? *m_day.first_hour
-                        : m_almanac.clock_for_sun_height (m_sun_height))
-        .numerical_value_in (si::hour));
+    const auto start =
+      m_day.turning ? m_day.first_hour.value_or (first_light (m_start_date))
+                    : m_almanac.clock_for_sun_height (m_sun_height);
+    logic.m_day_hours = clock_time (start.numerical_value_in (si::hour));
     read_sky (logic);
     if (m_day.turning)
       std::cerr << "moppe: the day begins at "
@@ -115,6 +128,17 @@ namespace moppe::game {
        std::sin (phase (0.02f / si::second)) * 0.05f) *
       cloud_cover[one];
     Weather weather = read_weather (logic);
+    // Sun on wet ground after the thaw, warm haze over summer meadows.
+    // Let both burn off by noon, without changing directed skies.
+    if (m_seasonal_weather && m_day.turning && !m_day.first_hour &&
+        m_sky.day == 0) {
+      const auto morning = band (12.f * u::h, 9.f * u::h, m_sky.clock);
+      const auto season = date_at (logic.m_day_hours).season ();
+      if (season == Season::Spring)
+        weather.wetness = std::max (weather.wetness, .55f * morning);
+      if (season == Season::Summer)
+        weather.mist = .22f * morning;
+    }
     cloudiness =
       std::clamp (cloudiness, weather.cloud_floor, weather.cloud_ceiling);
     if (m_clouds_override)
@@ -226,5 +250,19 @@ namespace moppe::game {
     }
     m_sky = m_day.turning ? m_almanac.at (logic.m_day_hours, date)
                           : m_almanac.held (m_sun_height);
+    // The yard can be entirely under the canopy. Fill the shade from
+    // the open sky and, in winter, from the snow. Keep the sun low and
+    // let the ordinary light take over in the afternoon.
+    if (m_seasonal_weather && m_day.turning && !m_day.first_hour &&
+        m_sky.day == 0) {
+      const auto fill = m_flurries ? DisplayColor (.94f, .96f, 1.f)
+                                   : DisplayColor (.65f, .69f, .76f);
+      const auto morning = band (16.f * u::h, 13.f * u::h, m_sky.clock);
+      const auto weight = portion (m_sky.daylight, morning);
+      m_sky.ambient =
+        mix_display (m_sky.ambient,
+                     fill,
+                     weight.numerical_value_in (one) * blend_weight[one]);
+    }
   }
 }

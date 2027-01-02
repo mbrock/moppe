@@ -223,8 +223,6 @@ namespace moppe::game {
       break;
     case Season::Winter:
       look.apply_preset (Outfit::blue_jacket);
-      look.kind = AvatarKind::Santa;
-      look.hairstyle = HairStyle::Yule;
       look.cloak = Cloak::Saffron;
       look.neckerchief = Neckerchief::Ember;
       break;

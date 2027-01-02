@@ -422,6 +422,10 @@ namespace moppe {
         stage_cruise ();
       else if (point_view () && !show_opening) {
         session ().orbit = session ().subject_heading ();
+        // Frame the river beyond the yard, with the bike still in reach.
+        if (!walk_name && demo_name.empty () && !home &&
+            logic ().m_doing == Doing::on_foot ())
+          logic ().m_look_pitch = .29f * inclination[u::rad];
         session ().settle_camera (surface ());
       }
       // If a demo or walk staged the subject far from spawn (e.g. airfield or

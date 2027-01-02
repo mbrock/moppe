@@ -333,16 +333,18 @@ MOPPE_TEST (motocross_repaint_keeps_the_race_plates_and_running_gear) {
   }
 }
 
-MOPPE_TEST (winter_starts_as_santa_and_other_seasons_as_hikers) {
+MOPPE_TEST (every_season_starts_as_a_hiker) {
   for (int month = 1; month <= 12; ++month) {
     const auto look =
       AvatarCustomization::for_season (season_for_month (month));
+    MOPPE_CHECK (look.kind == AvatarKind::Hiker);
+    MOPPE_CHECK (look.dressed ().hairstyle == HairStyle::Cap);
     if (month < 3 || month == 12) {
-      MOPPE_CHECK (look.kind == AvatarKind::Santa);
-      MOPPE_CHECK (look.dressed ().hairstyle == HairStyle::Yule);
+      MOPPE_CHECK (look.nearest_outfit () == Outfit::blue_jacket);
+      MOPPE_CHECK (look.cloak == Cloak::Saffron);
+      MOPPE_CHECK (look.neckerchief == Neckerchief::Ember);
       continue;
     }
-    MOPPE_CHECK (look.kind == AvatarKind::Hiker);
     const auto expected = month < 6   ? Outfit::green_jacket
                           : month < 9 ? Outfit::ochre_jacket
                                       : Outfit::rust_jacket;

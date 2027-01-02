@@ -308,6 +308,10 @@ namespace moppe::game {
     active_date () = today;
     if (before.season () == today.season ())
       return;
+    // Only change the untouched seasonal outfit. Keep personal choices.
+    auto& avatar = logic ().m_customization.avatar;
+    if (avatar == AvatarCustomization::for_season (before.season ()))
+      avatar = AvatarCustomization::for_season (today.season ());
     if (before.season () == Season::Winter ||
         today.season () == Season::Winter) {
       refresh_ice ();

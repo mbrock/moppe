@@ -201,7 +201,9 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_SEASON=spring|summer|autumn|winter`. From March to May the Hiker
   wears a flower on a cream cap and a green shirt. June to August brings
   a teal cap, sunglasses and a gold shirt. September to November brings
-  rust and a pine cloak. December to February starts you as Santa.
+  rust and a pine cloak. December to February brings a navy cap, blue
+  jacket, saffron cloak and red scarf. The default outfit follows the
+  season until you change it in Dress.
   Birch and oak drop their leaves in winter. The leaf clusters grow
   daily through spring (the spring override starts on March 1). Spruce
   and pine keep their needles. Compare the same lowland stand with
@@ -210,7 +212,6 @@ build, test, and change the code; read this when working on a feature.
   Under trees, uneven snow reveals the brown forest floor.
   Sheltered terrain has a dusting of snow
   with more at the edges of the roof.
-  Choose Hiker in winter for a Yule hat, saffron cloak and red scarf.
   All four Hiker looks are available year-round under **Outfits**.
   The last tile, **Hiking**, pairs a pine jacket and sand trousers with
   a terracotta cap, honey scarf, rust cloak and olive pack.
@@ -850,6 +851,10 @@ build, test, and change the code; read this when working on a feature.
   Try `MOPPE_SEASON=winter MOPPE_CLOCK=19.5 MOPPE_WEATHER=clear`.
   Snow settles lower on tree boughs. In open meadows, larger drifts
   of buttercups, daisies, harebells and red campion catch the sun.
+  Start at 09:00 on wet spring ground, 07:00 in summer haze or 11:30
+  in winter sun. Autumn follows the later sunrise from 07:00 in early
+  September to nearly 11:30 in late November. The spring wetness and
+  summer haze fade by noon.
   `MOPPE_DAY=<minutes>` is how long a day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the
   hour it starts at (`MOPPE_CLOCK=21.5` for night).
 - **Riga sunlight**. Set `MOPPE_RIGA_DATE=2026-06-21` to use Riga local
