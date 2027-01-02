@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 360,
-      "typed": 11059,
+      "typed": 11088,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4696
+      "escapes": 4726
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,10 +60,10 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2071,
+      "typed": 2074,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 684
+      "escapes": 686
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 72.0,
       "files": 199,
-      "typed": 3167,
+      "typed": 3168,
       "raw_float": 965,
       "raw_vector": 265,
       "escapes": 2802

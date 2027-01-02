@@ -43,6 +43,12 @@ build, test, and change the code; read this when working on a feature.
   the yellow dots with the mouse. Click or press `E` to shoot at the teal
   goal. Alex guards the lane and attacks the orange goal. You have four
   seconds at each restart before Alex moves, or shoot to start play early.
+  For two players on one keyboard, press `Enter` on the pitch. Now Alex
+  is on your side. Move with `WASD` and the arrows. Whoever reaches the
+  ball first passes (`E` for the walker, `Enter` for Alex). The other
+  player can meet the pass first time or trap it and shoot with their
+  own key. Score together to bring the maple leaves down. `Backspace`
+  gives Alex back to the computer. Record with `tools/record OUT.mp4 soccer`.
   Walk past the goal on the right into the skatepark. Press `E` to
   mount or step off, `W` to push, `A/D` to carve, `S` to brake and
   `Space` to jump. The hall needs two adjacent dry plots on the same street.
@@ -431,6 +437,15 @@ build, test, and change the code; read this when working on a feature.
   Crossing the same gate finishes the lap and starts the next one.
   Leaving the course cancels the attempt. Each rider has a separate
   lap counter and personal best for each track in this world session.
+
+  **Two echoes.** In autumn, on a bike circuit with at least two jumps,
+  match your first lap within two seconds at each of three places: the
+  first and last blue landing posts and the finish. A copper leaf joins
+  each gold one you match. Release the throttle and jets within six
+  seconds of matching all three to let the leaves go. Keep riding for
+  ordinary lap times. Try `MOPPE_SEASON=autumn MOPPE_DEMO=downhill-start`
+  with `--seed 123 --world-size 80 --terrain-resolution 4096` on desktop.
+  Record with `tools/record OUT.mp4 two-echoes`.
 
   ```sh
   tools/record /tmp/approach.mp4 downhill-approach --seconds 12
@@ -2047,6 +2062,11 @@ build, test, and change the code; read this when working on a feature.
   trailhead even when you put the gun away.
   Use WASD to walk. Aim with the arrow keys or mouse.
   Fire with Space or a click.
+  Listen for three notes and watch which brass suns light up. The call
+  changes with the season. Echo it with the rifle and choose the order
+  of the last two notes, or make up all five. The clearing plays your
+  tune back. Match the call and the lanterns stay lit. Press R to hear
+  the call again. Record with `tools/record OUT.mp4 sun-clocks`.
   The rifle scores 25 for a bullseye or
   10 for an outer ring. A rocket bursts after a short flight, breaking
   wooden crates and scoring 5 per prop. R resets the gallery. Escape puts
