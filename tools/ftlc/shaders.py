@@ -9,29 +9,16 @@ import sys
 import tempfile
 import time
 
-
-def interface(path):
-    """Keep layout and access, not SPIR-V IDs, source names or private types."""
-    info = json.loads(sp.check_output(['spirv-cross', path, '--reflect']))
-    types = info.pop('types', {})
-    for group, items in info.items():
-        if group == 'entryPoints':
-            continue
-        for item in items:
-            item.pop('name', None)
-            if item.get('type') in types:
-                members = types[item.pop('type')]['members']
-                item['members'] = [{k: v for k, v in m.items() if k != 'name'}
-                                   for m in members]
-        items.sort(key=lambda i: (i.get('set'), i.get('binding'), i.get('location')))
-    return info
+from port import interface, stage_io, starter
 
 
 def contract(paths):
     info = {s: interface(p) for s, p in paths.items()}
     if 'fragment' in info:
         # Interpolants can change, provided both stages change together.
-        if info['vertex'].pop('outputs', []) != info['fragment'].pop('inputs', []):
+        # Some shared vertices export trailing values an overlay ignores.
+        inputs = info['fragment'].pop('inputs', [])
+        if info['vertex'].pop('outputs', [])[:len(inputs)] != inputs:
             raise ValueError('vertex and fragment disagree on varyings')
     return info
 
@@ -112,6 +99,25 @@ def run(args, work):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
+    if args.starter:
+        print(starter(ref / (args.starter + '.json'), probe=False))
+        return 0
+    if args.check_interfaces:
+        manifests = sorted(ref.glob('*.json'))
+        if not manifests:
+            raise ValueError(f'no shader manifests in {ref}')
+        count = 0
+        for manifest in manifests:
+            source = work / (manifest.stem + '.cc')
+            source.write_text(starter(manifest, probe=True))
+            program = Program(source, ref, args.compiler, work)
+            program.compile(False)
+            for path in program.outputs.values():
+                if stage_io(ref / path.name) != stage_io(path):
+                    raise ValueError(f'{path.name}: stage inputs or outputs differ')
+                count += 1
+        print(f'{count} stage interfaces checked across {len(manifests)} programs (no shader bodies)')
+        return 0
     sources = {p.stem: p for p in sorted(src.glob('*.cc'))}
     if args.only:
         missing = set(args.only) - sources.keys()
@@ -193,15 +199,21 @@ def run(args, work):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--compiler', type=Path, default=os.getenv('FTLC_SHADER_ROOT'),
-                        required=not os.getenv('FTLC_SHADER_ROOT'), help='FTLC checkout with build/ftlc')
+                        help='FTLC checkout with build/ftlc')
     parser.add_argument('--build', type=Path, default=Path('build'))
     parser.add_argument('--demo', action='store_true', help='run nhal-demo instead of Moppe')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
     mode.add_argument('--check', action='store_true', help='validate without launching')
+    mode.add_argument('--starter', metavar='PROGRAM', help='print a C++ skeleton from the built Luv program')
+    mode.add_argument('--check-interfaces', action='store_true', help='compile interface probes for every Luv program')
     parser.add_argument('game', nargs=argparse.REMAINDER, help='pass game options after --')
     options = parser.parse_args()
+    if not options.compiler and not options.starter:
+        parser.error('set --compiler or FTLC_SHADER_ROOT')
+    if options.only and (options.starter or options.check_interfaces):
+        parser.error('--only selects runnable programs, not interface probes')
     if options.game[:1] == ['--']:
         options.game.pop(0)
     try:
