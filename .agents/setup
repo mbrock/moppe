@@ -121,6 +121,7 @@ cache="\${XDG_CACHE_HOME:-\$HOME/.cache}/moppe-devenv"
 mkdir -p "\$cache"
 key="\$(cat "\$root/flake.nix" "\$root/flake.lock" \\
   "\$root/moppe/platform/sdl/shell.nix" "\$root/tools/ftlc/shaderc.nix" \\
+  "\$root/tools/ftlc/inspect_spirv.cc" \\
   | sha256sum | cut -c1-16)"
 if [[ ! -s \$cache/\$key.sh ]]; then
   printf 'Realizing the Nix development shell...\n' >&2

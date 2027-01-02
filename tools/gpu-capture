@@ -115,9 +115,9 @@ else
   fi
   steps='if [[ -s /env/changes.patch ]]; then
   shell_inputs=(flake.nix flake.lock moppe/platform/sdl/shell.nix)
-  if [[ -f tools/ftlc/shaderc.nix ]]; then
-    shell_inputs+=(tools/ftlc/shaderc.nix)
-  fi
+  for input in tools/ftlc/shaderc.nix tools/ftlc/inspect_spirv.cc; do
+    if [[ -f $input ]]; then shell_inputs+=("$input"); fi
+  done
   inputs=$(sha256sum "${shell_inputs[@]}")
   "$GIT" apply --whitespace=nowarn /env/changes.patch
   sha256sum --check --quiet <<<"$inputs" || {

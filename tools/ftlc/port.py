@@ -40,8 +40,10 @@ def metal_source(path, stage, resources):
     return re.sub(r'\[\[(buffer|texture|sampler)\((\d+)\)\]\]', binding, source).encode()
 
 
-def reflect(path):
-    info = json.loads(sp.check_output(['spirv-cross', path, '--reflect']))
+def reflect(path, reflection=None):
+    if reflection is None:
+        reflection = sp.check_output(['spirv-cross', path, '--reflect'])
+    info = json.loads(reflection)
     if not info.get('separate_images'):
         return info
     # Cross reports both Texture2D and Depth2D as texture2D. Follow the
@@ -70,9 +72,9 @@ def reflect(path):
     return info
 
 
-def interface(path, resources=None):
+def interface(path, resources=None, *, reflection=None):
     """Keep layout, uniform field names and access, not private types or IDs."""
-    info = reflect(path)
+    info = reflect(path, reflection)
     types = info.pop('types', {})
     for group, items in info.items():
         if group == 'entryPoints':

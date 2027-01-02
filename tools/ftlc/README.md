@@ -309,6 +309,14 @@ the vertex validation, interface and Metal translation. It still checks
 the pair together. If a second save arrives during compilation, the watcher
 retries the unfinished programs together with any newly affected ones.
 
+For a single program, the pinned toolchain keeps SPIRV-Tools and SPIRV-Cross
+loaded in one worker. It validates each changed module for Vulkan 1.2 before
+reading its interface. Parallel batches and checkouts without the worker
+use `spirv-val` and `spirv-cross` directly. In the presentation pass, FTLC
+keeps the vertex stage and tone mapping helpers in its parsed include
+prefix. Edit `present.cc` for the final colour or `presentation.hh` to
+change those helpers and refresh the prefix.
+
 The watcher compiles independent programs in parallel. It writes only the
 changed programs, then publishes a list of all current versions in one
 rename. If you save twice in one frame, the device can go straight to the

@@ -8,6 +8,7 @@ from pathlib import Path
 import select
 import shlex
 import shutil
+import struct
 import subprocess as sp
 import sys
 import tempfile
@@ -66,7 +67,7 @@ class Program:
         self.headers = {Path(p.replace('$$', '$')).resolve()
                         for p in shlex.split(rule)[2:]}
 
-    def compile(self, watch):
+    def compile(self, watch, inspector=None):
         for path in self.outputs.values():
             path.unlink(missing_ok=True)
         # FTLC checks the include prefix on every warm build and refuses
@@ -102,8 +103,17 @@ class Program:
             data = path.read_bytes()
             cached = self.validated.get(stage)
             if cached is None or cached[0] != data:
-                sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
-                cached = (data, interface(path),
+                reflection = None
+                if inspector and inspector.poll() is None:
+                    inspector.stdin.write(f'{len(data)}\n'.encode() + data)
+                    inspector.stdin.flush()
+                    size = int(inspector.stdout.readline() or 0)
+                    reflection = inspector.stdout.read(size)
+                    if not size or len(reflection) != size:
+                        raise ValueError(f'{path.name}: SPIR-V inspection failed')
+                else:
+                    sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
+                cached = (data, interface(path, reflection=reflection),
                           metal_source(path, stage, self.resources) if self.metal else data)
                 self.validated[stage] = cached
             _, info[stage], code[stage] = cached
@@ -214,8 +224,7 @@ def publish(path, revision, programs, built, changes):
 
 def watch_directories(directories):
     # Watch directories rather than files: editors often rename on save.
-    # Notifications only wake the loop. Byte comparisons still decide what
-    # changed, including after queue overflow or directory replacement.
+    # Notifications tell us when to look. Bytes still decide what changed.
     if sys.platform != 'linux':
         return None
     try:
@@ -365,10 +374,36 @@ def run(args, work, preview=None):
                for p in (src / 'layouts').glob('*.hh')}
 
     gpu = (args.compiler / 'examples/fragment/gpu.hh').resolve()
+    next_scan = 0
 
-    def inputs():
-        files = {gpu, *src.rglob('*.hh'), *sources.values()}
-        return {p: p.read_bytes() for p in files}
+    def inputs(*, rescan=False):
+        nonlocal next_scan
+        # A source save doesn't change include lookup. Walk the tree on
+        # header or directory events, overflow (no name), and periodically
+        # in case a replaced directory is no longer watched.
+        if events is not None and poll.poll(0):
+            data = os.read(events, 65536)
+            offset = 0
+            while offset < len(data):
+                _, mask, _, size = struct.unpack_from('iIII', data, offset)
+                offset += 16
+                directory = mask & 0x40000000  # IN_ISDIR
+                if not size or directory or b'.hh\0' in data[offset:offset+size]:
+                    rescan = True
+                    break
+                offset += size
+            rescan |= bool(poll.poll(0))
+        if rescan or events is None or time.monotonic() >= next_scan:
+            files = {gpu, *src.rglob('*.hh'), *sources.values()}
+            contents = {p: p.read_bytes() for p in files}
+            next_scan = time.monotonic() + 0.25
+            return contents
+        # Recheck the new include list after compiling, so even an edit to
+        # a previously unused header forces a retry before publication.
+        active = {gpu, *layouts, *sources.values()}
+        for p in programs:
+            active.update(p.headers)
+        return seen | {p: p.read_bytes() for p in active if p in seen}
 
     seen, built = {}, {}
     pending = set()
@@ -377,6 +412,7 @@ def run(args, work, preview=None):
     child = None
     gameplay = None
     events = None
+    inspector = None
     try:
         if args.scratch and (root / 'native/ftlc').is_file():
             try:
@@ -384,6 +420,11 @@ def run(args, work, preview=None):
             except (ValueError, OSError, sp.CalledProcessError) as err:
                 print(f'Native edits unavailable: {err}', file=sys.stderr, flush=True)
         if args.watch:
+            # A single request stream for single-program edits. Parallel
+            # batches and older toolchains use the individual CLI tools.
+            tool = args.compiler / 'bin/moppe-inspect-spirv'
+            if tool.is_file():
+                inspector = sp.Popen([tool], stdin=sp.PIPE, stdout=sp.PIPE)
             directories = {src, gpu.parent, *(p.parent for p in src.rglob('*.hh'))}
             if gameplay:
                 directories.add(work)
@@ -392,14 +433,15 @@ def run(args, work, preview=None):
                 poll = select.poll()
                 poll.register(events, select.POLLIN)
         while child is None or child.poll() is None:
-            if gameplay:
-                gameplay.poll()
             try:
-                current = inputs()
+                # After a failed include scan, fixing just the new header
+                # must wake the batch even though it isn't in p.headers yet.
+                current = inputs(rescan=bool(pending))
             except FileNotFoundError:
                 if child is None:
                     raise
                 # An editor may unlink the old file before renaming the new one.
+                next_scan = 0
                 time.sleep(0.04)
                 continue
             if retry or current != seen:
@@ -421,7 +463,7 @@ def run(args, work, preview=None):
                             raise ValueError(f'{path.name} changed: rebuild and restart the host')
                     if len(pending) == 1 and not args.check_targets:
                         program = next(iter(pending))
-                        results = {program.name: program.compile(args.watch)}
+                        results = {program.name: program.compile(args.watch, inspector)}
                     else:
                         # Drain a failed batch before retrying any session.
                         with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
@@ -481,14 +523,19 @@ def run(args, work, preview=None):
                 child = sp.Popen([*command, *args.game], env=env)
                 if not args.watch:
                     return child.wait()
+            # inputs() may have consumed a native save during compilation.
+            if gameplay:
+                gameplay.poll()
             if events is None:
                 time.sleep(0.04)
-            elif poll.poll(250):  # Also check for child exit and missed saves.
-                os.read(events, 65536)
+            else:
+                poll.poll(250)
         return child.returncode
     finally:
         if events is not None:
             os.close(events)
+        if inspector:
+            inspector.communicate()
         if gameplay:
             gameplay.session.communicate()
         for p in programs:

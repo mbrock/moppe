@@ -41,7 +41,13 @@ cpu=$(dirname "$ggml")/../bin/libggml-cpu-haswell.so
 cp -L "$cpu" "$out/lib/"
 linker=$(type -aP ld | while read -r path; do if patchelf --print-interpreter "$path" &>/dev/null; then echo "$path"; break; fi; done)
 test -n "$linker"
-for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" "$(command -v spirv-cross)" "$(command -v spirv-val)" "$linker"; do
+if [[ -x $compiler/bin/moppe-inspect-spirv ]]; then
+  shader_tools=("$compiler/bin/"{spirv-cross,spirv-val,moppe-inspect-spirv})
+else
+  shader_tools=("$(command -v spirv-cross)" "$(command -v spirv-val)")
+fi
+for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" \
+  "${shader_tools[@]}" "$linker"; do
   name=$(basename "$exe")
   strip -o "$out/lib/$name" "$exe"
   ldd "$exe" "$cpu" | awk '$2=="=>" && $3 ~ /^\// && $1 !~ /^\// {print $1, $3}' |
@@ -63,6 +69,7 @@ exec "$lib/ld.so" --library-path "$lib:/usr/lib:/lib64" "$lib/${0##*/}" "$@"
 EOF
   chmod +x "$out/bin/$name"
 done
+ln -s ../bin "$out/compiler/bin"
 ln -s ../bin/moppe "$out/build/moppe"
 cat > "$out/play" <<'EOF'
 #!/bin/sh

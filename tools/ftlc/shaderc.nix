@@ -18,6 +18,15 @@ let
     url = "https://github.com/rysana-os/ftlc/releases/download/0.5.9/ftlc-${platform.target}";
     inherit (platform) sha256;
   };
+  inspector = pkgs.runCommandCC "moppe-inspect-spirv" {
+    buildInputs = [ pkgs.spirv-tools pkgs.spirv-cross ]
+      ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.mimalloc;
+  } ''
+    mkdir -p $out/bin
+    $CXX -std=c++17 -O2 ${./inspect_spirv.cc} -o $out/bin/moppe-inspect-spirv \
+      -lSPIRV-Tools -lspirv-cross-reflect -lspirv-cross-glsl -lspirv-cross-core \
+      ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-lmimalloc"}
+  '';
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "ftlc-shaderc";
@@ -46,6 +55,7 @@ pkgs.stdenvNoCC.mkDerivation {
     mkdir -p $out/bin
     ln -s ${pkgs.spirv-tools}/bin/{spirv-val,spirv-dis} $out/bin/
     ln -s ${pkgs.spirv-cross}/bin/spirv-cross $out/bin/
+    ln -s ${inspector}/bin/moppe-inspect-spirv $out/bin/
     ln -s ${pkgs.python3}/bin/python3 $out/bin/
   '';
 }
