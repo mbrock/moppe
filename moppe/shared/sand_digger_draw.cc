@@ -328,19 +328,42 @@ namespace moppe::game::sand::detail {
     dl.rotate (-d.yaw, 0, 1, 0);
     saddle_shell (dl);
     arm (dl, a);
-    shovel_shell (dl,
-                  a,
-                  p.country.active && p.country.course.loaded &&
-                      p.country.course.crossing != country::bridge
-                    ? shovel
-                    : d.load);
-    if (p.country.active && (p.country.course.lifting ||
-                             (p.country.course.crossing == country::bridge &&
-                              p.country.course.loaded))) {
-      block (dl,
-             point (a.nose, {}),
-             displacement (.133f * m, .010f * m, .155f * m),
-             DisplayColor (.95f, .72f, .43f));
+    const auto& c = p.country.course;
+    // At the ferry the arm takes a plank fork in place of the closed
+    // scoop. Keep the deck level through the stroke, open at both ends.
+    if (p.country.active && (c.crossing == country::ferry || c.lifting)) {
+      using country::mm;
+      const Link deck { country::radius, a.nose.y };
+      for (int i = -1; i <= 1; ++i)
+        block (dl,
+               point (deck, i * 49 * mm),
+               displacement (136 * mm, 10 * mm, 47 * mm),
+               i ? DisplayColor (.95f, .72f, .43f)
+                 : DisplayColor (.85f, .56f, .31f));
+      for (int side : { -1, 1 }) {
+        const Link rail = deck + Link { side * 63 * mm, 8 * mm };
+        block (dl,
+               point (rail, {}),
+               displacement (9 * mm, 13 * mm, 150 * mm),
+               enamel);
+        for (int i = -2; i <= 2; ++i)
+          block (dl,
+                 point (rail, i * 28 * mm),
+                 displacement (10 * mm, 14 * mm, 13 * mm),
+                 black);
+      }
+    } else {
+      shovel_shell (
+        dl,
+        a,
+        p.country.active && c.loaded && c.crossing != country::bridge ? shovel
+                                                                      : d.load);
+      if (p.country.active && c.crossing == country::bridge && c.loaded) {
+        block (dl,
+               point (a.nose, {}),
+               displacement (.133f * m, .010f * m, .155f * m),
+               DisplayColor (.95f, .72f, .43f));
+      }
     }
     dl.pop ();
     dl.state (saved);
