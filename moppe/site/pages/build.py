@@ -138,7 +138,7 @@ for path in files:
         continue
     if path.parts[0] in ('fonts', 'screenshots') or path.parts[:2] in (
             ('docs', 'landscapes'), ('docs', 'light'), ('docs', 'outings'),
-            ('ideas', 'second-bowl')):
+            ('docs', 'direction'), ('ideas', 'second-bowl')):
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
     gallery.write_text(gallery.read_text().replace('.md"', '.html"'))
@@ -169,6 +169,7 @@ for path in files:
 shutil.copy(source / 'reel.js', out)
 
 groups = defaultdict(list)
+groups['docs'].append('<a href="docs/direction/">Art direction<small>Light, places and play</small></a>')
 groups['docs'].append('<a href="docs/outings/">Outings<small>Illustrated design journal</small></a>')
 for doc in sorted(docs):
     if not doc.is_symlink():

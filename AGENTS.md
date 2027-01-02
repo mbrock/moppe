@@ -1,5 +1,10 @@
 # Moppe Development Guidelines
 
+For changes to what players see or feel, read the relevant part of
+[Moppe’s art direction](docs/direction/index.html) and look at its images.
+Compare the result with the strongest in-game frame as well as the target.
+The opening storyboards are experiments, not requirements.
+
 ## Disk budget for recordings and experiments
 
 - On a Mac with `~/.config/moppe/media-root`, keep the main checkout,

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Art direction · Moppe</title>
+<meta name="description" content="A field guide to the light, places and pleasures of Moppe. Four seasons, five landscapes and three ways to start playing.">
+<meta property="og:image" content="https://mbrock.github.io/moppe/docs/direction/share.jpg">
+<link rel="stylesheet" href="../../site.css">
+<style>
+  .wrap { max-width: 1260px }
+  header, footer, nav { flex-wrap: wrap; gap: .6em 1.4em; padding-block: 16px }
+  nav { display: flex; justify-content: space-between; font-weight: bold }
+  nav span, small { color: #a73e1a }
+  nav span { margin-right: .35em }
+  small { display: block; font: bold 14px/1.4 Geomini,sans-serif;
+    text-transform: uppercase; letter-spacing: .11em }
+  h1 { font-size: clamp(48px,7vw,110px); line-height: .98 }
+  h2 { margin-top: 10px }
+  h3 { font-size: 1.55rem; margin: .6em 0 .25em; letter-spacing: -.02em }
+  p { margin: .5em 0; max-width: 60ch; text-wrap: pretty }
+  p a { text-decoration: underline }
+  figure { margin: 0 }
+  img { width: 100%; display: block; height: auto }
+  figcaption { margin-top: .55em; font-size: .95rem }
+  .mast, .intro { display: grid; grid-template-columns: 1.1fr 1fr;
+    gap: 5%; align-items: end; margin: 3vw 0 2vw }
+  .mast p, .intro p, blockquote { font: clamp(21px,1.85vw,30px)/1.34 Georgia,serif; margin: 0 }
+  section { border-top: 1px solid var(--rule); padding-top: 1px;
+    margin-bottom: clamp(48px,6vw,90px) }
+  .intro { align-items: start; margin-bottom: 32px }
+  .pair, .strip, .plate { display: grid; gap: 26px 2%; grid-template-columns: 1fr 1fr }
+  .plate { grid-template-columns: 2.15fr 1fr; align-items: center; gap: 4%; margin-bottom: 32px }
+  .strip { grid-auto-flow: row; grid-template-columns: repeat(3,1fr); gap: 12px }
+  .strip img, .mock { aspect-ratio: 16/9; object-fit: cover }
+  .ink { background: #102e30; color: var(--paper); padding: 4%; margin: 42px 0 }
+  .ink small { color: #ffcf6f; margin-bottom: 12px }
+  .ink blockquote { margin: 1em 0 0 }
+  .paint { width: 100%; height: 14px; margin-top: 16px;
+    background: linear-gradient(90deg,var(--a) 28%,var(--b) 28% 65%,var(--c) 65% 90%,var(--d) 90%) }
+  .atlas figure:first-child { grid-column: 1/-1 }
+  .atlas .paint { margin-top: 5px; height: 9px }
+  .board { margin-top: 36px; border-top: 1px solid var(--rule) }
+  .board h3 { margin-bottom: 16px }
+  .mock { position: relative; overflow: hidden; background: #102e30 }
+  .mock img { height: 100%; object-fit: cover }
+  .mock svg { position: absolute; inset: 0; width: 100%; height: 100% }
+  .choices { display: flex; gap: 3%; padding: 6% 4%; align-items: center }
+  .choices img { width: 31%; height: auto; aspect-ratio: 3/4; border-radius: 50% 50% 8% 8% }
+  .choices img:nth-child(2) { outline: 4px solid var(--sun) }
+  .devices { margin-top: 36px; gap: 8px 4% }
+  @media(max-width: 800px) {
+    .wrap { width: 92% }
+    .mast, .intro, .plate, .pair, .strip { grid-template-columns: 1fr; gap: 16px }
+    .mast, .intro { margin: 26px 0 }
+    nav { justify-content: start; font-size: 16px }
+    header, footer { font-size: 16px; gap: 12px }
+    .atlas { gap: 30px }
+    .atlas figure:first-child img { aspect-ratio: 2.6; object-fit: cover; object-position: 12% }
+    .strip figure { display: grid; grid-template-columns: 48% 1fr; gap: 4%; align-items: center }
+    .strip figcaption { margin: 0; font-size: 16px; line-height: 1.3 }
+    .choices img:nth-child(2) { outline-width: 2px }
+  }
+</style>
+<body class="wrap" id="top">
+<header><a class="brand" href="../../">Moppe</a><a href="../outings/">Outings</a><a href="../../library.html">Library</a></header>
+<main>
+  <div class="mast">
+    <h1>Art direction</h1>
+    <p>From here you can see all the way to the lake. The first thing you want to do is kick through the leaves.</p>
+  </div>
+  <img src="autumn.webp" width="1254" height="624" alt="Autumn target: a red moped pauses above a switchback to a lakeside farm, framed by golden birches.">
+  <nav aria-label="Field guide">
+    <a href="#seasons"><span>01</span>Seasons</a><a href="#places"><span>02</span>Places</a>
+    <a href="#haiku"><span>03</span>Little stories</a><a href="#hands"><span>04</span>In the hands</a>
+    <a href="#openings"><span>05</span>First seconds</a>
+  </nav>
+
+  <section id="seasons">
+    <div class="intro"><div><small>01 / Generated studies · Cover</small><h2>Golden autumn</h2></div>
+      <div><p>Let the morning come later as the days shorten. Keep the lake cool enough to make the birches burn. The red scarf points back up the hill.</p>
+      <div class="paint" style="--a:#382e28;--b:#ffba21;--c:#7695be;--d:#aa3218"></div></div></div>
+    <figure class="plate"><img src="winter.webp" alt="A mitten waves from a vermilion gondola in dazzling alpine sunshine.">
+      <figcaption><small>11:30 / Snow bounce</small><h3>Cheerful winter</h3>Keep the blues in the shadows. Sun strikes the roof, snow lights the underside. A mitten in the window is big enough to wave back at.
+      <div class="paint" style="--a:#314f84;--b:#fff5de;--c:#49b4cf;--d:#db4322"></div></figcaption></figure>
+    <figure class="plate"><img src="spring.webp" alt="At the shaded lip of a jetty a yellow boot hangs over a shard of ice near a snowdrop.">
+      <figcaption><small>09:00 / Hard light</small><h3>The cruelty of spring</h3>The sun is out and the water will hurt. Leave the dead grass standing in the black ditch. Give the last skin of ice one dry crack under a boot.
+      <div class="paint" style="--a:#342b2b;--b:#a0b9d8;--c:#a27855;--d:#e5a315"></div></figcaption></figure>
+    <figure class="plate"><img src="summer.webp" alt="Cow parsley glows in the foreground; behind a parked moped the islands disappear into haze.">
+      <figcaption><small>07:00 / Backlight</small><h3>Summer in bloom</h3>Make the meadow feel taller than you are. Keep the bee and the seed heads sharp while whole islands vanish in warm mist. Leave a gap in the fence.
+      <div class="paint" style="--a:#59613b;--b:#ffe1a2;--c:#9cabba;--d:#c95538"></div></figcaption></figure>
+    <div class="ink" id="dusk"><div class="pair">
+      <figure><small>In the game / Chapel · Ripa 440</small>
+        <img src="ripa.webp" alt="A snowmobile’s amber tail light floods two tracks in blue snow beneath a violet sky."></figure>
+      <figure><small>Generated paint-over / Same ride</small>
+        <img src="dusk.webp" alt="A clearer silhouette against warm headlight spill, two narrow grooves and pink-edged clouds."></figure></div>
+      <blockquote>How little red can we get away with?</blockquote>
+      <p>Give each picture one second at postcard size. The game already leads the eye straight to the rider. In the study it’s easier to pick a gap between the trees, but the pink sky competes with the tail light. Try the clearer trunks and keep the quieter sky.</p>
+    </div>
+  </section>
+
+  <section id="places">
+    <div class="intro"><div><small>02 / Generated biome studies</small><h2>Follow the bend</h2></div>
+      <p>Keep the curve of the road familiar. Change what comes round it. The colour strips give the shadow, the broad field, the distance and one small accent.</p></div>
+    <div class="pair atlas">
+      <figure><img src="lake.webp" alt="A lane between barley and birches curls past a lake toward a red farm.">
+        <div class="paint" style="--a:#324336;--b:#ebbf60;--c:#719ec5;--d:#a33722"></div>
+        <figcaption><h3>Nordic Lakeland</h3>Home. Low sun skips through birches. A red gable keeps appearing between the trunks until the whole yard opens up.</figcaption></figure>
+      <figure><img src="chalk.webp" alt="A narrow path hugs the turf above white sea cliffs.">
+        <div class="paint" style="--a:#535359;--b:#f6e5cf;--c:#429596;--d:#b2b64a"></div>
+        <figcaption><h3>Dover · Chalk cliffs</h3>A gulp of cold air. Side light cuts a shadow in every fold of chalk. Keep a thin green rim between the wheels and the drop.</figcaption></figure>
+      <figure><img src="lemon.webp" alt="A stone lane sheltered by lemon boughs opens onto blue water.">
+        <div class="paint" style="--a:#364721;--b:#d8b897;--c:#437eba;--d:#ffce19"></div>
+        <figcaption><h3>Ravello · Lemon terraces</h3>Cool shade at noon. Hot stone throws light under the leaves. Each turn of the wall gives a child another little room to ride through.</figcaption></figure>
+      <figure><img src="sand.webp" alt="Wind-ribbed sand and a winding road below flat-topped mesas.">
+        <div class="paint" style="--a:#804437;--b:#f6ad56;--c:#b19ab7;--d:#bb5127"></div>
+        <figcaption><h3>Dunes &amp; mesas</h3>Reckless speed. Grazing sun picks out ripples beside the tyre. Let the same rhythm grow into the enormous shadows of the mesas.</figcaption></figure>
+      <figure><img src="ice.webp" alt="A dark moraine frames the blue, cracked tongue of a glacier.">
+        <div class="paint" style="--a:#393f51;--b:#accfe5;--c:#f5f5fc;--d:#499acf"></div>
+        <figcaption><h3>Alpine glacier valley</h3>A hush after the climb. Under a white sky the deepest blue belongs inside the ice. Follow a trickle until it becomes a river.</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="haiku">
+    <div class="intro"><div><small>03 / In the game · Chapel</small><h2>Red flags, last car,<br>steam from the pot</h2></div>
+      <p>A Moppe <a href="../outings/#haikus">haiku</a> gives you something small to do and time to notice what changed. The ride ends. You can stay for supper.</p></div>
+    <div class="strip">
+      <figure><img src="flags.webp" alt="Skier descending through red flags."><figcaption>Chase the red down the slope.</figcaption></figure>
+      <figure><img src="../outings/cable-film.webp" alt="The cabin against pink sunset clouds."><figcaption>Catch it once more in the sky.</figcaption></figure>
+      <figure><img src="../outings/supper.webp" alt="Two people at a warm red table in the blue night."><figcaption>Then sit down beside it.</figcaption></figure>
+    </div>
+    <div class="pair" style="margin-top:32px">
+      <img src="../outings/terrace.webp" alt="A circle of lamplight joins two faces and a blue pot above the roofs.">
+      <div><small>Reading Christopher Alexander at supper</small>
+        <p><b>Centres.</b> The pot gathers two faces. The table gathers the chairs. The terrace gathers the lights of the village.</p>
+        <p><b>Boundaries and gradients.</b> Give the edge depth. Pass from a hot pool on the cloth through timber and amber windows to blue snow.</p>
+        <p><b>Light on two sides.</b> Try opening the hut to the last sky as well as the lamp. Can we still see a cheek turn away from the flame?</p></div>
+    </div>
+  </section>
+
+  <section id="hands">
+    <div class="intro"><div><small>04 / Control studies</small><h2>Leave the road open</h2></div>
+      <p>At four, you can recognise a bike before you can read “Ride”. Cover every word. Can you still set off, change your mind and get back?</p></div>
+    <div class="pair">
+      <figure><div class="mock"><img src="chalk.webp" alt="Travel study: a short gold brushstroke follows the bend, leaving the view ahead clear.">
+        <svg viewBox="0 0 400 225" aria-hidden="true"><path fill="#ffce53" d="M86 210Q89 175 53 137Q96 166 98 210Q92 215 86 210"/></svg></div>
+        <figcaption><small>Mock frame / Hold to travel</small><h3>Point into the bend</h3>Hold mouse, finger or Deck A. Reach farther to run, nearer to slow. Ease round a trunk. The short gold ribbon shows intent and ends well before the turn.</figcaption></figure>
+      <figure><div class="mock"><img src="../outings/gate.webp" alt="A two-way compass with a cart and camera over a forest play platform.">
+        <svg viewBox="0 0 400 225" aria-hidden="true">
+          <g transform="translate(253 98)" fill="#151925" stroke="#f9e5b3" stroke-width="1.4">
+            <circle r="46"/><path fill="#805421" d="M-46 0a46 46 0 0 1 92 0Z"/><circle r="10"/>
+            <path fill="#ffce53" d="M-15-29h5v-6h4l2 6h8l4-4v5l7 2v4h-30Z"/>
+            <circle cx="-9" cy="-22" r="4"/><circle cx="9" cy="-22" r="4"/>
+            <path fill="#fff6dd" d="M-12 21h6l2-4h8l2 4h6v13h-24Z"/><circle cy="27" r="5"/>
+          </g>
+        </svg></div>
+        <figcaption><small>Mock frame / Outings · Touch</small><h3>Make room for a thumb</h3>Keep the compass wheel even for two actions. Give each a picture and at most a short caption. Put skis and mushrooms in the backpack. Leave optional actions like lighting a fire tucked away.</figcaption></figure>
+    </div>
+    <div class="pair devices">
+      <p><b>Touch.</b> Tap ground to walk immediately. Ground actions get a small corner button. Tap the map itself to open it. Outside a wheel, the first tap only dismisses it. No back slice, hints or keyboard labels.</p>
+      <p><b>Cruise.</b> Release and immediately double-tap, double-click or press A twice. A small lock replaces the need to hold. Tap ground, press B or steer by hand to take over. Keep aircraft manual.</p>
+      <p id="camera"><b>Camera.</b> Stay close among trunks. As the gaps widen, rise and ease back until the horizon breathes out. Look farther round the bend at speed. Give orbit and zoom back on the first manual input.</p>
+      <p><b>Sound.</b> Let the engine tick as it cools. In the trees, lose the high edge of the wind. When the ferry sounds, let the forest fall quiet for a beat and swell back over a second.</p>
+    </div>
+    <p>Draw and handle the same controls in shared C++ on every screen. Keep the compass usable in Dārzs too.</p>
+  </section>
+
+  <section id="openings">
+    <div class="intro"><div><small>05 / Storyboards · Proposals</small><h2>The first six seconds</h2></div>
+      <p>Try the quiet arrival first. It gives you a view if you wait and a game if you don’t. Start the clock when the world can take input. A saved ride goes straight back to the rider.</p></div>
+    <div class="board"><h3>A. The last stop · Arrival</h3>
+      <div class="strip">
+        <figure><img src="../outings/cable-film.webp" alt="A cabin glides into sunset."><figcaption><b>0 s.</b> Cable hum. The car coasts in. Move now to cut to the platform.</figcaption></figure>
+        <figure><img src="../outings/crossing.webp" alt="The view widens to show the far shore."><figcaption><b>2 s.</b> The lake opens below. The wheels knock twice.</figcaption></figure>
+        <figure><img src="flags.webp" alt="A red flag marks the descent to the village."><figcaption><b>6 s.</b> The first flag is close. The slope is yours. No prompt until you approach a friend.</figcaption></figure>
+      </div></div>
+    <div class="board"><h3>B. Already rolling · Action</h3>
+      <div class="strip">
+        <figure><img src="kart.webp" alt="A helmeted rider on a red cart."><figcaption><b>0 s.</b> One wheel clacks over a joint. Steering is live.</figcaption></figure>
+        <figure><img src="bend.webp" alt="The banked wooden curve."><figcaption><b>2 s.</b> Lean into the banking. Let go and coast safely round.</figcaption></figure>
+        <figure><img src="../outings/summer-film.webp" alt="A cart flies above a red boat."><figcaption><b>5 s.</b> The clatter stops. For a second you’re flying.</figcaption></figure>
+      </div></div>
+    <div class="board"><h3>C. Pick a postcard · Chooser</h3>
+      <div class="strip">
+        <figure><div class="mock choices" role="img" aria-label="Three picture choices: cable car, cart highlighted in gold, snowmobile."><img src="../outings/cable-film.webp" alt=""><img src="kart.webp" alt=""><img src="ripa.webp" alt=""></div><figcaption><b>0 s.</b> Three pictures. Last car, summer wheels or a ride through snow.</figcaption></figure>
+        <figure><img src="queue.webp" alt="A queue at the ice cream stand."><figcaption><b>On focus.</b> Hear the ice cream bell. Stay here as long as you like.</figcaption></figure>
+        <figure><img src="kart.webp" alt="The selected cart fills the view."><figcaption><b>Pick + 1 s.</b> Match the picture to the seat. One push sets you off.</figcaption></figure>
+      </div></div>
+    <div class="pair devices">
+      <p><b>Desktop · A.</b> Open wide on the cable. A held mouse button lands you walking, without a second click. Keep the horizon steady through the cut.</p>
+      <p><b>Steam Deck · B.</b> Fill the small screen with the cart. Give one soft pulse on the first joint. Keep the curve above the rider’s head in 16:10. Test with both thumbs off.</p>
+      <p><b>iPad · A.</b> In 4:3 keep the platform between the thumbs. A tap on the boards cuts straight to the hiker walking there. Never spend that tap on a title.</p>
+      <p><b>Web · C.</b> Paint the three stills while the land loads. Let the first tap unlock sound and hold the choice. Show progress around that picture until the seat is ready.</p>
+    </div>
+  </section>
+  <section id="editions"><div class="intro"><div><small>Field notes / 2 January 2027</small><h2>Keep the better frame</h2></div>
+    <div>Repeat the same ride, hour, weather and crop. Compare at thumb size, then in motion. Can you find the turn sooner? Does the little surprise survive? Keep the stronger capture here with its date and the next question.</div></div>
+    <p>First plates: generated seasons and biome concepts. Game stills from the <a href="../outings/#journal">Outings journal</a> and <a href="../gpu.html#showcase">Chapel showcase</a> (Ripa 440, f6cf5d3a). The boards rearrange these images to test timing. Next: does the red car still read against noon snow?</p>
+  </section>
+</main>
+<footer><a href="#top">Back to the ridge ↑</a><a href="https://github.com/mbrock/moppe/tree/master/docs/direction">Source</a><a href="../../play/">Play Moppe →</a></footer>
+</body>
+</html>
