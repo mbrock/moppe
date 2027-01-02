@@ -153,6 +153,7 @@ namespace moppe::game::riga::reel {
         country::action (p, country::jump, true);
       if (tap (14.f * u::s)) {
         stage (country::ferry, country::dock);
+        p.course.water = country::road - 6 * country::mm;
         p.go = false;
         p.course.bucket = p.bike.x;
         country::action (p, country::signal, true);

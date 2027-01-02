@@ -1,7 +1,9 @@
 #include <moppe/shared/sand_play.hh>
 
+#include <moppe/game/k5_sand_model.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/country_models.hh>
 #include <moppe/shared/model_mesh.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/shared/sand_digger.hh>
@@ -356,7 +358,8 @@ namespace moppe::game::sand {
              const SandPlay& p,
              const KalnaSite& k,
              plan_extent_t period,
-             bool casting) {
+             bool casting,
+             render::Renderer* renderer) {
     auto tray = frame (k);
     tray.at = terrain::nearest_image (tray.at, dl.origin (), period);
     const auto distance = (tray.at - dl.origin ()).magnitude ();
@@ -374,7 +377,7 @@ namespace moppe::game::sand {
       dl.translate (displacement (Vec3 (-.35f, 0, 1.23f)));
       dl.rotate (PI * .5f * u::rad, 0, 1, 0);
       dl.scale (4, 4, 4);
-      country::draw (dl, {}, casting);
+      country::draw (dl, {}, casting, renderer);
       dl.pop ();
     }
     dl.push ();
@@ -385,12 +388,14 @@ namespace moppe::game::sand {
     dl.state (render::DrawState {});
     if (p.country.active) {
       dl.push ();
-      dl.translate (displacement ({}, country::floor - 1 * detail::mm, {}));
-      dl.scale (1.98f, .002f, 1.74f);
-      dl.color (detail::sand_gold);
-      dl.cube (1.f * u::m);
+      dl.translate (displacement ({}, country::floor, {}));
+      country::model (dl,
+                      renderer,
+                      casting || p.country.wide || p.country.driving
+                        ? k5_sand_model::pit_far
+                        : k5_sand_model::pit);
       dl.pop ();
-      country::draw (dl, p.country, casting);
+      country::draw (dl, p.country, casting, renderer);
     } else if (p.natural) {
       detail::ground_patch (dl, p, distance < 12.f * u::m);
     } else {
@@ -409,7 +414,7 @@ namespace moppe::game::sand {
       detail::spoon (dl, spoon, hover == SandTool::spoon);
     }
     if (!p.active || p.digger.riding)
-      detail::draw_digger (dl, p, casting);
+      detail::draw_digger (dl, p, casting, renderer);
     if (!casting && !p.country.active) {
       detail::grains (dl, p);
       if (!p.digger.riding)

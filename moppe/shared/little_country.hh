@@ -8,6 +8,7 @@
 
 namespace moppe::render {
   class DrawList;
+  class Renderer;
 }
 namespace moppe::game {
   struct SandPlay;
@@ -87,5 +88,5 @@ namespace moppe::game::country {
   void step (SandPlay&, seconds_t);
   meters_t height (const Course&, meters_t);
   FrameCameraReading camera (const Play&, const KalnaSite&, aspect_ratio_t);
-  void draw (render::DrawList&, const Play&, bool casting);
+  void draw (render::DrawList&, const Play&, bool casting, render::Renderer*);
 }

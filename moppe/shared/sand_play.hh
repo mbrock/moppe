@@ -139,7 +139,8 @@ namespace moppe::game {
                const SandPlay&,
                const KalnaSite&,
                plan_extent_t period,
-               bool casting = false);
+               bool casting = false,
+               render::Renderer* renderer = nullptr);
 
     // Drive the same pointer and button events as a person in the close view.
     void demo (SandPlay&, seconds_t elapsed, points_t width, points_t height);

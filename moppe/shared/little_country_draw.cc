@@ -1,17 +1,25 @@
 #include <moppe/shared/little_country.hh>
 
+#include <moppe/game/k5_castle_model.hh>
+#include <moppe/game/k5_flags_model.hh>
+#include <moppe/game/k5_hose_model.hh>
+#include <moppe/game/k5_house_model.hh>
+#include <moppe/game/k5_sand_model.hh>
+#include <moppe/game/k5_wood_model.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/tube.hh>
+#include <moppe/shared/country_models.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/shared/sand_digger.hh>
+#include <moppe/shared/tiled_texture.hh>
 
 namespace moppe::game::country {
   namespace {
     using render::DrawList;
     using sand::detail::swing;
-    constexpr DisplayColor honey (.96f, .73f, .41f), clay (.68f, .41f, .23f),
-      wet (.53f, .32f, .18f), pine (.96f, .76f, .51f), bark (.43f, .22f, .13f),
-      scarlet (1, .15f, .055f), mint (.18f, 1, .69f), foam (.89f, .98f, 1),
-      sea (.07f, .61f, .71f), green (.09f, .47f, .27f);
+    constexpr DisplayColor honey (.98f, .80f, .52f), clay (.86f, .62f, .37f),
+      wet (.75f, .51f, .29f), mint (.18f, 1, .69f), foam (.89f, .98f, 1),
+      sea (.07f, .61f, .71f);
 
     displacement_t point (meters_t x, meters_t y, meters_t offset = {}) {
       const auto at = swing (angle (x), radius + offset);
@@ -41,53 +49,6 @@ namespace moppe::game::country {
       dl.pop ();
     }
 
-    void flag (DrawList& dl, DisplayColor cloth, int size) {
-      block (dl, pine, 0, size / 2, 0, 3, size, 3);
-      dl.push ();
-      dl.translate (displacement ({}, size * mm, {}));
-      dl.color (cloth);
-      dl.begin (render::Prim::Triangles);
-      dl.normal (Vec3 (0, 0, 1));
-      dl.vertex (Vec3 ());
-      dl.vertex (Vec3 (0, -.025f, 0));
-      dl.vertex (Vec3 (.044f, -.009f, .004f));
-      dl.end ();
-      dl.pop ();
-    }
-
-    void gateway (DrawList& dl, bool stone, bool cutaway = false) {
-      for (int side : { -1, 1 }) {
-        if (side == 1 && cutaway)
-          continue;
-        for (int i = 0; i < 4; ++i)
-          block (dl,
-                 stone ? (i % 2 ? wet : clay) : (i % 2 ? bark : pine),
-                 0,
-                 16 + i * 32,
-                 side * 84,
-                 stone ? 152 : 48,
-                 31,
-                 50 - i * 4);
-        if (stone) {
-          for (int x : { -67, 67 }) {
-            block (dl, clay, x, 82, side * 92, 52, 172, 56);
-            for (int a : { -1, 1 })
-              block (dl, honey, x + a * 18, 178, side * 92, 17, 22, 54);
-            block (dl, bark, x, 122, side * 121, 9, 24, 3);
-          }
-        }
-      }
-      block (dl, stone ? clay : bark, 0, 122, 0, stone ? 158 : 57, 33, 194);
-      if (stone) {
-        for (int i = -3; i <= 3; ++i)
-          block (dl, honey, i * 21, 146, 0, 14, 21, 162);
-        dl.translate (displacement (62 * mm, 174 * mm, -88 * mm));
-        flag (dl, scarlet, 78);
-      } else {
-        block (dl, scarlet, 0, 148, 0, 65, 17, 223);
-        block (dl, pine, 0, 164, 0, 62, 14, 159);
-      }
-    }
   }
 
   FrameCameraReading
@@ -139,88 +100,268 @@ namespace moppe::game::country {
              .eye_residual = eye_residual (tray.at, offset, at) };
   }
 
-  void draw (DrawList& dl, const Play& p, bool casting) {
+  namespace {
+    using Detail = render::SurfaceDetail;
+    constexpr auto repeat = 188 * mm;
+    // Same two-column layout as the structural sheet. Deep relief for
+    // pressed tyre tracks; shallow relief for loose, sun-dried sand.
+    constexpr auto pressed = Detail::Concrete, loose = Detail::Zinc;
+
+    const render::Texture* sheet_for (render::Renderer* r, bool digger) {
+      if (!r || !render::surface_detail_enabled ())
+        return nullptr;
+      static constexpr int keys[2] {};
+      return r->cached_texture (&keys[digger], [digger] (auto& renderer) {
+        return load_tiled_tga (
+          renderer, digger ? "textures/k5-digger.tga" : "textures/k5-sand.tga");
+      });
+    }
+
+    // Keep the tyre line exactly on the simulation samples. Only the
+    // shoulders crumble. The castle's footing stays put while players
+    // excavate the plug in the middle of its tunnel.
+    void trail (DrawList& dl, const Course& c, const render::Texture* sheet) {
+      dl.push ();
+      dl.set_texture (sheet);
+      const bool damp = c.hose || c.crossing == keep;
+      dl.material (0, damp ? .55f : .84f, .02f);
+      dl.begin (render::Prim::Quads);
+      const auto edge = [&] (int i, int lane) {
+        const auto rough = sand::detail::speck (i * 17 + lane + 4);
+        const auto scatter = 12 * mm * rough.numerical_value_in (one);
+        const auto h = floor + c.bed[i] * mm;
+        const bool tower = c.crossing == keep && std::abs (i - castle) <= 4;
+        // A low berm holds the flood on both sides of the channel.
+        const auto lip = tower ? road : std::max (road + scatter, h);
+        const auto width = tower ? 145 * mm : 91 * mm + scatter * .32f;
+        const int s = lane < 0 ? -1 : 1;
+        switch (std::abs (lane)) {
+        case 0:
+          return point (i * pitch, h);
+        case 1:
+          return point (i * pitch, h, s * 49 * mm);
+        case 2:
+          return point (i * pitch, lip, s * width);
+        case 3:
+          return point (
+            i * pitch, lip - 9 * mm - scatter, s * (width + 19 * mm));
+        default:
+          return point (
+            i * pitch, floor - 4 * mm, s * (width + 48 * mm + scatter));
+        }
+      };
+      for (int i = 0; i < last; ++i) {
+        for (int lane = -4; lane < 4; ++lane) {
+          const auto a = edge (i, lane), b = edge (i + 1, lane);
+          const auto d = edge (i, lane + 1), e = edge (i + 1, lane + 1);
+          const bool cut = abs (y_of (b - a)) > pitch;
+          const bool bank_face = abs (y_of (d - a)) > pitch;
+          const bool track = !cut && (lane == -1 || lane == 0);
+          dl.surface_detail (!sheet ? Detail::Plain : track ? pressed : loose);
+          dl.color (damp ? (track ? wet : clay)
+                         : (track ? DisplayColor (.95f, .74f, .46f) : honey));
+          dl.normal (normalized (
+            cross (displacement_value (d - b), displacement_value (e - a))));
+          const auto v = [&] (int j, int side, displacement_t pt) {
+            const auto delta = pt - point (j * pitch, floor);
+            const auto offset =
+              bank_face
+                ? y_of (pt)
+                : plan_displacement (x_of (delta), z_of (delta)).magnitude ();
+            dl.uv (.5f + (side < 0 ? -1 : 1) * scalar_value (offset / repeat),
+                   scalar_value ((cut ? y_of (pt) : j * pitch) / repeat));
+            dl.vertex (pt);
+          };
+          v (i, lane + 1, d);
+          v (i + 1, lane + 1, e);
+          v (i + 1, lane, b);
+          v (i, lane, a);
+        }
+      }
+      dl.surface_detail (sheet ? loose : Detail::Plain);
+      for (int end : { 0, last }) {
+        for (int lane = -4; lane < 4; ++lane) {
+          const auto a = edge (end, lane), b = edge (end, lane + 1);
+          const auto drop = [&] (displacement_t v) {
+            return displacement (x_of (v), floor - 5 * mm, z_of (v));
+          };
+          dl.normal (normalized (
+            displacement_value (point (end * pitch, floor) -
+                                point ((end ? last - 1 : 1) * pitch, floor))));
+          for (auto v : { a, b, drop (b), drop (a) }) {
+            dl.uv (v == a || v == drop (a) ? lane * .25f : (lane + 1) * .25f,
+                   scalar_value (y_of (v) / repeat));
+            dl.vertex (v);
+          }
+        }
+      }
+      dl.end ();
+      dl.pop ();
+    }
+
+    void flood (DrawList& dl, const Play& p) {
+      const auto& c = p.course;
+      const auto time = seconds_value (p.age);
+      dl.push ();
+      dl.state ().blend = true;
+      dl.state ().depth_write = false;
+      dl.material (.08f, .13f, .74f);
+      if (c.water > floor) {
+        dl.begin (render::Prim::Quads);
+        for (int i = 0; i < last * 2; ++i) {
+          for (int j = -6; j < 6; ++j) {
+            const auto ripple = [&] (int x, int z) {
+              const auto phase = (x * .57f + z * .84f - time * 5) * u::rad;
+              const auto wave =
+                .63f * libm::sin (phase) +
+                .37f * libm::cos ((x * 1.3f - z * .7f - time * 3) * u::rad);
+              dl.normal (
+                normalized (Vec3 (.14f * libm::cos (phase), 1, .17f * wave)));
+              dl.color (wave > .94f ? foam : DisplayColor (.18f, .47f, .49f),
+                        .63f);
+              dl.vertex (point (
+                x * pitch / 2, c.water + wave * 1.3f * mm, z * 15.5f * mm));
+            };
+            ripple (i, j + 1);
+            ripple (i + 1, j + 1);
+            ripple (i + 1, j);
+            ripple (i, j);
+          }
+        }
+        dl.end ();
+      }
+      if (c.hose) {
+        place (dl, 18 * pitch, road, -132 * mm);
+        const auto stream = [] (proportion_t progress) {
+          const auto t = progress.numerical_value_in (one);
+          return displacement ({}, (73 * t - 173 * t * t) * mm, 145 * t * mm);
+        };
+        dl.color (sea, .68f);
+        render::cord (dl, { 7 * mm, 12, foam }, 22, [&] (std::size_t i) {
+          return stream (i / 21.f * proportion[one]);
+        });
+        for (int i = 0; i < 54; ++i) {
+          const auto t = std::fmod (i / 54.f + time * 2.8f, 1.f);
+          const auto spread = (4 + 24 * t * t) * mm;
+          dl.push ();
+          dl.translate (stream (t * proportion[one]) +
+                        displacement (spread * libm::sin (i * 2.4f * u::rad),
+                                      spread * libm::cos (i * 2.4f * u::rad),
+                                      {}));
+          dl.scale (1, 1, 1.7f);
+          dl.color (i % 3 ? foam : sea, .75f);
+          dl.sphere ((1 + i % 3) * mm, 7, 5);
+          dl.pop ();
+        }
+        dl.pop ();
+      }
+      dl.pop ();
+    }
+  }
+
+  void model (DrawList& dl, render::Renderer* r, const model_mesh::Mesh& mesh) {
+    if (!r) {
+      model_mesh::record (dl, mesh);
+      return;
+    }
+    const auto& baked =
+      r->cached_resource<render::MeshPtr> (&mesh, [&] (auto& renderer) {
+        const bool digger = mesh.model == "k5_digger";
+        if (!digger && mesh.model != "k5_castle" && mesh.model != "k5_sand")
+          return model_mesh::bake (renderer, mesh);
+        auto packed =
+          model_mesh::prepare (mesh, nullptr, sheet_for (r, digger));
+        // The Blender exporter projects tagged faces along their major axis.
+        // Reuse those coordinates, in units of the authored tile.
+        for (auto& v : packed.vertices) {
+          const auto tag = Detail (v.flutter);
+          if (tag == Detail::Wood || tag == Detail::Metal) {
+            v.flutter = std::uint8_t (
+              digger && tag == Detail::Wood ? Detail::Concrete : Detail::Zinc);
+            const auto period = digger ? 160 * mm : repeat;
+            v.u *= scalar_value (render::surface_period (tag) / period);
+            v.v *= scalar_value (render::surface_period (tag) / period);
+          }
+        }
+        return renderer.create_indexed_mesh (packed);
+      });
+    if (baked)
+      r->draw_mesh_at (*baked, { dl.matrix (), dl.origin () });
+  }
+
+  void draw (DrawList& dl, const Play& p, bool casting, render::Renderer* r) {
+    namespace marks = k5_flags_model;
+    const bool far = casting || p.driving || p.wide;
+    const auto flag = [&] (bool passed, int size) {
+      dl.push ();
+      const auto scale = size / 80.f;
+      dl.scale (scale, scale, scale);
+      model (dl,
+             r,
+             passed ? (far ? marks::star_far : marks::star)
+                    : (far ? marks::sun_far : marks::sun));
+      dl.pop ();
+    };
     if (!p.active) {
-      gateway (dl, false);
+      model (dl, r, k5_house_model::gate);
       dl.translate (displacement ({}, 170 * mm, 63 * mm));
-      flag (dl, scarlet, 94);
+      flag (false, 94);
       return;
     }
     const auto& c = p.course;
     const auto saved = dl.state ();
     dl.state ().cull = false;
     dl.material (0.f, .94f, .03f);
-    // One continuous ribbon: the tyre probe and both lips of every
-    // slice meet at exactly the same height, even at a fresh cut.
-    for (int i = 0; i < last; ++i) {
-      const auto a = i * pitch, b = a + pitch;
-      const auto h = floor + c.bed[i] * mm, j = floor + c.bed[i + 1] * mm;
-      const auto n = normalized (
-        cross (displacement_value (point (b, j) - point (a, h)),
-               displacement_value (point (a, h, -90 * mm) - point (a, h))));
-      dl.begin (render::Prim::Quads);
-      dl.color (c.hose || c.crossing == keep ? clay : honey);
-      dl.normal (n);
-      dl.vertex (point (a, h, 94 * mm));
-      dl.vertex (point (b, j, 94 * mm));
-      dl.vertex (point (b, j, -94 * mm));
-      dl.vertex (point (a, h, -94 * mm));
-      // The two faint ruts follow every new grade. Leave gaps at the
-      // bottom of cuts so the unfilled parts read from the saddle.
-      if (h > floor && j > floor) {
-        dl.color (
-          c.hose || c.crossing == keep ? wet : DisplayColor (.84f, .59f, .31f));
-        for (int track : { -18, 18 }) {
-          dl.vertex (point (a, h + mm, (track + 2) * mm));
-          dl.vertex (point (b, j + mm, (track + 2) * mm));
-          dl.vertex (point (b, j + mm, (track - 2) * mm));
-          dl.vertex (point (a, h + mm, (track - 2) * mm));
-        }
-      }
-      for (int side : { -1, 1 }) {
-        dl.color (side == 1 ? clay : wet);
-        dl.normal (normalized (
-          displacement_value (point (a, h, side * mm) - point (a, h))));
-        dl.vertex (point (a, h, side * 94 * mm));
-        dl.vertex (point (b, j, side * 94 * mm));
-        dl.vertex (point (b, floor, side * 94 * mm));
-        dl.vertex (point (a, floor, side * 94 * mm));
-      }
-      dl.end ();
-      if (c.water > floor) {
-        place (dl, a + pitch / 2, c.water);
-        block (dl, sea, 0, 0, 0, 47, 3, 193);
-        block (dl, foam, 0, 2, (i * 31) % 160 - 80, 19, 1, 3);
-        dl.pop ();
-      }
-      if (i > dock && i <= dock + c.planks) {
-        place (dl, a, road);
-        block (dl, i % 2 ? honey : pine, 0, -5, 0, 38, 10, 159 + i % 3 * 6);
-        for (int side : { -1, 1 }) {
-          block (dl, bark, 0, -14, side * 59, 46, 9, 11);
-          block (dl, wet, 0, 1, side * 59, 4, 2, 4);
-        }
+    trail (dl, c, casting ? nullptr : sheet_for (r, false));
+    namespace wood = k5_wood_model;
+    const model_mesh::Mesh* decks[] = { far ? &wood::deck_0_far : &wood::deck_0,
+                                        far ? &wood::deck_1_far : &wood::deck_1,
+                                        far ? &wood::deck_2_far
+                                            : &wood::deck_2 };
+    for (int i = dock + 1; i <= dock + c.planks; ++i) {
+      place (dl, i * pitch, road);
+      model (dl, r, *decks[i % 3]);
+      dl.pop ();
+    }
+    namespace sandkit = k5_sand_model;
+    if (c.crossing < bridge) {
+      for (int end : { 1, 34 }) {
+        place (dl, end * pitch, floor, -125 * mm);
+        model (dl,
+               r,
+               end == 1 ? (far ? sandkit::heap_far : sandkit::heap)
+                        : (far ? sandkit::heap_b_far : sandkit::heap_b));
         dl.pop ();
       }
     }
     if (!casting) {
-      // The same faceted grains as the ordinary tray. Toss a fan off
-      // the tyre on contact, switching to spray on the flooded bridge.
-      dl.begin (render::Prim::Triangles);
-      for (int i = 0; i < 1300; ++i) {
-        const auto sample = [i] (int j) {
-          return sand::detail::speck (i * 4 + j).numerical_value_in (one);
-        };
-        const auto x = last * pitch * sample (0);
-        const auto z = (188 * sample (1) - 94) * mm;
-        const auto h = height (c, x);
-        if (h < c.water ||
-            (station (x) > dock && station (x) <= dock + c.planks))
+      for (int i = 0; i < last; ++i) {
+        if ((i >= dock && i < dock + c.planks) || !c.bed[i] || !c.bed[i + 1])
           continue;
-        const auto size = (1 + sample (2) * (abs (z) > 29 * mm ? 6 : 1)) * mm;
-        dl.color (sample (3) < .45f ? pine : clay);
-        sand::detail::fleck (dl, point (x, h, z), size, i);
+        const auto x =
+          i * pitch +
+          (9 + 22 * sand::detail::speck (4 * i + 3).numerical_value_in (one)) *
+            mm;
+        const auto slope = libm::atan2 ((c.bed[i + 1] - c.bed[i]) * mm, pitch);
+        for (int side : { -1, 1 }) {
+          const auto sample = sand::detail::speck (i * 4 + side + 1);
+          const bool big = sample.numerical_value_in (one) > .56f;
+          const bool distant = far || abs (x - p.bike.x) > 405 * mm;
+          place (dl,
+                 x,
+                 height (c, x),
+                 side * (50 + 32 * sample.numerical_value_in (one)) * mm);
+          dl.rotate (slope, 0, 0, 1);
+          dl.rotate (i * 2.94f * u::rad, 0, 1, 0);
+          model (dl,
+                 r,
+                 big ? (distant ? sandkit::gravel_far : sandkit::gravel)
+                     : (distant ? sandkit::grit_far : sandkit::grit));
+          dl.pop ();
+        }
       }
+      // Throw a fan of grains off the tyre on contact.
+      dl.begin (render::Prim::Triangles);
       const auto& b = p.bike;
       if (!p.driving && p.speed > 40 * mm / u::s && b.y <= height (c, b.x) + mm)
         for (int i = 0; i < 24; ++i) {
@@ -234,61 +375,68 @@ namespace moppe::game::country {
       dl.end ();
     }
     place (dl, -13 * mm, road);
-    gateway (dl, false, !p.wide && !p.driving);
+    model (dl,
+           r,
+           p.wide || p.driving ? k5_house_model::gate
+                               : k5_house_model::gate_cutaway);
     dl.pop ();
     if (c.crossing == keep) {
       place (dl, castle * pitch, road);
-      gateway (dl,
-               true,
-               !p.driving && !p.wide &&
-                 abs (p.bike.x - castle * pitch) < 196 * mm);
+      namespace fort = k5_castle_model;
+      const auto distance = abs (p.bike.x - castle * pitch);
+      const bool close = distance < 396 * mm;
+      model (dl, r, far ? fort::back_far : close ? fort::back : fort::back_mid);
+      if (p.driving || p.wide || distance >= 196 * mm)
+        model (dl,
+               r,
+               far     ? fort::front_far
+               : close ? fort::front
+                       : fort::front_mid);
+      dl.translate (displacement (62 * mm, 165 * mm, -88 * mm));
+      flag (false, 78);
       dl.pop ();
     }
     if (c.crossing == bridge) {
       place (dl, 5 * pitch, road, -76 * mm);
-      for (int i = 0; i < bank - dock - 1 - c.planks - int (c.loaded); ++i)
-        block (dl, i % 2 ? pine : honey, i % 3 * 3, i * 10, 0, 155, 9, 36);
+      const model_mesh::Mesh* stock[] = {
+        far ? &wood::stock_0_far : &wood::stock_0,
+        far ? &wood::stock_1_far : &wood::stock_1,
+        far ? &wood::stock_2_far : &wood::stock_2
+      };
+      for (int i = 0; i < bank - dock - 1 - c.planks - int (c.loaded); ++i) {
+        dl.push ();
+        dl.translate (displacement (i % 3 * 3 * mm, i * 10 * mm, {}));
+        model (dl, r, *stock[i % 3]);
+        dl.pop ();
+      }
       dl.pop ();
     }
     for (int i : { 6, 14, 22, 30, 34 }) {
       place (dl, i * pitch, height (c, i * pitch), -81 * mm);
-      flag (dl,
-            c.celebration > seconds_t {} || p.bike.x >= i * pitch ? mint
-                                                                  : scarlet,
+      flag (c.celebration > seconds_t {} || p.bike.x >= i * pitch,
             i == 34 ? 145 : 80);
       dl.pop ();
     }
     place (dl, finish, height (c, finish));
-    for (int i = 0; i < 10; ++i)
-      for (int j = 0; j < 2; ++j)
-        block (
-          dl, (i + j) % 2 ? bark : foam, j * 15, 1, i * 15 - 68, 15, 2, 15);
+    model (dl, r, far ? wood::finish_strip_far : wood::finish_strip);
     dl.pop ();
     place (dl, 18 * pitch, road, -159 * mm);
-    block (dl, green, 0, 0, -95, 43, 44, 190);
-    for (int z : { 0, 9, 18 }) {
-      dl.translate (displacement ({}, {}, 9 * mm));
-      dl.color (z == 9 ? honey : green);
-      dl.torus (5 * mm, 21 * mm, 7, 16);
-    }
-    if (c.hose)
-      for (int i = 0; i < 42; ++i) {
-        const auto t = std::fmod (i / 42.f + seconds_value (p.age) * 1.4f, 1.f);
-        dl.push ();
-        dl.translate (displacement (
-          (i % 7 - 3) * 3 * mm, (73 * t - 173 * t * t) * mm, 145 * t * mm));
-        dl.color (i % 4 ? sea : foam);
-        dl.sphere (6 * mm, 6, 4);
-        dl.pop ();
-      }
+    namespace hose = k5_hose_model;
+    model (dl,
+           r,
+           far                                      ? hose::body_far
+           : abs (p.bike.x - 18 * pitch) < 400 * mm ? hose::body
+                                                    : hose::body_mid);
     dl.pop ();
     if (!casting) {
-      dl.lit (false);
+      flood (dl, p);
       place (dl, c.bucket, height (c, c.bucket) + 6 * mm);
-      dl.rotate (PI * .5f * u::rad, 1, 0, 0);
-      dl.color (c.loaded ? mint : honey);
-      dl.torus (3 * mm, 51 * mm, 5, 32);
+      model (dl,
+             r,
+             c.loaded ? (far ? marks::full_far : marks::full)
+                      : (far ? marks::empty_far : marks::empty));
       dl.pop ();
+      dl.lit (false);
       if (c.crossing == bridge && c.planks < bank - dock - 1) {
         place (dl, (c.loaded ? dock + 1 + c.planks : 5) * pitch, road);
         block (dl, mint, 0, 3, 0, 7, 3, 148);
@@ -298,15 +446,6 @@ namespace moppe::game::country {
         // Marks at the two borrow piles match the empty scoop's ring.
         for (int end : { 1, 34 }) {
           place (dl, end * pitch, road, -125 * mm);
-          for (int i = 0; i < 5; ++i)
-            block (dl,
-                   i % 2 ? clay : honey,
-                   0,
-                   i * 12,
-                   0,
-                   94 - 14 * i,
-                   13,
-                   78 - 10 * i);
           if (!c.loaded) {
             block (dl, mint, 0, 90, 0, 24, 5, 5);
             block (dl, mint, 0, 90, 0, 5, 24, 5);
@@ -324,7 +463,8 @@ namespace moppe::game::country {
                  0,
                  0,
                  1);
-      flag (dl, b.waiting ? mint : scarlet, b.waiting ? 160 : 78);
+      dl.rotate (PI * u::rad, 0, 1, 0);
+      flag (b.waiting, b.waiting ? 133 : 86);
       dl.pop ();
     };
     if (!p.driving)

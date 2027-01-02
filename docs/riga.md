@@ -176,6 +176,31 @@ nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- rig
 clang-format -i moppe/shared/riga_model.hh
 ```
 
+### The Little Country
+
+Kalna uses `models/k5_house.blend` and `models/k5_wood.blend` for the
+playhouse and sandbox rim in the garden. The rim sits in `sand::frame`,
+turned ten degrees from the site. The gate at the playhouse is four times
+the one at the starting line. The castle's front comes off to show the
+rider inside. Keep the back half, including the tunnel roof, in place.
+
+Edit the named assemblies in Blender. Re-export only the kit you changed:
+
+```sh
+kit=k5_castle
+nix run .#blender -- -b models/$kit.blend -P tools/figure/export_model.py -- ${kit}_model
+clang-format -i moppe/game/${kit}_model.hh
+```
+
+`tools/figure/k5_*.py` build the original meshes. Regenerating a Blender
+file discards hand edits. The sand and digger generators also make the
+source maps in `models/k5_sand/` and `models/k5_digger/`. After changing
+those, run `uv run --with pillow --with numpy python tools/figure/k5_atlas.py`
+to pack the two game textures. The dry tile wraps the pit and castle.
+The wet tile's two ruts run along the path, one repeat every 188 mm.
+Use `tools/record ride.mp4 little-country --seconds 22 --audio --sheet`
+to check the opening, bridge, tunnel cutaway and swinging lift.
+
 ## Where Hola Sauna stands
 
 Hola chooses a common first. It stands where the plunge pools would

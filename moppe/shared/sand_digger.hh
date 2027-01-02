@@ -67,5 +67,8 @@ namespace moppe::game::sand::detail {
   void wheel (SandPlay&, WheelTravel ticks);
   std::string_view digger_hint (const SandPlay&);
   void ground_patch (render::DrawList&, const SandPlay&, bool close);
-  void draw_digger (render::DrawList&, const SandPlay&, bool casting);
+  void draw_digger (render::DrawList&,
+                    const SandPlay&,
+                    bool casting,
+                    render::Renderer*);
 }

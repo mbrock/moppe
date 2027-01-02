@@ -36,6 +36,8 @@ namespace moppe {
     // The rear tyre shares the suspension travel of its drawn mesh.
     std::array<ClothCollider, 8> motocross_obstacles (const VehiclePose& bike);
 
+    enum class BikeVariant { Standard, Miniature, MiniatureFar };
+
     // The drawing half of the old Vehicle::render, split out so the
     // simulation stays renderer-free.  Reads one immutable vehicle pose;
     // the bike's rigid assemblies (models/bike.blend) are baked meshes
@@ -48,7 +50,8 @@ namespace moppe {
                          uint64_t motion_base,
                          Outfit outfit,
                          bool from_the_seat,
-                         seconds_t time = {});
+                         seconds_t time = {},
+                         BikeVariant variant = BikeVariant::Standard);
 
     // The exhaust lick, a baked cone under a breathing scale, and the
     // jump-jet plumes, soft sprites facing the camera.  Additive glow must

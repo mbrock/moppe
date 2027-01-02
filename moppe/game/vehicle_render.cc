@@ -1,5 +1,6 @@
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/boarding.hh>
+#include <moppe/game/k5_bike_model.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/vehicle_transforms.hh>
@@ -81,6 +82,32 @@ namespace moppe {
             // the fork in draw_vehicle_lamps, after the solid geometry.
             b.steering = model_mesh::bake_body (r, bike_model::steering, style);
             return b;
+          });
+      }
+
+      // Both K5 levels keep the MX hardpoints and the numbered livery.
+      // Scale alone must never change a garage bike into the miniature.
+      const BikeMeshes& miniature_meshes (render::Renderer& r, bool far) {
+        namespace m = k5_bike_model;
+        static constexpr int keys[2] {};
+        return r.cached_resource<BikeMeshes> (
+          &keys[far], [far] (render::Renderer& renderer) {
+            const auto bake = [&] (const model_mesh::Mesh& mesh) {
+              return model_mesh::bake (renderer, mesh);
+            };
+            return BikeMeshes {
+              .helmet = bake (m::helmet),
+              .front_wheel = bake (far ? m::front_wheel_far : m::front_wheel),
+              .rear_wheel = bake (far ? m::rear_wheel_far : m::rear_wheel),
+              .chassis = bake (far ? m::chassis_far : m::chassis),
+              .steering = bake (far ? m::steering_far : m::steering),
+              .sliders = bake (m::fork_sliders),
+              .swingarm = bake (far ? m::swingarm_far : m::swingarm),
+              .shock_body = bake (m::shock_body),
+              .shock_shaft = bake (m::shock_shaft),
+              .spring = bake (m::spring),
+              .nozzle = bake (m::nozzle),
+            };
           });
       }
 
@@ -567,8 +594,12 @@ namespace moppe {
                          uint64_t motion_base,
                          Outfit outfit,
                          bool from_the_seat,
-                         seconds_t time) {
-      const BikeMeshes& bm = bike_meshes (r);
+                         seconds_t time,
+                         BikeVariant variant) {
+      const BikeMeshes& bm =
+        variant == BikeVariant::Standard
+          ? bike_meshes (r)
+          : miniature_meshes (r, variant == BikeVariant::MiniatureFar);
       const Mat4 frame = vehicle_frame (vehicle);
       const auto parts =
         vehicle_transforms::bike_frames (frame,
@@ -586,8 +617,9 @@ namespace moppe {
         night_rider (dl, rider, vehicle.boost_level, time, !from_the_seat);
         dl.pop ();
         if (!from_the_seat)
-          render_bike_helmet (
-            r, helmet_on_head (rider), vehicle.position, motion_base);
+          r.draw_mesh_at (*bm.helmet,
+                          { helmet_on_head (rider), vehicle.position },
+                          motion_base + 0x40);
       }
       uint64_t motion_part = motion_base;
       const auto draw_part = [&] (const render::Mesh& mesh,

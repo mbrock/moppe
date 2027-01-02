@@ -400,6 +400,11 @@ namespace moppe {
         const auto eye = frame.camera.position;
         const auto ground = world_ground ();
         params.snow_melt = ground.snow_melt;
+        // Kalna can sit above the snow line even in summer. Keep the
+        // miniature course in a sunlit clearing without changing the slopes.
+        if (logic ().m_sand.country.active && m_places.riga.kalna &&
+            play_season () == Season::Summer)
+          params.snow_melt.add (m_places.riga.kalna->sand.at, 22.f * u::m);
         for (std::size_t i = 0; i < params.snow_melt.count; ++i) {
           auto& patch = params.snow_melt.patches[i];
           patch.center =

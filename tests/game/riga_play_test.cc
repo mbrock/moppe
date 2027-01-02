@@ -612,6 +612,9 @@ namespace moppe::test {
     stroke (12);
     MOPPE_CHECK (!p.bike.aboard);
     country::action (p, country::signal, true);
+    p.bike.x = country::dock * country::pitch;
+    wait (60);
+    MOPPE_CHECK (abs (p.bike.tilt) < .01f * u::rad);
     stroke (12);
     MOPPE_CHECK (p.bike.aboard);
     stroke (26);

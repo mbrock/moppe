@@ -344,7 +344,7 @@ namespace moppe {
                       .magnitude () < 22.f * u::m) {
         m_caster_dl.clear (frame.camera.position);
         sand::draw (
-          m_caster_dl, logic ().m_sand, *plot, places_period (), true);
+          m_caster_dl, logic ().m_sand, *plot, places_period (), true, &r);
         r.draw_list (m_caster_dl);
         m_caster_dl.clear ();
       }
@@ -902,8 +902,12 @@ namespace moppe {
           plot && (logic ().m_sand.active ||
                    plot->sand.local (frame.camera.position, places_period ())
                        .magnitude () < 42.f * u::m))
-        sand::draw (
-          m_world_dl.next (), logic ().m_sand, *plot, places_period ());
+        sand::draw (m_world_dl.next (),
+                    logic ().m_sand,
+                    *plot,
+                    places_period (),
+                    false,
+                    &r);
       if (const auto& p = logic ().m_sand.country;
           p.active && m_places.riga.kalna) {
         const auto tray = sand::frame (*m_places.riga.kalna);
@@ -936,7 +940,9 @@ namespace moppe {
                           0x4b350000ULL + 64 * slot,
                           static_cast<Outfit> (slot + 1),
                           false,
-                          frame.environment.time);
+                          frame.environment.time,
+                          p.wide || p.driving ? BikeVariant::MiniatureFar
+                                              : BikeVariant::Miniature);
         };
         if (!p.driving)
           bike (p.bike, 0);

@@ -146,7 +146,10 @@ namespace moppe::game::country {
       if (b.y <= ground) {
         b.y = ground;
         p.rise = {};
-        b.tilt = libm::atan2 (ahead - behind, 34 * mm);
+        // At a loading lip the fork supports the front wheel. Its
+        // probe otherwise sees the bottom of the channel below it.
+        const bool on_lip = b.waiting && behind == ground && ahead < ground;
+        b.tilt = on_lip ? radians_t {} : libm::atan2 (ahead - behind, 34 * mm);
       } else {
         b.tilt = libm::atan2 (p.rise, 500 * mm / second);
       }

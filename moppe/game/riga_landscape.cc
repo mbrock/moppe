@@ -3,6 +3,8 @@
 
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/hola_model.hh>
+#include <moppe/game/k5_house_model.hh>
+#include <moppe/game/k5_wood_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_play.hh>
@@ -15,6 +17,7 @@
 #include <moppe/shared/lawn.hh>
 #include <moppe/shared/riga_model.hh>
 #include <moppe/shared/riga_walk.hh>
+#include <moppe/shared/sand_play.hh>
 #include <moppe/shared/waterworks.hh>
 
 #include <algorithm>
@@ -711,7 +714,7 @@ namespace moppe::game {
         verge.shape[0] = renderer.create_mesh (plants);
         m_parts.push_back (std::move (verge));
       }
-      put (k->playhouse, MOPPE_KIT (k_playhouse), yard);
+      put (k->playhouse, MOPPE_KIT (k5_house_model::house), yard);
       put (k->platforms, MOPPE_KIT (k_platforms), yard);
       put (k->picnic, MOPPE_KIT (k_picnic), yard);
       put (k->tunnel, MOPPE_KIT (k_tunnel), yard);
@@ -743,7 +746,14 @@ namespace moppe::game {
       }
       put (k->hammock, MOPPE_KIT (k_hammock), small);
       put (k->rear_beds, MOPPE_KIT (k_rear_beds), small);
-      put (k->sand, MOPPE_KIT (k_sand), small);
+      namespace wood = k5_wood_model;
+      const auto rim = [&] (const auto& near, const auto& far) {
+        put (sand::frame (*k), Set { near, far, {} }, small);
+      };
+      rim (wood::rim_x_neg, wood::rim_x_neg_far);
+      rim (wood::rim_x_pos, wood::rim_x_pos_far);
+      rim (wood::rim_z_neg, wood::rim_z_neg_far);
+      rim (wood::rim_z_pos, wood::rim_z_pos_far);
       put (k->branches, MOPPE_KIT (k_branches), yard, Layer::follow_ground);
       put (k->bench, MOPPE_KIT (k_bench), small);
       if (k->across_road)

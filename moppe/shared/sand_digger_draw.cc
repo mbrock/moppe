@@ -1,7 +1,9 @@
 #include <moppe/shared/sand_digger.hh>
 
+#include <moppe/game/k5_digger_model.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/country_models.hh>
 
 #include <algorithm>
 #include <array>
@@ -218,7 +220,7 @@ namespace moppe::game::sand::detail {
       }
     }
 
-    void shovel_shell (DrawList& dl, const Mechanism& a, cubic_meters_t load) {
+    void shovel_shell (DrawList& dl, const Mechanism& a) {
       constexpr Link profile[] = {
         { 773 * mm, 12 * mm }, { 841 * mm, 9 * mm },  { 889 * mm, 22 * mm },
         { 916 * mm, 49 * mm }, { 919 * mm, 99 * mm }, { 871 * mm, 156 * mm }
@@ -258,6 +260,9 @@ namespace moppe::game::sand::detail {
                displacement (52 * mm, 17 * mm, 17 * mm),
                black,
                a.curl);
+    }
+
+    void sand_load (DrawList& dl, const Mechanism& a, cubic_meters_t load) {
       if (load <= cubic_meters_t {})
         return;
       const auto filled = scalar_value (load / shovel);
@@ -285,6 +290,63 @@ namespace moppe::game::sand::detail {
             DisplayColor (.744f + .15f * b, .57f + .14f * b, .369f + .09f * b));
         }
       dl.end ();
+    }
+
+    void country_digger (DrawList& dl,
+                         const SandPlay& p,
+                         const Mechanism& a,
+                         render::Renderer* r) {
+      namespace kit = k5_digger_model;
+      const auto far =
+        displacement (dl.matrix ().transform_point ({})).magnitude () > 4 * m;
+      auto place = [&] (const model_mesh::Mesh& assembly,
+                        Link at = {},
+                        radians_t angle = {}) {
+        dl.push ();
+        dl.translate (point (at));
+        dl.rotate (angle, 0, 0, 1);
+        country::model (dl, r, assembly);
+        dl.pop ();
+      };
+      auto angle = [] (Link v) { return libm::atan2 (v.y, v.x); };
+      place (far ? kit::pedestal_far : kit::pedestal);
+      dl.rotate (-p.digger.yaw, 0, 1, 0);
+      place (far ? kit::turntable_far : kit::turntable);
+      place (far ? kit::lever_far : kit::lever, a.pin, angle (a.elbow - a.pin));
+      place (far ? kit::short_grip_far : kit::short_grip,
+             a.handle[0],
+             angle (a.grip[0] - a.handle[0]) - angle ({ -22 * mm, 171 * mm }));
+      place (far ? kit::long_grip_far : kit::long_grip,
+             a.handle[1],
+             angle (a.grip[1] - a.handle[1]) - angle ({ 126 * mm, 296 * mm }));
+
+      const auto& c = p.country.course;
+      if (p.country.active && (c.crossing == country::ferry || c.lifting)) {
+        // The bike rides at nose height + 5 mm. Terminate both telescoping
+        // links on the inboard yoke so neither cuts through the bike.
+        const Link deck { country::radius, a.nose.y };
+        place (far ? kit::fork_far : kit::fork, deck);
+        place (far ? kit::yoke_far : kit::yoke, deck);
+        auto slide = [&] (Link from, Link to) {
+          place (far ? kit::sleeve_far : kit::sleeve, from, angle (to - from));
+          place (far ? kit::piston_far : kit::piston, to, angle (from - to));
+        };
+        slide (a.pin, deck + Link { -105 * mm, {} });
+        slide (a.elbow, deck + Link { -105 * mm, 90 * mm });
+        return;
+      }
+      place (far ? kit::boom_far : kit::boom, a.pin, p.digger.boom);
+      place (
+        far ? kit::tie_far : kit::tie, a.elbow, angle (a.rocker - a.elbow));
+      place (far ? kit::knuckle_far : kit::knuckle, a.nose, a.curl);
+      place (far ? kit::scoop_far : kit::scoop, a.nose, a.curl);
+      if (p.country.active && c.crossing == country::bridge && c.loaded)
+        place (far ? kit::plank_far : kit::plank, a.nose);
+      sand_load (dl,
+                 a,
+                 p.country.active && c.loaded && c.crossing != country::bridge
+                   ? shovel
+                   : p.digger.load);
     }
 
     void landing_mark (DrawList& dl, const SandPlay& play) {
@@ -315,7 +377,10 @@ namespace moppe::game::sand::detail {
     }
   }
 
-  void draw_digger (DrawList& dl, const SandPlay& p, bool casting) {
+  void draw_digger (DrawList& dl,
+                    const SandPlay& p,
+                    bool casting,
+                    render::Renderer* r) {
     const auto& d = p.digger;
     const auto a = mechanism (d.boom, d.curl);
     if (!casting && d.riding && !p.country.active)
@@ -324,46 +389,15 @@ namespace moppe::game::sand::detail {
     dl.state ().cull = false;
     dl.push ();
     dl.translate (displacement (x_of (axle), spindle (p), z_of (axle)));
-    base_cross (dl);
-    dl.rotate (-d.yaw, 0, 1, 0);
-    saddle_shell (dl);
-    arm (dl, a);
-    const auto& c = p.country.course;
-    // At the ferry the arm takes a plank fork in place of the closed
-    // scoop. Keep the deck level through the stroke, open at both ends.
-    if (p.country.active && (c.crossing == country::ferry || c.lifting)) {
-      using country::mm;
-      const Link deck { country::radius, a.nose.y };
-      for (int i = -1; i <= 1; ++i)
-        block (dl,
-               point (deck, i * 49 * mm),
-               displacement (136 * mm, 10 * mm, 47 * mm),
-               i ? DisplayColor (.95f, .72f, .43f)
-                 : DisplayColor (.85f, .56f, .31f));
-      for (int side : { -1, 1 }) {
-        const Link rail = deck + Link { side * 63 * mm, 8 * mm };
-        block (dl,
-               point (rail, {}),
-               displacement (9 * mm, 13 * mm, 150 * mm),
-               enamel);
-        for (int i = -2; i <= 2; ++i)
-          block (dl,
-                 point (rail, i * 28 * mm),
-                 displacement (10 * mm, 14 * mm, 13 * mm),
-                 black);
-      }
+    if (!p.natural && r) {
+      country_digger (dl, p, a, r);
     } else {
-      shovel_shell (
-        dl,
-        a,
-        p.country.active && c.loaded && c.crossing != country::bridge ? shovel
-                                                                      : d.load);
-      if (p.country.active && c.crossing == country::bridge && c.loaded) {
-        block (dl,
-               point (a.nose, {}),
-               displacement (.133f * m, .010f * m, .155f * m),
-               DisplayColor (.95f, .72f, .43f));
-      }
+      base_cross (dl);
+      dl.rotate (-d.yaw, 0, 1, 0);
+      saddle_shell (dl);
+      arm (dl, a);
+      shovel_shell (dl, a);
+      sand_load (dl, a, d.load);
     }
     dl.pop ();
     dl.state (saved);
