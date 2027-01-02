@@ -313,6 +313,7 @@ MOPPE_TEST (hiker_detail_tracks_the_skin_and_only_uploads_once_per_renderer) {
       MOPPE_CHECK (!m_texture);
       MOPPE_CHECK (desc.width == 2048 && desc.height == 2048);
       MOPPE_CHECK (desc.format == render::TextureFormat::RGBA8);
+      MOPPE_CHECK (desc.encoding == render::TextureEncoding::Linear);
       MOPPE_CHECK (desc.filter == render::TextureFilter::Mipmap);
       // Check both axes of the periodic border in the actual upload,
       // including the relief plane and the corners of all 8 swatches.

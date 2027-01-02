@@ -12,9 +12,11 @@ namespace moppe::game {
   // before making the mip chain. The upload owns no extra copy.
   using TileFilter = void (*) (std::span<std::uint8_t>, int channels);
 
-  render::TexturePtr load_tiled_tga (render::Renderer& renderer,
-                                     const std::string& relative,
-                                     TileFilter filter = nullptr);
+  render::TexturePtr load_tiled_tga (
+    render::Renderer& renderer,
+    const std::string& relative,
+    TileFilter filter = nullptr,
+    render::TextureEncoding encoding = render::TextureEncoding::SRGB);
 }
 
 #endif

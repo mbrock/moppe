@@ -8,9 +8,11 @@ namespace moppe::game {
   namespace {
     struct MaterialRecorder : test::RecordingRenderer {
       int uploads = 0;
-      render::TexturePtr create_texture (const render::TextureDesc&,
+      render::TextureEncoding encoding {};
+      render::TexturePtr create_texture (const render::TextureDesc& desc,
                                          const void*) override {
         ++uploads;
+        encoding = desc.encoding;
         return std::make_shared<render::Texture> ();
       }
     };
@@ -36,11 +38,17 @@ namespace moppe::game {
         auto custom = load_tiled_tga (a, path, adjust);
         MOPPE_CHECK (load_tiled_tga (a, path, adjust) == custom);
         MOPPE_CHECK (custom != farm.boards && a.uploads == 6);
+        using render::TextureEncoding;
+        MOPPE_CHECK (a.encoding == TextureEncoding::SRGB);
+        const auto linear =
+          load_tiled_tga (a, path, nullptr, TextureEncoding::Linear);
+        MOPPE_CHECK (linear != farm.boards);
+        MOPPE_CHECK (a.encoding == TextureEncoding::Linear);
       }
       MOPPE_CHECK (resource.expired ());
       BuildingMaterials later;
       later.load (a, false);
-      MOPPE_CHECK (a.uploads == 10);
+      MOPPE_CHECK (a.uploads == 11);
     }
   }
 }

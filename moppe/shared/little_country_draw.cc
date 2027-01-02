@@ -112,8 +112,10 @@ namespace moppe::game::country {
         return nullptr;
       static constexpr int keys[2] {};
       return r->cached_texture (&keys[digger], [digger] (auto& renderer) {
+        const auto path =
+          digger ? "textures/k5-digger.tga" : "textures/k5-sand.tga";
         return load_tiled_tga (
-          renderer, digger ? "textures/k5-digger.tga" : "textures/k5-sand.tga");
+          renderer, path, nullptr, render::TextureEncoding::Linear);
       });
     }
 

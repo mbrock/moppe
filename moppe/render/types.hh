@@ -115,6 +115,7 @@ namespace moppe {
     };
 
     enum class TextureFormat { RGBA8, RGB8 /* expanded on upload */ };
+    enum class TextureEncoding { SRGB, Linear };
     enum class TextureFilter { Nearest, Linear, Mipmap };
     enum class TextureWrap { Repeat, Clamp };
 
@@ -127,6 +128,7 @@ namespace moppe {
       float max_anisotropy = 1.0f;
       // Optional prefiltered RGBA levels, borrowed during create_texture.
       std::span<const std::vector<std::uint8_t>> mips {};
+      TextureEncoding encoding = TextureEncoding::SRGB;
     };
 
     // Opaque backend resources.

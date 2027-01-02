@@ -278,6 +278,7 @@ namespace moppe::render {
         pixels = swatches::bake ();
       TextureDesc desc;
       desc.width = desc.height = swatches::side;
+      desc.encoding = TextureEncoding::Linear;
       desc.filter = TextureFilter::Mipmap;
       return r.create_texture (desc, pixels.data ());
     });
@@ -295,6 +296,7 @@ namespace moppe::render {
       swatches::pack (pixels, SurfaceDetail::Zinc, 1, tile);
       TextureDesc desc;
       desc.width = desc.height = side;
+      desc.encoding = TextureEncoding::Linear;
       desc.filter = TextureFilter::Mipmap;
       return r.create_texture (desc, pixels.data ());
     });

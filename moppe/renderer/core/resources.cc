@@ -79,9 +79,11 @@ namespace moppe::nhal::core {
     const unsigned levels = desc.filter == render::TextureFilter::Mipmap
                               ? std::bit_width (std::max (width, height))
                               : 1;
-    const TextureDesc image { width,         height, Format::rgba8_unorm_srgb,
-                              usage_sampled, 1,      "game texture",
-                              levels };
+    const auto format = desc.encoding == render::TextureEncoding::Linear
+                          ? Format::rgba8_unorm
+                          : Format::rgba8_unorm_srgb;
+    const TextureDesc image { width, height,         format, usage_sampled,
+                              1,     "game texture", levels };
     texture->handle = device->create_texture (image);
     const std::size_t texels = std::size_t (desc.width) * desc.height;
     const auto* source = static_cast<const std::uint8_t*> (pixels);
