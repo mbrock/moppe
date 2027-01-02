@@ -54,6 +54,13 @@ namespace moppe::game {
     default:
       break;
     }
+    // Follow the friend's run from the side. Keep the chosen station for
+    // the next dispatch and leave the lake, bus and rescue views alone.
+    if (me && seat && seat != me && phase != Phase::ready &&
+        phase != Phase::hauling && (view == View::gate || view == View::bend)) {
+      eye = sled () + displacement ({ view == View::gate ? -5.f : 5.f, 3, -5 });
+      look = sled () + displacement ({ 0, .65f, 1.5f });
+    }
     auto lens = 62.f * u::deg;
     if (trailer) {
       const auto t = seconds_value (*trailer);

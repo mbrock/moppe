@@ -499,8 +499,12 @@ namespace moppe::game {
         } else if (m_outing == OutingId::summer) {
           using enum RunState::Phase;
           const auto& run = *m_run;
+          const bool riding =
+            run.me ? run.seat == run.me : run.view == Toboggan::View::ride;
           cue =
-            run.phase == landed              ? "On the raft!"
+            run.phase == landed ? "On the raft!"
+            : run.phase == running && !riding
+              ? (run.seat ? "Friend riding" : "Guest riding")
             : run.phase == running           ? (touch ? "Pull back to brake"
                                                 : pad ? "Stick down   Brake"
                                                       : "S   Brake")
