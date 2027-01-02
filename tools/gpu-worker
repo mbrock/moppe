@@ -36,6 +36,8 @@ ID = r"[0-9a-f]{32}"
 HOST = os.environ.get("GPU_HOST", "chapel")
 METAL = HOST in ("temple", "yawl")
 MAX_MESSAGE = 48 * 1024 * 1024
+MAX_AMP = 4 * 1024 * 1024
+OWNER_SSH = re.compile(r"ssh:[A-Za-z0-9._-]{1,40}")
 
 
 def authenticate(path):
@@ -80,18 +82,22 @@ def authenticate(path):
 
 def capabilities():
     if not METAL:
-        return ["record", "run"]
+        return ["record", "run", "vulkan"]
     if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
-        return []
-    kinds = ["record"]
-    if (
-        HOST == "yawl"
-        and "M5" in os.environ["GPU_DEVICE"]
-        and (STATE / "enable-metal-profile").exists()
-        and shutil.which("gpucapture")
-        and shutil.which("gpudebug")
-    ):
-        kinds.append("metal-profile")
+        # Still advertise Metal run for non-Moppe bot workloads when the
+        # worker is up; record stays off until the game build exists.
+        kinds = ["run", "metal"]
+    else:
+        kinds = ["record", "run", "metal"]
+    if HOST == "yawl" and "M5" in os.environ.get("GPU_DEVICE", ""):
+        kinds.append("ray-tracing")
+        if (
+            (STATE / "enable-metal-profile").exists()
+            and shutil.which("gpucapture")
+            and shutil.which("gpudebug")
+            and os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK)
+        ):
+            kinds.append("metal-profile")
     return kinds
 
 
@@ -165,29 +171,21 @@ def respond(queue, owner, req):
         spec["kind"] = req["action"]
         spec["sha256"] = hashlib.sha256(patch).hexdigest()
         job = queue.submit(owner, ticket, spec, patch)
-        # The ticket itself appears in the inventory. Only a fresh signed
-        # get request receives metadata or file names.
         return {"id": ticket, "state": job["state"]}
     if req["action"] == "run":
         if "run" not in capabilities():
             raise ValueError("capability unavailable")
-        if METAL:
-            raise ValueError("general jobs run on chapel only")
         if ticket != req.get("nonce", ticket) or not re.fullmatch(ID, ticket):
             raise ValueError("invalid ticket")
         command = req.get("command")
         if (
             not isinstance(command, list)
             or not 1 <= len(command) <= 64
-            or any(
-                not isinstance(a, str) or not a or len(a) > 4096 for a in command
-            )
+            or any(not isinstance(a, str) or not a or len(a) > 4096 for a in command)
         ):
             raise ValueError("invalid command")
         outputs = validate_outputs(req.get("outputs"))
-        nix = req.get("nix", "moppe")
-        if nix not in ("moppe", "job"):
-            raise ValueError("nix must be moppe or job")
+        nix = req.get("nix", "host" if METAL else "moppe")
         disk_mb, memory_mb = validate_limits(
             {
                 "disk_mb": req.get("disk_mb", DEFAULT_DISK_MB),
@@ -195,24 +193,36 @@ def respond(queue, owner, req):
             }
         )
         patch = base64.b64decode(req.get("patch", ""), validate=True)
-        source = None
-        if nix == "job":
-            source = base64.b64decode(req["source"], validate=True)
+        if METAL:
+            if nix not in ("host", "job"):
+                raise ValueError("nix must be host or job on Metal hosts")
+            if patch:
+                raise ValueError("Metal run jobs use source.tar, not a moppe patch")
+            source = base64.b64decode(req.get("source", ""), validate=True)
             if not source:
-                raise ValueError("job nix requires source")
+                raise ValueError(f"{nix} requires source.tar")
+            base = ""
+        elif nix == "job":
             if patch:
                 raise ValueError("job nix uses source.tar, not a moppe patch")
+            source = base64.b64decode(req.get("source", ""), validate=True)
+            if not source:
+                raise ValueError("job nix requires source")
             base = ""
-        else:
+        elif nix == "moppe":
             base = req.get("base", "")
             if not re.fullmatch("[a-f0-9]{40}", base):
                 raise ValueError("invalid base")
+            source = None
+        else:
+            raise ValueError("nix must be moppe or job on chapel")
         inputs = decode_files(req.get("inputs"))
         label = req.get("scene") or re.sub(
             r"[^a-z0-9_-]+", "-", command[0].lower()
         ).strip("-")[:40] or "run"
         if not re.fullmatch("[a-z][a-z0-9_-]{0,40}", label):
             label = "run"
+        blob = patch + (source or b"") + b"".join(inputs[k] for k in sorted(inputs))
         spec = {
             "kind": "run",
             "nix": nix,
@@ -222,9 +232,7 @@ def respond(queue, owner, req):
             "disk_mb": disk_mb,
             "memory_mb": memory_mb,
             "scene": label,
-            "sha256": hashlib.sha256(
-                patch + (source or b"") + b"".join(inputs[k] for k in sorted(inputs))
-            ).hexdigest(),
+            "sha256": hashlib.sha256(blob).hexdigest(),
             "input_names": sorted(inputs),
             "has_source": source is not None,
         }
@@ -268,9 +276,10 @@ def respond(queue, owner, req):
         raise ValueError("unknown request")
     with queue.changed:
         job = queue.lookup(owner, ticket).copy()
-    if job["state"] in TERMINAL and owner != "local" and not str(owner).startswith(
-        "ssh:"
-    ):
+    export_files = job["state"] in TERMINAL and owner != "local" and not str(
+        owner
+    ).startswith("ssh:")
+    if export_files:
         folder = queue.root / ticket
         job["files"] = []
         paths = [folder / "capture.log"]
@@ -279,11 +288,16 @@ def respond(queue, owner, req):
         for src in paths:
             if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
                 continue
-            # Keep Amp export names unique for nested run outputs.
-            exported = src.name if src.parent.name != "result" else src.relative_to(
-                folder / "result"
-            ).as_posix().replace("/", "__")
-            suffix = "." + exported if src.suffix == ".json" or "/" in exported or "__" in exported else src.suffix
+            exported = (
+                src.name
+                if src.parent.name != "result"
+                else src.relative_to(folder / "result").as_posix().replace("/", "__")
+            )
+            suffix = (
+                "." + exported
+                if src.suffix == ".json" or "/" in exported or "__" in exported
+                else src.suffix
+            )
             if not suffix.startswith("."):
                 suffix = "." + suffix
             dest = OUT / (req["nonce"] + suffix)
@@ -320,6 +334,22 @@ def write_message(conn, obj):
     conn.sendall(struct.pack("!I", len(data)) + data)
 
 
+def handle_req_file(queue, path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_MESSAGE:
+        raise ValueError("invalid file")
+    if time.time() - info.st_mtime < 1:
+        return None
+    data = json.loads(path.read_text())
+    owner = data["owner"]
+    if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
+        raise ValueError("invalid owner")
+    req = data["request"]
+    if req.get("nonce") != path.stem:
+        raise ValueError("nonce mismatch")
+    return respond(queue, owner, req)
+
+
 class Local(socketserver.StreamRequestHandler):
     def handle(self):
         import socket as socket_mod
@@ -328,15 +358,13 @@ class Local(socketserver.StreamRequestHandler):
         queue = self.server.queue
         framed = False
         try:
-            # Length-prefixed JSON for chapel/ssh clients; one JSON line for
-            # the existing Mac gpu-local tool.
             first = self.connection.recv(4, socket_mod.MSG_PEEK)
             if len(first) == 4 and first[:1] not in (b"{", b"["):
                 framed = True
                 req = read_message(self.connection)
             else:
                 req = json.loads(
-                    self.rfile.readline(MAX_MESSAGE if not METAL else 4096)
+                    self.rfile.readline(MAX_MESSAGE if framed or not METAL else 4096)
                 )
             action = req["action"]
             with queue.changed:
@@ -352,10 +380,8 @@ class Local(socketserver.StreamRequestHandler):
                     reply = inventory(queue)
                 else:
                     owner = req.get("owner", "local")
-                    if not METAL:
-                        if not isinstance(owner, str) or not re.fullmatch(
-                            r"ssh:[A-Za-z0-9._-]{1,40}", owner
-                        ):
+                    if framed:
+                        if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
                             raise ValueError("invalid owner")
                     else:
                         owner = "local"
@@ -387,7 +413,8 @@ def main():
         STATE / "jobs",
         ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
         metal=METAL,
-        run_command=["tools/gpu-run"],
+        run_command=["tools/gpu-run-metal" if METAL else "tools/gpu-run"],
+        min_free=(4 * 1024**3 if METAL else 8 * 1024**3),
     )
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
@@ -400,23 +427,32 @@ def main():
     thread = threading.Thread(target=queue.run, daemon=True)
     thread.start()
     while thread.is_alive():
-        incoming = (SPOOL / "in").glob("*.der")
-        for path in sorted(incoming, key=lambda p: p.lstat().st_mtime_ns):
+        incoming = sorted(
+            list((SPOOL / "in").glob("*.der")) + list((SPOOL / "in").glob("*.req")),
+            key=lambda p: p.lstat().st_mtime_ns,
+        )
+        for path in incoming:
             if not re.fullmatch(ID, path.stem):
                 continue
             info = path.lstat()
             if time.time() - info.st_mtime < 1:
                 continue
             try:
-                if not stat.S_ISREG(info.st_mode) or info.st_size > 4194304:
-                    raise ValueError("invalid file")
-                reply = respond(queue, *authenticate(path))
+                if path.suffix == ".der":
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_AMP:
+                        raise ValueError("invalid file")
+                    reply = respond(queue, *authenticate(path))
+                else:
+                    reply = handle_req_file(queue, path)
+                    if reply is None:
+                        continue
             except (
                 jwt.PyJWTError,
                 subprocess.CalledProcessError,
                 ValueError,
                 TypeError,
                 KeyError,
+                json.JSONDecodeError,
             ):
                 reply = {"error": "invalid request or ticket unavailable"}
             publish(OUT / (path.stem + ".json"), reply)

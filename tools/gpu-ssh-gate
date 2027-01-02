@@ -3,7 +3,8 @@
 
 Install one restricted authorized_keys line per client. The client id is the
 only identity the key receives; it cannot open a shell or touch other owners'
-tickets. See docs/gpu.md.
+tickets. Chapel jobs use the local queue socket. Temple and yawl jobs are
+written into the existing per-host relay spool as .req files. See docs/gpu.md.
 """
 
 import base64
@@ -13,10 +14,14 @@ import re
 import shlex
 import struct
 import sys
+import time
 from pathlib import Path
+
+from gpu_schedule import DEVICES, pick
 
 STATE = Path.home() / ".local/state/moppe-gpu"
 SOCK = STATE / "queue.sock"
+SPOOL = Path(".amp/in/gpu")
 ID = re.compile(r"[0-9a-f]{32}")
 CLIENT = re.compile(r"[A-Za-z0-9._-]{1,40}")
 MAX_MESSAGE = 48 * 1024 * 1024
@@ -53,7 +58,7 @@ def write_message(conn, obj):
     conn.sendall(struct.pack("!I", len(data)) + data)
 
 
-def call(req):
+def call_local(req):
     import socket
 
     with socket.socket(socket.AF_UNIX) as client:
@@ -64,6 +69,70 @@ def call(req):
     if "error" in reply:
         die(reply["error"], 1)
     return reply
+
+
+def read_inventory(name):
+    if name == "chapel":
+        return call_local({"action": "status"})
+    path = SPOOL / name / "queue.json"
+    if not path.exists():
+        return {
+            "host": name,
+            "backend": "Metal 4",
+            "device": "unknown",
+            "base": "",
+            "capabilities": [],
+            "paused_until": None,
+            "disk_free_gb": None,
+            "accepting": False,
+            "updated": 0,
+            "jobs": [],
+            "missing": True,
+        }
+    info = json.loads(path.read_text())
+    info.setdefault("host", name)
+    return info
+
+
+def all_inventories():
+    return [read_inventory(name) for name in DEVICES]
+
+
+def publish(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj) + "\n")
+    tmp.replace(path)
+
+
+def relay_request(device, owner, req, *, timeout=180.0):
+    nonce = req["nonce"]
+    inbound = SPOOL / device / "in" / f"{nonce}.req"
+    outbound = SPOOL / device / "out" / f"{nonce}.json"
+    publish(inbound, {"owner": owner, "request": req})
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if outbound.exists() and time.time() - outbound.stat().st_mtime >= 0:
+            # Wait a beat so a partial rsync rename finishes.
+            time.sleep(0.2)
+            try:
+                reply = json.loads(outbound.read_text())
+            except json.JSONDecodeError:
+                time.sleep(0.5)
+                continue
+            outbound.unlink(missing_ok=True)
+            if "error" in reply:
+                die(reply["error"], 1)
+            return reply
+        time.sleep(1)
+    inbound.unlink(missing_ok=True)
+    die(f"no reply from {device}; is gpu-relay running?", 1)
+
+
+def call(device, owner, req):
+    if device == "chapel":
+        return call_local(dict(req, owner=owner))
+    return relay_request(device, owner, req)
 
 
 def read_stdin_json():
@@ -82,6 +151,19 @@ def read_stdin_json():
     return req, files
 
 
+def parse_device_args(args):
+    device = None
+    rest = list(args)
+    if rest and rest[0] == "--device":
+        if len(rest) < 2:
+            die("missing --device value")
+        device = rest[1]
+        rest = rest[2:]
+    if device is not None and device not in DEVICES:
+        die(f"unknown device {device}")
+    return device, rest
+
+
 def main():
     if len(sys.argv) != 2 or not CLIENT.fullmatch(sys.argv[1]):
         die("usage: gpu-ssh-gate CLIENT_ID")
@@ -93,29 +175,39 @@ def main():
     if not argv:
         die("empty command")
     action, *args = argv
+    device, args = parse_device_args(args)
 
-    if action == "hosts" or action == "list" or action == "status" and not args:
-        reply = call({"action": "status"})
-        json.dump(reply, sys.stdout)
+    if action in ("hosts", "list") or (action == "status" and not args and device is None):
+        devices = all_inventories()
+        json.dump({"devices": devices}, sys.stdout)
         sys.stdout.write("\n")
         return
 
-    if action in ("get", "logs", "cancel", "wait", "fetch") or (
-        action == "status" and args
-    ):
-        if not args or not ID.fullmatch(args[0]):
+    if action == "status" and device and not args:
+        json.dump(read_inventory(device), sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action in ("get", "logs", "cancel", "wait", "fetch", "status") and args:
+        if not ID.fullmatch(args[0]):
             die("expected a 32-digit hex ticket")
         ticket = args[0]
+        if device is None:
+            die("ticket commands need --device")
         if action == "wait":
-            import time
-
             timeout = 1800.0
             if len(args) >= 3 and args[1] == "--timeout":
                 timeout = float(args[2])
             deadline = time.monotonic() + timeout
             while True:
                 reply = call(
-                    {"action": "get", "ticket": ticket, "nonce": ticket, "owner": owner}
+                    device,
+                    owner,
+                    {
+                        "action": "get",
+                        "ticket": ticket,
+                        "nonce": ticket,
+                    },
                 )
                 if reply["state"] in ("done", "cancelled", "failed", "timeout"):
                     json.dump(reply, sys.stdout)
@@ -123,27 +215,39 @@ def main():
                     raise SystemExit(0 if reply["state"] == "done" else 1)
                 if time.monotonic() >= deadline:
                     die("wait timed out; ticket still active", 1)
-                time.sleep(1)
+                time.sleep(2 if device != "chapel" else 1)
         if action == "fetch":
+            # Fresh nonce so Amp-style out/ names stay unique if mixed later.
+            nonce = os.urandom(16).hex()
             reply = call(
-                {"action": "fetch", "ticket": ticket, "nonce": ticket, "owner": owner}
+                device,
+                owner,
+                {"action": "fetch", "ticket": ticket, "nonce": nonce},
             )
-            # Emit a JSON header, then raw attachment sizes for the client.
             files = reply.pop("files", {})
             header = {
                 "id": reply["id"],
                 "state": reply["state"],
                 "spec": reply.get("spec"),
-                "attachments": {name: len(base64.b64decode(blob)) for name, blob in files.items()},
+                "device": device,
+                "attachments": {
+                    name: len(base64.b64decode(blob)) for name, blob in files.items()
+                },
             }
             sys.stdout.buffer.write(json.dumps(header).encode() + b"\n")
             for name in header["attachments"]:
                 sys.stdout.buffer.write(base64.b64decode(files[name]))
             return
-        mapped = "get" if action in ("get", "status") else action
+        mapped = "get" if action == "status" else action
+        # Fresh nonce for get so Amp-style out/ exports stay unique; other
+        # control actions reuse the ticket id as the spool filename.
+        nonce = os.urandom(16).hex() if mapped == "get" else ticket
         reply = call(
-            {"action": mapped, "ticket": ticket, "nonce": ticket, "owner": owner}
+            device,
+            owner,
+            {"action": mapped, "ticket": ticket, "nonce": nonce},
         )
+        reply.setdefault("device", device)
         json.dump(reply, sys.stdout)
         sys.stdout.write("\n")
         return
@@ -155,33 +259,71 @@ def main():
         )
 
     req, files = read_stdin_json()
-    if req.get("action") not in (None, "run", "record"):
-        die("submit only accepts run or record bodies")
     kind = req.get("action") or req.get("kind") or "run"
+    if kind not in ("run", "record", "metal-profile"):
+        die("submit only accepts run, record, or metal-profile")
     ticket = req.get("ticket")
     if not ticket or not ID.fullmatch(ticket):
         die("submit body needs a 32-hex ticket")
+    requires = req.get("requires") or []
+    if kind == "metal-profile":
+        requires = list(dict.fromkeys([*requires, "metal-profile"]))
+    elif kind == "run":
+        requires = list(dict.fromkeys([*requires, "run"]))
+    elif kind == "record":
+        requires = list(dict.fromkeys([*requires, "record"]))
+    wait = bool(req.get("wait"))
+    timeout = float(req.get("wait_timeout", 3600))
+    deadline = time.monotonic() + timeout
+    chosen = None
+    while True:
+        inventories = all_inventories()
+        chosen = pick(inventories, requires, device)
+        if chosen:
+            break
+        if not wait or time.monotonic() >= deadline:
+            need = ",".join(requires) or kind
+            where = device or "any device"
+            die(f"no {where} currently offers {need}", 1)
+        time.sleep(5)
+    target = chosen["host"]
+
     body = {
         "action": kind,
         "ticket": ticket,
         "nonce": ticket,
-        "owner": owner,
     }
     if kind == "record":
         for key in ("base", "scene", "seconds", "size"):
             if key not in req:
                 die(f"missing {key}")
             body[key] = req[key]
-        body["patch"] = base64.b64encode(files.get("changes.patch", b"")).decode()
+        if target != "chapel":
+            body["base"] = chosen.get("base") or body["base"]
+            body["patch"] = ""
+        else:
+            body["patch"] = base64.b64encode(files.get("changes.patch", b"")).decode()
+    elif kind == "metal-profile":
+        if target != "yawl":
+            die("metal-profile requires yawl")
+        for key in ("base", "scene", "seconds", "size"):
+            body[key] = req.get(key, chosen.get("base") if key == "base" else None)
+        body["scene"] = req.get("scene")
+        if body["scene"] not in ("walk", "boat", "flight"):
+            die("metal-profile scene must be walk, boat, or flight")
+        body["seconds"] = int(req.get("seconds", 1))
+        body["size"] = req.get("size", "1920x1080")
+        body["base"] = chosen.get("base") or req.get("base")
+        body["patch"] = ""
     else:
-        for key in ("command", "outputs", "nix"):
-            if key not in req and key != "nix":
+        for key in ("command", "outputs"):
+            if key not in req:
                 die(f"missing {key}")
         body.update(
             {
                 "command": req["command"],
                 "outputs": req["outputs"],
-                "nix": req.get("nix", "moppe"),
+                "nix": req.get("nix", "host" if target != "chapel" else "job"),
                 "disk_mb": req.get("disk_mb", 4096),
                 "memory_mb": req.get("memory_mb", 4096),
                 "scene": req.get("scene", "run"),
@@ -199,7 +341,8 @@ def main():
         }
         if inputs:
             body["inputs"] = inputs
-    reply = call(body)
+    reply = call(target, owner, body)
+    reply["device"] = target
     json.dump(reply, sys.stdout)
     sys.stdout.write("\n")
 

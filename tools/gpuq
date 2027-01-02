@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Submit and manage Chapel GPU queue jobs over Tailscale SSH.
+"""Submit and manage GPU queue jobs over Tailscale SSH.
 
-Uses a restricted SSH key whose ForceCommand is tools/gpu-ssh-gate. See
-docs/gpu.md for host setup. This CLI is for agents and other projects; Amp
-orbs keep using tools/gpu for sealed Moppe recordings.
+SSH always goes to the chapel gateway (GPUQ_HOST) with a restricted key.
+Jobs target chapel, temple, or yawl by --device or by --require capabilities.
+Waiting for yawl does not block chapel or temple. See docs/gpu.md.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import re
@@ -21,13 +20,15 @@ import tempfile
 import time
 from pathlib import Path
 
-DEFAULT_HOST = os.environ.get("GPUQ_HOST", "chapel.whale-justice.ts.net")
+from gpu_schedule import DEVICES, KNOWN_CAPS
+
+DEFAULT_GATEWAY = os.environ.get("GPUQ_HOST", "chapel.whale-justice.ts.net")
 DEFAULT_USER = os.environ.get("GPUQ_USER", "")
 ID = re.compile(r"[0-9a-f]{32}")
 
 
-def ssh_base(host):
-    user_host = f"{DEFAULT_USER}@{host}" if DEFAULT_USER else host
+def ssh_base():
+    user_host = f"{DEFAULT_USER}@{DEFAULT_GATEWAY}" if DEFAULT_USER else DEFAULT_GATEWAY
     cmd = [
         "ssh",
         "-o",
@@ -43,8 +44,8 @@ def ssh_base(host):
     return cmd
 
 
-def remote(host, argv, *, input_bytes=None):
-    cmd = [*ssh_base(host), "--", *argv]
+def remote(argv, *, input_bytes=None):
+    cmd = [*ssh_base(), "--", *argv]
     try:
         completed = subprocess.run(
             cmd,
@@ -87,73 +88,109 @@ def attach_submit(body: dict, files: dict[str, bytes]) -> bytes:
     return payload
 
 
+def device_argv(device):
+    return ["--device", device] if device else []
+
+
 def cmd_hosts(args):
-    raw = remote(args.host, ["hosts"])
-    info = json.loads(raw)
+    raw = remote(["hosts"])
+    payload = json.loads(raw)
+    devices = payload.get("devices", [payload])
     if args.json:
-        write_json(info)
+        write_json({"devices": devices})
         return
-    caps = ", ".join(info.get("capabilities", [])) or "none"
-    print(
-        f"{info['host']}  {info['backend']}  {info['device']}  base={info['base'][:8]}"
-    )
-    print(
-        f"  capabilities: {caps}"
-        f"  disk_free_gb={info.get('disk_free_gb', '?')}"
-        f"  accepting={info.get('accepting')}"
-    )
-    if until := info.get("paused_until"):
-        print(f"  paused_until={time.ctime(until)}")
-    if not info.get("jobs"):
-        print("  idle")
-    for i, job in enumerate(info.get("jobs", []), 1):
+    for info in devices:
+        host = info.get("host", "?")
+        if info.get("missing"):
+            print(host, "unreachable; refresh relay or wake the machine")
+            continue
+        caps = ", ".join(info.get("capabilities", [])) or "none"
+        base = (info.get("base") or "")[:8] or "-"
+        print(f"{host}  {info.get('backend')}  {info.get('device')}  base={base}")
         print(
-            f"  {i}  {job['state']}  {job.get('kind', 'record')}  "
-            f"{job.get('scene', '')}  {job['id']}"
+            f"  capabilities: {caps}"
+            f"  disk_free_gb={info.get('disk_free_gb', '?')}"
+            f"  accepting={info.get('accepting')}"
         )
+        stale = abs(time.time() - float(info.get("updated") or 0)) > (
+            150 if host == "yawl" else 60
+        )
+        if stale:
+            print("  stale heartbeat")
+        if until := info.get("paused_until"):
+            print(f"  paused_until={time.ctime(until)} (jobs still queue)")
+        if not info.get("jobs"):
+            print("  idle")
+        for i, job in enumerate(info.get("jobs", []), 1):
+            print(
+                f"  {i}  {job['state']}  {job.get('kind', 'record')}  "
+                f"{job.get('scene', '')}  {job['id']}"
+            )
 
 
 def cmd_submit(args):
     ticket = secrets.token_hex(16)
     files: dict[str, bytes] = {}
-    if args.record:
+    requires = list(args.require or [])
+    for cap in requires:
+        if cap not in KNOWN_CAPS:
+            raise SystemExit(f"unknown capability {cap!r}")
+
+    if args.profile:
+        body = {
+            "action": "metal-profile",
+            "ticket": ticket,
+            "scene": args.scene or "walk",
+            "seconds": args.seconds,
+            "size": args.size,
+            "requires": list(dict.fromkeys([*requires, "metal-profile"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        if args.device and args.device != "yawl":
+            raise SystemExit("metal-profile only runs on yawl")
+    elif args.record:
         if not args.scene:
             raise SystemExit("record requires --scene")
         body = {
             "action": "record",
             "ticket": ticket,
-            "base": args.base,
+            "base": args.base or "",
             "scene": args.scene,
             "seconds": args.seconds,
             "size": args.size,
+            "requires": list(dict.fromkeys([*requires, "record"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
         }
-        if not args.base:
-            raise SystemExit("record over gpuq needs --base <40-hex master sha>")
         if args.patch:
             files["changes.patch"] = Path(args.patch).read_bytes()
         else:
             files["changes.patch"] = b""
     else:
         if not args.command:
-            raise SystemExit("provide --command or --record")
+            raise SystemExit("provide --command, --record, or --profile")
         command = args.command if isinstance(args.command, list) else [args.command]
-        # Allow either --command 'bash' '-lc' 'script' via nargs or a shell string.
         if len(command) == 1 and " " in command[0]:
             command = ["bash", "-lc", command[0]]
         outputs = args.output or []
         if not outputs:
             raise SystemExit("provide at least one --output")
+        nix = args.nix
         body = {
             "action": "run",
             "ticket": ticket,
             "command": command,
             "outputs": outputs,
-            "nix": args.nix,
+            "nix": nix,
             "disk_mb": args.disk_mb,
             "memory_mb": args.memory_mb,
-            "scene": args.label or "run",
+            "scene": args.label or args.scene or "run",
+            "requires": list(dict.fromkeys([*requires, "run"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
         }
-        if args.nix == "moppe":
+        if nix == "moppe":
             if not args.base:
                 raise SystemExit("moppe nix requires --base <40-hex master sha>")
             body["base"] = args.base
@@ -162,27 +199,40 @@ def cmd_submit(args):
             )
         else:
             if not args.source:
-                raise SystemExit("job nix requires --source DIR")
+                raise SystemExit(f"{nix} requires --source DIR")
             files["source.tar"] = pack_source(Path(args.source))
             files["changes.patch"] = b""
         for path in args.input or []:
             p = Path(path)
             files[f"inputs/{p.name}"] = p.read_bytes()
-    raw = remote(args.host, ["submit"], input_bytes=attach_submit(body, files))
+
+    # Optional local preflight using the last hosts snapshot is intentional:
+    # the gate still selects and waits so a race cannot pin the wrong queue.
+    if args.device and args.device not in DEVICES:
+        raise SystemExit(f"unknown device {args.device}")
+
+    argv = ["submit", *device_argv(args.device)]
+    raw = remote(argv, input_bytes=attach_submit(body, files))
     reply = json.loads(raw)
     if args.json:
         write_json(reply)
     else:
         print(reply["id"])
+        if device := reply.get("device"):
+            print(device, file=sys.stderr)
 
 
 def cmd_ticket(args):
     action = args.action
     if not ID.fullmatch(args.ticket):
         raise SystemExit("expected a 32-digit hex ticket")
+    if not args.device:
+        raise SystemExit(f"{action} requires --device (from submit stderr or hosts)")
+    prefix = device_argv(args.device)
     if action == "wait":
-        argv = ["wait", args.ticket, "--timeout", str(args.timeout)]
-        raw = remote(args.host, argv)
+        raw = remote(
+            [*prefix, "wait", args.ticket, "--timeout", str(args.timeout)]
+        )
         reply = json.loads(raw)
         if args.json:
             write_json(reply)
@@ -190,7 +240,7 @@ def cmd_ticket(args):
             print(reply["state"], reply.get("reason", ""))
         raise SystemExit(0 if reply["state"] == "done" else 1)
     if action == "fetch":
-        raw = remote(args.host, ["fetch", args.ticket])
+        raw = remote([*prefix, "fetch", args.ticket])
         line, _, rest = raw.partition(b"\n")
         header = json.loads(line)
         dest = Path(args.destination)
@@ -207,6 +257,7 @@ def cmd_ticket(args):
                 {
                     "id": header["id"],
                     "state": header["state"],
+                    "device": header.get("device", args.device),
                     "files": list(header["attachments"]),
                 }
             )
@@ -214,7 +265,7 @@ def cmd_ticket(args):
             print(header["state"], *header["attachments"])
         raise SystemExit(0 if header["state"] == "done" else 1)
     if action == "logs":
-        raw = remote(args.host, ["logs", args.ticket])
+        raw = remote([*prefix, "logs", args.ticket])
         reply = json.loads(raw)
         if args.json:
             write_json(reply)
@@ -223,7 +274,7 @@ def cmd_ticket(args):
             if reply.get("log") and not reply["log"].endswith("\n"):
                 sys.stdout.write("\n")
         return
-    raw = remote(args.host, [action, args.ticket])
+    raw = remote([*prefix, action, args.ticket])
     reply = json.loads(raw)
     if args.json:
         write_json(reply)
@@ -235,16 +286,27 @@ def cmd_ticket(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=DEFAULT_HOST, help=f"default {DEFAULT_HOST}")
+    parser.add_argument(
+        "--device",
+        choices=DEVICES,
+        help="GPU host queue (chapel, temple, yawl); omit to pick by --require",
+    )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     sub = parser.add_subparsers(dest="action", required=True)
 
-    hosts = sub.add_parser("hosts", aliases=["list"], help="show chapel queue status")
+    hosts = sub.add_parser("hosts", aliases=["list"], help="show every GPU queue")
     hosts.set_defaults(func=cmd_hosts)
 
-    submit = sub.add_parser("submit", help="queue a general run or a Moppe recording")
+    submit = sub.add_parser(
+        "submit", help="queue a run, recording, or yawl metal-profile job"
+    )
     submit.add_argument("--record", action="store_true", help="Moppe tools/record job")
-    submit.add_argument("--scene", help="record scene or inventory label")
+    submit.add_argument(
+        "--profile",
+        action="store_true",
+        help="yawl M5 metal-profile (reuses tools/metal-scene + metal-profile)",
+    )
+    submit.add_argument("--scene", help="record/profile scene or inventory label")
     submit.add_argument("--label", help="inventory label for run jobs")
     submit.add_argument("--seconds", type=int, default=5)
     submit.add_argument(
@@ -253,28 +315,38 @@ def main():
     submit.add_argument("--base", help="40-hex moppe revision")
     submit.add_argument("--patch", help="git binary diff against --base")
     submit.add_argument(
-        "--nix", choices=["moppe", "job"], default="job", help="environment source"
+        "--nix",
+        choices=["moppe", "job", "host"],
+        default="job",
+        help="moppe/job on chapel; host/job on Metal (default job)",
     )
-    submit.add_argument("--source", help="directory packed as source.tar for --nix job")
+    submit.add_argument("--source", help="directory packed as source.tar")
     submit.add_argument(
         "--command",
         nargs=argparse.REMAINDER,
-        help="argv to run inside the sandbox (prefix with --)",
+        help="argv to run (put after other flags; prefix with -- if needed)",
     )
-    submit.add_argument(
-        "--output",
-        action="append",
-        default=[],
-        help="declared output path relative to the work tree (repeatable)",
-    )
-    submit.add_argument(
-        "--input",
-        action="append",
-        default=[],
-        help="file copied into inputs/ in the work tree (repeatable)",
-    )
+    submit.add_argument("--output", action="append", default=[])
+    submit.add_argument("--input", action="append", default=[])
     submit.add_argument("--disk-mb", type=int, default=4096)
     submit.add_argument("--memory-mb", type=int, default=4096)
+    submit.add_argument(
+        "--require",
+        action="append",
+        default=[],
+        help="capability tag (repeatable): metal, vulkan, ray-tracing, metal-profile, run, record",
+    )
+    submit.add_argument(
+        "--wait",
+        action="store_true",
+        help="wait for a matching device instead of failing if none is ready",
+    )
+    submit.add_argument(
+        "--wait-timeout",
+        type=float,
+        default=3600,
+        help="seconds to wait for a matching device when --wait is set",
+    )
     submit.set_defaults(func=cmd_submit)
 
     for name in ("status", "get", "logs", "cancel", "wait", "fetch"):
@@ -291,6 +363,14 @@ def main():
         args.command = None
     elif args.action == "submit" and args.command and args.command[0] == "--":
         args.command = args.command[1:]
+    # Profile defaults to 1s / 1080p like tools/gpu metal-profile.
+    if args.action == "submit" and args.profile:
+        if args.seconds == 5:
+            args.seconds = 1
+        if args.size == "1280x720":
+            args.size = "1920x1080"
+        args.device = args.device or "yawl"
+        args.require = list(dict.fromkeys([*(args.require or []), "metal-profile"]))
     args.func(args)
 
 

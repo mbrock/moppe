@@ -6,8 +6,9 @@ service watches a private Amp runner worktree. Amp's file tools carry
 the requests and results. The runner must be online, but its thread can
 be idle. Chapel also relays sealed tickets over SSH to Temple (M2 Pro)
 and yawl (M5). No new port is open for Amp. Each machine has its own
-queue. Chapel additionally accepts general sandboxed GPU jobs from
-Tailscale clients through a restricted SSH ForceCommand and `tools/gpuq`.
+queue. Tailscale bots use a restricted SSH ForceCommand on chapel and
+`tools/gpuq` to submit general jobs to chapel (Vulkan) or the Macs
+(Metal), including yawl profiling when that capability is advertised.
 
 ## Showcase
 
@@ -178,47 +179,70 @@ table, a PNG and the log. Live M5 profiling remains unverified.
 
 ## General GPU jobs over Tailscale
 
-Chapel also accepts general `run` jobs on the same single-GPU queue. Macs
-do not. A `run` ticket declares a command argv, input files, output paths,
-Nix environment, and per-job disk/memory limits. The worker still runs one
-job at a time, first come first served, in Bubblewrap without network or
-home access. Moppe `record` tickets keep their Amp path and sandbox.
+Each machine still has its own queue. Bots SSH only to chapel; the gate
+places chapel jobs on the local socket and temple/yawl jobs into the
+existing relay spool as `.req` files. Waiting for yawl never locks chapel
+or temple.
 
-Use `tools/gpuq` from any machine that can reach Chapel on the tailnet with
-a restricted SSH key (below). Examples:
+Capability tags in `queue.json` (and `tools/gpuq hosts`):
+
+| Host | Typical capabilities |
+|------|----------------------|
+| chapel | `record`, `run`, `vulkan` |
+| temple | `record`, `run`, `metal` |
+| yawl | `record`, `run`, `metal`, `ray-tracing`, and `metal-profile` when enabled |
+
+A `run` ticket declares a command argv, input files, output paths, environment
+(`--nix`), and per-job disk/memory limits. Chapel runs them in Bubblewrap.
+Metal hosts run `tools/gpu-run-metal`: stage `source.tar`, optional Nix from
+that tree (`--nix job`) or the login tools (`--nix host`), share
+`record.lock` with Moppe captures, and die with the worker process group on
+pause. There is no Bubblewrap on macOS. Moppe `record` Amp tickets and the
+installed-game rule for recordings are unchanged. Yawl `metal-profile` still
+drives `tools/metal-scene` + `tools/metal-profile`.
 
 ```sh
-export GPUQ_HOST=chapel.whale-justice.ts.net
-export GPUQ_USER=mbrock          # chapel login that owns the worker
+export GPUQ_HOST=chapel.whale-justice.ts.net   # SSH gateway only
+export GPUQ_USER=mbrock
 export GPUQ_SSH_KEY=~/.ssh/gpuq_agent
 
 tools/gpuq hosts
-tools/gpuq submit --nix job --source ./mybench \
-  --output results.json --disk-mb 4096 --memory-mb 4096 \
-  --command bash -lc 'cmake -B build && cmake --build build && build/bench > results.json'
-ticket=$(tools/gpuq submit --nix moppe --base "$SHA" --patch changes.patch \
-  --output out/bench.json --label probe \
-  --command bash -lc 'make -C research/bench && research/bench/probe > out/bench.json')
-tools/gpuq wait "$ticket" --timeout 1800
-tools/gpuq logs "$ticket"
-tools/gpuq fetch "$ticket" "./out-$ticket"
-tools/gpuq cancel "$ticket"
+
+# Chapel Vulkan job (Nix from the submitted tree)
+tools/gpuq submit --require vulkan --nix job --source ./mybench \
+  --output results.json --command bash -lc './bench > results.json'
+
+# Prefer Metal; wait if temple is paused or yawl is asleep
+ticket=$(tools/gpuq submit --require metal --wait --nix host --source ./mtl \
+  --output out.bin --command bash -lc 'make && ./probe > out.bin')
+# submit prints the ticket on stdout and the chosen device on stderr
+
+# Target yawl when you have made profiling available (does not clear a pause)
+tools/gpuq submit --device yawl --wait --profile --scene walk
+
+tools/gpuq --device temple wait "$ticket" --timeout 1800
+tools/gpuq --device temple logs "$ticket"
+tools/gpuq --device temple fetch "$ticket" "./out-$ticket"
+tools/gpuq --device temple cancel "$ticket"
 ```
 
-`--nix moppe` evaluates the public Moppe flake at `--base` (master or the
-worker HEAD), optional `--patch`, and the Moppe world cache overlay.
-`--nix job` packs `--source` into `source.tar` and evaluates that tree's
-`flake.nix`, `shell.nix`, or `default.nix` on the host before entering the
-sandbox. Declare every file the client needs back with `--output` (relative
-to the work tree, no `..`). Optional `--input FILE` lands in `inputs/`.
+`--require` selects among fresh inventories. `--wait` polls until a matching
+device appears (or until `--wait-timeout`) instead of failing; a paused Mac
+still accepts the ticket into its own queue so other hosts keep running.
+`--device` pins one host and never overrides `paused_until`. Agents must not
+`release` a person's hold.
 
-Defaults: 4096 MiB disk tmpfs, 4096 MiB address space, 30-minute runtime.
-Caps: 16 GiB disk, 12 GiB memory. The worker refuses to start any job when
-fewer than 8 GiB are free on the jobs filesystem; queued tickets wait and
-`accepting` in `queue.json` goes false. That avoids the restart storm from
-filling Chapel's home disk. Restarting the unit still fails only the
-interrupted running job and keeps the rest of the queue. Mac pause/resume
-controls are unchanged and stay Mac-only.
+`--nix moppe` (chapel only) evaluates the public Moppe flake at `--base`.
+`--nix job` evaluates `flake.nix` / `shell.nix` / `default.nix` from
+`--source`. `--nix host` (Metal) uses the login environment. Declare outputs
+with `--output` (relative, no `..`). Optional `--input FILE` lands in
+`inputs/`.
+
+Defaults: 4096 MiB disk, 4096 MiB address space, 30-minute runtime. Caps:
+16 GiB disk, 12 GiB memory. Chapel refuses to start work with under 8 GiB
+free (Macs: 4 GiB); queued tickets wait and `accepting` goes false. Restart
+fails only the interrupted running job. Mac pause/resume stay Mac-only and
+still use the ten-minute HID idle rule after a hold expires.
 
 ## Restricted Tailscale SSH access
 
@@ -232,13 +256,13 @@ command="/home/mbrock/moppe-gpu-worker-chapel/tools/gpu-ssh-gate agent-name",res
 
 `restrict` plus the explicit `no-*` flags block forwarding and PTYs. The
 gate reads `SSH_ORIGINAL_COMMAND` and only allows `hosts`, `list`,
-`status`, `submit`, `get`, `logs`, `wait`, `cancel`, and `fetch`. It
-connects to `~/.local/state/moppe-gpu/queue.sock` owned by the worker.
-Ownership is the forced client id; clients cannot fetch or cancel each
-other's tickets. Keep the key out of agent forwarding.
+`status`, `submit`, `get`, `logs`, `wait`, `cancel`, and `fetch`. Chapel
+work uses `queue.sock`. Temple/yawl work uses `.amp/in/gpu/HOST/in/*.req`
+through `tools/gpu-relay` (same path as Amp `.der` files). Ownership is the
+forced client id. Keep the key out of agent forwarding.
 
-On the client, install that private key as `GPUQ_SSH_KEY` (or the default
-SSH identity for `GPUQ_HOST`). `tools/gpuq` always uses `BatchMode` SSH.
+On the client, install that private key as `GPUQ_SSH_KEY`. `tools/gpuq`
+always uses `BatchMode` SSH to `GPUQ_HOST` (chapel).
 
 ## Trust boundary
 
@@ -286,21 +310,32 @@ a clean `build/` with Ninja and RelWithDebInfo, build `moppe` and verify
 a headless hardware capture before restarting. A new toolchain on master
 works without this step. Refreshing saves later tickets a cold build.
 
-### Deploying this branch on chapel
+### Deploying this branch (do not auto-deploy)
 
-1. Confirm `tools/gpuq hosts` is not needed yet; on chapel, check the queue:
-   `systemctl --user status moppe-gpu-worker` and read `.amp/in/gpu/queue.json`.
-2. When the queue is idle (no active jobs), update the worker checkout to this
-   commit (or merge to the branch the unit runs from). Keep yawl paused.
-3. `systemctl --user restart moppe-gpu-worker`. Queued jobs are preserved;
-   a job that was running becomes `failed` with `worker restarted`. Prefer
-   an empty queue so nothing is interrupted.
-4. Confirm `queue.json` lists `run` under `capabilities`, publishes
-   `disk_free_gb`, and that `queue.sock` exists under
-   `~/.local/state/moppe-gpu/`.
-5. Install each client key with the `gpu-ssh-gate CLIENT` ForceCommand line
-   above. From the client: `tools/gpuq hosts` then a tiny `--nix job` submit.
-6. Free disk if `disk_free_gb` is near the 8 GiB floor before inviting load.
+1. On chapel, wait for an idle queue. Keep yawl's existing pause/setup hold.
+2. Update the chapel worker checkout and restart
+   `moppe-gpu-worker` when idle. Confirm `capabilities` includes `run` and
+   `vulkan`, `queue.sock` exists, and `gpu-relay@temple` / `gpu-relay@yawl`
+   still run (they now forward `.req` as well as `.der`).
+3. Update temple and yawl worker checkouts the same way when each machine is
+   idle or paused; restart their workers so they advertise `run`/`metal` and
+   ingest `.req` files. Leave yawl paused until its owner enables it;
+   `metal-profile` still needs the marker and tools.
+4. Install each bot's restricted chapel `authorized_keys` line. From a
+   client: `tools/gpuq hosts`, then a tiny chapel submit and a
+   `--require metal --wait` submit that should land on temple or yawl.
+5. Free chapel disk if `disk_free_gb` is near the 8 GiB floor.
+
+### Later: Steam Deck and Xbox
+
+Not in this PR. Keep the per-device queue + capability tags. A Steam Deck
+host would advertise something like `run`/`vulkan`/`steam-deck` and reuse
+the chapel-style Bubblewrap runner when the Deck is on the tailnet. Xbox
+should keep its existing lease/hold queue (`docs/nhal.md`, `tools/xbox-control`)
+as the availability signal (`accepting` / pause equivalent) and adapt that
+queue to the same ticket/capability shape rather than replacing it—bots would
+`--require xbox` or `--device xbox` and wait without blocking chapel or the
+Macs.
 
 The host fetches missing public commits. Bubblewrap unpacks a Git archive
 in memory, applies changes and runs the build and capture without networking

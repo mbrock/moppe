@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Run one general Metal job on a personal Mac queue host.
+#
+#   tools/gpu-run-metal JOB_DIR
+#
+# Stages source.tar (required), optional inputs/, runs the ticket command
+# under the login environment (nix=host) or a Nix shell from the source
+# (nix=job), and copies declared outputs to JOB_DIR/result/. Shares
+# record.lock with Moppe captures. Pause kills this process group via the
+# worker. No Bubblewrap on macOS; only trusted bot keys should submit.
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+  exit 2
+fi
+job=$1
+[[ $job == /* && -d $job && ! -L $job ]] ||
+  { echo "gpu-run-metal: bad job directory" >&2; exit 2; }
+
+python3 - "$job" <<'PY'
+import json, shlex, sys
+from pathlib import Path
+
+job = Path(sys.argv[1])
+spec = json.loads((job / "job.json").read_text())["spec"]
+if spec.get("kind") != "run":
+    raise SystemExit("gpu-run-metal: not a run job")
+nix = spec.get("nix", "host")
+if nix not in ("host", "job"):
+    raise SystemExit("gpu-run-metal: nix must be host or job")
+command = spec["command"]
+outputs = spec["outputs"]
+(job / "command.sh").write_text(
+    "#!/bin/bash\nset -euo pipefail\nexec "
+    + " ".join(shlex.quote(a) for a in command)
+    + "\n"
+)
+(job / "outputs.list").write_text("\n".join(outputs) + "\n")
+(job / "run.env").write_text(f"NIX={nix}\n")
+PY
+chmod 700 "$job/command.sh"
+# shellcheck disable=SC1091
+source "$job/run.env"
+
+worker=$PPID
+(
+  while kill -0 "$worker" 2>/dev/null; do sleep 0.5; done
+  kill -KILL -- "-$$"
+) &
+watch=$!
+trap 'kill "$watch" 2>/dev/null || true' EXIT
+
+result=$job/result
+work=$job/work
+rm -rf -- "$result" "$work"
+mkdir -m 700 -- "$result" "$work"
+
+[[ -f $job/source.tar && ! -L $job/source.tar ]] ||
+  { echo "gpu-run-metal: source.tar required" >&2; exit 1; }
+tar -xf "$job/source.tar" -C "$work"
+if [[ -d $job/inputs && ! -L $job/inputs ]]; then
+  mkdir -m 700 "$work/inputs"
+  cp -a "$job/inputs"/. "$work/inputs"/
+fi
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+cat > "$job/run-all.sh" <<EOF
+#!/bin/bash
+set -euo pipefail
+cd "$work"
+if [[ "$NIX" == job ]]; then
+  if [[ -f flake.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \\
+      "path:$work" > "$job/devenv.sh"
+  elif [[ -f shell.nix || -f default.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \\
+      -f "$work" > "$job/devenv.sh"
+  else
+    echo "gpu-run-metal: job nix needs flake.nix, shell.nix, or default.nix" >&2
+    exit 1
+  fi
+  # shellcheck disable=SC1091
+  source "$job/devenv.sh"
+fi
+bash "$job/command.sh"
+while IFS= read -r path; do
+  [[ -n \$path ]] || continue
+  [[ -f \$path && ! -L \$path ]] || { echo "gpu-run-metal: missing output \$path" >&2; exit 1; }
+  mkdir -p "$result/\$(dirname "\$path")"
+  cp -a "\$path" "$result/\$path"
+done < "$job/outputs.list"
+EOF
+chmod 700 "$job/run-all.sh"
+
+export MOPPE_VIDEO_BACKGROUND=1
+echo "gpu-run-metal: nix=$NIX"
+exec "$here/record-slot" bash "$job/run-all.sh"

@@ -63,7 +63,16 @@ def validate_limits(spec):
 
 
 class Queue:
-    def __init__(self, root, command, timeout=1800, *, metal=False, run_command=None):
+    def __init__(
+        self,
+        root,
+        command,
+        timeout=1800,
+        *,
+        metal=False,
+        run_command=None,
+        min_free=None,
+    ):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = (self.root / "lock").open("a")
@@ -72,6 +81,7 @@ class Queue:
         self.run_command = run_command or ["tools/gpu-run"]
         self.timeout = timeout
         self.metal = metal
+        self.min_free = MIN_FREE_BYTES if min_free is None else min_free
         self.hold = self.root.parent / "pause"
         self.changed = threading.Condition()
         self.jobs = {}
@@ -182,7 +192,7 @@ class Queue:
             return 0
 
     def disk_ok(self):
-        return free_bytes(self.root) >= MIN_FREE_BYTES
+        return free_bytes(self.root) >= self.min_free
 
     def run(self):
         while True:

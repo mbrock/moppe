@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gpu_queue import Queue, result_names, validate_outputs
+from gpu_schedule import pick
 
 # Hold the first ticket until cancelled. The second checks that the first
 # process no longer exists before writing its result.
@@ -310,12 +311,52 @@ class GateHelpTest(unittest.TestCase):
         tool = Path(__file__).with_name("gpuq")
         out = subprocess.check_output([sys.executable, tool, "--help"], text=True)
         self.assertIn("Tailscale", out)
+        self.assertIn("--require", out)
         gate = Path(__file__).with_name("gpu-ssh-gate")
         completed = subprocess.run(
             [sys.executable, gate], capture_output=True, text=True
         )
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("CLIENT_ID", completed.stderr)
+
+
+class ScheduleTest(unittest.TestCase):
+    def test_wait_for_yawl_does_not_claim_chapel(self):
+        now = time.time()
+        chapel = {
+            "host": "chapel",
+            "capabilities": ["record", "run", "vulkan"],
+            "accepting": True,
+            "updated": now,
+            "jobs": [],
+            "paused_until": None,
+        }
+        temple = {
+            "host": "temple",
+            "capabilities": ["record", "run", "metal"],
+            "accepting": False,
+            "updated": now,
+            "jobs": [],
+            "paused_until": now + 3600,
+        }
+        yawl = {
+            "host": "yawl",
+            "capabilities": ["run", "metal", "ray-tracing", "metal-profile"],
+            "accepting": True,
+            "updated": now,
+            "jobs": [],
+            "paused_until": None,
+        }
+        self.assertEqual(
+            pick([chapel, temple, yawl], ["metal-profile"])["host"], "yawl"
+        )
+        self.assertEqual(
+            pick([chapel, temple], ["metal"], allow_paused=True)["host"], "temple"
+        )
+        self.assertIsNone(pick([chapel], ["metal-profile"]))
+        self.assertIsNone(
+            pick([dict(yawl, updated=0)], ["metal-profile"])
+        )
 
 
 if __name__ == "__main__":
