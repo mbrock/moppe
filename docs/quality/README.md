@@ -73,11 +73,15 @@ line. Check the slab joints in motion and clock hands from the stairs.
 ## Parallel ride and renderer work
 
 The [fire truck](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19)
-now has folded aluminium shutters 38–43 mm inside the red body. The local
-FTLC side view separates the lockers from the transparent cab. A short
-orbit showed slight stepping on edges. The truck draws 54,026 triangles
-up close and 22,890 at distance, versus 49,264 before. Check the switch
-near four pixels per slat and tyre contact on Chapel.
+now has folded aluminium shutters 38–43 mm inside the red body. The
+[Yawl M5 comparison](https://ampcode.com/threads/T-01a2d792-be81-7074-a4f4-b42c4c93a542)
+used the same FTLC base (`ddd29cf7`) and standing camera at 720p30.
+The slats stayed distinct through moving shade with no visible popping
+in 16 consecutive frames (1.50–2.00 s). The side view shows the driver
+through the cab glass. The local Vulkan orbit showed slight edge stepping.
+The truck draws 54,026 triangles up close and 22,890 at distance, versus
+49,264 before. Check the switch near four pixels per slat and tyre contact
+separately. The close views cut off the front wheels.
 
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|
