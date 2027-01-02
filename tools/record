@@ -331,6 +331,8 @@ case $scene in
     set -- --world-size 80 --terrain-resolution 4096 --seed 123 --graphics-quality cinematic --render-scale 1 "$@"
     : "${seconds:=7}" ;;
   biomes)
+    # Roll through the first two seconds of cliff refinement and exposure.
+    start=$(awk -v offset="$start" 'BEGIN {print 2 + offset}')
     stage MOPPE_OPENING="$root/film/biomes.shots" \
       MOPPE_CLOCK=18.4 MOPPE_WEATHER=fair MOPPE_SEASON=summer MOPPE_OROGENY=cpu \
       MOPPE_HUD=none MOPPE_CUSTOMIZER=off

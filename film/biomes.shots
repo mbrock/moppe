@@ -1,6 +1,6 @@
 world seed 123 resolution 4096 profile play km 80
-shot whitewater eye 19300 53 8350 heading 32 pitch 4 fov 28 hold 4 push 3 sway 0 fade 0
-shot orchard eye 45830 53.2 9425 heading 7 pitch 4 fov 42 hold 3.5 push 1.5 sway 0 fade 0
+shot whitewater eye 19300 53 8350 heading 32 pitch 4 fov 28 hold 6 push 5 sway 0 fade 0
+shot orchard eye 45830 53.2 9425 heading 10 pitch 4 fov 46 hold 3.5 push 2.6 sway 0 fade 0
 shot sunset eye 64424 231.5 38400 heading -79 pitch 1 fov 36 hold 3.5 pan 4 sway 0 fade 0
-shot pass eye 47200 924 39200 heading 125 pitch -5 fov 32 hold 3.5 rise 3 sway 0 fade 0
-shot lake eye 49744 467 42654 heading -104 pitch -3 fov 43 hold 3.5 push 1 sway 0 fade 0
+shot pass eye 47200 924 39200 heading 125 pitch -5 fov 23 hold 3.5 rise 9 sway 0 fade 0
+shot lake eye 49723 475 42649 heading -104 pitch -2 fov 44 hold 3.5 push 4 sway 0 fade 0

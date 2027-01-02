@@ -599,17 +599,22 @@ inline GroundSurface ground_surface (float winter,
   float outlet =
     gpu_smoothstep (.02f, .23f, tongue) * gpu_smoothstep (.04f, .27f, margin);
   float glaze = gpu_smoothstep (.33f, .63f, margin);
-  float fold = dot (xz, float2 { .15708f, .031416f }) + 4.f * drift +
-               1.4f * patch + .48f * fleck;
-  float split = (1.f - gpu_smoothstep (.02f, .16f, gpu_abs (gpu_sin (fold)))) *
-                gpu_smoothstep (.31f, .57f, patch + .3f * edge);
-  float3 flour = mix (float3 { .47f, .49f, .47f },
-                      float3 { .79f, .83f, .82f },
-                      gpu_smoothstep (.20f, .74f, drift + .38f * edge));
-  float3 blue = mix (flour, float3 { .14f, .33f, .40f }, split);
+  // Tension opens transverse cracks on the steep ice. The two lips tip
+  // in opposite directions; a sheltered pocket keeps its powder.
+  float fold = dot (xz, float2 { .112f, .021f }) + 2.4f * drift + .68f * patch +
+               .16f * fleck;
+  float vein = gpu_sin (fold);
+  float strain = gpu_smoothstep (.25f, .69f, patch + .9f * (1.f - up));
+  float split = (1.f - gpu_smoothstep (.04f, .31f, gpu_abs (vein))) * strain;
+  float3 flour = mix (float3 { .24f, .58f, .69f },
+                      float3 { .73f, .88f, .91f },
+                      gpu_smoothstep (.24f, .84f, drift + .18f * edge));
+  float3 blue = mix (flour, float3 { .046f, .21f, .32f }, split);
   float rime =
-    (1.f - split) *
-    gpu_smoothstep (.28f, .78f, .66f * patch + .34f * fleck + .42f * edge);
+    (1.f - split) * gpu_smoothstep (.49f,
+                                    .88f,
+                                    .66f * patch + .34f * fleck + .22f * edge +
+                                      .32f * (up - 1.f));
   float3 ice_bed = mix (gneiss_cliff * (.58f + .6f * block),
                         mix (blue, float3 { .91f, .94f, .94f }, rime),
                         glaze);
@@ -686,7 +691,9 @@ inline GroundSurface ground_surface (float winter,
                gpu_max (runnel * fen_cover,
                         outlet * glaze * (1.f - snow) * (1.f - .68f * rime)));
   float substrate = exposed * mix (0.0f - burn, 1.0f, bare_rock);
-  float2 extra_slope = alvar_joint_slope + sand_ripple_slope + mat_slope;
+  float ice_lip = outlet * glaze * (1.f - snow) * split * vein * gpu_cos (fold);
+  float2 extra_slope = alvar_joint_slope + sand_ripple_slope + mat_slope +
+                       float2 { 3.7f, .69f } * ice_lip;
   float cobble_mask = gpu_clamp (
     cobble_cover + 0.45f * barren * (1.0f - cliff) * (1.0f - snow), 0.0f, 1.0f);
   return { albedo, powder, relief, rough, substrate, extra_slope, cobble_mask };

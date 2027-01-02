@@ -66,11 +66,14 @@ namespace moppe::game {
         const auto a = (k * 2.4f + seed) * u::rad;
         dl.push ();
         dl.rotate (a, world_up);
-        const auto h = (1.94f + .13f * k) * m;
-        const auto reach = (1.22f - .09f * k) * m;
+        const auto vigour = libm::sin (seed * 2.17f * u::rad);
+        const auto h =
+          (1.93f + .13f * k + .38f * vigour + .25f * libm::sin (2.3f * a)) * m;
+        const auto reach =
+          (1.22f - .09f * k + .18f * vigour + .21f * libm::cos (a)) * m;
         // A pruned scaffold carries sprays of leaves. Keep sky between
         // the shoots and let fruit hang under their tips.
-        const auto lift = h - (1.f + .075f * k) * m;
+        const auto lift = h - (.93f + .075f * k) * m;
         dl.translate (panel_point ({}, h - lift, {}));
         dl.push ();
         dl.rotate (-libm::atan2 (reach, lift), axis_z);
@@ -87,7 +90,8 @@ namespace moppe::game {
         dl.translate (panel_point (reach, lift, {}));
         for (int j = 0; j < 17; ++j) {
           const auto b = (j * 2.4f + seed + k) * u::rad;
-          const auto span = (.67f + .19f * libm::sin (4.f * b)) * m;
+          const auto span =
+            (.68f + .26f * libm::sin (4.f * b) + .13f * libm::cos (a + b)) * m;
           const auto incline = (.92f - .098f * j) * u::rad;
           dl.push ();
           dl.rotate (b, world_up);
@@ -111,8 +115,10 @@ namespace moppe::game {
             dl.translate (panel_point (span * t, {}, {}));
             dl.rotate (b + leaf * 2.4f * u::rad, axis_x);
             dl.rotate (.93f * u::rad, world_up);
-            dl.color (DisplayColor (
-              .11f + .14f * t, .24f + .18f * t, .075f + .027f * (j % 3)));
+            const auto sun = .11f * libm::cos (b * leaf) + .06f * vigour;
+            dl.color (DisplayColor (.18f + .19f * t + sun,
+                                    .31f + .22f * t + sun,
+                                    .10f + .035f * (j % 3)));
             dl.begin (render::Prim::Quads);
             for (int side : { -1, 1 }) {
               emit_normal (dl, side > 0 ? world_up : -world_up);
@@ -124,7 +130,7 @@ namespace moppe::game {
             dl.end ();
             dl.pop ();
           }
-          if ((j + seed + k) % 4 == 0) {
+          if ((j + seed + k) % 5 == 0 && vigour > -.85f) {
             dl.translate (panel_point (span, {}, {}));
             dl.rotate (-incline, axis_z);
             dl.translate (panel_point ({}, -.07f * m, {}));
@@ -752,13 +758,13 @@ namespace moppe::game {
         // Stagger limestone courses and pick out the lip in pale coping.
         for (int k = 0; k < 7; ++k) {
           const auto y = top - k * .26f * m;
-          const int stones = k % 2 ? 3 : 4;
+          const int stones = 3 + (i + k * 7 + row + 12) % 3;
           const auto width = 2.f * reach / stones;
           for (int j = 0; j < stones; ++j) {
             const auto z = j * width - reach;
-            const auto v = .027f * ((i + 20 + j * 7 + k * 3) % 5);
+            const auto v = .033f * ((i + 20 + j * 7 + k * 3) % 6) - .033f * k;
             const auto face = rail ? x + w : x;
-            const auto lip = (k ? .036f + v * .14f : .07f) * m;
+            const auto lip = (k ? .055f + v * .17f : .09f) * m;
             emit_box (dl,
                       rail ? face - .01f * m : face - lip,
                       y - .25f * m,
@@ -773,8 +779,9 @@ namespace moppe::game {
         if (!rail && row < 2) {
           for (int j = 0; j < 14; ++j) {
             const auto phase = (i * 14 + j + 23 * row) * u::rad;
-            const auto stem = libm::cos (.16f * phase);
-            if (stem < -.63f)
+            const auto stem =
+              libm::cos (.093f * phase) + .44f * libm::sin (phase);
+            if (stem < -.12f)
               continue;
             const auto z = reach * (j / 7.f - 1.f);
             dl.push ();
@@ -782,7 +789,7 @@ namespace moppe::game {
               panel_point (x + (.27f + .29f * libm::sin (phase)) * m,
                            top + (.08f + .10f * libm::cos (phase)) * m,
                            z));
-            for (int k = 0; k < 15; ++k) {
+            for (int k = 0; k < 8 + 7 * stem; ++k) {
               const auto b = phase + k * 2.4f * u::rad;
               dl.push ();
               dl.translate (
@@ -791,13 +798,13 @@ namespace moppe::game {
                              .17f * libm::cos (b) * m));
               dl.rotate (b, world_up);
               dl.rotate (b * .4f, axis_z);
-              dl.scale (1.f, .27f, .67f);
+              dl.scale (1.f, .12f, .55f);
               dl.color (
                 DisplayColor (.19f + .08f * stem, .34f + .12f * stem, .11f));
-              dl.sphere (.14f * m, 5, 3);
+              dl.sphere ((.12f + .044f * libm::cos (b)) * m, 5, 3);
               if (stem > .21f && k % 3 == 0) {
                 dl.translate (panel_point (.08f * m, .12f * m, {}));
-                dl.scale (1.f, 2.6f, 1.f);
+                dl.scale (1.f, 4.f, 1.f);
                 dl.color (j % 3 ? DisplayColor (.92f, .19f, .39f)
                                 : DisplayColor (.96f, .54f, .59f));
                 dl.sphere (.063f * m, 5, 3);
@@ -811,18 +818,22 @@ namespace moppe::game {
           continue;
         // Leave a salt-wind gap in the lower rows and ease the crowns
         // back from the public tread. Trees finish before the masonry.
-        const auto root = polar (a, x + (1.65f + .45f * libm::sin (7 * a)) * m);
+        const auto bearing =
+          a + .011f * libm::sin ((i * 4.1f + row) * u::rad) * u::rad;
+        const auto root = polar (
+          bearing, x + (1.75f + .59f * libm::sin (7 * a + row * u::rad)) * m);
         if (std::min (offset (root) - 3.46f * m, inland (root) - 33.f * m) <
             meters_t {})
           continue;
         dl.push ();
+        dl.rotate (a - bearing, world_up);
         dl.translate (panel_point (radius + offset (root), top, {}));
         const bool tall =
           (i + 3 * row + 10) % 11 == 0 || (row == 1 && (i == 9 || i == 13));
         if (tall)
           cypress (dl, i, (7.f + 1.7f * libm::sin (a * 5.f)) * m);
         else
-          lemon (dl, i + row);
+          lemon (dl, i + 13 * row);
         trees.push_back (
           { at_height (root, datum + top), world_up, 1.83f * m, .15f * m });
         dl.pop ();
