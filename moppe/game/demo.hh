@@ -10,8 +10,13 @@ namespace moppe::game {
   // Read once for each game. World staging and every subsequent input
   // step must agree on which script, road and controls were requested.
   struct DemoOptions {
+    struct Start {
+      plan_position_t at;
+      degrees_t heading;
+    };
     std::string name;
     std::optional<meters_t> road_mark;
+    std::optional<Start> start;
     bool automatic_road = false;
     bool remote = false;
 

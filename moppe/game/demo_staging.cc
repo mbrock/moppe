@@ -1,5 +1,6 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/demo_staging.hh>
+#include <moppe/game/opening.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/water_cannon.hh>
@@ -55,6 +56,10 @@ namespace moppe::game {
             if (place (distance))
               break;
         }
+      } else if (const auto& start = options.start) {
+        set_down (session,
+                  { .machine = ground.on_ground (start->at),
+                    .heading = forward_from (start->heading, 0.f * u::deg) });
       } else if (const auto mark = options.road_mark;
                  mark && stage.road && stage.road->length () > meters_t {}) {
         const auto at = fmod (*mark, stage.road->length ());

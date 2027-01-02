@@ -62,6 +62,18 @@ namespace moppe::game {
         const meters_t at = std::strtof (road, &end) * u::m;
         if (end != road && !*end && std::isfinite (meters_value (at)))
           options.road_mark = at;
+        if (end != road && *end == ',' && std::isfinite (meters_value (at))) {
+          const char* second = end + 1;
+          const auto z = std::strtof (second, &end) * u::m;
+          if (end != second && *end == ',' &&
+              std::isfinite (meters_value (z))) {
+            const char* third = end + 1;
+            const auto bearing = std::strtof (third, &end) * u::deg;
+            if (end != third && !*end &&
+                std::isfinite (bearing.numerical_value_in (u::deg)))
+              options.start = Start { plan_position (at, z), bearing };
+          }
+        }
       }
     }
     return options;
@@ -257,11 +269,12 @@ namespace moppe::game {
                .look_yaw = look_yaw,
                .look_pitch = look_pitch };
     }
-    if (m_options.road_mark && driven &&
+    if ((m_options.road_mark || m_options.start) && driven &&
         machine_kind (*driven).medium == Medium::land &&
         *driven != Machine::snowmobile &&
-        ground.on_road (
-          plan (session.subject_position ()), 1.0f * u::m, true)) {
+        (m_options.start || ground.on_road (plan (session.subject_position ()),
+                                            1.0f * u::m,
+                                            true))) {
       // The usual road assist takes the bends. Don't weave against it.
       return { .drive = 1.f * control_signal[one],
                .look_yaw = look_yaw,
