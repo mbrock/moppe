@@ -55,7 +55,7 @@ MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
   std::size_t landings = 0;
   std::size_t clean = 0;
   meters_t widest {};
-  for (int frame = 0; frame < 60 * 125 && !clock.laps; ++frame) {
+  for (int frame = 0; frame < 60 * 250 && clock.laps < 2; ++frame) {
     const auto air = bike.airtime ();
     step ({ .drive = 1.f * control_signal[one] });
     if (air > .55f * u::s && bike.grounded ())
@@ -66,7 +66,8 @@ MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
                 p,
                 seconds (1.f / 60.f),
                 session.logic ().m_landed_clean &&
-                  session.logic ().m_landed_age <= seconds (1.f / 60.f));
+                  session.logic ().m_landed_age <= seconds (1.f / 60.f),
+                true);
     const auto lane = roads.nearest (p);
     if (!lane.benched)
       break;
@@ -78,12 +79,13 @@ MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
     { .turn = -.8f * control_signal[one], .drive = 1.f * control_signal[one] });
   mov::attach_roads (surface, nullptr);
   MOPPE_CHECK (session.logic ().m_controls.turn == -.8f * control_signal[one]);
-  MOPPE_CHECK (clock.laps == 1);
+  MOPPE_CHECK (clock.laps == 2);
+  MOPPE_CHECK (clock.echo == game::DownhillClock::Echo::Matched);
   MOPPE_CHECK (widest < run.half_width);
   MOPPE_CHECK (landings >= 6 && clean >= 6);
   MOPPE_CHECK (clock.phase == game::DownhillClock::Phase::Riding);
   MOPPE_CHECK (clock.last > 40.f * u::s);
-  MOPPE_CHECK (clock.best[0] == clock.last);
+  MOPPE_CHECK (clock.best[0] <= clock.last);
 }
 
 // A 200 m rectangle crossing the world seam.
@@ -118,6 +120,37 @@ MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
   MOPPE_CHECK (clock.laps == 2);
   MOPPE_CHECK_NEAR (seconds_value (clock.last), 14.95f, .001f);
   MOPPE_CHECK_NEAR (seconds_value (clock.best[0]), 10.4f, .001f);
+  MOPPE_CHECK (clock.echo == Clock::Echo::Off);
+
+  // Equal totals, different rhythms. A delay at the first blue posts
+  // can't be bought back with a fast straight on the return leg.
+  run.jumps = { { 14, 20 }, { 65, 70 } };
+  for (const auto delay : { 2.f * u::s, 2.125f * u::s }) {
+    clock = {};
+    for (int i = 6; i <= 211; ++i) {
+      auto tick = .125f * u::s;
+      if (i == 118)
+        tick += delay;
+      if (i > 120 && i <= 152)
+        tick -= delay / 32.f;
+      clock.step (runs, period, run.points[i % 100], tick, false, true);
+      if (i == 111)
+        MOPPE_CHECK (clock.echo == Clock::Echo::Answering);
+    }
+    MOPPE_CHECK (clock.last == 12.5f * u::s);
+    const bool matched = delay == 2.f * u::s;
+    MOPPE_CHECK (clock.paired[0] == matched);
+    MOPPE_CHECK (clock.paired[1] && clock.paired[2]);
+    MOPPE_CHECK (clock.echo ==
+                 (matched ? Clock::Echo::Matched : Clock::Echo::Missed));
+    clock.step (runs, period, run.points[12], .1f * u::s, false, true, true);
+    MOPPE_CHECK (clock.reading (run).empty () == matched);
+    if (matched) {
+      MOPPE_CHECK (clock.echo == Clock::Echo::Quiet);
+      ride (13, 211, 1, .125f * u::s);
+      MOPPE_CHECK (clock.laps == 4 && clock.echo == Clock::Echo::Off);
+    }
+  }
 }
 
 MOPPE_TEST (rally_grid_and_two_laps_on_throttle_alone) {

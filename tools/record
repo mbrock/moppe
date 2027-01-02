@@ -26,6 +26,7 @@
 #   toboggan-trailer  three runs, from the berries to opening day
 #   rally     drive the gravel circuit with throttle alone
 #   downhill  ride the club run without jets (MOPPE_DOWNHILL=1, 2, ...)
+#   two-echoes  match two autumn laps, then let the bike coast
 #   downhill-approach  follow the signed route from the road to the grid
 #   ride      the autopilot's ride                     (MOPPE_DEMO=1)
 #   wheelie   the autopilot riding wheelies       (MOPPE_DEMO=wheelie)
@@ -329,6 +330,12 @@ case $scene in
     : "${seconds:=12}" ;;
   rally) stage MOPPE_DEMO=rally; : "${seconds:=18}" ;;
   downhill) stage MOPPE_DEMO=downhill; : "${seconds:=18}" ;;
+  two-echoes)
+    stage MOPPE_DEMO=two-echoes MOPPE_SEASON=autumn MOPPE_WEATHER=clear \
+      MOPPE_CLOCK=16.5 MOPPE_DAY=0 MOPPE_OPENING=none MOPPE_HUD=play
+    # The 10 km survey has only a rally stage. Ride Hjortslänten.
+    set -- --world-size 80 --seed 123 --terrain-resolution 4096 "$@"
+    : "${seconds:=220}" ;;
   downhill-approach) stage MOPPE_DEMO=downhill-approach; : "${seconds:=18}" ;;
   ride) stage MOPPE_DEMO=1; : "${seconds:=20}" ;;
   wheelie) stage MOPPE_DEMO=wheelie; : "${seconds:=20}" ;;

@@ -581,9 +581,16 @@ namespace moppe::game {
     } else {
       if (plan.pilot == Pilot::walk)
         input = m_walk.step (script_stage (), walk_script (), dt);
-      else if (plan.pilot == Pilot::demo)
+      else if (plan.pilot == Pilot::demo) {
         input = m_demo.steer (
           input, session (), m_parking, world_ground (), total_time, dt);
+        const auto& clock = m_heads_up.downhill;
+        if (m_demo.options ().name == "two-echoes" &&
+            (clock.echo == DownhillClock::Echo::Quiet ||
+             (clock.echo == DownhillClock::Echo::Matched &&
+              clock.elapsed >= 1.5f * u::s)))
+          input.drive = {};
+      }
       if (m_letters.reel () && plan.pilot != Pilot::coast)
         m_letters.direct (logic (), input);
     }
@@ -740,7 +747,10 @@ namespace moppe::game {
         ? std::optional (moppe::plan (session ().subject_position ()))
         : std::nullopt,
       dt,
-      logic ().m_landed_clean && logic ().m_landed_age <= dt);
+      logic ().m_landed_clean && logic ().m_landed_age <= dt,
+      riding && play_season () == Season::Autumn,
+      abs (input.drive) < .05f * control_signal[one] &&
+        input.boost == proportion_t {});
     if (!playing_sand && logic ().m_sand.active)
       focus_sand (true);
     if (const auto& plot = m_places.riga.kalna) {

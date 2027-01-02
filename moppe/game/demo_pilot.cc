@@ -232,7 +232,7 @@ namespace moppe::game {
       return { .drive = 1.f * control_signal[one],
                .look_yaw = look_yaw,
                .look_pitch = look_pitch };
-    if (demo == "downhill") {
+    if (demo == "downhill" || demo == "two-echoes") {
       const auto& runs = ground.generated.trails ().downhills;
       if (driven != Machine::bike || m_options.downhill >= runs.size ())
         return input;

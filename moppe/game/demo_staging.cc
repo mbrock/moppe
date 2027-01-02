@@ -458,9 +458,11 @@ namespace moppe::game {
 
     if (demo == "downhill-approach")
       return; // The navigator stages the ride from the public road.
-    if (demo == "downhill" || demo == "downhill-start") {
+    if (demo == "downhill" || demo == "downhill-start" ||
+        demo == "two-echoes") {
       const auto& runs = stage.ground.generated.trails ().downhills;
-      if (options.downhill >= runs.size ()) {
+      if (options.downhill >= runs.size () ||
+          (demo == "two-echoes" && runs[options.downhill].rally)) {
         std::cerr << "moppe: requested downhill unavailable here\n";
         return;
       }

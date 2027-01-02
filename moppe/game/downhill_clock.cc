@@ -11,18 +11,27 @@
 #include <iostream>
 
 namespace moppe::game {
+  namespace {
+    constexpr auto echo_window = 2.f * u::s;
+    constexpr auto coast_window = 6.f * u::s;
+  }
+
   void DownhillClock::step (std::span<const terrain::DownhillRun> runs,
                             plan_extent_t period,
                             std::optional<plan_position_t> rider,
                             seconds_t dt,
-                            bool landed_clean) {
+                            bool landed_clean,
+                            bool autumn_ride,
+                            bool coasting) {
     if (!rider || runs.empty ()) {
       phase = Phase::Idle;
+      echo = Echo::Off;
       return;
     }
     if (course >= runs.size ())
       phase = Phase::Idle;
     if (phase == Phase::Idle) {
+      echo = Echo::Off;
       // Only a rider behind a start can arm the clock.
       for (std::size_t i = 0; i < runs.size (); ++i) {
         const auto& run = runs[i];
@@ -40,6 +49,13 @@ namespace moppe::game {
         laps = 0;
         last = {};
         clean = m_next_jump = 0;
+        if (autumn_ride && !run.rally && run.jumps.size () >= 2) {
+          echo = Echo::Listening;
+          passed = 0;
+          paired = {};
+          quiet_age = {};
+          m_widest = {};
+        }
         m_previous = run.points[run.start] + offset;
         return;
       }
@@ -54,6 +70,7 @@ namespace moppe::game {
     if (hypot (p - m_previous) > 8.f * u::m ||
         hypot (p - *closest) > run.half_width + 1.6f * u::m) {
       phase = Phase::Idle;
+      echo = Echo::Off;
       return;
     }
     // Interpolate between simulation steps at the plane of the gate.
@@ -78,6 +95,7 @@ namespace moppe::game {
         m_progress = 0;
       } else if (station > std::ptrdiff_t (terrain::downhill_start_gate + 1)) {
         phase = Phase::Idle;
+        echo = Echo::Off;
       }
     } else {
       // Count signed travel through the seam. Backing up across the
@@ -97,9 +115,50 @@ namespace moppe::game {
           }
         }
       }
+      // First and last blue posts, then the chequered gate. Keep the
+      // largest error: a sprint and a wait cannot cancel each other.
+      const auto mark = [&] (seconds_t at) {
+        m_split = at;
+        if (echo == Echo::Listening)
+          m_marks[passed] = at;
+        else {
+          m_gap = at - m_marks[passed];
+          paired[passed] = abs (m_gap) <= echo_window;
+          if (abs (m_gap) > abs (m_widest))
+            m_widest = m_gap;
+        }
+        ++passed;
+      };
+      if ((echo == Echo::Listening || echo == Echo::Answering) && passed < 2) {
+        const auto& jump = passed ? run.jumps.back () : run.jumps.front ();
+        if (const auto split = crossing (jump.landing))
+          mark (elapsed + *split);
+      }
+      if ((echo == Echo::Matched || echo == Echo::Missed) &&
+          elapsed >= coast_window)
+        echo = Echo::Off;
+      if (echo == Echo::Matched && coasting)
+        echo = Echo::Quiet;
+      if (echo == Echo::Quiet && !coasting)
+        echo = Echo::Off;
+      if (echo == Echo::Quiet)
+        quiet_age += dt;
       if (const auto finish = crossing (terrain::downhill_start_gate);
           finish && m_progress >= count - 5) {
         elapsed += *finish;
+        if (echo == Echo::Listening || echo == Echo::Answering) {
+          if (passed == 2) {
+            mark (elapsed);
+            echo = echo == Echo::Listening         ? Echo::Answering
+                   : abs (m_widest) <= echo_window ? Echo::Matched
+                                                   : Echo::Missed;
+          } else {
+            echo = Echo::Off;
+          }
+          passed = 0;
+        } else {
+          echo = Echo::Off;
+        }
         ++laps;
         last = elapsed;
         best.resize (runs.size ());
@@ -121,7 +180,45 @@ namespace moppe::game {
 
   std::string DownhillClock::reading (const terrain::DownhillRun& run) const {
     char text[120];
-    if (run.rally && phase == Phase::Ready) {
+    if (echo == Echo::Quiet)
+      return {};
+    if (echo == Echo::Listening && elapsed < 5.f * u::s)
+      return "Two echoes   ·   Lap 1";
+    if (echo == Echo::Matched)
+      return "3 / 3   ·   Coast";
+    if (echo == Echo::Missed) {
+      std::snprintf (text,
+                     sizeof text,
+                     "Lap 2   ·   %.1f s %s",
+                     seconds_value (abs (m_widest)),
+                     m_widest < seconds_t {} ? "early" : "late");
+    } else if (echo == Echo::Answering && elapsed < 6.f * u::s) {
+      std::snprintf (
+        text, sizeof text, "Lap 2   ·   ±%.0f s", seconds_value (echo_window));
+    } else if (echo == Echo::Answering && passed &&
+               elapsed - m_split < 4.f * u::s) {
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   %.1f s %s",
+                     paired[passed - 1] ? "In time" : "Off beat",
+                     seconds_value (abs (m_gap)),
+                     m_gap < seconds_t {} ? "early" : "late");
+    } else if (echo == Echo::Answering) {
+      const char* posts[] = { "First blue", "Last blue", "Finish" };
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   %.1f / %.1f s",
+                     posts[passed],
+                     seconds_value (elapsed),
+                     seconds_value (m_marks[passed]));
+    } else if (echo == Echo::Listening && passed &&
+               elapsed - m_split < 4.f * u::s) {
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   %.1f s",
+                     passed == 1 ? "First blue" : "Last blue",
+                     seconds_value (m_split));
+    } else if (run.rally && phase == Phase::Ready) {
       std::snprintf (text,
                      sizeof text,
                      platform::touch_controls ()

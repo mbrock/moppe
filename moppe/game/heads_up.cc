@@ -49,6 +49,62 @@ namespace moppe::game {
   }
 
   namespace {
+    // One leaf per pass through each timing gate. When the rider lifts,
+    // let the three pairs scatter rather than putting up a results panel.
+    void echo_leaves (render::CurveList& ink,
+                      const DownhillClock& clock,
+                      points_t centre) {
+      const DisplayColor pine (.04f, .12f, .13f);
+      const DisplayColor gold (1.f, .76f, .22f);
+      const DisplayColor copper (1.f, .41f, .14f);
+      const DisplayColor empty (.44f, .54f, .55f);
+      constexpr auto fall = 2.4f * u::s;
+      for (std::size_t i = 0; i < clock.paired.size (); ++i) {
+        for (int side : { -1, 1 }) {
+          const auto delay = (.26f * i + (side > 0 ? .16f : 0.f)) * u::s;
+          const auto t = band (delay, delay + fall, clock.quiet_age)
+                           .numerical_value_in (one);
+          if (t >= 1.f)
+            continue;
+          const bool first = clock.laps || i < clock.passed;
+          const auto colour = side < 0 ? (first ? gold : empty)
+                                       : (clock.paired[i] ? copper : empty);
+          const auto x = points_value (centre) + (float (i) - 1.f) * 39.f +
+                         t * (32.f + side * 22.f * std::sin (t * 8.f + i));
+          const auto y = 31.f + t * (72.f + 12.f * side);
+          const auto dx = side * 13.f;
+          const auto alpha = 1.f - t * t;
+          ink.add_quadratic (x,
+                             y,
+                             x + dx * .3f,
+                             y - 10.f,
+                             x + dx,
+                             y - 14.f,
+                             5.f,
+                             .45f,
+                             colour,
+                             alpha,
+                             {},
+                             0,
+                             0,
+                             0,
+                             pine,
+                             alpha,
+                             1.6f);
+          ink.add_quadratic (x,
+                             y + 2.f,
+                             x + dx * .3f,
+                             y - 6.f,
+                             x + dx * .77f,
+                             y - 11.f,
+                             .85f,
+                             .2f,
+                             pine,
+                             alpha);
+        }
+      }
+    }
+
     market::Reading trade_here (const HudWorld& w) {
       if (!w.places.market)
         return {};
@@ -3441,8 +3497,10 @@ namespace moppe::game {
         if (hud_state.notice_age > 6.f * u::s) {
           race =
             downhill.reading (w.world.trails ().downhills[downhill.course]);
-          hud_state.notice = race.c_str ();
-          hud_state.notice_age = 1.f * u::s;
+          if (!race.empty ()) {
+            hud_state.notice = race.c_str ();
+            hud_state.notice_age = 1.f * u::s;
+          }
         }
       }
       const bool on_moon = w.session.logic ().m_on_moon;
@@ -3451,6 +3509,9 @@ namespace moppe::game {
         add_waymarks (hud_state, w, frame, width, height, fires);
         curves.clear ();
         add_bus_board (hud_state, w, frame, width, height);
+        if (downhill.echo != DownhillClock::Echo::Off && !hud.hidden () &&
+            !map.open () && !(w.phone && w.phone->visible ()))
+          echo_leaves (curves, downhill, width / 2.f);
         if (!curves.empty ()) {
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));

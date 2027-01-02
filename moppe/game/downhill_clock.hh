@@ -3,6 +3,7 @@
 
 #include <moppe/terrain/trail.hh>
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,11 +22,19 @@ namespace moppe::game {
     std::size_t clean = 0;
     std::vector<seconds_t> best;
 
+    enum class Echo { Off, Listening, Answering, Missed, Matched, Quiet };
+    Echo echo = Echo::Off;
+    std::size_t passed = 0;
+    std::array<bool, 3> paired {};
+    seconds_t quiet_age {};
+
     void step (std::span<const terrain::DownhillRun> runs,
                plan_extent_t period,
                std::optional<plan_position_t> rider,
                seconds_t dt,
-               bool landed_clean);
+               bool landed_clean,
+               bool autumn_ride = false,
+               bool coasting = false);
     std::string reading (const terrain::DownhillRun& run) const;
 
   private:
@@ -34,6 +43,8 @@ namespace moppe::game {
     std::ptrdiff_t m_progress = 0;
     std::size_t m_next_jump = 0;
     bool m_record = false;
+    std::array<seconds_t, 3> m_marks {};
+    seconds_t m_split {}, m_gap {}, m_widest {};
   };
 }
 
