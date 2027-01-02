@@ -42,7 +42,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blob,  # noqa
-                    blender, finest, loft, material, merge, part, slab,
+                    blender, loft, material, merge, part, slab,
                     torus, tube)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -58,6 +58,11 @@ W_CAB = 1.13           # half width of cab at belt
 W_BODY = 1.16          # half width of rear apparatus body
 ROOF_Y = 2.38          # roof deck height above axle (2.88 m above road)
 
+# Opening centre and half extents (z, half width, y, half height).
+LOCKERS = (("fore", -0.20, 0.59, 1.28, 0.71),
+           ("mid", -1.85, 0.61, 1.50, 0.49),
+           ("aft", -2.79, 0.28, 1.28, 0.71))
+
 SEAT_X = 0.52          # left-hand drive
 SEAT_Z = 1.72
 SEAT_Y = 0.88          # top of seat cushion
@@ -70,17 +75,18 @@ BARREL_PIVOT = V((0.0, ROOF_Y + 0.34, -0.22))
 NOZZLE_TIP = V((0.0, ROOF_Y + 0.34, 0.74))
 
 PALETTE = {
-    "red": (0.79, 0.075, 0.065),
+    "red": (0.78, 0.115, 0.075),
     "red_dark": (0.52, 0.045, 0.04),
     "white": (0.94, 0.94, 0.92),
     "high_vis": (0.95, 0.82, 0.06),
     "chrome": (0.84, 0.86, 0.88),
     "aluminum": (0.68, 0.71, 0.74),
+    "shutter": (0.79, 0.79, 0.77),
     "steel": (0.36, 0.38, 0.41),
     "dark_steel": (0.12, 0.13, 0.15),
     "chassis": (0.08, 0.085, 0.095),
-    "rubber": (0.055, 0.055, 0.06),
-    "tire": (0.065, 0.065, 0.07),
+    "rubber": (0.105, 0.11, 0.12),
+    "tire": (0.15, 0.145, 0.14),
     "brass": (0.84, 0.65, 0.22),
     "seat": (0.16, 0.17, 0.19),
     "seat_accent": (0.62, 0.10, 0.09),
@@ -102,17 +108,18 @@ PALETTE = {
 LAMPS = ("headlight", "amber", "tail_light", "reverse", "blue_led")
 
 FINISH = {
-    "red": dict(roughness=0.22, coat=0.85, coat_roughness=0.03),
+    "red": dict(roughness=0.31, coat=0.67, coat_roughness=0.16),
     "red_dark": dict(roughness=0.35, coat=0.4),
     "white": dict(roughness=0.26, coat=0.55),
     "high_vis": dict(roughness=0.28, coat=0.45),
     "chrome": dict(metallic=1.0, roughness=0.10),
     "aluminum": dict(metallic=0.82, roughness=0.32),
+    "shutter": dict(metallic=0.76, roughness=0.46),
     "steel": dict(metallic=0.72, roughness=0.40),
     "dark_steel": dict(metallic=0.45, roughness=0.55),
     "chassis": dict(metallic=0.30, roughness=0.72),
-    "rubber": dict(roughness=0.86),
-    "tire": dict(roughness=0.92),
+    "rubber": dict(roughness=0.65),
+    "tire": dict(roughness=0.83),
     "brass": dict(metallic=0.92, roughness=0.22),
     "seat": dict(roughness=0.68, sheen=0.30),
     "seat_accent": dict(roughness=0.62, sheen=0.25),
@@ -196,13 +203,11 @@ def arch_profile(z_start, z_end, y_bottom, y_top, axle_z, arch_r,
     z_a = axle_z - arch_r
     z_b = axle_z + arch_r
     if z_start < z_a and z_end > z_b:
-        pts.append((y_bottom, z_a))
         for k in range(arch_steps + 1):
             ang = math.pi * (1.0 - k / arch_steps)
             z = axle_z + arch_r * math.cos(ang)
             y = max(y_bottom, arch_r * math.sin(ang))
             pts.append((y, z))
-        pts.append((y_bottom, z_b))
     pts.append((y_bottom, z_end))
     pts.append((y_top, z_end))
     return pts
@@ -270,9 +275,23 @@ def build():
     scene.collection.children.link(coll)
     m = {name: material(name, c, emit=name in LAMPS, **FINISH[name])
          for name, c in PALETTE.items()}
+    for name in ("shutter", "aluminum", "steel", "dark_steel", "brass"):
+        m[name]["moppe_surface"] = "metal"
+    for name in ("tire", "rubber", "seat", "seat_accent"):
+        m[name]["moppe_surface"] = "leather"
+    for name in ("red", "red_dark"):
+        m[name]["moppe_repaint"] = "body"
+    m["rim"] = material("rim", PALETTE["red"], **FINISH["red"])
+    for name in ("rim", "steel", "chrome", "dark_steel"):
+        m[name]["moppe_repaint"] = "rim"
 
     wheels(coll, m)
     body(coll, m)
+    for name in ("lockers", "lockers_far"):
+        doors = assembly(name, coll, mesh=name)
+        for s in (-1, 1):
+            for bay in LOCKERS:
+                locker(doors, m, s, *bay, far=name.endswith("_far"))
     seats(coll, m)
     steering(coll, m)
     glass(coll, m)
@@ -300,12 +319,17 @@ def build():
                  point=f"rear_beacon_{tag}")
     assembly("nozzle_tip", coll, NOZZLE_TIP, point="nozzle_tip")
 
+    for name in ("lockers_far", "wheel_far"):
+        for obj in bpy.data.objects[name].children:
+            obj.hide_set(True)
+            obj.hide_render = True
+
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)
     print(f"wrote {OUT}: {len(coll.objects)} objects")
 
 
-def build_wheel_mesh(asm, m):
+def build_wheel_mesh(asm, m, far=False):
     """Heavy 14.00R20 off-road forestry truck tyre on a deep-dish painted red
     steel rim, outer face toward -x (right-hand wheel)."""
     r = WHEEL_RADIUS
@@ -328,6 +352,17 @@ def build_wheel_mesh(asm, m):
         (rim_r + 0.02, hw - 0.015),
         (rim_r - 0.01, hw - 0.035),
     ]
+    if far:
+        # The lug tops merge into the rolling envelope at distance.
+        part(asm, "tyre", lathe([(rim_r, -.14), (.40, -.19),
+                                 (r, -.14), (r, .14), (.40, .19),
+                                 (rim_r, .14)], 24), m["tire"], levels=0)
+        part(asm, "rim", lathe([(0, .15), (.27, .15), (.27, -.16),
+                                (.21, -.13), (0, -.08)], 20),
+             m["rim"], levels=0)
+        part(asm, "hub", lathe([(0, -.06), (.11, -.06), (.09, -.20),
+                                (0, -.20)], 12), m["dark_steel"], levels=0)
+        return
     part(asm, "tyre", lathe(tyre_profile, segments=32), m["tire"], levels=1)
 
     # 24 pairs of chunky chevron forestry off-road tread lugs.
@@ -370,7 +405,7 @@ def build_wheel_mesh(asm, m):
         (0.165, -hw + 0.095),
         (0.0, -hw + 0.095),
     ]
-    part(asm, "rim", lathe(rim_profile, segments=28), m["red"], levels=0)
+    part(asm, "rim", lathe(rim_profile, segments=28), m["rim"], levels=0)
 
     # Dark inner brake drum + ventilation ring on outer dish.
     drum_profile = [
@@ -430,6 +465,8 @@ def wheels(coll, m):
             dup = child.copy()
             coll.objects.link(dup)
             dup.parent = other
+    far = assembly("wheel_far", coll, V((-TRACK, 0, AXLE)), mesh="wheel_far")
+    build_wheel_mesh(far, m, far=True)
 
 
 def build_chassis(b, m):
@@ -523,16 +560,21 @@ def build_cab(b, m):
     # Lower cab nose & front cowl (rounded plan corners!).
     nose_plan = rounded_rect_xz(W_CAB - 0.008, 2.50, z_front, r_front=0.22,
                                 r_back=0.02, segs=4)
-    part(b, "cab_nose", extrude_xz(nose_plan, y_sill + 0.004, y_belt - 0.004),
-         m["red"], levels=0, bevel=0.028, smooth=False)
+    nose = part(b, "cab_nose", extrude_xz(nose_plan, y_sill + .004,
+                                          y_belt - .004),
+                m["red"], levels=0, bevel=.028)
+    nose.modifiers["bevel"].segments = 2
+    nose.modifiers["bevel"].limit_method = 'ANGLE'
 
     # Cab side door/fender lower walls with real semicircular front wheel arch!
     cab_side = arch_profile(z_back, 2.54, y_sill, y_belt, AXLE, ARCH_R,
                             arch_steps=12)
     for s in (-1, 1):
-        part(b, f"cab_side_{s}",
-             prism(cab_side, s * (W_CAB - 0.09), s * W_CAB),
-             m["red"], levels=0, bevel=0.02, smooth=False)
+        door = part(b, f"cab_side_{s}",
+                    prism(cab_side, s * (W_CAB - .09), s * W_CAB),
+                    m["red"], levels=0, bevel=.02)
+        door.modifiers["bevel"].segments = 2
+        door.modifiers["bevel"].limit_method = 'ANGLE'
         # Black molded wheel arch flare + inner wheel-well liner.
         part(b, f"cab_flare_{s}",
              wheel_arch_flare(AXLE, ARCH_R, s * (W_CAB - 0.03),
@@ -798,6 +840,67 @@ def build_cab(b, m):
          m["rubber"], levels=0, bevel=0.02)
 
 
+def locker(asm, m, s, tag, z, w, y, h, far):
+    """A curtain of interlocking extrusions running behind two guides."""
+    bottom = y - h
+    name = f"{tag}_{s}_"
+
+    def box(label, paint, offset, height, dz, half, bevel=.0):
+        centre = V((s * (W_BODY + offset), bottom + height, z + dz))
+        return part(asm, name + label, slab(centre, half), m[paint],
+                    levels=0, bevel=0 if far else bevel, smooth=False)
+
+    # Rubber returns behind the anodised guide lips. The curtain sits
+    # 38 mm inside the enamel, with a dark reveal under the drip cap.
+    box("back", "rubber", -.077, h, 0, (.01, h, w))
+    for end in (-1, 1):
+        box("channel", "dark_steel", -.032, h, end * (w - .032),
+            (.036, h, .032), .005)
+        box("guide", "aluminum", .004, h, end * (w - .028),
+            (.009, h, .018), .004)
+    box("hood", "aluminum", -.012, 2 * h - .022, 0, (.042, .022, w), .008)
+    box("stop", "rubber", -.026, .021, 0, (.034, .021, w - .06), .006)
+
+    # One connected skin, no floating lines. The shallow folds shade
+    # by their normals. Extra columns catch AO just inside the channels.
+    low, high = bottom + .176, y + h - .045
+    count = round((high - low) / .086)
+    pitch = (high - low) / count
+    profile = [(low, 0)]
+    if not far:
+        for i in range(count):
+            top = low + (i + 1) * pitch
+            # Each return still covers a pixel at the four-pixel LOD cut.
+            profile.extend(((top - .75 * pitch, .004),
+                            (top - .25 * pitch, .005), (top, 0)))
+    else:
+        profile.append((high, 0))
+    skin = Cage()
+    edge = w - .063
+    for height, crown in profile:
+        for dz in (-edge, .06 - edge, edge - .06, edge):
+            n = len(skin.verts)
+            skin.verts.append(V((s * (W_BODY - .043 + crown), height,
+                                 z + dz)))
+            if n >= 4 and n % 4:
+                face = [n - 5, n - 1, n, n - 4]
+                skin.faces.append(face if s > 0 else face[::-1])
+    part(asm, name + "curtain", skin, m["shutter"], levels=0, smooth=False)
+
+    # A gloved hand fits behind the lift bar. The two cam catches bridge
+    # the shadow pocket and keep the ends of the bar off the bottom rail.
+    span = min(.31, w - .135)
+    box("rail", "aluminum", -.041, .109, 0, (.016, .071, edge), .008)
+    box("pocket", "dark_steel", -.023, .107, 0, (.009, .055, span), .008)
+    for end in (-1, 1):
+        box("catch", "steel", .004, .107, end * span,
+            (.046, .061, .035), .009)
+        if not far:
+            box("release", "high_vis", .051, .107, end * span,
+                (.006, .031, .019), .004)
+    box("lift", "aluminum", .039, .114, 0, (.019, .021, span - .025), .009)
+
+
 def build_superstructure(b, m):
     """Rear water tank & equipment superstructure with sculpted wheel arches,
     recessed roll-up aluminum shutters, Nordic safety band & rear chevrons,
@@ -817,9 +920,22 @@ def build_superstructure(b, m):
     body_side = arch_profile(z_rear, z_front, y_bot, y_top, -AXLE, ARCH_R,
                              arch_steps=14)
     for s in (-1, 1):
-        part(b, f"body_side_{s}",
-             prism(body_side, s * (W_BODY - 0.11), s * W_BODY),
-             m["red"], levels=0, bevel=0.03, smooth=False)
+        side = part(b, f"body_side_{s}",
+                    prism(body_side, s * (W_BODY - .11), s * W_BODY),
+                    m["red"], levels=0, bevel=.018)
+        # Cut through the skin before rolling the edges into each opening.
+        holes = merge(*(slab(V((s * W_BODY, y, z)), (.15, h, w))
+                        for _, z, w, y, h in LOCKERS))
+        punch = part(b, "punch", holes, m["red"], levels=0)
+        cut = side.modifiers.new("openings", "BOOLEAN")
+        cut.operation = 'DIFFERENCE'
+        cut.object = punch
+        side.modifiers.move(len(side.modifiers) - 1, 0)
+        bpy.context.view_layer.objects.active = side
+        bpy.ops.object.modifier_apply(modifier=cut.name)
+        bpy.data.objects.remove(punch, do_unlink=True)
+        side.modifiers["bevel"].segments = 2
+        side.modifiers["bevel"].limit_method = 'ANGLE'
         # Molded black rubber rear wheel arch flare + inner wheel-well liner.
         part(b, f"rear_flare_{s}",
              wheel_arch_flare(-AXLE, ARCH_R, s * (W_BODY - 0.03),
@@ -844,47 +960,6 @@ def build_superstructure(b, m):
                  slab(V((s * (W_BODY + 0.018), y_top - 0.02, sz)),
                       (0.008, 0.028, 0.14)),
                  m["reverse"], levels=0)
-
-        # Three recessed brushed-aluminum roll-up equipment shutter bays!
-        lockers = [
-            ("fore", -0.20, 0.56, 1.28, 0.68),    # z_c, hz, y_c, hy
-            ("mid", -1.85, 0.58, 1.50, 0.46),     # above rear wheel arch
-            ("aft", -2.79, 0.25, 1.28, 0.68),
-        ]
-        for ltag, lz, lhz, ly, lhy in lockers:
-            # Dark anodized recessed shutter frame.
-            part(b, f"locker_frame_{ltag}_{s}",
-                 slab(V((s * (W_BODY + 0.004), ly, lz)),
-                      (0.012, lhy + 0.04, lhz + 0.04)),
-                 m["dark_steel"], levels=0, bevel=0.006)
-            # Brushed aluminum shutter face (proud of frame, zero z-fighting).
-            part(b, f"locker_door_{ltag}_{s}",
-                 slab(V((s * (W_BODY + 0.014), ly, lz)),
-                      (0.012, lhy, lhz)),
-                 m["aluminum"], levels=0, bevel=0.004)
-            # Horizontal shutter slat ribs, no finer than the chase
-            # camera's 11.5 m holds still, and spaced to match.
-            n_ribs = max(3, int(lhy * 7))
-            rib = finest(11.5) / 2
-            ribs = []
-            for r_i in range(n_ribs):
-                ry = (ly - lhy + 0.08) + (2 * lhy - 0.16) * r_i / (n_ribs - 1)
-                ribs.append(slab(V((s * (W_BODY + 0.028), ry, lz)),
-                                 (0.005, rib, lhz - 0.02)))
-            part(b, f"locker_ribs_{ltag}_{s}", merge(*ribs), m["steel"],
-                 levels=0)
-            # Chrome horizontal lift-bar handle near bottom of shutter.
-            part(b, f"locker_handle_{ltag}_{s}",
-                 tube([V((s * (W_BODY + 0.040), ly - lhy + 0.07,
-                          lz - lhz * 0.55)),
-                       V((s * (W_BODY + 0.040), ly - lhy + 0.07,
-                          lz + lhz * 0.55))], 0.011, sides=6),
-                 m["chrome"], levels=0)
-            # Bottom rubber weather strip.
-            part(b, f"locker_seal_{ltag}_{s}",
-                 slab(V((s * (W_BODY + 0.022), ly - lhy + 0.01, lz)),
-                      (0.010, 0.016, lhz)),
-                 m["rubber"], levels=0)
 
         # Fold-down aluminum side step plates under the fore & aft lockers.
         for stag, sz, shz in (("fore", -0.20, 0.52), ("aft", -2.79, 0.22)):

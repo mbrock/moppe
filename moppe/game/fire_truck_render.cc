@@ -41,12 +41,13 @@ namespace moppe::game {
     };
     struct FireTruckMeshes {
       CarMeshes car;
+      CarMeshes distant;
       render::MeshPtr turret;
       render::MeshPtr barrel;
     };
     const FireTruckMeshes& meshes = model_mesh::styled_cache<FireTruckMeshes> (
       r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
-        return FireTruckMeshes {
+        FireTruckMeshes truck {
           .car =
             CarMeshes {
               .body = { { model_mesh::bake_body (r, m::body, style) },
@@ -59,6 +60,11 @@ namespace moppe::game {
           .turret = model_mesh::bake_body (r, m::cannon_turret, style),
           .barrel = model_mesh::bake_body (r, m::cannon_barrel, style),
         };
+        truck.distant = truck.car;
+        truck.distant.wheel = model_mesh::bake_wheel (r, m::wheel_far, style);
+        truck.car.body.push_back ({ model_mesh::bake (r, m::lockers) });
+        truck.distant.body.push_back ({ model_mesh::bake (r, m::lockers_far) });
+        return truck;
       });
 
     const JeepRiders riders {
@@ -70,7 +76,22 @@ namespace moppe::game {
       .passenger_headless = who.passenger_headless,
       .passenger_body = who.passenger_body,
     };
-    render_car (r, scene.dl, pose, riders, base, model, meshes.car);
+    // Measure to the near flank, not the axle centre. Merge the folds
+    // below four scene pixels per slat, when the tread is subpixel too.
+    constexpr meters_t slat_pitch = .086f * u::m;
+    constexpr meters_t half_width = 1.16f * u::m;
+    const auto focal = r.scene_focal_pixels ();
+    const auto reach = (half_width + slat_pitch * focal / 4) *
+                       pose.scale.numerical_value_in (one);
+    const bool far =
+      focal > 0 && (pose.position - scene.dl.origin ()).magnitude () > reach;
+    render_car (r,
+                scene.dl,
+                pose,
+                riders,
+                base,
+                model,
+                far ? meshes.distant : meshes.car);
 
     const auto cannon = cannon_frames (pose, equip);
     r.draw_mesh (*meshes.turret, cannon.turret, base + 20);

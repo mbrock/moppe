@@ -7,26 +7,61 @@
 #include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::fire_truck_model {
+  inline constexpr unsigned body_slots[] { 2, 19 };
+  inline constexpr unsigned rim_slots[] { 1, 7, 17, 27 };
+  inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Leather,
+  };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "fire_truck", 0u,     15396u,
-                                           0u,           16324u, false };
+  inline constexpr model_mesh::Mesh body { "fire_truck", 0u,       13639u,
+                                           0u,           16250u,   false,
+                                           &repaint,     &surfaces };
   inline constexpr model_mesh::Mesh cannon_barrel {
-    "fire_truck", 15396u, 290u, 16324u, 540u, false
+    "fire_truck", 13639u, 290u, 16250u, 540u, false, &repaint, &surfaces
   };
   inline constexpr model_mesh::Mesh cannon_turret {
-    "fire_truck", 15686u, 260u, 16864u, 496u, false
+    "fire_truck", 13929u, 260u, 16790u, 496u, false, &repaint, &surfaces
   };
-  inline constexpr model_mesh::Mesh column { "fire_truck", 15946u, 20u,
-                                             17360u,       36u,    false };
-  inline constexpr model_mesh::Mesh glass { "fire_truck", 15966u, 188u,
-                                            17396u,       284u,   false };
-  inline constexpr model_mesh::Mesh seats { "fire_truck", 16154u, 1162u,
-                                            17680u,       2256u,  false };
+  inline constexpr model_mesh::Mesh column { "fire_truck", 14189u,   20u,
+                                             17286u,       36u,      false,
+                                             &repaint,     &surfaces };
+  inline constexpr model_mesh::Mesh glass { "fire_truck", 14209u, 188u,
+                                            17322u,       284u,   false,
+                                            &repaint };
+  inline constexpr model_mesh::Mesh lockers { "fire_truck", 14397u,   9408u,
+                                              17606u,       4836u,    false,
+                                              &repaint,     &surfaces };
+  inline constexpr model_mesh::Mesh lockers_far { "fire_truck", 23805u,   1776u,
+                                                  22442u,       900u,     false,
+                                                  &repaint,     &surfaces };
+  inline constexpr model_mesh::Mesh seats { "fire_truck", 25581u,   1162u,
+                                            23342u,       2256u,    false,
+                                            &repaint,     &surfaces };
   inline constexpr model_mesh::Mesh steering_wheel {
-    "fire_truck", 17316u, 256u, 19936u, 496u, false
+    "fire_truck", 26743u, 256u, 25598u, 496u, false, &repaint, &surfaces
   };
-  inline constexpr model_mesh::Mesh wheel { "fire_truck", 17572u, 9024u,
-                                            20432u,       7208u,  false };
+  inline constexpr model_mesh::Mesh wheel { "fire_truck", 26999u,   9024u,
+                                            26094u,       7208u,    false,
+                                            &repaint,     &surfaces };
+  inline constexpr model_mesh::Mesh wheel_far { "fire_truck", 36023u,   232u,
+                                                33302u,       408u,     false,
+                                                &repaint,     &surfaces };
 
   // Points in model space.
   inline const Vec3 barrel_pivot (0.0f, 2.72f, -0.22f);
