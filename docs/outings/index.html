@@ -33,6 +33,7 @@
   section + section { border-top: 1px solid var(--rule); margin-top: 60px }
   .notes { padding-top: 36px }
   .notes .spread { margin-top: 34px }
+  .frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
   h3 { font-size: 1.6rem; margin: .4em 0 }
   p a { display: inline-block; text-decoration: underline }
   figure img { aspect-ratio: 16/9 }
@@ -42,6 +43,7 @@
   @media (max-width: 780px) {
     .wrap { width: 90% }
     .spread { grid-template-columns: 1fr; gap: 18px }
+    .frames { grid-template-columns: 1fr }
     .cover { margin-inline: -5vw }
     .cover img { height: 72vw; object-fit: cover; object-position: 92% }
     .title { inset: auto 0 0; padding: 16vw 5% 4vw;
@@ -94,7 +96,7 @@
       <div><p class="lead">The man in the mustard cap has a pot of soup to get home. The last car hangs still over the valley.</p>
         <p>One of you skis down to the drive. Another watches the tension gauge. Neither has quite the same opinion about speed as the person swinging in the yellow cradle. Call the moment to pass the steel pylon.</p>
         <p>Save three whole minutes for the ride across together. Below, the village lights come on. At dinner you recognise the blue pot.</p>
-        <p><a href="#pylon">At the pylon</a> · <a href="#supper">At the supper table</a></p></div>
+        <p><a href="#evening">Ride with Oskars</a> · <a href="#pylon">At the pylon</a></p></div>
     </div>
     <a href="cable.webp"><img loading="lazy" src="cable.webp" width="1774" height="887" alt="Three concept scenes: a skier meets the soup carrier, a mechanic leans out of the cradle, the red car crosses at sunset."></a>
   </section>
@@ -118,6 +120,20 @@
   </section>
   <section class="notes" id="journal">
     <h2>Field notes</h2>
+    <article id="evening">
+      <div class="spread">
+        <div><time datetime="2027-01-02">2 January 2027</time>
+          <h3>Four seats at supper</h3>
+          <p>“The last car broke down. Can you get me home?”</p></div>
+        <div><p><a href="#cable">The Last Cable Car</a> is now on the main branch. In a shared world, each player chooses Places → Cable car and follows the red flags to Oskars. Four connected local players made it across and sat down in four separate seats.</p>
+          <p>Watch the cable as the wheels pass the tower. The span behind you springs back as the next one takes the weight. The cabin swings in the wind. The extra sag even changed where the game could put the far station on our test map.</p></div>
+      </div>
+      <div class="frames">
+        <a href="hut.webp"><img loading="lazy" width="640" height="360" src="hut.webp" alt="Oskars waits with the blue pot beside the red cabin at the hut."></a>
+        <a href="span.webp"><img loading="lazy" width="640" height="360" src="span.webp" alt="Oskars and a skier ride above the snowy inlet at sunset."></a>
+        <a href="terrace.webp"><img loading="lazy" width="640" height="360" src="terrace.webp" alt="The blue pot on the village terrace by lamplight."></a>
+      </div>
+    </article>
     <article class="spread" id="supper">
       <figure><a href="supper.webp"><img loading="lazy" src="supper.webp" alt="Oskars and a skier at a lamp-lit table above the snowy village, with the blue pot between them."></a><figcaption>After the crossing. The only prompt left is “Stand up”.</figcaption></figure>
       <div><time datetime="2027-01-02">2 January 2027</time>
@@ -154,7 +170,7 @@
       <figure><a href="crossing.webp"><img loading="lazy" src="crossing.webp" alt="The red cable car above a snowy inlet at sunset, with Moppe’s compass in the corner."></a><figcaption>First in-game crossing. Seed 123, 10 km world.</figcaption></figure>
       <div><time datetime="2027-01-02">2 January 2027</time>
         <h3>Oskars takes the soup home</h3>
-        <p>The <a href="#cable">red car</a> has made its first crossing in Moppe. The game found a 414 m ski run down to the station and a 1,102.5 m span over the snowy inlet. Oskars is aboard with the blue pot.</p>
+        <p>For the first crossing, the game found a 414 m ski run down to the station and a 1,102.5 m span over the snowy inlet. That was before the <a href="#evening">far station moved</a>.</p>
         <p>Replay the trip at noon and you still get the evening light. The sun sets for the outing while the rest of the country keeps its own time.</p>
         <p>In the prototype, Cable car sits beside Ski run under Places.</p></div>
     </article>
