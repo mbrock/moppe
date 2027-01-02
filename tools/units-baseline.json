@@ -42,12 +42,12 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 98.8,
+      "share": 98.9,
       "files": 362,
-      "typed": 11088,
+      "typed": 11089,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4702
+      "escapes": 4703
     },
     "Garden planner": {
       "share": 66.1,
@@ -123,16 +123,16 @@
     },
     "Terrain & world generation": {
       "share": 94.4,
-      "files": 83,
-      "typed": 3090,
+      "files": 84,
+      "typed": 3098,
       "raw_float": 140,
       "raw_vector": 44,
-      "escapes": 913
+      "escapes": 916
     },
     "Tests": {
       "share": 72.1,
-      "files": 199,
-      "typed": 3172,
+      "files": 200,
+      "typed": 3178,
       "raw_float": 965,
       "raw_vector": 265,
       "escapes": 2802

@@ -3,6 +3,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -30,8 +31,9 @@ namespace moppe::terrain {
     // Two bits per coarse cell, 4 MiB on the 80 km map. Keep both the
     // coast and the approaches to the trail clear of new ledges.
     m_exposure.resize ((count + 3) / 4);
+    const GlacierTongue glacier (readings, ground, water);
     if (biome_study (readings.domain ()))
-      m_sand.resize (m_exposure.size ());
+      m_sand_and_ice.resize (m_exposure.size ());
     parallel_for (m_exposure.size (), 16384, [&] (auto first, auto last) {
       for (std::size_t b = first; b < last; ++b) {
         unsigned packed = 0;
@@ -44,11 +46,17 @@ namespace moppe::terrain {
               home[i] > 0.01f * full_rock)
             continue;
           auto strength = exposed;
-          if (!m_sand.empty ()) {
+          if (!m_sand_and_ice.empty ()) {
+            // High nibble: transverse ice folds. Low nibble: sand.
+            if (glacier[i] > .35f * full_rock) {
+              m_sand_and_ice[b] |= 1u << (4 + k);
+              packed |= 3u << (2 * k);
+              continue;
+            }
             const auto sand = provinces (readings, ground, water, i).desert;
             if (sand > exposed) {
               strength = sand;
-              m_sand[b] |= 1u << k;
+              m_sand_and_ice[b] |= 1u << k;
             }
           }
           if (strength == 0.f * full_rock)
@@ -84,8 +92,12 @@ namespace moppe::terrain {
         ((tile.origin_z + z) % domain.height ()) * domain.width () +
         (tile.origin_x + x) % domain.width ();
       const int level = (m_exposure[i / 4] >> (2 * (i % 4))) & 3;
-      return !m_sand.empty () && (m_sand[i / 4] & (1u << (i % 4))) ? -level
-                                                                   : level;
+      if (m_sand_and_ice.empty ())
+        return level;
+      const auto mask = m_sand_and_ice[i / 4];
+      if (mask & (16u << (i % 4)))
+        return 4;
+      return (mask & (1u << (i % 4))) ? -level : level;
     };
     const auto laps = [&] (meters_t span) {
       return static_cast<std::uint32_t> (std::max (
@@ -135,7 +147,8 @@ namespace moppe::terrain {
         if (shaped.empty ())
           shaped.assign (heights.begin (), heights.end ());
         const auto cover =
-          (static_cast<float> (std::abs (level)) / 3.f) * proportion[one];
+          (static_cast<float> (std::min (3, std::abs (level))) / 3.f) *
+          proportion[one];
         for (std::size_t z = bz * factor; z < (bz + 1) * factor; ++z)
           for (std::size_t x = bx * factor; x < (bx + 1) * factor; ++x) {
             const auto edge = std::min ({ x, w - 1 - x, z, h - 1 - z });
@@ -147,7 +160,15 @@ namespace moppe::terrain {
             const auto east = at (tile.origin_x, x, domain.width ());
             const auto south = at (tile.origin_z, z, domain.height ());
             auto rise = raised (east, south);
-            if (level < 0) {
+            if (level == 4) {
+              const auto bend = periodic_noise (east, south, extent, m_seed);
+              const auto phase =
+                (2000.f * east + 400.f * south).numerical_value_in (one) +
+                .9f * bend.numerical_value_in (one);
+              const auto gap = std::abs (phase - std::round (phase));
+              rise =
+                throw_height * (.08f - .32f * std::max (0.f, 1.f - gap * 5.f));
+            } else if (level < 0) {
               // Two planes meet at a wandering crest. Integer windings
               // close both seams; the short slip face looks downwind.
               const auto bend = periodic_noise (east, south, extent, m_seed);

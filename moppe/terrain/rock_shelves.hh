@@ -29,6 +29,6 @@ namespace moppe::terrain {
   private:
     std::uint32_t m_seed = 0;
     std::vector<std::uint8_t> m_exposure;
-    std::vector<std::uint8_t> m_sand;
+    std::vector<std::uint8_t> m_sand_and_ice;
   };
 }

@@ -44,6 +44,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/terrain/sediment_transport_test.cc
     tests/terrain/stream_power_evolution_test.cc
     tests/terrain/tile_refinement_test.cc
+    tests/terrain/glacier_tongue.cc
     tests/terrain/trail_test.cc
     tests/terrain/roads_test.cc
     tests/terrain/route_graph_test.cc

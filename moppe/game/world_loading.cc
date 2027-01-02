@@ -17,6 +17,7 @@
 
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
@@ -381,7 +382,7 @@ namespace moppe::game {
                                 : world_cache_name (recipe, state.cache_config);
       // Reuse the pristine land, never another landscape's finished roads.
       if (study && !world_cache_file.empty ())
-        world_cache_file += ".biomes4";
+        world_cache_file += ".biomes4-glacier";
       if (landscape.reshapes_land () && !world_cache_file.empty ()) {
         world_cache_file += ".shape1-";
         for (auto feature :
@@ -726,10 +727,12 @@ namespace moppe::game {
       disturb_surface (
         surface, recipe, water, roads, readings, &build_cache, &route_graph);
       if (study) {
+        const terrain::GlacierTongue glacier (readings, surface, water);
         for (std::size_t i = 0; i < domain.size (); ++i) {
           const auto [chalk, desert] =
             terrain::provinces (readings, surface, water, i);
-          const auto retain = 1.f * proportion[one] - std::max (chalk, desert);
+          const auto retain =
+            1.f * proportion[one] - std::max ({ chalk, desert, glacier[i] });
           if (retain == 1.f * proportion[one])
             continue;
           const auto thin = [&] (auto& value) {

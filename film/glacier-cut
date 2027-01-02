@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The two ride cameras follow identical input. Leave the engine uncut.
+set -euo pipefail
+ffmpeg -v error -y -i "$1/wide.mp4" -i "$1/run.mp4" -i "$1/side.mp4" \
+  -filter_complex "
+  [0:v]drawtext=fontfile=fonts/Geomini-SemiBold.ttf:text=Blåisen:
+    fontsize=h/8:x=w*0.055:y=h*0.72:fontcolor=white:shadowcolor=black@0.6:
+    shadowx=1:shadowy=2,drawtext=fontfile=fonts/Geomini-SemiBold.ttf:
+    text='M O P P E   /   8 0   K M':fontsize=h/32:x=w*0.06:y=h*0.67:
+    fontcolor=white:shadowcolor=black@0.7:shadowy=1[wide];
+  [1:v]split[first][last];
+  [first]trim=end_frame=53,setpts=PTS-STARTPTS[a];
+  [2:v]trim=start_frame=32:end_frame=62,setpts=PTS-STARTPTS[b];
+  [last]trim=start_frame=83,setpts=PTS-STARTPTS[c];
+  [wide][a][b][c]concat=n=4:v=1:a=0,fade=out:st=5.8:d=0.2[v];
+  [0:a]atrim=end=2.5,volume=9dB,afade=out:st=2.4:d=0.1[wind];
+  [1:a]atrim=end=3.5,volume=5dB,afade=in:d=0.04,afade=out:st=3.1:d=0.4[bike];
+  [wind][bike]concat=n=2:v=0:a=1[sound]" \
+  -map '[v]' -map '[sound]' -c:v libx264 -crf 16 -pix_fmt yuv420p \
+  -c:a aac -b:a 192k -movflags +faststart "$2"
