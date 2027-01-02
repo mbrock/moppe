@@ -7,8 +7,8 @@ for wear where hands and boots touch. Check both against the
 
 ## First structure and vehicle upgrades
 
-These changes have local or studio checks. Matched Chapel views are still
-pending. The last column records what the next pass must check.
+These changes have local or studio checks. The bus also has matched
+Chapel views. The last column records what the next pass must check.
 
 | Source | Change | Remaining check |
 |---|---|---|
@@ -22,7 +22,7 @@ pending. The last column records what the next pass must check.
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
-| [Bus](../../tools/figure/bus.py) | Coachwork, seat fabric, door assemblies and distant shell. | Board at the stop and watch the glass change at distance. |
+| [Bus](../../tools/figure/bus.py) | Chapel confirmed seat and lining finish, strapped roof case and rear route badge. | Check door seals and distant glass on Chapel. The chase camera misses the doorway. |
 
 ## Structure teams
 
@@ -56,7 +56,7 @@ check the boarding edge and clock hands from the stairs.
 | 2 | In review | [Player bike](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19), bike export and rigid assemblies | `ride`: check saddle, tread, frame, fork, wheel rotation and custom paint. |
 | 3 | Investigating | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | `guidance`: hold ruts at grazing incidence and keep the edge still against grass. |
 | 4 | Keep current bias | [Roadside vegetation](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a), spruce filtering | [Lateral pass](surfaces.md#near-spruce-keeps-its-detail): removing the bias lost more contrast than temporal error. Repeat on Chapel and check the stand transition. |
-| 5 | In review | [Route bus](https://ampcode.com/threads/T-01a2d6d3-fe5d-77d3-8d47-b0dddbea7110), bus export and boarding meshes | `bus`: read rubber seals, painted panels, glass and seats at the door. |
+| 5 | Chase verified | [Route bus](https://ampcode.com/threads/T-01a2d6d3-fe5d-77d3-8d47-b0dddbea7110), bus export and boarding meshes | Chapel `bus-ride` at 28825.2 40311.6, 720p frames 9, 26 and 100. Both runs predate the linear atlas fix. Boarding views are local Vulkan. |
 | 6 | Open | Water and shore | `upstream`: separate moving reflection, submerged stones and shoreline foam at low sun. |
 | 7 | Open | Animals and secondary fleet | Check coats in silhouette and choose the next frequently ridden machine from the register. |
 
