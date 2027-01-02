@@ -80,10 +80,11 @@ On Linux, run `nix develop` first. On macOS, install Xcode, CMake, Ninja
 and Nix. Then run `make run`. The first launch can take a few minutes to
 generate the land.
 
-On Apple Silicon and x86-64 Linux, try
-`make ftlc FTLC_EDIT=moppe/game/game_step.cc` for
-[fast checks on save](tools/ftlc/README.md). Type `build` in that terminal
-to relink the game. The ordinary Clang build still checks upstream mp-units.
+On Apple Silicon and x86-64 Linux, `make ftlc` builds the game with
+native units and caches the result. For
+[fast checks on save](tools/ftlc/README.md), run
+`make ftlc FTLC_EDIT=moppe/game/game_step.cc` and type `build` in that
+terminal to relink the game. Clang still checks upstream mp-units.
 
 The [engine atlas](docs/engine-atlas.md) traces a tick through the NXT
 rules, world and renderer. Run `make flight` for the smaller

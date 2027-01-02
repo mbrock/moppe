@@ -1,6 +1,8 @@
 # Fast Moppe builds with FTLC
 
-On Apple Silicon or x86-64 Linux, pick the C++ file you are editing:
+On Apple Silicon and x86-64 Linux, `make ftlc` builds an optimized game
+with native units and FTLC's disk cache. For repeated edits, pick a C++
+file and keep a session open:
 
 ```sh
 make ftlc FTLC_EDIT=moppe/game/game_step.cc
@@ -37,11 +39,9 @@ a fresh parse. Unsupported edits fall back to an ordinary compile. Restart
 to change focus or flags. Edit builds default to `-O0`; add
 `FTLC_FLAGS=-O3` to optimize them.
 
-For a one-shot optimized build with the same native units, run
-`make ftlc FTLC_NATIVE=1`. This enables FTLC's disk cache. Plain `make ftlc`
-uses native units on Linux and keeps the original patched mp-units compiler
-on macOS. Time a full rebuild with `FTLC_NOCACHE=1` and
-`FTLC_FLAGS='--time=json'`.
+On macOS, `make ftlc FTLC_NATIVE=0` selects the original compiler with
+patched mp-units for comparison. Edit sessions always use native units.
+Time a full rebuild with `FTLC_NOCACHE=1 make ftlc FTLC_FLAGS='--time=json'`.
 
 ## How FTLC handles quantities
 
@@ -82,7 +82,7 @@ checkout containing `build/ftlc` and `examples/moppe`. Both `mkembed`
 (`a64-macos`) and the compiler defines must select the Mac target.
 
 ```sh
-time make ftlc FTLC_NATIVE=1 FTLC_FLAGS='-j10 --time=json'
+time make ftlc FTLC_FLAGS='-j10 --time=json'
 MOPPE_CACHE_DIR="$PWD/build-ftlc/test-cache" MOPPE_OPENING=none \
   MOPPE_CLOCK=13.42 MOPPE_DAY=0 MOPPE_SEASON=summer MOPPE_WEATHER=clear \
   MOPPE_RIGA_DATE=2026-06-21 MOPPE_SCREENSHOT_FRAMES=12 \
@@ -145,7 +145,19 @@ detection for successful checks and preparation and linking for `build`.
 
 The edited outputs matched fresh compiles with the same input order and
 `--c-first`. The Linux game rendered on lavapipe. The virtual Mac could
-build executables but could not render Metal 4. Check a real Mac as above.
+build executables but could not render Metal 4.
+
+### Temple, Apple M2 Pro
+
+On the physical Mac, a ten-job `-O3` compile took 5.63 s with the new
+default and 8.18 s with `FTLC_NATIVE=0`. Parsing fell from 5.21 to 2.73 s.
+This pair compares both the compiler and the headers. With the cache on,
+an unchanged `make ftlc` took 0.22 s and reproduced the same executable.
+
+In an `-O0` session, a change to `game_step.cc` checked in 77 ms and
+rebuilt in 0.94 s. The edited code ran on Metal 4. Starting from separate
+empty caches, the native and previous optimized builds generated identical
+world files. The 1280×720 captures had a structural similarity of 0.999967.
 
 ### Earlier Mac baseline
 
