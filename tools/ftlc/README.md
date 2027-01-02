@@ -214,7 +214,9 @@ bash tools/ftlc/bootstrap build --shaders --check-targets
 bash tools/ftlc/bootstrap build --shaders --demo --check-targets
 ```
 
-SPIRV-Cross writes Metal 3 source. Naga writes WGSL and HLSL, then reads
+SPIRV-Cross produces the same Metal 3 source as the live launcher,
+including the vertex flip and the argument slots from the host manifest.
+Naga writes WGSL and HLSL, then reads
 the WGSL back for validation. DXC compiles the HLSL to Shader Model 6.0
 DXIL. Naga distinguishes reading depth from comparing depth even when a
 pass does both. We fold constant products before translation because the

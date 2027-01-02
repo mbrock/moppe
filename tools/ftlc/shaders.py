@@ -15,19 +15,21 @@ import time
 from port import interface, stage_io, starter
 
 
-def metal_source(path, stage):
-    # Preserve sparse Vulkan slots, then undo NHAL's set-0 family offsets.
-    # Metal storage textures start at 16, Vulkan's at 32. Buffers match.
+def metal_source(path, stage, resources):
+    # SPIRV-Cross can drop unused arguments. Preserve sparse Vulkan slots
+    # and map each surviving argument to the host's Metal declaration.
     flags = ['--flip-vert-y'] if stage == 'vertex' else []
     source = sp.check_output(['spirv-cross', path, '--msl', '--msl-version',
                               '30000', '--msl-decoration-binding', *flags], text=True)
+    slots = {(r['family'], r['spirv'].split()[-1]): r['msl']
+             for r in resources if stage in r['stages']}
 
     def binding(match):
-        family, slot = match.groups()
-        base = 16 if family == 'texture' else 48
-        return f'[[{family}({int(slot) - base})]]'
+        if match.groups() not in slots:
+            raise ValueError(f'{path.name}: unexpected Metal argument {match[0]}')
+        return slots[match.groups()]
 
-    return re.sub(r'\[\[(texture|sampler)\((\d+)\)\]\]', binding, source).encode()
+    return re.sub(r'\[\[(buffer|texture|sampler)\((\d+)\)\]\]', binding, source).encode()
 
 
 def contract(paths):
@@ -47,6 +49,7 @@ class Program:
         self.name = source.stem
         meta = json.loads((reference / (self.name + '.json')).read_text())
         original = {s['stage']: reference / s['spirv'] for s in meta['stages']}
+        self.resources = meta['resources']
         self.metal = metal
         self.original = {s: (metal / p.with_suffix('.metal').name if metal else p).read_bytes()
                          for s, p in original.items()}
@@ -112,15 +115,15 @@ class Program:
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
                     raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
-        return {s: metal_source(p, s) if self.metal else p.read_bytes()
+        return {s: metal_source(p, s, self.resources) if self.metal else p.read_bytes()
                 for s, p in self.outputs.items()}
 
     def check_targets(self):
         profiles = {'vertex': 'vs_6_0', 'fragment': 'ps_6_0', 'compute': 'cs_6_0'}
         for stage, path in self.outputs.items():
             entry = self.expected[stage]['entryPoints'][0]['name']
-            sp.run(['spirv-cross', path, '--msl', '--msl-version', '30000',
-                    '--output', path.with_suffix('.metal')], check=True)
+            if not self.metal:
+                metal_source(path, stage, self.resources)
             # Fold wrapping uint products before WGSL sees them as constant
             # expressions, where overflow is a validation error. Keep the
             # original SPIR-V untouched for Vulkan.
