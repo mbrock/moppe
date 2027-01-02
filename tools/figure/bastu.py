@@ -1,4 +1,4 @@
-"""Sauna porch seats, stump table and handwork for the two stove hooks.
+"""Sauna porch frame, seats, stump table and handwork for the stove hooks.
 
 Regenerate with Blender -b --factory-startup --python tools/figure/bastu.py.
 Export models/bastu.blend with tools/figure/export_model.py -- bastu_model.
@@ -662,6 +662,99 @@ def distant_table(place):
     place.put("Log", log, [bark] * 10 + [bpy.data.materials["Sapwood"]])
 
 
+def veranda(far):
+    # These timbers leave with the roof, not with the furniture. Keep both
+    # versions on the same post centres, including the lifebuoy's west post.
+    group = assembly("Veranda distant" if far else "Veranda", coll,
+                     V((11 if far else 0, 0, 0)),
+                     mesh="veranda_far" if far else "veranda")
+    group["moppe_ao_spacing"] = .85 if far else .31
+    p = Place(0, 0, group=group)
+    post = timber("upright", (.52, .347, .211))
+    beam = timber("plate", (.52, .335, .197))
+    soffit = timber("soffit", (.65, .446, .283))
+    rafter = timber("rafter", (.58, .373, .216))
+    cheeks = [timber("west_knee", (.69, .46, .28)),
+              timber("east_knee", (.69, .46, .28))]
+    ends = timber("oak_end", (.74, .519, .317))
+    red = timber("oxblood", (.57, .202, .118))
+    edge = 0 if far else .008
+
+    def pin(x, y, z):
+        if not far:
+            p.bar("Drawbore pin", [(x, y, z - .012), (x, y, z + .012)],
+                  .022, ends, 8)
+
+    def knee(x, y, z, side):
+        # Scribe a hollow on the lower edge, leaving full shoulders at
+        # both mortises. The two square cuts butt against post and plate.
+        profile = [(.078, -.66), (.078, -.39), (.468, .006), (.74, .006)]
+        if not far:
+            profile.extend([(.74, -.051), (.57, -.155), (.40, -.289),
+                            (.247, -.45), (.131, -.66)])
+        cage = Cage()
+        for depth in (-.065, .065):
+            cage.verts.extend(V((x + side * u, y + v, z + depth))
+                              for u, v in profile)
+        n = len(profile)
+        cage.faces = [list(range(n)), list(reversed(range(n, 2*n)))]
+        for i in range(n):
+            j = (i + 1) % n
+            cage.faces.append([i, n+i, n+j, j])
+        if side < 0:
+            for face in cage.faces:
+                face.reverse()
+        p.put("Hollow knee", cage, cheeks[side > 0], bevel=edge)
+
+    for y, z, posts in ((2.21, 3.4875, [(-4.37, 3.495), (1.57, 3.45),
+                                        (4.49, 3.45)]),
+                        (2.545, 2.03, [(-4.37, 2.03)])):
+        p.stock("Plate", (.08, y + .096, z), (9.38, .192, .205), beam, edge)
+        for x, centre in posts:
+            p.stock("Post", (x, y/2 + .03, centre),
+                    (.17, y - .05, .17), post, edge)
+            p.stock("Shoe", (x, .055, centre), (.18, .11, .18), iron, edge)
+            pin(x, y - .51, centre + .085)
+            for side in (-1, 1):
+                if abs(x + side) > 4.5:
+                    continue
+                knee(x, y, centre, side)
+                pin(x + side * .58, y + .078, z + .1025)
+            if far:
+                continue
+            p.stock("Through key", (x, y + .096, z + .108),
+                    (.103, .082, .051), ends, .005)
+            p.stock("Wedge", (x, y + .096, z + .133),
+                    (.009, .082, .012), iron, .002)
+            p.stock("Shoe strap", (x, .14, centre + .085),
+                    (.106, .22, .014), iron, .004)
+            for h in (.146, .213):
+                p.bar("Coach bolt", [(x, h, centre + .09),
+                                     (x, h, centre + .102)], .015, bright, 6)
+
+    # The local fall and origin match the lean-to's standing seam pans.
+    pitch = radians(13)
+    fall = FORWARD * cos(pitch) - UP * sin(pitch)
+    normal = fall.cross(RIGHT)
+
+    def roof(name, x, h, z, size, paint):
+        centre = V((x, 2.925, 1.81)) + h * normal + z * fall
+        cage = slab(centre, V(size) / 2, (RIGHT, normal, fall))
+        p.put(name, cage, paint, bevel=min(edge, .004))
+
+    roof("Fascia", .10, -.106, 2.115, (9.56, .173, .05), red)
+    roof("Drip moulding", .10, -.173, 2.149, (9.57, .034, .033), soffit)
+    if far:
+        return
+    for i in range(13):
+        roof("Sarking", .10, -.069, .08 + .16*i, (9.54, .029, .158), soffit)
+    for i in range(11):
+        roof("Rafter", -4.37 + .886*i, -.157, 1.05, (.131, .152, 2.09),
+             [rafter, rafter, rafter, rafter, ends, rafter])
+
+
+veranda(False)
+veranda(True)
 left = Place(-3.69, 2.74, 24)
 right = Place(-2.045, 2.795, -19)
 chair(left, moss, "left")

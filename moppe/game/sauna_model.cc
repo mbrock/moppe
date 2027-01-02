@@ -119,6 +119,7 @@ namespace moppe::game {
       constexpr DisplayColor heart { .64f, .40f, .25f };
       constexpr DisplayColor silver { .60f, .52f, .44f };
       constexpr DisplayColor red { .68f, .235f, .16f };
+      constexpr DisplayColor oxblood { .57f, .202f, .118f };
       constexpr DisplayColor chalk { .98f, .95f, .84f };
       constexpr DisplayColor tar { .205f, .23f, .25f };
 
@@ -364,6 +365,23 @@ namespace moppe::game {
         // side. The transom-free pane keeps the horizon unbroken.
         void window (at::Window opening) {
           const auto [a, b, low, high] = opening;
+          // Carry the painted casing across the distant silhouette. Leave
+          // the lake view clear, with putty only at the perimeter.
+          for (const auto x : { a, b })
+            board (x - 46 * mm,
+                   low,
+                   1915 * mm,
+                   x + 46 * mm,
+                   high,
+                   1948 * mm,
+                   oxblood);
+          board (a - 72 * mm,
+                 high - 38 * mm,
+                 1917 * mm,
+                 b + 72 * mm,
+                 high + 39 * mm,
+                 1954 * mm,
+                 oxblood);
           if (far) {
             box (a, low, 1802 * mm, b, high, 1808 * mm, { .17f, .21f, .24f });
             return;
@@ -384,13 +402,15 @@ namespace moppe::game {
                    high - 24 * mm,
                    1692 * mm,
                    heart);
-            board (x - 12 * mm,
-                   low + 19 * mm,
-                   1915 * mm,
-                   x + 13 * mm,
-                   high - 19 * mm,
-                   1932 * mm,
-                   bark);
+            const auto bead = x + (x == a ? 43 : -43) * mm;
+            board (bead - 10 * mm,
+                   low + 51 * mm,
+                   1816 * mm,
+                   bead + 10 * mm,
+                   high - 51 * mm,
+                   1851 * mm,
+                   aspen);
+            peg (x, high, 1954 * mm);
           }
           for (const auto y : { low, high }) {
             board (a - 51 * mm,
@@ -401,14 +421,14 @@ namespace moppe::game {
                    1922 * mm,
                    frame,
                    5 * mm);
-            const auto in = (y == low ? 1 : -1) * 36 * mm;
+            const auto in = (y == low ? 1 : -1) * 44 * mm;
             board (a + 32 * mm,
                    y + in - 7 * mm,
-                   1769 * mm,
+                   1816 * mm,
                    b - 32 * mm,
                    y + in + 7 * mm,
-                   1812 * mm,
-                   ash);
+                   1851 * mm,
+                   aspen);
           }
           board (a - 72 * mm,
                  low - 36 * mm,
@@ -428,6 +448,13 @@ namespace moppe::game {
                  frame,
                  6 * mm);
           d.material (.57f, .52f, 0);
+          box (a - 65 * mm,
+               low - 21 * mm,
+               1977 * mm,
+               b + 65 * mm,
+               low - 7 * mm,
+               1991 * mm,
+               zinc);
           box (a - 67 * mm,
                high + 29 * mm,
                1880 * mm,
@@ -981,65 +1008,37 @@ namespace moppe::game {
             d, x, y, z - 8 * mm, z + 7 * mm, 17 * mm, 14 * mm, 9, heart, aspen);
         }
 
-        void post (meters_t x, meters_t z, int side, meters_t height) {
-          board (x - 85 * mm,
-                 17 * mm,
-                 z - 85 * mm,
-                 x + 85 * mm,
-                 height,
-                 z + 85 * mm,
-                 frame,
-                 8 * mm);
-          box (x - 80 * mm,
-               0 * mm,
-               z - 80 * mm,
-               x + 80 * mm,
-               60 * mm,
-               z + 80 * mm,
-               iron);
-          if (far)
+        void porch_frame () {
+          using namespace bastu_model;
+          if (far) {
+            model_mesh::record (d, veranda_far);
             return;
-          const auto beam = height - 108 * mm;
-          d.push ();
-          d.translate (displacement (x + side * 289 * mm, beam - 289 * mm, z));
-          d.rotate (side * -45.f * u::deg, mp::axis_z);
-          board (-52 * mm,
-                 -333 * mm,
-                 -60 * mm,
-                 52 * mm,
-                 333 * mm,
-                 60 * mm,
-                 heart,
-                 6 * mm);
-          d.pop ();
-          board (x - 37 * mm,
-                 height - 104 * mm,
-                 z + 80 * mm,
-                 x + 37 * mm,
-                 height - 49 * mm,
-                 z + 116 * mm,
-                 heart);
-          peg (x, beam - 491 * mm, z + 85 * mm);
-          peg (x + side * 506 * mm, beam, z + 98 * mm);
-          for (auto y : { 113 * mm, 169 * mm }) {
-            d.material (.7f, .54f, 0);
-            mp::emit_cyl_z (d,
-                            x,
-                            y,
-                            z + 83 * mm,
-                            z + 93 * mm,
-                            13 * mm,
-                            11 * mm,
-                            6,
-                            zinc,
-                            iron);
           }
+          const model_mesh::ReliefPaint materials[] {
+            { paint_plate, spruce, mp::axis_x },
+            { paint_upright, spruce, mp::world_up },
+            { paint_west_knee,
+              spruce,
+              direction_of (displacement (-mm, mm, {})) },
+            { paint_east_knee,
+              spruce,
+              direction_of (displacement (mm, mm, {})) },
+            { paint_rafter, spruce, mp::axis_z },
+            { paint_soffit, spruce, mp::axis_x },
+            { paint_oxblood, grain, mp::axis_x },
+            { paint_oak_end, end_grain },
+          };
+          model_mesh::record (d, veranda, false, nullptr, materials);
         }
 
         // Galvanised pans. Their folds run with the fall, with a folded
         // verge beyond the last bargeboard. The shorter western return
         // shelters the chairs without extending the heated envelope.
-        void pan (meters_t x0, meters_t x1, meters_t low, meters_t high) {
+        void pan (meters_t x0,
+                  meters_t x1,
+                  meters_t low,
+                  meters_t high,
+                  bool sarked = false) {
           d.material (.55f, .43f, .045f);
           box (x0, -57 * mm, low, x1, -3 * mm, high, tar);
           if (far)
@@ -1073,7 +1072,7 @@ namespace moppe::game {
                  tar);
           }
           // A glimpse of the purlin ends and the tongue beneath the tin.
-          for (int i = 0; i < count; i += 2) {
+          for (int i = 0; !sarked && i < count; i += 2) {
             const auto x = x0 + .5f * step + i * step;
             board (x - 34 * mm,
                    -151 * mm,
@@ -1280,8 +1279,7 @@ namespace moppe::game {
           d.push ();
           d.translate (displacement (0 * mm, 2925 * mm, 1810 * mm));
           d.rotate (13.f * u::deg, mp::axis_x);
-          pan (west, east, 0 * mm, 2115 * mm);
-          board (west, -135 * mm, 2095 * mm, east, -3 * mm, 2130 * mm, frame);
+          pan (west, east, 0 * mm, 2115 * mm, true);
           d.material (.63f, .48f, .07f);
           box (west - 17 * mm,
                -45 * mm,
@@ -1317,6 +1315,22 @@ namespace moppe::game {
                  end + 31 * mm,
                  tar);
             for (auto z : { -2190 * mm, 2190 * mm }) {
+              // Two overlapping windboards under the folded metal verge.
+              const auto edge = z < 0 * mm ? -2280 * mm : 2280 * mm;
+              board (edge - 18 * mm,
+                     -176 * mm,
+                     -23 * mm,
+                     edge + 18 * mm,
+                     -21 * mm,
+                     end + 18 * mm,
+                     oxblood);
+              board (edge - 25 * mm,
+                     -64 * mm,
+                     -25 * mm,
+                     edge + 25 * mm,
+                     9 * mm,
+                     end + 26 * mm,
+                     silver);
               board (z - 50 * mm,
                      -214 * mm,
                      -23 * mm,
@@ -1342,45 +1356,7 @@ namespace moppe::game {
                peak + 220 * mm,
                2280 * mm,
                tar);
-          post (-4370 * mm, 3495 * mm, 1, 2390 * mm);
-          post (-4370 * mm, 2030 * mm, 1, 2780 * mm);
-          post (4490 * mm, 3450 * mm, -1, 2420 * mm);
-          // Break up a long span while keeping the route from the
-          // landing, the log block and the double door clear.
-          post (1570 * mm, 3450 * mm, -1, 2420 * mm);
-          board (-4610 * mm,
-                 2210 * mm,
-                 3385 * mm,
-                 4770 * mm,
-                 2402 * mm,
-                 3590 * mm,
-                 frame,
-                 10 * mm);
-          board (-4610 * mm,
-                 2545 * mm,
-                 1936 * mm,
-                 4770 * mm,
-                 2765 * mm,
-                 2124 * mm,
-                 frame,
-                 10 * mm);
-          if (!far) {
-            for (const auto x :
-                 { -4370 * mm, -2310 * mm, 0 * mm, 2350 * mm, 4490 * mm }) {
-              d.push ();
-              d.translate (displacement (x, 2861 * mm, 1830 * mm));
-              d.rotate (13.f * u::deg, mp::axis_x);
-              board (-76 * mm,
-                     -139 * mm,
-                     -21 * mm,
-                     76 * mm,
-                     -6 * mm,
-                     2135 * mm,
-                     heart,
-                     6 * mm);
-              d.pop ();
-            }
-          }
+          porch_frame ();
           d.push ();
           d.translate (at::flue);
           d.material (.55f, .52f, .02f);
@@ -1441,6 +1417,24 @@ namespace moppe::game {
                  1934 * mm,
                  frame,
                  7 * mm);
+          // A proud lintel and oak pins above the outward swing.
+          board (847 * mm,
+                 2011 * mm,
+                 1926 * mm,
+                 2153 * mm,
+                 2126 * mm,
+                 1982 * mm,
+                 oxblood,
+                 7 * mm);
+          board (822 * mm,
+                 2120 * mm,
+                 1900 * mm,
+                 2178 * mm,
+                 2155 * mm,
+                 2010 * mm,
+                 silver);
+          for (const auto x : { 980 * mm, 2020 * mm })
+            peg (x, 2065 * mm, 1982 * mm);
           board (1030 * mm,
                  -40 * mm,
                  1722 * mm,
@@ -1559,7 +1553,30 @@ namespace moppe::game {
           }
           for (int s : { -1, 1 }) {
             const auto z = (1901 + 99 * s) * mm;
-            for (const auto y : { 878 * mm, 1162 * mm })
+            // Iron roses and brass pins travel with the leaf.
+            for (const auto y : { 878 * mm, 1162 * mm }) {
+              d.material (.71f, .36f, .07f);
+              const auto base = (1901 + s * 31) * mm;
+              mp::emit_cyl_z (d,
+                              1150 * mm,
+                              y,
+                              base - 7 * mm,
+                              base + 7 * mm,
+                              46 * mm,
+                              46 * mm,
+                              16,
+                              iron,
+                              iron);
+              mp::emit_cyl_z (d,
+                              1150 * mm,
+                              y,
+                              z - 30 * mm,
+                              z + 30 * mm,
+                              12 * mm,
+                              12 * mm,
+                              10,
+                              brass,
+                              brass);
               board (1125 * mm,
                      y - 22 * mm,
                      std::min (z, 1901 * mm),
@@ -1567,6 +1584,7 @@ namespace moppe::game {
                      y + 22 * mm,
                      std::max (z, 1901 * mm),
                      heart);
+            }
             board (1123 * mm,
                    826 * mm,
                    z - 24 * mm,

@@ -17,11 +17,23 @@ namespace moppe::game::bastu_model {
                                           10166u,  708u,  false };
   inline constexpr model_mesh::Mesh linen { "bastu", 8707u, 1138u,
                                             10874u,  1256u, false };
+  inline constexpr model_mesh::Mesh veranda { "bastu", 9845u, 11164u,
+                                              12130u,  7800u, false };
+  inline constexpr model_mesh::Mesh veranda_far { "bastu", 21009u, 580u,
+                                                  19930u,  376u,   false };
   inline constexpr unsigned paint_left_bearer = 23;
   inline constexpr unsigned paint_right_bearer = 24;
   inline constexpr unsigned paint_bark = 25;
   inline constexpr unsigned paint_left_skid = 39;
   inline constexpr unsigned paint_right_skid = 40;
+  inline constexpr unsigned paint_oak_end = 53;
+  inline constexpr unsigned paint_soffit = 54;
+  inline constexpr unsigned paint_oxblood = 55;
+  inline constexpr unsigned paint_east_knee = 56;
+  inline constexpr unsigned paint_west_knee = 57;
+  inline constexpr unsigned paint_plate = 58;
+  inline constexpr unsigned paint_upright = 59;
+  inline constexpr unsigned paint_rafter = 60;
 
   // Points in model space.
   inline const Vec3 left_seat (-3.69f, 0.431f, 2.74f);
