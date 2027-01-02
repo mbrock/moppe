@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Three views of the same run. Let the motor carry across the cuts.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Keep the GPU capture offline. Score the returned rushes locally with
+# bash film/first-tracks --cut capture.mp4 first-tracks.mp4
+if [[ $1 == --cut ]]; then
+  uv run film/road-score.py --book film/nysno.toml --work "$work" --layer music
+  # Enter on the throttle. Bar five lands on the cut to the high camera.
+  ffmpeg -v error -y -ss 0.666667 -i "$2" -ss 8.333333 -i "$work/nysno-music.wav" \
+    -filter_complex '[0:a]volume=15dB[motor];[1:a]volume=-5dB[music];
+      [motor][music]amix=inputs=2:normalize=0,afade=in:d=0.06,
+      afade=out:st=8.7:d=0.63[mix]' -map 0:v -map '[mix]' -t 9.333333 \
+    -c:v libx264 -preset slow -crf 19 -pix_fmt yuv420p -movflags +faststart \
+    -c:a aac -b:a 192k "$3"
+  exit
+fi
+out=$1 size=$2
+export MOPPE_SEASON=winter MOPPE_DAY=0 MOPPE_WEATHER=clear MOPPE_HUD=none
+export MOPPE_CUSTOMIZER=off SDL_AUDIO_DRIVER=dummy
+take() {
+  MOPPE_RIDE_CAMERA=$1 tools/record "$work/$2.mp4" snowmobile --window \
+    --audio --size "$size" --fps 30 --clock 9 --start "$2" --seconds "$3" -- \
+    --seed 123 --world-size 80 --terrain-resolution 4096 \
+    --graphics-quality high --render-scale 1 \
+    --graphics-disable motion-blur,depth-of-field
+  echo "file '$work/$2.mp4'" >> "$work/shots"
+}
+MOPPE_RIDE_CAMERA_DISTANCE=4.8 MOPPE_RIDE_CAMERA_ANGLE=-110 take orbit 0 3
+take drone 3 3
+take '' 6 6
+ffmpeg -v error -y -f concat -safe 0 -i "$work/shots" -c copy "$out"
+ffmpeg -v error -y -i "$out" -vf 'fps=1,scale=320:-2,tile=3x4' \
+  -frames:v 1 "${out%.*}.png"
