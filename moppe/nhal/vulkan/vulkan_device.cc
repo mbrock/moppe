@@ -23,6 +23,7 @@
 #include <moppe/nhal/pass_tracker.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
+#include <moppe/nhal/vulkan/shader_edits.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
 #include <moppe/startup_batch.hh>
 #ifdef MOPPE_VULKAN_RAY_QUERY
@@ -212,6 +213,8 @@ namespace moppe::nhal {
       const Layout* layout = nullptr;
       bool compute = false;
       const char* name = "";
+      // Only selected live pipelines retain their fixed-function state.
+      std::unique_ptr<RenderPipelineDesc> recipe;
       StartupBatch<VkPipeline>::Pending pending;
 
       VkPipeline resolve () {
@@ -257,6 +260,9 @@ namespace moppe::nhal {
                     Format surface_format)
           : m_surface_format (surface_format), m_width (width),
             m_height (height) {
+        if (m_edits_path && *m_edits_path)
+          m_edits = vulkan::ShaderEdits::read (m_edits_path, 0);
+        m_last_edit = m_edits.revision;
         create_instance (surface);
         if (surface.create)
           m_surface = surface.create (m_instance);
@@ -573,7 +579,7 @@ namespace moppe::nhal {
       }
 
       template <class Desc>
-      Pipeline make_pipeline (const Desc& desc) {
+      Pipeline make_pipeline (Desc desc) {
         // Only the caller touches the handle table and layout cache. The
         // heap-owned layout survives rehash and the label may be transient.
         const Layout& layout = program_layout (*desc.program);
@@ -581,6 +587,28 @@ namespace moppe::nhal {
         row.layout = &layout;
         row.name = desc.program->name;
         row.compute = std::is_same_v<Desc, ComputePipelineDesc>;
+        if (!m_edits.programs.empty ()) {
+          auto it = m_edits.programs.find (row.name);
+          if (it != m_edits.programs.end ()) {
+            const auto& edit = it->second;
+            row.recipe = std::make_unique<RenderPipelineDesc> ();
+            if constexpr (std::is_same_v<Desc, ComputePipelineDesc>) {
+              edit.compute.check (desc.compute);
+              row.recipe->program = desc.program;
+              desc.compute = edit.compute.code ();
+            } else {
+              edit.vertex.check (desc.vertex);
+              edit.fragment.check (desc.fragment);
+              *row.recipe = desc;
+              row.recipe->vertex = {};
+              row.recipe->fragment = {};
+              row.recipe->label = nullptr;
+              desc.vertex = edit.vertex.code ();
+              desc.fragment = edit.fragment.code ();
+            }
+            std::cerr << "NHAL: live " << row.name << '\n';
+          }
+        }
         if (m_batching) {
           row.pending = m_compiles.add (
             [this,
@@ -610,13 +638,19 @@ namespace moppe::nhal {
       VkPipeline compile (const RenderPipelineDesc& desc,
                           const Layout& layout) {
         std::vector<VkPipelineShaderStageCreateInfo> stages;
+        stages.reserve (2);
         VkShaderModule vertex =
           shader_module (desc.vertex, desc.program, "vertex");
         stages.push_back (stage_info (
           VK_SHADER_STAGE_VERTEX_BIT, vertex, desc.program->vertex_entry));
         VkShaderModule fragment = VK_NULL_HANDLE;
         if (!desc.fragment.spirv.empty ()) {
-          fragment = shader_module (desc.fragment, desc.program, "fragment");
+          try {
+            fragment = shader_module (desc.fragment, desc.program, "fragment");
+          } catch (...) {
+            vkDestroyShaderModule (m_device, vertex, nullptr);
+            throw;
+          }
           stages.push_back (stage_info (VK_SHADER_STAGE_FRAGMENT_BIT,
                                         fragment,
                                         desc.program->fragment_entry));
@@ -769,6 +803,66 @@ namespace moppe::nhal {
         return pipeline;
       }
 
+      // Keep handles stable, including every MSAA and blend variant. Never
+      // install half an edit, even if the driver rejects the last pipeline.
+      void reload_shaders () {
+        struct Pending {
+          VkPipelineRow* row;
+          VkPipeline pipeline;
+        };
+        std::vector<Pending> pending;
+        vulkan::ShaderEdits next;
+        try {
+          next = vulkan::ShaderEdits::read (m_edits_path, m_last_edit);
+          if (!next.revision)
+            return;
+          m_last_edit = next.revision;
+          if (next.programs.size () != m_edits.programs.size ())
+            throw std::runtime_error ("live program set changed");
+          for (const auto& [name, edit] : next.programs) {
+            const auto& old = m_edits.programs.at (name);
+            if (edit.vertex.original != old.vertex.original ||
+                edit.fragment.original != old.fragment.original ||
+                edit.compute.original != old.compute.original)
+              throw std::runtime_error ("live shader reference changed");
+          }
+          m_pipelines.each ([&] (VkPipelineRow& row) {
+            if (!row.recipe)
+              return;
+            // Even unchanged startup jobs borrow words from m_edits.
+            // Claim them before releasing the snapshot they read from.
+            row.resolve ();
+            const auto& edit = next.programs.at (row.name);
+            if (edit.revision == m_edits.programs.at (row.name).revision)
+              return;
+            pending.push_back ({ &row, VK_NULL_HANDLE });
+            if (row.compute) {
+              ComputePipelineDesc desc { row.recipe->program,
+                                         edit.compute.code () };
+              pending.back ().pipeline = compile (desc, *row.layout);
+            } else {
+              auto desc = *row.recipe;
+              desc.vertex = edit.vertex.code ();
+              desc.fragment = edit.fragment.code ();
+              pending.back ().pipeline = compile (desc, *row.layout);
+            }
+          });
+        } catch (const std::exception& e) {
+          for (auto& p : pending)
+            vkDestroyPipeline (m_device, p.pipeline, nullptr);
+          std::cerr << "NHAL: shader edit rejected: " << e.what () << '\n';
+          return;
+        }
+        for (auto& p : pending) {
+          Retired old;
+          old.pipeline = std::exchange (p.row->pipeline, p.pipeline);
+          retire (std::move (old));
+        }
+        m_edits = std::move (next);
+        std::cerr << "NHAL: shader revision " << m_edits.revision << ", "
+                  << pending.size () << " pipelines replaced\n";
+      }
+
       void destroy (Buffer buffer) override {
         Retired r;
         r.buffer = m_buffers.take (buffer);
@@ -846,6 +940,8 @@ namespace moppe::nhal {
         Frame& frame = m_frames[slot];
         wait_for (frame.serial);
         collect ();
+        if (m_edits.revision)
+          reload_shaders ();
         warm_present_timing ();
         drain_present_timing ();
         if (m_surface) {
@@ -1309,6 +1405,11 @@ namespace moppe::nhal {
         m_submitted = m_serial;
         frame.serial = m_serial;
         frame.resolved = false;
+        if (m_edits.revision != m_submitted_edit) {
+          m_submitted_edit = m_edits.revision;
+          std::cerr << "NHAL: submitted frame " << m_serial
+                    << " with shader revision " << m_submitted_edit << '\n';
+        }
 
         if (m_surface) {
           VkPresentInfoKHR present { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
@@ -3095,6 +3196,10 @@ namespace moppe::nhal {
       std::ofstream m_profile;
       std::string m_probe_path, m_probe_stage;
       std::ofstream m_probe_results;
+      const char* m_edits_path = moppe::environment ("MOPPE_VULKAN_SHADERS");
+      vulkan::ShaderEdits m_edits;
+      std::uint64_t m_last_edit = 0;
+      std::uint64_t m_submitted_edit = 0;
       double m_ms_per_tick = 1e-6;
       VkDevice m_device = VK_NULL_HANDLE;
       VkQueue m_queue = VK_NULL_HANDLE;

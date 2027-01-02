@@ -11,7 +11,9 @@ WebGPU renderers it grew beside are retired.
 Shaders are written in Luv's mathematical shader language and lowered ahead of
 time by `luv-shaderc` (a package of the Luv flake) into MSL, HLSL, SPIR-V
 (through Luv's own Vulkan lowering), and WGSL, plus the reflection NHAL builds
-its pipelines from.
+its pipelines from. On Linux you can [live-edit C++ shaders with FTLC](../tools/ftlc/README.md#live-shaders-on-vulkan)
+in the valley demo and a growing subset of game passes. The executable
+keeps its original Luv shaders and layouts.
 
 ## The renderer
 

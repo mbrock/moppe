@@ -63,6 +63,115 @@ was 577 ms to rebuild a warm `FTLC_EDIT` executable and 86 ms to publish a
 live revision (99 ms including detection). The first live build took 2.47 s.
 These timings exclude waiting for the game to draw the result.
 
+## Live shaders on Vulkan
+
+On x86-64 Linux you can change the C++ that draws a frame while the game
+is running. Start in the valley: every stage runs through FTLC, including
+the compute pass that animates and culls the trees. From the Moppe root:
+
+```sh
+nix develop
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --target nhal-demo
+bash tools/ftlc/bootstrap build --shaders --demo --watch
+```
+
+In [tonemap.cc](../../moppe/nhal/demo/shaders/ftlc/tonemap.cc), change
+`hdr * 0.8f` to `hdr * 0.2f` and save. Try a typo, then undo. To change
+the wind, raise `0.012f` in `forest_wind.cc`. For a headless check, replace
+`--watch` with `--check` to compile and validate, or with
+`-- --frames 8 --capture valley.tga` to draw the scene once and exit.
+
+For the game, omit `--demo`. Use `--only` to isolate one or more programs,
+or leave it out for every [ported pass](../../moppe/renderer/shaders/ftlc):
+
+```sh
+cmake --build build --target moppe
+bash tools/ftlc/bootstrap build --shaders --check
+bash tools/ftlc/bootstrap build --shaders --watch --only present -- --windowed
+```
+
+Try this print effect in [present.cc](../../moppe/renderer/shaders/ftlc/present.cc).
+Replace the last `return rgba (mapped, 1.0f);` with the following and save.
+The HUD draws afterwards, so the map should keep its colours.
+
+```cpp
+  float y = gpu_clamp (luminance (final) * 2.1f, 0.0f, 1.0f);
+  float t = gpu_floor (gpu_sqrt (y) * 11.0f) / 11.0f;
+  float3 navy = { 0.032f, 0.059f, 0.137f };
+  float3 red = { 0.905f, 0.272f, 0.122f };
+  float3 paper = { 1.0f, 0.934f, 0.745f };
+  float3 ink = mix (navy, red, gpu_smoothstep (0.08f, 0.64f, t));
+  float3 print = mix (ink, paper, gpu_smoothstep (0.56f, 0.96f, t));
+  return rgba (mix (gpu_pow (print, 2.2f), print, grade.y), 1.0f);
+```
+
+If the ordinary game reports `NHAL: frame arena exhausted`, prefix both
+launches with `MOPPE_VIDEO=''`. The empty value requests Vulkan's larger
+upload arena without starting a recording. We needed this on lavapipe.
+
+### What changes on save
+
+The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/ce40abf9290626a66bdd2d039a8318b3d9594ba2/examples/fragment)
+once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
+The game itself can still be built with Clang. Use `--host PATH` to run
+another Vulkan executable from the same build, such as the native live
+host. Start the executable directly for Luv.
+
+Each top-level `.cc` is named after a Luv program. Its JSON in `build/nhal-world`
+or `build/nhal-shaders` names the entries and reference modules. FTLC
+checks the pair together, so you can change the varyings between stages.
+SPIRV-Tools validates the result and SPIRV-Cross checks the external
+layout against Luv, including workgroup size, bindings and field offsets.
+The device also checks the original bytes against the executable.
+
+Without a complete port, the launcher looks for `stages/SHADER.cc`,
+using the shader name in the manifest. For example `tread-vertex.cc`
+serves eight programs. Define `shader_entry` in that file. The launcher
+substitutes each program's entry name, checks the varyings including flat
+interpolation and keeps the original partner stage byte for byte. A
+complete program takes precedence. Both paths allow floating-point
+contraction as Luv does. The host's simulation flags remain unchanged.
+
+`--watch` polls every 40 ms. It keeps a compiler session per selected
+program. FTLC's include list tells it which sessions to rebuild after a
+local `.hh` or `gpu.hh` edit, even through nested includes. Adding a new
+header refreshes the selection because include lookup may have changed.
+Restart to add a program or change the host layout. A snapshot
+contains the complete selection. At a frame boundary Vulkan builds all
+affected pipeline variants before installing any and retires old pipelines
+after their last frame finishes. A rejected edit leaves the last working
+set running. The reported publication time excludes polling, the frame
+wait and synchronous driver compilation. Use trusted inputs: validation
+cannot prove a buffer index is in range or that every lane reaches a barrier.
+
+The live path is Vulkan only. Luv still supplies the host's typed layouts
+and all unported passes. Device C++ currently uses explicit GPU types and
+does not check physical units. The CPU edit session below runs separately.
+
+### Start a new port
+
+Use the built game's shader manifest to get the entry points, resources,
+uniform records and varyings for one program. For example:
+
+```sh
+python3 -B tools/ftlc/shaders.py --starter boulders > build/boulders.cc
+bash tools/ftlc/bootstrap build --shaders --check-interfaces
+```
+
+The first command prints a starting point, guarded by `#error`. Read
+the named Lisp source, fill in the bodies, remove the guard and move
+the file to `moppe/renderer/shaders/ftlc/`. Check it with `--check --only
+boulders`, then compare the same scene with and without the launcher.
+Varyings are numbered by location. Keep `Flat<T>` on both sides where
+the value must stay constant across a triangle.
+
+The second command probes every program in the build directory, even
+those without a C++ port. It compiles temporary empty or constant-output
+bodies and checks their SPIR-V against Luv, including stage inputs,
+outputs and flat interpolation. These probes never reach the renderer.
+They test whether FTLC can express the interface, not the calculations.
+
 ## What a save checks
 
 A check sees only the focused file and its headers. Use `build` to refresh

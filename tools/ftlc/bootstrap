@@ -27,21 +27,31 @@ build=$(cd "$build" && pwd)
 if [[ ! -f "$build/build.ninja" ]]; then
   cmake -B "$build" "${configure[@]}"
 fi
-if [[ -n ${FTLC_LIVE:-} ]]; then
-  if [[ -n ${FTLC_EDIT:-} ]]; then
-    echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
+shaders=false
+if [[ ${1:-} == --shaders ]]; then
+  shift
+  if [[ $target != x64-linux ]]; then
+    echo 'FTLC shader edits need x86-64 Linux and Vulkan' >&2
     exit 1
   fi
-  export FTLC_NATIVE=1
-  set -- --live "$FTLC_LIVE" "$@"
-elif [[ -n ${FTLC_EDIT:-} ]]; then
-  export FTLC_NATIVE=1
-  set -- --edit "$FTLC_EDIT" "$@"
-elif [[ $FTLC_NATIVE == 1 ]]; then
-  set -- --cache "$@"
-fi
-if [[ $FTLC_NATIVE == 1 ]]; then
+  shaders=true
+  revision=ce40abf9290626a66bdd2d039a8318b3d9594ba2
+  export FTLC_ROOT=${FTLC_SHADER_ROOT:-}
+  flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
+elif [[ $FTLC_NATIVE == 1 || -n ${FTLC_LIVE:-} || -n ${FTLC_EDIT:-} ]]; then
   revision=051468ba2e8e37b0cf8316754181dc40f160b8c2
+  export FTLC_NATIVE=1
+  if [[ -n ${FTLC_LIVE:-} ]]; then
+    if [[ -n ${FTLC_EDIT:-} ]]; then
+      echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
+      exit 1
+    fi
+    set -- --live "$FTLC_LIVE" "$@"
+  elif [[ -n ${FTLC_EDIT:-} ]]; then
+    set -- --edit "$FTLC_EDIT" "$@"
+  else
+    set -- --cache "$@"
+  fi
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
@@ -67,7 +77,9 @@ if [[ -z ${FTLC_ROOT:-} ]]; then
     )
   fi
 fi
-if [[ $target == x64-linux ]]; then
+if $shaders; then
+  exec python3 -B tools/ftlc/shaders.py --compiler "$FTLC_ROOT" --build "$build" "$@"
+elif [[ $target == x64-linux ]]; then
   exec python3 -B "$FTLC_ROOT/examples/moppe/dev.py" "$build" "$@"
 fi
 exec python3 -B tools/ftlc/build.py "$build" "$@"
