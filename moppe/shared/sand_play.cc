@@ -18,9 +18,11 @@ namespace moppe::game::sand {
     constexpr auto focus_z = .115f * m;
     constexpr auto focus_y = .162f * m;
 
-    meters_t distance (aspect_ratio_t aspect) {
+    meters_t distance (aspect_ratio_t aspect, bool catching = false) {
       const auto a = std::max (.25f, aspect.numerical_value_in (one));
-      return std::max (2.56f, .64f + 2.92f / a) * m;
+      return std::max (catching ? 3.38f : 2.56f,
+                       .64f + (catching ? 3.92f : 2.92f) / a) *
+             m;
     }
 
     points_t focal (points_t height) {
@@ -277,6 +279,8 @@ namespace moppe::game::sand {
                               std::clamp (z_of (g.at), -half_z, half_z));
         if (g.from_spoon && b.tip < .18f * u::rad && before > b.height + rim &&
             g.height <= b.height + rim && length (g.at - b.at) < opening) {
+          if (p.crew.catching || p.crew.watching)
+            return true;
           const auto caught = std::min (g.volume, capacity - b.load);
           b.load += caught;
           g.volume -= caught;
@@ -288,7 +292,8 @@ namespace moppe::game::sand {
         }
         if (g.height > level (p, g.at))
           return false;
-        brush (p, g.at, g.volume, false);
+        if (!p.crew.catching && !p.crew.watching)
+          brush (p, g.at, g.volume, false);
         return true;
       };
       std::size_t kept = 0;
@@ -402,12 +407,13 @@ namespace moppe::game::sand {
     return { k.sand.at, unit_direction (f) };
   }
 
-  FrameCameraReading camera (const KalnaSite& k, aspect_ratio_t aspect) {
+  FrameCameraReading
+  camera (const KalnaSite& k, aspect_ratio_t aspect, bool catching) {
     using namespace detail;
     const auto tray = frame (k);
     const auto look = unit_direction (
       normalized (-back * direction_value (tray.forward) - Vec3 (0, up, 0)));
-    const auto d = distance (aspect);
+    const auto d = distance (aspect, catching);
     const auto offset = along (tray.forward, focus_z + d * back) +
                         displacement ({}, focus_y + up * d, {});
     const auto at = tray.at + quantity_cast<isq::position_vector> (offset);
@@ -418,6 +424,31 @@ namespace moppe::game::sand {
              .view = rotation * Mat4::translation (-position_value (at)),
              .field_of_view = lens,
              .eye_residual = eye_residual (tray.at, offset, at) };
+  }
+
+  void build_tower (SandPlay& p) {
+    auto& c = p.castle;
+    if (c.trip > seconds_t {} || c.cheer > seconds_t {} ||
+        p.held != SandTool::none)
+      return;
+    if (c.towers < 3 && p.bucket.load < SandCastle::mould) {
+      if (p.crew.catching)
+        p.crew.aim = p.digger.bearing;
+      return;
+    }
+    if (p.crew.catching) {
+      ++p.crew.deliveries;
+      return;
+    }
+    if (c.towers == 3) {
+      // Knock the towers back into the pit without erasing any other work.
+      for (int i = 0; i < 3; ++i)
+        detail::brush (p, detail::tower (i), SandCastle::mould, false);
+      c = {};
+      return;
+    }
+    c.dock = p.bucket.at;
+    c.trip = detail::journey;
   }
 
   void begin (SandPlay& p) {
@@ -442,6 +473,7 @@ namespace moppe::game::sand {
       p.digger = p.parked;
     }
     p.active = p.primary = p.secondary = p.has_cursor = false;
+    p.crew = {};
     p.releasing = p.held != SandTool::none;
     p.digger.riding = false;
     p.digger.levers = {};
@@ -456,7 +488,7 @@ namespace moppe::game::sand {
     p.aspect = quantity_cast<aspect_ratio> (width / height);
     if (p.digger.riding)
       return detail::steer (p, x, y, width, height);
-    const auto d = distance (p.aspect);
+    const auto d = distance (p.aspect, p.crew.catching);
     const auto f = focal (height);
     const auto dx = scalar_value ((x - width / 2) / f);
     const auto dy = scalar_value ((height / 2 - y) / f);
@@ -464,6 +496,11 @@ namespace moppe::game::sand {
     p.cursor =
       plan_position (dx * t, focus_z + d * back - t * (back + dy * up));
     p.has_cursor = true;
+    if (p.crew.catching && p.primary) {
+      const auto delta = p.cursor - axle;
+      p.crew.aim =
+        std::clamp (libm::atan2 (z_of (delta), x_of (delta)), left, right);
+    }
     if (p.held != SandTool::none && !p.releasing) {
       const bool spoon = p.held == SandTool::spoon;
       p.target = inside (
@@ -474,6 +511,19 @@ namespace moppe::game::sand {
   void button (SandPlay& p, bool primary, bool down) {
     if (p.digger.riding)
       return detail::trigger (p, primary, down);
+    if (p.crew.catching) {
+      p.primary = primary && down;
+      if (p.primary) {
+        const auto delta = p.cursor - detail::axle;
+        p.crew.aim = std::clamp (libm::atan2 (z_of (delta), x_of (delta)),
+                                 detail::left,
+                                 detail::right);
+      } else if (!primary && down)
+        build_tower (p);
+      return;
+    }
+    if (p.castle.trip > seconds_t {})
+      return;
     if (!p.active || p.releasing)
       return;
     if (down && p.held == SandTool::none) {
@@ -509,10 +559,26 @@ namespace moppe::game::sand {
   }
 
   void step (SandPlay& p, seconds_t dt) {
+    if ((p.crew.catching || p.crew.watching) && !p.country.active) {
+      auto& crew = p.crew;
+      const auto turn = int (crew.left) - int (crew.right);
+      crew.aim = std::clamp (crew.aim + turn * 1.63f * u::rad / u::s * dt,
+                             detail::left,
+                             detail::right);
+      // Recreate the stream from the moving lip. Only the driver settles
+      // grains into the shared bed and credits the pail.
+      if (p.digger.stroke == DigStroke::tip) {
+        const auto pose = p.digger;
+        detail::digger_step (p, std::min (dt, .05f * u::s));
+        p.digger = pose;
+      }
+      detail::fall (p, dt);
+      return;
+    }
     const bool moving = p.digger.riding || p.digger.stroke != DigStroke::idle;
     if (dt <= seconds_t {} ||
-        (!moving && p.held == SandTool::none && p.falling.empty () &&
-         p.settling <= seconds_t {}))
+        (!moving && p.castle.trip <= seconds_t {} && p.held == SandTool::none &&
+         p.falling.empty () && p.settling <= seconds_t {}))
       return;
     // Bound a single cut to less than the column width even on a slow frame.
     const auto duration = std::min (dt, .25f * u::s);
@@ -530,10 +596,58 @@ namespace moppe::game::sand {
         detail::manipulate (p, h);
       detail::fall (p, h);
       detail::settle (p, h);
+      auto& b = p.bucket;
+      auto& c = p.castle;
+      c.cheer = std::max (seconds_t {}, c.cheer - h);
+      if (c.trip > seconds_t {}) {
+        const auto half = detail::journey / 2;
+        const bool returning = c.trip <= half;
+        const auto site = detail::tower (c.towers - int (returning));
+        c.trip = std::max (seconds_t {}, c.trip - h);
+        const auto t = 1.f - scalar_value (abs (c.trip - half) / half);
+        b.at = c.dock + (site - c.dock) * std::clamp (1.5f * t, 0.f, 1.f);
+        b.height =
+          detail::level (p, b.at) + .44f * u::m * std::min (1.f, t * 4.f);
+        b.tip = PI * u::rad * std::clamp (3.f * t - 2.f, 0.f, 1.f);
+        if (!returning && c.trip <= half) {
+          b.load -= SandCastle::mould;
+          ++c.towers;
+          if (c.towers == 3)
+            c.cheer = 3.f * u::s;
+          // Leave the last hole clear. The next bite starts on fresh sand.
+          if (c.towers < 3 && p.digger.stroke == DigStroke::idle &&
+              p.digger.load == cubic_meters_t {} && !p.primary)
+            p.digger.bearing = (c.towers == 1 ? 1.02f : .06f) * u::rad;
+        }
+      } else if (p.crew.paired) {
+        const auto goal = detail::swing (p.crew.aim, detail::catch_radius);
+        const auto delta = goal - b.at;
+        const auto reach = 2.4f * u::m / u::s * h;
+        if (length (delta) > reach)
+          b.at += delta * scalar_value (reach / length (delta));
+        else
+          b.at = goal;
+        b.height = detail::level (p, b.at);
+      }
     }
   }
 
   std::string_view hint (const SandPlay& p) {
+    if (p.castle.cheer > seconds_t {} && (p.crew.paired || p.digger.riding))
+      return p.crew.paired ? "We built a castle!" : "Castle complete!";
+    if (p.castle.trip > seconds_t {})
+      return "Building a tower!";
+    if (p.castle.towers == 3 && (p.crew.paired || p.digger.riding))
+      return p.crew.catching ? "Castle complete!  ·  Space to knock it down"
+             : p.crew.paired ? "Castle complete!  ·  Tab to trade places"
+                             : "Castle complete!  ·  R to knock it down";
+    if (p.crew.catching) {
+      if (p.bucket.load >= SandCastle::mould)
+        return "Pail ready  ·  Space to build a tower";
+      return detail::lined_up (p)
+               ? "Pail in place!  ·  Wait for the pour"
+               : "Pail  ·  A / D to slide  ·  Space to line up";
+    }
     if (p.digger.riding)
       return detail::digger_hint (p);
     if (p.held == SandTool::bucket)

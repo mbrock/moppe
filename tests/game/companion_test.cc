@@ -9,6 +9,7 @@
 #include <moppe/game/hud.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/mushrooms.hh>
+#include <moppe/game/sand_controls.hh>
 #include <moppe/map/surface.hh>
 
 #include <moppe/platform/voice.hh>
@@ -976,6 +977,93 @@ MOPPE_TEST (relay_url_parsing_and_room_shorthand) {
   MOPPE_CHECK (format_ipv4_endpoint (ip, port).key == "192.168.1.42:27965");
 }
 
+MOPPE_TEST (one_digs_one_catches_and_either_can_build) {
+  test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                          256.f * u::m,
+                          17,
+                          1.f * u::m,
+                          20.f * u::m);
+  const WorldSummary world {
+    .tag = world_tag ("kalna"), .seed = 123, .resolution = 17, .extent_hm = 3
+  };
+  MemoryHub hub;
+  MushroomPatch mushrooms;
+  std::array<Companionship, 2> friends;
+  std::array<std::unique_ptr<GameSession>, 2> sessions;
+  for (int i = 0; i < 2; ++i) {
+    sessions[i] =
+      std::make_unique<GameSession> (yard.params, yard.generated.surface ());
+    sessions[i]->start_on_foot ();
+    sand::mount (sessions[i]->logic ().m_sand);
+    friends[i].link = CompanionLink::attach (
+      hub.join ("peer-" + std::to_string (i)),
+      [&] { return hub.now (); },
+      100 + i);
+    friends[i].link->set_world (world);
+  }
+  const auto play = [&] (int ticks) {
+    while (ticks-- > 0) {
+      hub.advance (1.0 / 60 * si::second);
+      for (int i = 0; i < 2; ++i) {
+        auto& session = *sessions[i];
+        friends[i].hear (mushrooms, world);
+        sand::step (session.logic ().m_sand, 1.f / 60 * u::s);
+        friends[i].follow (
+          session, world, yard.ground (), false, 1.f / 60 * u::s);
+      }
+    }
+  };
+  auto& dig = sessions[0]->logic ().m_sand;
+  auto& catch_sand = sessions[1]->logic ().m_sand;
+  play (90);
+  MOPPE_CHECK (dig.digger.riding && catch_sand.crew.catching);
+  const auto before = dig.depth;
+  sand::drive (dig, SandLever::scoop, true);
+  sand::drive (dig, SandLever::scoop, false);
+  sand::drive (catch_sand, SandLever::left, true);
+  play (31);
+  sand::drive (catch_sand, SandLever::left, false);
+  play (130);
+  MOPPE_CHECK (catch_sand.digger.load == dig.digger.load &&
+               dig.digger.load >= SandCastle::mould);
+  MOPPE_CHECK (dig.depth != before && dig.bucket.at == catch_sand.bucket.at);
+  sand::drive (dig, SandLever::scoop, true);
+  play (180);
+  MOPPE_CHECK (dig.bucket.load >= SandCastle::mould &&
+               catch_sand.bucket.load == dig.bucket.load);
+  sand::drive (catch_sand, SandLever::scoop, true);
+  play (120);
+  MOPPE_CHECK (dig.castle.towers == 1 && catch_sand.castle.towers == 1);
+  for (std::size_t i = 0; i < before.size (); ++i)
+    MOPPE_CHECK (abs (dig.depth[i] - catch_sand.depth[i]) <= .00101f * u::m);
+  sand::change_tool (dig);
+  play (30);
+  MOPPE_CHECK (dig.crew.catching && catch_sand.digger.riding &&
+               catch_sand.castle.towers == 1);
+  for (std::size_t i = 0; i < before.size (); ++i)
+    MOPPE_CHECK (abs (dig.depth[i] - catch_sand.depth[i]) <= .00101f * u::m);
+  sand::end (dig);
+  play (60);
+  MOPPE_CHECK (!catch_sand.crew.paired && catch_sand.digger.riding);
+
+  sand::end (catch_sand);
+  country::enter (dig);
+  country::enter (catch_sand);
+  play (60);
+  auto& operator_seat = dig.country;
+  auto& rider = catch_sand.country;
+  country::action (rider, country::ride_on, true);
+  play (38);
+  country::action (rider, country::ride_on, false);
+  play (60);
+  const auto reached = rider.bike.x;
+  MOPPE_CHECK (reached > 2 * country::pitch);
+  country::action (operator_seat, country::swap, true);
+  play (60);
+  MOPPE_CHECK (operator_seat.visitor && rider.driving);
+  MOPPE_CHECK (operator_seat.bike.x == reached);
+}
+
 MOPPE_TEST (little_country_friends_trade_the_digger_without_losing_sand) {
   test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
                           256.f * u::m,
@@ -1920,6 +2008,15 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
     hill.receipts.resize (max_companions);
     MOPPE_CHECK (encode (*chunk).size () < 1200);
     chunk->run.reset ();
+    auto& box = chunk->sand.emplace ();
+    box.driving = true;
+    box.castle.trip = .5f * u::s;
+    box.castle.towers = 1;
+    MOPPE_CHECK (encode (*chunk).size () < 1200);
+    MOPPE_CHECK (decode (encode (*chunk)).has_value ());
+    box.strip = 29;
+    MOPPE_CHECK (!decode (encode (*chunk)));
+    chunk->sand.reset ();
     chunk->echo = EchoLap { 3, { 5.f * u::s, 17.f * u::s, 30.f * u::s } };
     const auto lap = decode (encode (*chunk));
     MOPPE_CHECK (lap && lap->echo && lap->echo->course == 3 &&

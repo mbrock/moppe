@@ -383,7 +383,7 @@ namespace moppe::game::sand::detail {
                     render::Renderer* r) {
     const auto& d = p.digger;
     const auto a = mechanism (d.boom, d.curl);
-    if (!casting && d.riding && !p.country.active)
+    if (!casting && (d.riding || p.crew.catching) && !p.country.active)
       landing_mark (dl, p);
     const auto saved = dl.state ();
     dl.state ().cull = false;

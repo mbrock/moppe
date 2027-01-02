@@ -82,6 +82,25 @@ namespace moppe::game {
     bool from_spoon;
   };
 
+  struct SandCastle {
+    // One good catch from the first cut (about 0.7 litres).
+    static constexpr auto mould = .0006f * u::m * u::m * u::m;
+    std::uint8_t towers = 0;
+    seconds_t trip {};
+    seconds_t cheer {};
+    plan_position_t dock {};
+  };
+
+  // One operator moves the sand. The catcher chooses where the pail
+  // waits and when to take it across to the castle.
+  struct SandCrew {
+    bool paired = false, catching = false, passing = false;
+    bool watching = false;
+    radians_t aim = -.36f * u::rad;
+    std::uint8_t deliveries = 0;
+    bool left = false, right = false;
+  };
+
   struct SandPlay {
     bool active = false;
     SandDigger digger;
@@ -111,6 +130,8 @@ namespace moppe::game {
     seconds_t demo_time {};
     country::Play country;
     SandDigger parked;
+    SandCastle castle;
+    SandCrew crew;
   };
 
   namespace sand {
@@ -123,7 +144,8 @@ namespace moppe::game {
                     std::uint64_t key,
                     const KalnaSite&,
                     const SandPlay&);
-    FrameCameraReading camera (const KalnaSite&, aspect_ratio_t aspect);
+    FrameCameraReading
+    camera (const KalnaSite&, aspect_ratio_t aspect, bool catching = false);
     void survey (SandPlay&,
                  const KalnaSite&,
                  const std::function<meters_t (plan_position_t)>& ground);
@@ -134,6 +156,11 @@ namespace moppe::game {
     // Pose in the world's axes relative to seat().at.
     AvatarSkeleton rider (const SandPlay&, const KalnaSite&);
     void mount (SandPlay&);
+    void build_tower (SandPlay&);
+    inline bool fill_pail (const SandPlay& p) {
+      return !p.natural && !p.crew.paired && p.castle.towers < 3 &&
+             abs (p.digger.bearing - p.digger.cut) < .12f * u::rad;
+    }
     void drive (SandPlay&, SandLever, bool down);
     void aim (SandPlay&, position_t point, const KalnaSite&);
     void listen (Soundscape&, const SandPlay&, Sound source);

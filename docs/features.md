@@ -740,12 +740,21 @@ build, test, and change the code; read this when working on a feature.
     release to tip the scoop over the mint ring. A quick click lifts
     a load and another click drops it. The on-screen buttons work too.
     Use the arrow keys or `WASD` to swing and lift the arm, `Space` to
-    dig or tip, and `R` to drop. The wheel adjusts lift. Click **Hand
+    dig or tip. To build the castle alone, press `Space` to dig, `R`
+    to fill the blue pail and `R` again to turn it over. Three towers
+    raise the red flag. If you swing away after digging, `R` drops sand
+    where you aim instead. The wheel adjusts lift. Click **Hand
     tools** or press `Tab` to switch to the spoon and pail on the same
     patch. The holes and piles stay put when you leave with `F` or
     `Esc`. Record a ride with `tools/record digger.mp4 kalna-digger --audio`.
     To start on foot beside it, use `MOPPE_WALK=kalna-digger` and
     `MOPPE_WALK_START_ONLY=1`.
+  - Join the same room with `J` and both enter the sandbox. The operator
+    digs with `Space`. The catcher slides the pail with `A` and `D`,
+    drags it or presses `Space` to put it under the ring. When the rim
+    turns mint, the operator taps `Space` to pour. The catcher presses
+    `Space` to build. The operator can pass the seat with `Tab` between
+    scoops. Either player can leave with `F` or `Esc`.
   - **The Little Country**: at Kalna, press `E` at the red pennant under
     the playhouse, left of the steps. Share one keyboard or have everyone
     in a companion session enter the same opening. One friend gets the

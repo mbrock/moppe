@@ -462,7 +462,7 @@ namespace moppe::game {
       first.sequence = state.sequence++;
       first.fleet_mask = part_a;
       first.picks.clear ();
-      if (snapshot.run)
+      if (snapshot.run || snapshot.sand)
         snapshot.felled.clear ();
       else
         first.felled.clear ();
@@ -477,7 +477,7 @@ namespace moppe::game {
       second.customization.reset ();
       // Keep the sand profile or the shared hill beside the wildfire window.
       if (snapshot.country.active || snapshot.run || snapshot.echo ||
-          snapshot.pitch.partner)
+          snapshot.sand || snapshot.pitch.partner)
         snapshot.picks.clear ();
       else
         second.picks.clear ();

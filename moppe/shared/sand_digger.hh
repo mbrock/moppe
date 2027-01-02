@@ -39,6 +39,11 @@ namespace moppe::game::sand::detail {
   constexpr auto left = -.72f * u::rad;
   constexpr auto right = 1.27f * u::rad;
   constexpr auto reach = .755f * m;
+  constexpr auto catch_radius = .70f * m;
+  constexpr auto journey = 1.6f * u::s;
+  inline plan_position_t tower (int i) {
+    return plan_position (.59f, (i - 1) * .245f);
+  }
 
   // The natural version adds a narrow skirt beyond the working columns.
   constexpr int apron = 10;
@@ -57,9 +62,14 @@ namespace moppe::game::sand::detail {
   };
   SandSkin patch (int i, int j);
   meters_t spindle (const SandPlay&);
+  AvatarSkeleton catcher (const SandPlay&, const KalnaSite&, RigaFrame&);
   Mechanism mechanism (radians_t boom, radians_t curl);
   std::array<position_t, 4> targets (const SandPlay&, const KalnaSite&);
   plan_position_t swing (radians_t angle, meters_t radius);
+  inline bool lined_up (const SandPlay& p) {
+    return length (p.bucket.at - swing (p.digger.bearing, catch_radius)) <
+           opening;
+  }
   cubic_meters_t brush (SandPlay&, plan_position_t, cubic_meters_t, bool dig);
   void digger_step (SandPlay&, seconds_t);
   void steer (SandPlay&, points_t x, points_t y, points_t w, points_t h);

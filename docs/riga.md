@@ -63,8 +63,15 @@ You can also reach both from the garden gate.
   table, either red chair or one of the garden benches. Use **E** to
   stand again.
 
-The garden keeps doors, sand and parked tools locally for this session.
-These objects are independent for each guest. **The Little Country**
+The garden keeps doors and parked tools locally for this session.
+At the sandbox, join the same room with **J** and press **F** by the
+digger. One player digs and tips with **Space**. The other moves the
+blue pail under the scoop and turns each catch into a tower with
+**Space**. Alone, press **R** after digging to fill the pail and again
+to build. **Tab** passes the seat to a friend or switches to hand tools
+alone. The holes, piles and towers stay when you leave.
+
+**The Little Country**
 has its own shared course. Enter under the red pennant to the left of
 the playhouse steps with **E**. Two people can share a keyboard: one
 rides with the arrows, the other swings the digger with **A** and **D**

@@ -143,6 +143,33 @@ namespace moppe::test {
       }
   }
 
+  MOPPE_TEST (sand_castle_takes_three_real_catches_and_survives_leaving) {
+    SandRide v;
+    const auto total = v.volume ();
+    for (int i = 1; i <= 3; ++i) {
+      v.tap (SandLever::scoop);
+      v.wait (2);
+      v.tap (SandLever::dump);
+      v.wait (3);
+      MOPPE_CHECK (v.p.bucket.load >= SandCastle::mould);
+      v.tap (SandLever::dump);
+      v.wait (2);
+      MOPPE_CHECK (v.p.castle.towers == i);
+      MOPPE_CHECK (abs (total - v.volume () - i * SandCastle::mould) <
+                   .001f * dig::litre);
+    }
+    sand::end (v.p);
+    sand::begin (v.p);
+    MOPPE_CHECK (v.p.castle.towers == 3);
+    sand::mount (v.p);
+    v.tap (SandLever::dump);
+    MOPPE_CHECK (v.p.castle.towers == 3);
+    v.wait (2);
+    v.tap (SandLever::dump);
+    MOPPE_CHECK (v.p.castle.towers == 0);
+    MOPPE_CHECK (abs (total - v.volume ()) < .001f * dig::litre);
+  }
+
   MOPPE_TEST (sand_digger_fast_drag_and_early_dismount_conserve_volume) {
     for (const auto width : { 430.f, 900.f, 1280.f }) {
       SandRide v;

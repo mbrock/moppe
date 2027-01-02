@@ -303,6 +303,16 @@ namespace moppe::game {
   }
 
   void sand::change_tool (SandPlay& p) {
+    if (p.crew.paired) {
+      if (p.crew.catching)
+        build_tower (p);
+      else if (p.digger.stroke == DigStroke::idle && p.falling.empty () &&
+               p.castle.trip == seconds_t {}) {
+        p.crew.passing = true;
+        p.digger.levers = {};
+      }
+      return;
+    }
     const bool mounted = p.digger.riding;
     end (p);
     if (mounted)
@@ -556,37 +566,54 @@ namespace moppe::game {
            exit);
     label (controls.change_at,
            controls.top,
-           riding  ? "Hand tools"
-           : touch ? "Ride digger"
-                   : "Ride digger  F",
+           play.crew.catching && play.castle.cheer > seconds_t {} ? "3 towers!"
+           : play.crew.catching && play.castle.towers == 3        ? "Knock down"
+           : play.crew.catching
+             ? (play.bucket.load >= SandCastle::mould ? "Build tower" : "Catch")
+           : play.crew.paired ? (touch ? "Pass seat" : "Pass seat  Tab")
+           : riding           ? "Hand tools"
+           : touch            ? "Ride digger"
+                              : "Ride digger  F",
            change);
     auto hint = std::string (sand::hint (play));
+    if (!play.natural && (riding || play.crew.catching))
+      hint = std::to_string (play.castle.towers) + "/3   " + hint;
     if (!riding) {
       label (controls.middle, controls.bottom, hint, false);
     } else {
       const auto& d = play.digger;
       const bool loaded = d.load > cubic_meters_t {};
-      if (loaded && width > 750.f * u::pt) {
-        const auto dl = static_cast<int> (
-          scalar_value (d.load / (.0001f * u::m * u::m * u::m)) + .5f);
-        hint = std::to_string (dl / 10) + "." + std::to_string (dl % 10) +
-               " L    " + hint;
-      }
       if (width > 650.f * u::pt)
         label (controls.middle, controls.top, hint, false);
       else if (controls.bottom > 335.f * u::pt)
         label (controls.middle, controls.top + 45.f * u::pt, hint, false);
       const bool narrow = controls.pitch < 105.f * u::pt;
+      const bool solo = !play.natural && !play.crew.paired;
+      const bool again = solo && play.castle.towers == 3;
+      const bool build = solo && play.bucket.load >= SandCastle::mould;
+      const bool fill = loaded && sand::fill_pail (play);
       const std::array names =
         narrow || touch
-          ? std::array { "Left", "Right", "Up", "Down", loaded ? "Tip" : "Dig",
-                         "Drop" }
+          ? std::array { "Left",
+                         "Right",
+                         "Up",
+                         "Down",
+                         loaded ? "Tip" : "Dig",
+                         solo && play.castle.cheer > seconds_t {} ? "3 towers!"
+                         : again                                  ? "Knock down"
+                         : build                                  ? "Build"
+                         : fill                                   ? "Fill"
+                                                                  : "Drop" }
           : std::array { "Left  A",
                          "Right  D",
                          "Lift  W",
                          "Lower  S",
                          loaded ? "Tip  Space" : "Dig  Space",
-                         "Drop  R" };
+                         solo && play.castle.cheer > seconds_t {} ? "3 towers!"
+                         : again ? "Knock down  R"
+                         : build ? "Build  R"
+                         : fill  ? "Fill  R"
+                                 : "Drop  R" };
       for (std::size_t i = 0; i < names.size (); ++i) {
         const auto key = static_cast<SandLever> (i);
         label (controls.centre (key),
@@ -641,7 +668,7 @@ namespace moppe::game {
       }
       camera = logic ().m_sand.digger.riding
                  ? sand::digger_camera (logic ().m_sand, *plot, aspect)
-                 : sand::camera (*plot, aspect);
+                 : sand::camera (*plot, aspect, logic ().m_sand.crew.catching);
     } else if (ride.sliding && !input.capture_field_of_view) {
       // The chase camera would back up into the playhouse at the lip.
       // Keep the rider and the whole runout in view from beside the slide.

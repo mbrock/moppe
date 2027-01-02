@@ -27,6 +27,7 @@
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/garments.hh>
+#include <moppe/shared/sand_digger.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -36,6 +37,7 @@
 namespace moppe::game {
   namespace {
     namespace companionship_parts {
+      constexpr auto sand_unit = .002f * u::m;
       PlayerRest player_rest (const CompanionSnapshot& theirs) {
         return {
           .hung = theirs.hung,
@@ -893,6 +895,15 @@ namespace moppe::game {
           peer->address = addr;
       }
       hear_of_picks (*peer, theirs, mushrooms);
+      // Collect every strip, even on frames which skip several poses.
+      if (const auto& box = theirs.sand; box && box->driving) {
+        if (peer->sand_bed.empty ())
+          peer->sand_bed = sand::detail::surface (SandPlay {});
+        const auto start = box->strip * box->bed.size ();
+        for (std::size_t i = 0; i < box->bed.size (); ++i)
+          peer->sand_bed[start + i] =
+            box->bed[i] * companionship_parts::sand_unit;
+      }
       if (theirs.customization) {
         if (!peer->customization ||
             peer->customization->avatar != theirs.customization->avatar)
@@ -990,8 +1001,12 @@ namespace moppe::game {
                               seconds_t interval,
                               WildfireSystem* wildfire,
                               const SaunaSite* sauna) {
-    auto& outing = session.logic ().m_sand.country;
+    auto& tray = session.logic ().m_sand;
+    auto& outing = tray.country;
     if (!link) {
+      if (tray.crew.catching && tray.active && !outing.active)
+        sand::mount (tray);
+      tray.crew = {};
       if (outing.visitor || outing.count) {
         outing.count = 0;
         outing.driving = outing.visitor = outing.yielding = false;
@@ -1174,6 +1189,66 @@ namespace moppe::game {
       }
     }
 
+    if (!outing.active && !tray.natural) {
+      auto& crew = tray.crew;
+      RemotePeer* partner = nullptr;
+      for (auto& peer : peers) {
+        if (!peer.snapshot || !peer.snapshot->sand)
+          continue;
+        if (!partner ||
+            (peer.snapshot->sand->driving != partner->snapshot->sand->driving
+               ? peer.snapshot->sand->driving
+               : peer.player < partner->player))
+          partner = &peer;
+      }
+      if (!partner) {
+        if (crew.catching && tray.active)
+          sand::mount (tray);
+        crew = {};
+      } else {
+        const auto& other = *partner->snapshot->sand;
+        // Start the return stream with the bed we just handed over. The
+        // first strip must not replace the other 28 with untouched sand.
+        if (crew.passing && !other.driving)
+          partner->sand_bed = tray.depth;
+        const bool driving = tray.digger.riding && !crew.passing;
+        const bool follow_arm =
+          other.driving &&
+          (crew.watching || !driving || partner->player < link->player ());
+        if (follow_arm) {
+          if (!crew.catching && !crew.watching) {
+            tray.primary = tray.secondary = tray.releasing = false;
+            tray.held = SandTool::none;
+            crew.aim = other.aim;
+            tray.falling.clear ();
+          }
+          tray.digger = other.arm;
+          tray.bucket = other.pail;
+          tray.castle = other.castle;
+          tray.depth = partner->sand_bed;
+          crew.passing = false;
+          crew.catching = tray.active;
+          crew.watching = !tray.active;
+        } else if (tray.active && !crew.passing &&
+                   (driving || other.passing ||
+                    link->player () < partner->player)) {
+          if (!driving) {
+            tray.held = SandTool::none;
+            crew.left = crew.right = false;
+            sand::mount (tray);
+          }
+          if (crew.paired && !crew.catching && !other.driving &&
+              crew.deliveries != other.deliveries)
+            sand::build_tower (tray);
+          crew.catching = false;
+          crew.watching = false;
+          crew.aim = other.aim;
+          crew.deliveries = other.deliveries;
+        }
+        crew.paired = tray.active;
+      }
+    }
+
     if (outing.active) {
       const CompanionSnapshot* driver = nullptr;
       // Two riders arriving together need one shared course immediately.
@@ -1189,6 +1264,7 @@ namespace moppe::game {
         if (peer.country.driving && (!driver || peer.player < driver->player))
           driver = &peer;
       }
+      const bool taking_bike = outing.yielding;
       if (!together || driver)
         outing.yielding = false;
       if (!together && outing.count)
@@ -1200,7 +1276,8 @@ namespace moppe::game {
         driver && (!outing.driving || driver->player < link->player ());
       if (outing.visitor) {
         const auto& course = driver->country.course;
-        const bool restart = outing.course.round != course.round || !was_guest;
+        const bool restart =
+          outing.course.round != course.round || (!was_guest && !taking_bike);
         outing.driving = false;
         outing.course = course;
         if (restart) {
@@ -1218,6 +1295,18 @@ namespace moppe::game {
             outing.count < (outing.driving ? 3 : 2))
           outing.friends[outing.count++] = other.bike;
       }
+      // In a pair the roles trade places on one bike. Keep the rider's
+      // position warm for Tab or a disconnect, not a spare bike at start.
+      if (outing.driving && outing.count == 1) {
+        outing.bike = outing.friends.front ();
+        outing.launch = outing.follow = outing.bike.y;
+        outing.speed = outing.rise = {};
+        outing.go = outing.back = outing.held = outing.sprung = false;
+        outing.air = outing.preload = outing.buffer = {};
+        if (outing.course.crossing == country::gorge &&
+            outing.bike.x > 15 * country::pitch)
+          outing.checkpoint = 15 * country::pitch;
+      }
     }
     meet_strangers (session, interval);
 
@@ -1231,6 +1320,26 @@ namespace moppe::game {
     mine.camera = local_camera;
     mine.parking_marks = parking_marks;
     const std::uint32_t seq = snapshots_sent++;
+    if (tray.active && !outing.active && !tray.natural) {
+      auto& box = mine.sand.emplace ();
+      box.driving = tray.digger.riding && !tray.crew.passing;
+      box.passing = tray.crew.passing;
+      box.aim = tray.crew.aim;
+      box.deliveries = tray.crew.deliveries;
+      if (box.driving) {
+        box.arm = tray.digger;
+        box.pail = tray.bucket;
+        box.castle = tray.castle;
+        box.strip = seq % (sand::detail::rows / 2);
+        const auto start = box.strip * box.bed.size ();
+        for (std::size_t i = 0; i < box.bed.size (); ++i)
+          box.bed[i] = std::clamp (
+            std::lround (scalar_value (tray.depth[start + i] /
+                                       companionship_parts::sand_unit)),
+            0L,
+            255L);
+      }
+    }
     const std::vector<std::uint32_t>& picked = session.logic ().m_basket.picked;
     mine.pick_count = static_cast<std::uint32_t> (picked.size ());
     mine.picks_from = companion_pick_window_start (picked.size (), seq);
@@ -1364,6 +1473,7 @@ namespace moppe::game {
                             render::DrawList& dl,
                             seconds_t time,
                             const GameLogicState& logic,
+                            const KalnaSite* kalna,
                             const MushroomPatch& mushrooms,
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
@@ -1428,9 +1538,10 @@ namespace moppe::game {
         (theirs.walker && theirs.walker->hose &&
          theirs.walker->hose->spraying) ||
         (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
+      // The close cameras look through the spot where visitors stand.
+      // Only the operator belongs inside this tabletop view.
       const bool draw_walker =
-        theirs.walker.has_value () &&
-        !(logic.m_sand.country.active && theirs.country.active) &&
+        theirs.walker.has_value () && !logic.m_sand.active &&
         (theirs.lying_down () || !theirs.mode.on_transit ());
       if (draw_walker && theirs.walker->carry.load != Load::none &&
           !theirs.walker->carry.peer) {
@@ -1441,6 +1552,26 @@ namespace moppe::game {
         dl.pop ();
       }
 
+      std::optional<WalkerPose> seated;
+      std::optional<AvatarSkeleton> operator_pose;
+      const auto& tray = logic.m_sand;
+      if (kalna && (tray.country.active
+                      ? tray.country.visitor && theirs.country.driving
+                      : theirs.sand && theirs.sand->driving &&
+                          (tray.crew.catching || tray.crew.watching))) {
+        const auto seat = sand::seat (logic.m_sand, *kalna);
+        seated = WalkerPose { .position = terrain::nearest_image (
+                                seat.at, dl.origin (), ground.period ()),
+                              .heading = seat.forward };
+        operator_pose = sand::rider (logic.m_sand, *kalna);
+      } else if (kalna && tray.crew.paired && !tray.crew.catching &&
+                 theirs.sand && !theirs.sand->driving) {
+        RigaFrame place;
+        operator_pose = sand::detail::catcher (tray, *kalna, place);
+        seated = WalkerPose { .position = terrain::nearest_image (
+                                place.at, dl.origin (), ground.period ()),
+                              .heading = place.forward };
+      }
       const auto* bath = sauna_cast.performing (peer.player);
       PlayerRenderState state {
         .owner_slot = peer.slot,
@@ -1475,7 +1606,9 @@ namespace moppe::game {
         .pan_motion =
           pan_motion (Pan::frying * theirs.pan_cooked.numerical_value_in (one),
                       theirs.pan_turn),
-        .walker = draw_walker ? &*theirs.walker : nullptr,
+        .walker = seated        ? &*seated
+                  : draw_walker ? &*theirs.walker
+                                : nullptr,
         .performance = bath,
         .basket = basket,
         .pick_base = draw_walker
@@ -1484,7 +1617,7 @@ namespace moppe::game {
         .glider = theirs.glider ? &*theirs.glider : nullptr,
         .pogo = theirs.pogo ? &*theirs.pogo : nullptr,
         .parachute = theirs.parachute ? &*theirs.parachute : nullptr,
-        .posed = greetings.pose (peer.slot),
+        .posed = operator_pose ? &*operator_pose : greetings.pose (peer.slot),
       };
       draw_player (r, dl, time, blob, surface, ground, state);
     }

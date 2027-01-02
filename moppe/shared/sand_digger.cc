@@ -61,7 +61,8 @@ namespace moppe::game::sand {
       };
       Lens camera_mount (const SandPlay& play, aspect_ratio_t aspect) {
         const auto a = std::max (.25f, aspect.numerical_value_in (one));
-        const auto d = std::max (2.81f, .85f + 2.45f / a) * m;
+        const auto d = std::max (2.81f, .85f + 2.45f / a) * m +
+                       (play.crew.paired ? .28f * m : meters_t {});
         const auto sight =
           unit_direction (normalized (Vec3 (-.26f, -.58f, -.82f)));
         const auto centre =
@@ -352,12 +353,13 @@ namespace moppe::game::sand {
   }
 
   void mount (SandPlay& p) {
+    const bool fresh = p.depth.empty ();
     begin (p);
     if (!p.natural && p.held == SandTool::none) {
       // Make room for both feet. A pail deliberately left within reach
       // of the bucket stays there and can catch the falling sand.
-      if (length (p.bucket.at - detail::axle) < .49f * u::m)
-        p.bucket.at = plan_position (.43f, -.16f);
+      if (fresh || length (p.bucket.at - detail::axle) < .49f * u::m)
+        p.bucket.at = detail::swing (p.crew.aim, detail::catch_radius);
       const auto handle = p.spoon.at - plan_displacement (detail::grip_end, {});
       if (length (p.spoon.at - detail::axle) < .67f * u::m ||
           length (handle - detail::axle) < .62f * u::m) {
@@ -378,6 +380,15 @@ namespace moppe::game::sand {
   void drive (SandPlay& p, SandLever lever, bool down) {
     using namespace detail;
     auto& d = p.digger;
+    if (p.crew.catching) {
+      if (lever == SandLever::left)
+        p.crew.left = down;
+      if (lever == SandLever::right)
+        p.crew.right = down;
+      if (down && lever == SandLever::scoop)
+        build_tower (p);
+      return;
+    }
     if (!d.riding)
       return;
     auto& pressed = d.levers[static_cast<unsigned> (lever)];
@@ -408,6 +419,22 @@ namespace moppe::game::sand {
         dig (d);
       break;
     case dump:
+      if (!p.natural && !p.crew.paired) {
+        if (p.castle.towers == 3 || p.bucket.load >= SandCastle::mould) {
+          build_tower (p);
+          break;
+        }
+        if (d.load > cubic_meters_t {} && fill_pail (p) &&
+            p.castle.trip == seconds_t {}) {
+          const auto delta = p.bucket.at - axle;
+          d.bearing = std::clamp (libm::atan2 (z_of (delta), x_of (delta)),
+                                  detail::left,
+                                  detail::right);
+          if (!lined_up (p))
+            p.bucket.at = swing (d.bearing, catch_radius);
+          rest_tools (p.spoon, p.bucket, p);
+        }
+      }
       empty (d);
       break;
     }
@@ -633,6 +660,39 @@ namespace moppe::game::sand {
     return pose_holding (h);
   }
 
+  AvatarSkeleton
+  detail::catcher (const SandPlay& p, const KalnaSite& k, RigaFrame& place) {
+    const auto tray = frame (k);
+    // Kneel outside the right rail. Follow the pail with the near hand
+    // and raise both arms as the last mould comes off.
+    place = { tray.world (displacement (1.22f * m, {}, -.05f * m)),
+              -tray.across () };
+    const RigaFrame body { {}, place.forward };
+    const auto front = direction_value (body.forward);
+    const auto side = direction_value (body.across ());
+    const auto reach = std::clamp (z_of (p.bucket.at), -.38f * m, .38f * m);
+    const bool cheer = p.castle.cheer > seconds_t {};
+    HoldPose h;
+    h.facing = h.sole = place.forward;
+    h.wearing_pack = false;
+    h.pelvis = body.world (displacement ({}, .42f * m, {}));
+    h.lean = (cheer ? -.08f : .48f) * rad;
+    h.gaze = front + direction_value (tray.forward) * meters_value (reach) -
+             Vec3 (0, cheer ? .35f : .72f, 0);
+    for (int i = 0; i < 2; ++i) {
+      const auto sign = i ? 1.f : -1.f;
+      h.ankle[i] = body.world (
+        displacement (sign * .17f * m, avatar_size::ankle_height, -.22f * m));
+      h.knee_pole[i] = front + side * (sign * .36f) - Vec3 (0, .32f, 0);
+      h.elbow_pole[i] = side * sign - Vec3 (0, .6f, 0);
+      h.wrist[i] =
+        body.world (cheer ? displacement (sign * .43f * m, 1.39f * m, .12f * m)
+                          : displacement (sign * .19f * m, .4f * m, .57f * m)) +
+        as_move (along (tray.forward, cheer ? meters_t {} : reach));
+    }
+    return pose_holding (h);
+  }
+
   void listen (Soundscape& scene, const SandPlay& p, Sound source) {
     if (!p.active && p.falling.empty ())
       return;
@@ -659,14 +719,33 @@ namespace moppe::game::sand {
     case DigStroke::approach:
     case DigStroke::lower:
     case DigStroke::curl:
+      if (p.crew.paired)
+        return "Digging  ·  Your friend moves the pail";
+      if (fill_pail (p))
+        return "Digging for the castle";
       return "Digging  ·  Drag to the drop spot";
     case DigStroke::lift:
     case DigStroke::swing:
+      if (p.crew.paired || fill_pail (p))
+        return "Lifting the scoop";
       return "Lifting  ·  Swing the scoop to a new spot";
     case DigStroke::tip:
     case DigStroke::recover:
       return "Pouring sand";
     case DigStroke::idle:
+      if (!p.natural && p.castle.towers < 3) {
+        if (p.bucket.load >= SandCastle::mould)
+          return p.crew.paired ? "Pail ready!  ·  Dig the next load"
+                               : "Pail ready!  ·  R to build a tower";
+        if (p.digger.load > cubic_meters_t {}) {
+          if (p.crew.paired)
+            return lined_up (p) ? "Pail in place!  ·  Space to pour"
+                                : "Wait for your friend’s pail";
+          return fill_pail (p) ? "R to fill the blue pail"
+                               : "Aim at the blue pail  ·  Space to tip";
+        }
+        return "Build a castle  ·  Space to dig";
+      }
       if (p.digger.load > cubic_meters_t {})
         return p.primary ? "Release to drop"
                          : "Choose a spot  ·  Click to drop";

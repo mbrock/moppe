@@ -2008,6 +2008,13 @@ namespace moppe {
                 country::action (play.country, i, down);
           return;
         }
+        if (play.crew.catching) {
+          if (const auto lever = sand::lever_key (k))
+            sand::drive (play, *lever, down);
+          else if (down && (k == Key::Escape || k == Key::Mount))
+            focus_sand (false);
+          return;
+        }
         if ((k == Key::Mount && !play.digger.riding) || k == Key::Tab) {
           if (down) {
             sand::change_tool (play);

@@ -1,6 +1,7 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/companion_codec.hh>
 #include <moppe/shared/gardening.hh>
+#include <moppe/shared/sand_digger.hh>
 
 #include <algorithm>
 #include <array>
@@ -23,6 +24,7 @@ namespace moppe::game {
       constexpr std::uint8_t pitch_version = 44;
       constexpr std::uint8_t run_version = 45;
       constexpr std::uint8_t echo_version = 46;
+      constexpr std::uint8_t sand_version = 49;
       constexpr std::uint8_t garden_version = 50;
       constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
       // All current base versions are in 32..63. Clear their high bit
@@ -35,7 +37,7 @@ namespace moppe::game {
         const auto base = base_version (version);
         return base == wire_version || base == pitch_version ||
                base == run_version || base == echo_version ||
-               base == garden_version;
+               base == sand_version || base == garden_version;
       }
 
       constexpr std::uint32_t has_glider = 1u << 0;
@@ -902,7 +904,8 @@ namespace moppe::game {
 
       constexpr auto visit_snapshot = [] (auto& io, auto& s) {
         std::uint32_t magic = wire_magic;
-        std::uint8_t version = (s.run             ? run_version
+        std::uint8_t version = (s.sand            ? sand_version
+                                : s.run           ? run_version
                                 : s.echo          ? echo_version
                                 : s.pitch.partner ? pitch_version
                                 : s.garden        ? garden_version
@@ -1169,6 +1172,53 @@ namespace moppe::game {
                          bed.moisture >= cubic_meters_t {} &&
                          bed.moisture <= garden::CropBed::dose);
             }
+          });
+        io.optional_if (
+          base == sand_version, s.sand, [] (auto& sub, auto& box) {
+            using namespace sand::detail;
+            sub.bit_flags (box.driving, box.passing);
+            sub.fields (box.aim, box.deliveries);
+            sub.check (box.aim >= left && box.aim <= right);
+            if (!box.driving)
+              return;
+            auto& d = box.arm;
+            auto& b = box.pail;
+            auto& c = box.castle;
+            sub.fields (
+              d.yaw, d.bearing, d.boom, d.curl, d.cut, d.lift, d.load);
+            sub.enum_byte (d.stroke, int (DigStroke::recover) + 1);
+            sub.field (d.dump);
+            const auto point = [&] (auto& at) {
+              auto x = x_of (at), z = z_of (at);
+              sub.fields (x, z);
+              sub.check (abs (x) <= half_x && abs (z) <= half_z);
+              if constexpr (sub.is_reader)
+                at = plan_position (x, z);
+            };
+            point (b.at);
+            sub.fields (b.height, b.tip, b.load, c.towers, c.trip);
+            if (c.towers == 3) {
+              sub.field (c.cheer);
+              sub.check (c.cheer >= seconds_t {} && c.cheer <= 3.f * u::s);
+            }
+            if (c.trip > seconds_t {})
+              point (c.dock);
+            sub.check (
+              d.yaw >= left && d.yaw <= right && d.bearing >= left &&
+              d.bearing <= right && d.cut >= left && d.cut <= right &&
+              abs (d.boom) <= 1.f * u::rad && abs (d.lift) <= 1.f * u::rad &&
+              abs (d.curl) <= 1.5f * u::rad && d.load >= cubic_meters_t {} &&
+              d.load <= sand::shovel && b.load >= cubic_meters_t {} &&
+              b.load <= capacity && abs (b.tip) <= PI * u::rad &&
+              abs (b.height) <= 2.f * m && c.towers <= 3 &&
+              c.trip >= seconds_t {} && c.trip <= journey &&
+              (c.trip <= journey / 2 ||
+               (c.towers < 3 && b.load >= SandCastle::mould)) &&
+              (c.trip == seconds_t {} || c.trip > journey / 2 || c.towers > 0));
+            sub.field (box.strip);
+            sub.check (box.strip < rows / 2);
+            for (auto& cell : box.bed)
+              sub.field (cell);
           });
       };
     }

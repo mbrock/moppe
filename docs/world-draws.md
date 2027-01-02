@@ -125,6 +125,7 @@ pass. No source line numbers belong in this file.
 | `shared/irrigation_draw.cc` | batch | `art::cover art::handle art::dishes art::hose` | Exception: movable fittings, tableware and flexible hose; fixed table and taps belong to Riga walkways. |
 | `shared/irrigation_draw.cc` | batch | `art::damp art::pool art::water art::crowns` | Exception: wetness, water and splashes. |
 | `shared/sand_play_draw.cc` | batch | `detail::ground_patch detail::bed detail::gravel detail::draw_digger` | `shared/sand_digger.cc:obstacles` Tray rim, mean sand level and parked digger. Individual grains use the sand simulation. |
+| `shared/sand_play_draw.cc` | batch | `detail::castle` | Exception: soft sand towers inside the tray yield underfoot. The tray supplies the walking surface. |
 | `shared/sand_play_draw.cc` | batch | `detail::pail detail::spoon detail::grains detail::cursor` | Exception: toy tools, sand particles and aiming aid. |
 | `shared/sand_play_draw.cc` | batch | `country::draw country::model country::draw` | Exception: tabletop course with its own miniature simulation. |
 | `shared/little_country_draw.cc` | mesh_at | `baked` | Exception: miniature scenery in the sand tray. |

@@ -19,7 +19,7 @@
 #include <moppe/game/wildfire_sync.hh>
 #include <moppe/shared/customization.hh>
 #include <moppe/shared/game_clock.hh>
-#include <moppe/shared/little_country.hh>
+#include <moppe/shared/sand_play.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>
@@ -128,6 +128,18 @@ namespace moppe::game {
   using GardenSignal = std::array<GardenBedSignal, 2>;
 
   // How one player looks at one moment, as told to the others.
+  struct SandSignal {
+    bool driving = false, passing = false;
+    radians_t aim {};
+    std::uint8_t deliveries = 0;
+    SandDigger arm;
+    SandUtensil pail;
+    SandCastle castle;
+    // Two rows per packet. A late arrival gets the whole bed in a second.
+    std::uint8_t strip = 0;
+    std::array<std::uint8_t, 132> bed {};
+  };
+
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
     // snapshots this is.
@@ -255,6 +267,7 @@ namespace moppe::game {
     std::uint32_t chat_seq = 0;
     std::string chat_text;
     country::Postcard country;
+    std::optional<SandSignal> sand;
 
     // Lying in the hammock rather than standing beside it.
     bool lying_down () const {

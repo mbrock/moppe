@@ -760,12 +760,17 @@ namespace moppe {
                                          frame.environment.time);
       std::optional<WalkerPose> seated;
       std::optional<AvatarSkeleton> rider;
+      const auto& sand_box = logic ().m_sand;
       if (const auto& k = m_places.riga.kalna;
-          k && logic ().m_sand.digger.riding) {
+          k && sand_box.digger.riding && !sand_box.country.visitor) {
         const auto saddle = sand::seat (logic ().m_sand, *k);
         seated =
           WalkerPose { .position = saddle.at, .heading = saddle.forward };
         rider = sand::rider (logic ().m_sand, *k);
+      } else if (k && sand_box.crew.catching) {
+        RigaFrame place;
+        rider = sand::detail::catcher (sand_box, *k, place);
+        seated = WalkerPose { .position = place.at, .heading = place.forward };
       }
       for (const auto& item : session ().gear)
         if (!item.packed () &&
@@ -808,7 +813,8 @@ namespace moppe {
         .pan_eggs = camp.pan.on ? camp.pan.eggs : 0,
         .pan_motion =
           pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
-        .walker = seated                                ? &*seated
+        .walker = sand_box.country.visitor              ? nullptr
+                  : seated                              ? &*seated
                   : actors.walker && !m_boarding.figure ? &*actors.walker
                                                         : nullptr,
         .performance = pour ? &*pour : nullptr,
@@ -1086,6 +1092,7 @@ namespace moppe {
                       m_world_dl.next (),
                       frame.environment.time,
                       logic (),
+                      m_places.riga.kalna ? &*m_places.riga.kalna : nullptr,
                       m_mushrooms,
                       m_blob,
                       surface (),

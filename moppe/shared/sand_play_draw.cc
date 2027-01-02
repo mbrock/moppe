@@ -295,6 +295,43 @@ namespace moppe::game::sand {
       dl.pop ();
     }
 
+    void castle (DrawList& dl, const SandPlay& p) {
+      for (int i = 0; i < 3; ++i) {
+        const auto at = tower (i);
+        dl.push ();
+        dl.translate (at_height (at, level (p, at)));
+        if (i >= p.castle.towers) {
+          if (p.active && (p.digger.riding || p.crew.catching))
+            band (
+              dl, 97 * mm, 9 * mm, 6 * mm, i == p.castle.towers ? mint : cream);
+        } else {
+          const auto h = (i == 1 ? 205 : 138) * mm;
+          dl.material (0.f, .96f, .01f);
+          dl.color (wet);
+          shell (dl, 107 * mm, -18 * mm, 95 * mm, 35 * mm);
+          dl.color (sand_gold);
+          shell (dl, 95 * mm, 35 * mm, 76 * mm, h);
+          shell (dl, 76 * mm, h, {}, h);
+          for (int n = 0; n < 8; ++n) {
+            dl.rotate (PI2 / 8 * u::rad, 0, 1, 0);
+            dl.push ();
+            dl.translate (displacement (62 * mm, h + 12 * mm, {}));
+            dl.cube (31 * mm);
+            dl.pop ();
+          }
+          if (i == 1 && p.castle.towers == 3) {
+            dl.color (cream);
+            bar (dl, at_height ({}, h), at_height ({}, h + 185 * mm), 6 * mm);
+            dl.translate (displacement (60 * mm, h + 148 * mm, {}));
+            dl.color (coral);
+            dl.scale (1.2f, .7f, .05f);
+            dl.cube (100 * mm);
+          }
+        }
+        dl.pop ();
+      }
+    }
+
     void grains (DrawList& dl, const SandPlay& play) {
       if (play.falling.empty ())
         return;
@@ -402,22 +439,26 @@ namespace moppe::game::sand {
       detail::bed (dl, p, distance < 9.f * u::m);
       if (!casting && distance < 7.f * u::m)
         detail::gravel (dl, p);
+      detail::castle (dl, p);
       const auto hover =
         p.active && !p.digger.riding ? detail::hover (p) : SandTool::none;
       auto spoon = p.spoon, bucket = p.bucket;
       if (p.depth.empty ())
         detail::rest_tools (spoon, bucket, p);
-      detail::pail (dl,
-                    bucket,
-                    hover == SandTool::bucket ||
-                      (p.held == SandTool::spoon && detail::over_pail (p)));
-      detail::spoon (dl, spoon, hover == SandTool::spoon);
+      detail::pail (
+        dl,
+        bucket,
+        ((p.crew.catching || p.digger.riding) && detail::lined_up (p)) ||
+          hover == SandTool::bucket ||
+          (p.held == SandTool::spoon && detail::over_pail (p)));
+      if (!p.crew.paired)
+        detail::spoon (dl, spoon, hover == SandTool::spoon);
     }
-    if (!p.active || p.digger.riding)
+    if (!p.active || p.digger.riding || p.crew.catching)
       detail::draw_digger (dl, p, casting, renderer);
     if (!casting && !p.country.active) {
       detail::grains (dl, p);
-      if (!p.digger.riding)
+      if (!p.digger.riding && !p.crew.catching)
         detail::cursor (dl, p);
     }
     dl.plain ();

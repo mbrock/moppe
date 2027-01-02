@@ -59,6 +59,7 @@ namespace moppe::game {
     }
     CompanionTrack track;
     std::optional<CompanionSnapshot> snapshot;
+    std::vector<meters_t> sand_bed;
     std::optional<std::array<position_t, machine_count>> strangers_were;
     // Which machines still overlap their twin in the common spawn bay.
     std::uint32_t shared_bays = 0;
@@ -224,6 +225,7 @@ namespace moppe::game {
                render::DrawList& dl,
                seconds_t time,
                const GameLogicState& logic,
+               const KalnaSite* kalna,
                const MushroomPatch& mushrooms,
                BlobShadow& blob,
                const map::SurfaceGeometry& surface,
