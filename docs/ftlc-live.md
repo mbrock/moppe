@@ -67,9 +67,16 @@ save again to keep tuning the jump.
 Leave `jump_speed` at 6.7. In [character.cc](../moppe/mov/character.cc),
 replace `jump_speed * pace` with
 `jump_speed * (intent.crouching ? 0.7f : 1.2f) * pace`. Try a standing
-jump and a crouching jump, then undo just the branch. Both jumps should
-use the edited speed again. FTLC [checks both changes together](https://github.com/mbrock/ftlc/tree/7c399f20cddddb550dfd07155016d9ce6868c6f1/examples/live#change-the-rule-and-the-number-together),
-including readers in source files you didn't touch.
+jump and a crouching jump. Keep the branch and tune gravity again.
+FTLC [checks both changes together](https://github.com/mbrock/ftlc/tree/099fc3bee0a3da380c8a0db1765f0704456186f2/examples/live#change-the-rule-and-the-number-together),
+including readers in source files you didn't touch. Undo just the branch
+and both jumps should use the edited speed again.
+
+With the Vulkan shaders embedded, FTLC used to copy them into 370
+unrelated files during compilation. [Skipping those copies](https://github.com/mbrock/ftlc/tree/099fc3bee0a3da380c8a0db1765f0704456186f2/examples/live#why-did-compiling-a-jump-depend-on-the-shaders)
+cut peak compiler memory from 19 to 2.9 GiB on Linux. Across 27 saves
+including undo, the median time from the update request through linking
+fell from 222 to 54 ms. That excludes loading and drawing.
 
 For automation, use **`make ftlc FTLC_LIVE=.`**. Pipe stdin to the watcher
 and keep the pipe open. It builds once, then waits for `update\n` after
