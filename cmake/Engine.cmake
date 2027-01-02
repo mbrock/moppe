@@ -312,6 +312,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/tunnel_fittings.cc
   moppe/game/snapshot_note.cc
   moppe/game/trail_goals.cc
+  moppe/game/work_equipment.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

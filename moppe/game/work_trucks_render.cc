@@ -13,6 +13,7 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/school_bus_model.hh>
 #include <moppe/game/timber_truck_model.hh>
+#include <moppe/game/work_equipment.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/shared/model_mesh.hh>
 
@@ -261,26 +262,10 @@ namespace moppe::game {
                    Mat4::scaling (Vec3 (1, meters_value (bare), 1)),
                  base + 27);
 
-    // The beams slide out first and then the jacks go down.
-    const meters_t slid (
-      0.95f * u::m *
-      band (0.0f * proportion[one], 0.2f * proportion[one], equip.raised));
-    const meters_t down (
-      0.60f * u::m *
-      band (0.18f * proportion[one], 0.38f * proportion[one], equip.raised));
     int leg = 0;
-    for (const displacement_t& at :
-         { displacement (m::outrigger_front_left),
-           displacement (m::outrigger_front_right),
-           displacement (m::outrigger_rear_left),
-           displacement (m::outrigger_rear_right) }) {
-      const radians_t outward = (x_of (at) > still ? 0.0f : PI) * u::rad;
-      const Mat4 beam = frame * Mat4::translation (displacement_value (at)) *
-                        Mat4::rotation (outward, Vec3 (0, 1, 0)) *
-                        shift (slid, still, still);
+    for (const auto& [beam, jack] : outriggers (frame, equip)) {
       r.draw_mesh (*meshes.outrigger, beam, base + 28 + leg);
-      r.draw_mesh (
-        *meshes.jack, beam * shift (still, -down, still), base + 32 + leg);
+      r.draw_mesh (*meshes.jack, jack, base + 32 + leg);
       ++leg;
     }
   }
@@ -329,15 +314,9 @@ namespace moppe::game {
 
     // The lifter tips its bin up behind the sill and over into the hopper
     // as the compactor cycles; the bin is there only while it does.
-    const proportion_t phase = equip.compactor_phase;
-    const radians_t tip =
-      2.1f * libm::sin (3.14159265f * phase.numerical_value_in (one) * u::rad) *
-      u::rad;
-    const Mat4 lifter = truck_frame (pose) *
-                        Mat4::translation (m::lifter_pivot) *
-                        Mat4::rotation (tip, Vec3 (1.0f, 0.0f, 0.0f));
+    const Mat4 lifter = bin_lifter (truck_frame (pose), equip);
     r.draw_mesh (*meshes.lifter, lifter, base + 20);
-    if (equip.compacting || phase > proportion_t {})
+    if (equip.compacting || equip.compactor_phase > proportion_t {})
       r.draw_mesh (*meshes.bin, lifter, base + 21);
   }
 
@@ -393,14 +372,7 @@ namespace moppe::game {
     // load at rest, lifts about the column's top (a negative pitch raises
     // it); the grapple hangs plumb from the boom's tip.
     const Mat4 frame = truck_frame (pose);
-    const Mat4 column = frame * Mat4::translation (m::crane_base) *
-                        Mat4::rotation (equip.crane_yaw, Vec3 (0, 1, 0));
-    const Mat4 boom = column *
-                      Mat4::translation (m::crane_hinge - m::crane_base) *
-                      Mat4::rotation (equip.boom_pitch, Vec3 (1, 0, 0));
-    const Mat4 grapple = boom *
-                         Mat4::translation (m::crane_tip - m::crane_hinge) *
-                         Mat4::rotation (-equip.boom_pitch, Vec3 (1, 0, 0));
+    const auto [column, boom, grapple] = timber_arm (frame, equip);
     r.draw_mesh (*meshes.column, column, base + 20);
     r.draw_mesh (*meshes.boom, boom, base + 21);
     r.draw_mesh (*meshes.grapple, grapple, base + 22);

@@ -771,9 +771,9 @@ MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
   session.set_mode (Doing::driving (Machine::jeep));
   MOPPE_CHECK (!session.can_load_jeep_in_pickup ());
 
-  // Pull jeep right up behind the pickup: can load!
+  // Pull up alongside the trailer, within reach of the bed.
   const position_t behind =
-    session.pickup ().point (displacement (Vec3 (0.0f, 0.0f, -4.2f)));
+    session.pickup ().point (displacement (Vec3 (2.4f, 0.0f, -4.2f)));
   session.jeep ().place (behind, heading);
   MOPPE_CHECK (session.can_load_jeep_in_pickup ());
 
@@ -815,7 +815,7 @@ MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
   const mov::MoverScene scene (nullptr, session.physics ().id ());
   const auto roof = [&] {
     return scene.cast_down (
-      position (Vec3 (128, 84, 123.8f)), .18f * u::m, 5.f * u::m);
+      position (Vec3 (130.4f, 84, 123.8f)), .18f * u::m, 5.f * u::m);
   };
   MOPPE_CHECK (!roof ().hit);
 

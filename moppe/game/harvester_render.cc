@@ -4,6 +4,7 @@
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/work_equipment.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/tube.hh>
@@ -34,33 +35,6 @@ namespace moppe::game {
         return model_mesh::body_frame (pose.position, pose.forward, pose.up) *
                Mat4::scaling (Vec3 (1.0f, 1.0f, 1.0f) *
                               pose.scale.numerical_value_in (one));
-      }
-
-      Mat4 crane_boom_frame (const CarPose& pose, const HarvesterEquip& equip) {
-        namespace m = harvester_model;
-        return machine_frame (pose) * Mat4::translation (m::crane_base) *
-               Mat4::rotation (-equip.crane_yaw, Vec3 (0.0f, 1.0f, 0.0f)) *
-               Mat4::rotation (-equip.boom_pitch, Vec3 (1.0f, 0.0f, 0.0f));
-      }
-
-      Mat4 crane_stick_frame (const CarPose& pose,
-                              const HarvesterEquip& equip) {
-        namespace m = harvester_model;
-        return crane_boom_frame (pose, equip) *
-               Mat4::translation (m::crane_elbow - m::crane_base) *
-               Mat4::rotation (-equip.stick_pitch, Vec3 (1.0f, 0.0f, 0.0f));
-      }
-
-      Mat4 harvester_head_frame (const CarPose& pose,
-                                 const HarvesterEquip& equip) {
-        namespace m = harvester_model;
-        // The harvester head hangs on a free gimbal clevis below the stick
-        // tip, so counter-rotate boom + stick pitch to keep it vertical.
-        const radians_t plumb_pitch = equip.boom_pitch + equip.stick_pitch;
-        return crane_stick_frame (pose, equip) *
-               Mat4::translation (m::crane_tip - m::crane_elbow) *
-               Mat4::rotation (plumb_pitch, Vec3 (1.0f, 0.0f, 0.0f)) *
-               Mat4::rotation (equip.head_spin, Vec3 (0.0f, 1.0f, 0.0f));
       }
 
       DisplayColor bark_color_for (std::uint8_t species) noexcept {
@@ -171,7 +145,7 @@ namespace moppe::game {
   position_t harvester_head_position (const CarPose& pose,
                                       const HarvesterEquip& equip) {
     using namespace harvester_parts;
-    const Mat4 head = harvester_head_frame (pose, equip);
+    const Mat4 head = harvester_arm (machine_frame (pose), equip).head;
     return position (head.transform_point (Vec3 (0.0f, -0.82f, 0.28f)));
   }
 
@@ -244,11 +218,12 @@ namespace moppe::game {
     for (int side = 0; side < 2; ++side) {
       const bool left = side == 0;
       const int idx = left ? 2 : 3;
-      const Vec3 pivot = displacement_value (model.wheels[idx]) -
-                         Vec3 (0.0f, meters_value (pose.wheel_drop[idx]), 0.0f);
+      const displacement_t pivot =
+        model.wheels[idx] - displacement ({}, pose.wheel_drop[idx], {});
       const Mat4 mirror = left ? Mat4::rotation (about, Vec3 (0.0f, 1.0f, 0.0f))
                                : Mat4::identity ();
-      const Mat4 bogie_frame = frame * Mat4::translation (pivot) * mirror;
+      const Mat4 bogie_frame =
+        frame * Mat4::translation (displacement_value (pivot)) * mirror;
       r.draw_mesh (*meshes.bogie_track, bogie_frame, ++bogie_id);
       const radians_t roll = left ? -bogie_spin : bogie_spin;
       for (const meters_t z_off : { bogie_half_span, -bogie_half_span }) {
@@ -262,9 +237,7 @@ namespace moppe::game {
     }
 
     // Articulated 3-piece forestry crane & harvester head.
-    const Mat4 boom_xf = crane_boom_frame (pose, equip);
-    const Mat4 stick_xf = crane_stick_frame (pose, equip);
-    const Mat4 head_xf = harvester_head_frame (pose, equip);
+    const auto [boom_xf, stick_xf, head_xf] = harvester_arm (frame, equip);
     r.draw_mesh (*meshes.crane_boom, boom_xf, base + 20);
     r.draw_mesh (*meshes.crane_stick, stick_xf, base + 21);
     r.draw_mesh (*meshes.harvester_head, head_xf, base + 22);
@@ -273,14 +246,7 @@ namespace moppe::game {
     const DisplayColor cut_wood (0.91f, 0.80f, 0.58f);
     if (equip.held_tree) {
       const CarriedTree& tree = *equip.held_tree;
-      const meters_t len = std::clamp (tree.length, 3.0f * u::m, 6.2f * u::m);
-      const meters_t rad = std::clamp (tree.radius, 0.14f * u::m, 0.30f * u::m);
-      // Gripped crosswise through the delimbing claws & feed rollers, tilted
-      // slightly upward toward the crown tip like a real felled stem!
-      const position_t butt = position (head_xf.transform_point (
-        Vec3 (-meters_value (len) * 0.28f, -0.68f, 0.24f)));
-      const position_t crown = position (head_xf.transform_point (
-        Vec3 (meters_value (len) * 0.72f, -0.44f, 0.24f)));
+      const auto [butt, crown, rad] = held_stem (head_xf, tree);
       emit_log_cylinder (scene.dl,
                          butt,
                          crown,

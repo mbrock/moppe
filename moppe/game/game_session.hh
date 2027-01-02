@@ -92,6 +92,7 @@ namespace moppe::game {
     }
     void settle_bike ();
     void sync_traffic (std::span<const MachineBody> traffic);
+    void sync_work_equipment (seconds_t dt);
 
 #define MOPPE_MACHINE(name, body, ...)                                         \
   mov::body& name () noexcept {                                                \
@@ -294,6 +295,11 @@ namespace moppe::game {
 
   private:
     std::vector<b3BodyId> m_traffic;
+    struct WorkPart {
+      b3BodyId body = b3_nullBodyId;
+      b3Vec3 half {};
+    };
+    std::vector<WorkPart> m_work_parts;
     Fleet m_fleet;
     mov::Glider m_glider;
     mov::Pogo m_pogo;

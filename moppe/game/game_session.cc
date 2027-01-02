@@ -858,6 +858,7 @@ namespace moppe::game {
       [] (Machine, auto& body, const auto& kept) { body.restore (kept); },
       m_fleet,
       state.fleet);
+    sync_work_equipment (seconds_t {});
     m_glider.restore (state.glider);
     m_pogo.restore (state.pogo);
     m_parachute.restore (state.parachute);

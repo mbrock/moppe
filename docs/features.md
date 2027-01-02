@@ -2068,6 +2068,13 @@ build, test, and change the code; read this when working on a feature.
   touches only its own streamed ground and obstacle patch. Buses and peers
   supply moving bumpers: they can push local machines but follow their
   owner's trajectory. `tools/record OUT.mp4 trailer` shows a side impact.
+- Moving equipment (`work_equipment.cc`): the crane and stabilizers, timber
+  arm, harvester and held stem, bin lift, helicopter bucket and pickup
+  trailer and cargo have moving boxes in that same world. They block the
+  walker and push loose gear and other rigs. They follow the animation even
+  on impact, without pushing their own carrier or stopping on scenery.
+  Machines on a sling keep their own dynamic bodies. The pickup unloads
+  the Jeep beside the trailer.
 - Getting unstuck (`moppe/game/rescue.*`): a machine whose
   driver holds the throttle three seconds without its getting three
   metres on is stuck (`Trouble`, in `GameLogicState::m_trouble`);

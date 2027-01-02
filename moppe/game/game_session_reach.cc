@@ -15,6 +15,9 @@
 
 namespace moppe::game {
   namespace {
+    // Unload beside the trailer, clear of both its wheels and its cargo.
+    const displacement_t jeep_unload = displacement (Vec3 (2.4f, 0, -4.6f));
+
     direction_t flat_heading (const direction_t& forward) {
       const displacement_t flat =
         displacement (Vec3 (static_cast<float> (direction_value (forward)[0]),
@@ -280,8 +283,7 @@ namespace moppe::game {
     logic.m_jeep_in_pickup = false;
     session.jeep ().set_enabled (true);
     const mov::Car& pickup = session.pickup ();
-    const position_t behind =
-      pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
+    const position_t behind = pickup.point (jeep_unload);
     const meters_t ground = session_detail::ground_at (surface, behind);
     const position_t at = at_height (plan (behind), ground + 0.05f * u::m);
     const direction_t heading = flat_heading (pickup.forward ());
@@ -309,8 +311,7 @@ namespace moppe::game {
       logic.m_jeep_in_pickup = false;
       session.jeep ().set_enabled (true);
       const mov::Car& pickup = session.pickup ();
-      const position_t behind =
-        pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
+      const position_t behind = pickup.point (jeep_unload);
       const direction_t heading = flat_heading (pickup.forward ());
       session.jeep ().place (behind, heading);
     }

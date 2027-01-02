@@ -144,6 +144,56 @@ MOPPE_TEST (traffic_changes_shape_and_leaves_no_ghost_for_the_walker) {
   MOPPE_CHECK (!probe (110).hit && !probe (111).hit);
 }
 
+MOPPE_TEST (work_equipment_moves_loose_bodies_and_releases_its_load) {
+  const Ground ground = rescue_ground ([] (float, float) { return 10.f; });
+  game::GameSession session (ground.world, ground.surface);
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  session.crane_truck ().place (position (Vec3 (100, 10, 150)), forward);
+  session.harvester ().place (position (Vec3 (120, 10, 150)), forward);
+  session.timber_truck ().place (position (Vec3 (140, 10, 150)), forward);
+  session.garbage_truck ().place (position (Vec3 (160, 10, 150)), forward);
+  auto& equip = session.logic ().m_equip;
+  equip.harvester.held_tree.emplace ();
+  equip.timber_truck.crane_yaw = .5f * PI * u::rad;
+  equip.garbage_truck.compacting = true;
+  session.sync_work_equipment ({});
+  const auto& world = session.physics ();
+  const mov::MoverScene scene (nullptr, world.id ());
+  const auto hit = [&] (position_t above) {
+    return scene.cast_down (above, .08f * u::m, 6.f * u::m).hit;
+  };
+  const auto stem = position (Vec3 (123, 15, 155.1f));
+  const auto grapple = position (Vec3 (142.6f, 15, 146.78f));
+  const auto bin = position (Vec3 (160, 15, 145.95f));
+  MOPPE_CHECK (hit (stem) && hit (grapple) && hit (bin));
+  equip.harvester.held_tree.reset ();
+  equip.timber_truck.crane_yaw = {};
+  equip.garbage_truck.compacting = false;
+
+  // A free ball outside the retracted jack must actually be pushed away,
+  // not just find the extended beam overlapping it after deployment.
+  auto def = b3DefaultBodyDef ();
+  def.type = b3_dynamicBody;
+  def.gravityScale = 0;
+  def.position = mov::world_point (
+    session.crane_truck ().point (displacement (Vec3 (1.7f, .48f, .72f))));
+  const auto ball = b3CreateBody (world.id (), &def);
+  auto shape = b3DefaultShapeDef ();
+  shape.filter.categoryBits = mov::loose_bit;
+  shape.filter.maskBits = 8;
+  const b3Sphere sphere { {}, .12f };
+  b3CreateSphereShape (ball, &shape, &sphere);
+  const auto dt = seconds (1.f / 120);
+  for (int i = 1; i <= 24; ++i) {
+    equip.crane_truck.raised = (i / 120.f) * proportion[one];
+    session.sync_work_equipment (dt);
+    world.step (dt);
+  }
+  MOPPE_CHECK (!hit (stem) && !hit (grapple) && !hit (bin));
+  MOPPE_CHECK (b3Body_GetPosition (ball).x > 102.25f);
+  MOPPE_CHECK (b3Body_GetLinearVelocity (ball).x > 1.f);
+}
+
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {
   using namespace moppe;
 
@@ -800,9 +850,19 @@ MOPPE_TEST (only_the_pickup_can_launch_and_recover_watercraft) {
   MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::pickup));
   s.pickup ().place (bank, west);
   const auto loaded = s.state ();
+  const mov::MoverScene trailer (nullptr, s.physics ().id ());
+  const auto trailer_top = [&] {
+    s.sync_work_equipment ({});
+    const auto hit = trailer.cast_down (
+      position (Vec3 (172.1f, 55, 200)), .1f * u::m, 5.f * u::m);
+    MOPPE_CHECK (hit.hit);
+    return y_of (hit.point);
+  };
+  const auto loaded_top = trailer_top ();
   MOPPE_CHECK (launch (Machine::boat));
   MOPPE_CHECK (!rack.boat && rack.ski);
   MOPPE_CHECK (launch (Machine::jet_ski));
+  MOPPE_CHECK (loaded_top > trailer_top () + .6f * u::m);
   MOPPE_CHECK (!rack.boat && !rack.ski);
   MOPPE_CHECK (g.water_depth (plan (s.boat ().position ())) > .9f * u::m);
   MOPPE_CHECK (g.water_depth (plan (s.jet_ski ().position ())) > .6f * u::m);

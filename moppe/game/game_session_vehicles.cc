@@ -586,6 +586,7 @@ namespace moppe::game {
                       seconds_t dt,
                       const GroundCover& ground,
                       terrain::WaterView water) {
+      session.sync_work_equipment (dt);
       const auto& logic = session.logic ();
       // Every panel gets level and current from one wave inversion.
       const play_time_t when = logic.m_total_time;
