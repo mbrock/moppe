@@ -20,11 +20,21 @@ Chapel views. The last column records what the next pass must check.
 | [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
 | [Cable stations](../../moppe/game/cable_station_model.hh) | Staggered masonry, curved larch and brass trim at both stops. | Inspect the change of detail on arrival. |
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
-| [Trail entry](../../tools/figure/trail_entry.py) | Timber braces, shingles, steel straps and looped cycle stands. | The path passes beside the arch in both local captures of the same kiosk. Check placement at other sites. |
+| [Trail entry](../../tools/figure/trail_entry.py) | Timber braces, shingles, steel straps and looped cycle stands. Gateways follow connected paths. | Check post bases through grass and the approach on Chapel. |
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
 | [Bus](../../tools/figure/bus.py) | Chapel confirmed seat and lining finish, strapped roof case and rear route badge. | Check door seals and distant glass on Chapel. The chase camera misses the doorway. |
-| [Bus shelter](../../tools/figure/bus_shelter.py) | Braced openings, folded roof, slatted bench and larger timetable. | The Björkmon stop name remains faint in shade. Check legibility and the distance transition on Chapel. |
+| [Bus shelter](../../tools/figure/bus_shelter.py) | Braced openings, folded roof, slatted bench and larger timetable. Darker 164 mm lettering fits both Björkmon and Örnforsen vägskäl. | Check names in motion. The queued Chapel comparison predates the lettering change. |
+
+The 80 km CPU world (seed 123, 4096 samples, cache 61014) keeps all 20
+kiosks. Only Ulvleden and Aspspåret have room for an arch on a connected
+footpath. The renderer and collision posts use the same crossing after
+grading. Check the `trail arch` log lines after routes change.
+
+In the [earlier survey](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07)
+(cache 60014), none of eight fixed offsets crossed a trail. The same fit
+found Lugnspåret and Fagerleden there. The other six sites lacked a
+connected footpath or clearance from the road.
 
 ## Structure teams
 
@@ -58,7 +68,7 @@ line. Check the slab joints in motion and clock hands from the stairs.
 |---|---|---|---|
 | 1 | In review | [Linear mesh data](https://ampcode.com/threads/T-01a2d6d4-0967-73de-8939-f69c29d27c33), upload and mip generation | Flat slope bytes now decode flat. Compare cloth in `materials`, bridge metal and sand. Protect colour tiles. |
 | 2 | In review | [Player bike](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19), bike export and rigid assemblies | `ride`: check saddle, tread, frame, fork, wheel rotation and custom paint. |
-| 3 | Investigating | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | `guidance`: hold ruts at grazing incidence and keep the edge still against grass. |
+| 3 | Keep current filter | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | No road-only shimmer isolated. Chapel `pace` at 18 km/h in snow: 99th percentile one-frame brightness reversal 4/255 in lane, 6/255 at dashes. Repeat faster in clear daylight without boost. |
 | 4 | Keep current bias | [Roadside vegetation](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a), spruce filtering | [Lateral pass](surfaces.md#near-spruce-keeps-its-detail): removing the bias lost more contrast than temporal error. Repeat on Chapel and check the stand transition. |
 | 5 | Chase verified | [Route bus](https://ampcode.com/threads/T-01a2d6d3-fe5d-77d3-8d47-b0dddbea7110), bus export and boarding meshes | Chapel `bus-ride` at 28825.2 40311.6, 720p frames 9, 26 and 100. Both runs predate the linear atlas fix. Boarding views are local Vulkan. |
 | 6 | Open | Water and shore | `upstream`: separate moving reflection, submerged stones and shoreline foam at low sun. |
