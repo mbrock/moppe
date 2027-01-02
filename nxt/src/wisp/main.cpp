@@ -314,12 +314,13 @@ struct host
     void collect_if_needed()
     {
         // Only committed safepoints, with every host-held word rooted.
-        // Polling does not imply collection: allow growth proportional to
-        // the live heap, including after an explicit guest GC request.
-        if (vm.collection_requested() || heap_bytes() >= gc_threshold) {
+        if (vm.collection_requested())
             vm.collect();
-            gc_threshold = heap_bytes() * 2 + 1024 * 1024;
-        }
+        else if (heap_bytes() >= gc_threshold)
+            h.collect_young();
+        else
+            return;
+        gc_threshold = heap_bytes() + 1024 * 1024;
     }
 
     word get(std::size_t field) const

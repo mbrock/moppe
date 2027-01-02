@@ -119,7 +119,7 @@ public:
 
     /// At most budget calls to step; zero only polls. Exhaustion
     /// leaves a runnable run, not an error. A transition can scan a list or
-    /// dispatch nested STEP!, so this is not a wall-clock bound. Neither
+    /// dispatch STEP! or ADVANCE-RUN!, so this is not a time bound. Neither
     /// step nor advance collects or invokes host callbacks. Collect between
     /// calls, rooting the run and every other host-held value. Return
     /// values are unrooted words. Language errors go to ERROR prompts;
@@ -141,6 +141,7 @@ public:
 
 private:
     friend struct eval_step;
+    friend class loader;
     friend struct tape_codec;
     friend struct image;
 
@@ -148,7 +149,7 @@ private:
     // saved definitions. Only a validated tape may fill these slots.
     evaluator(heap & storage, std::nullptr_t);
 
-    evaluation execute(word run, std::size_t budget, bool poll_gc);
+    evaluation execute(word run, std::size_t & budget, bool poll_gc);
 
     struct cached_frame
     {

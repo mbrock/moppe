@@ -212,6 +212,41 @@ word resume(image & restored, word value)
 
 static suite tape_tests{
     "WISP TAPE", [] {
+        "a suspended decision can rehearse independent futures"_test.slow()
+            .with_timeout(15s) = [] {
+            auto original = base_image();
+            auto & vm = original->machine;
+            evaluate(original->storage, vm, room_library());
+            expect(
+                evaluate(original->storage, vm, R"(
+                (defvar visits 0)
+                (observe-room!)
+                (room-start (fn ()
+                  (inc! visits)
+                  (let ((receipt 41))
+                    (restart-choice :lost
+                      (1 "Recover" (+ visits receipt))
+                      (2 "Stop" :stopped)))))
+                (assert (try (room-turn 0 1 3)
+                             (catch (e k) (eq? 'invalid-decision (type-of e)))))
+                (vector-get (vector-get (processes) 0) 4))")
+                == fixnum(1));
+            vm.collect();
+            const auto checkpoint = tape::encode(vm);
+            for (auto key : {1, 2}) {
+                auto fork = tape::decode(checkpoint);
+                auto & machine = fork->machine;
+                const auto result = evaluate(fork->storage, machine,
+                    "(rehearse! '((1 . " + std::to_string(key)
+                    + ")) nil) (assert (eq? :done (engine-state *room-root*)))"
+                      " (assert (eq? visits 1)) (engine-value *room-root*)");
+                expect(
+                    result
+                    == (key == 1 ? fixnum(42)
+                                 : machine.keyword("STOPPED")));
+            }
+        };
+
         "zlib tapes preserve the raw image and work through stream I/O"_test =
             [] {
                 auto original = image::fresh();

@@ -164,6 +164,149 @@ struct condition
     word value;
 };
 
+// Compile a pure tail edge for this batch only. Guest form spines and
+// function cells can change between batches. No heap pointers or code
+// survive a yield; the normal binder materializes the last iteration.
+struct register_loop
+{
+    enum op { literal, add, sub, mul, less, greater, equal };
+
+    struct instruction
+    {
+        op operation;
+        word a, b;
+    };
+
+    heap & h;
+    std::span<word> scope;
+    instruction code[64];
+    word regs[64], next[8];
+    unsigned used = 8, visits = 0, cost = 2; // IF and tail application
+
+    register_loop(heap & storage, std::span<word> bindings)
+        : h(storage)
+        , scope(bindings)
+    {
+    }
+
+    // Match an exact application without traversing an unbounded list.
+    word unpack(word form, std::span<word> args)
+    {
+        if (tag_of(form) != tag::duo)
+            return nil;
+        auto [name, rest] = h.read<tag::duo>(form);
+        for (auto & arg : args) {
+            if (tag_of(rest) != tag::duo)
+                return nil;
+            arg = h.get<tag::duo, field::car>(rest);
+            rest = h.get<tag::duo, field::cdr>(rest);
+        }
+        return rest == nil && tag_of(name) == tag::sym
+                   ? h.get<tag::sym, field::fun>(name)
+                   : nil;
+    }
+
+    static std::string_view jet(word fun)
+    {
+        if (tag_of(fun) != tag::jet || payload_of(fun) >= builtins().size())
+            return {};
+        return builtins()[payload_of(fun)].name;
+    }
+
+    int emit(word form)
+    {
+        if (++visits > 56) // Also bounds cyclic or shared syntax.
+            return -1;
+        cost += 2; // evaluate operand and consume its result
+        for (unsigned i = 0; i < scope.size(); i += 2)
+            if (scope[i] == form)
+                return i / 2;
+        if (tag_of(form) == tag::integer) {
+            code[used] = {literal, form, 0};
+            return used++;
+        }
+        word pair[2];
+        const auto name = jet(unpack(form, pair));
+        const auto kind = name == "+"     ? add
+                          : name == "-"   ? sub
+                          : name == "*"   ? mul
+                          : name == "<"   ? less
+                          : name == ">"   ? greater
+                          : name == "EQ?" ? equal
+                                          : literal;
+        if (kind == literal)
+            return -1;
+        const auto a = emit(pair[0]);
+        const auto b = emit(pair[1]);
+        if (a < 0 || b < 0)
+            return -1;
+        code[used] = {kind, word(a), word(b)};
+        return used++;
+    }
+
+    word run(word fun, word body, std::size_t & budget)
+    {
+        word branch[3], args[8];
+        const auto arity = scope.size() / 2;
+        if (jet(unpack(body, branch)) != "IF")
+            return 0;
+        auto inputs = std::span{args}.first(arity);
+        const bool yes = unpack(branch[1], inputs) == fun;
+        if (!yes && unpack(branch[2], inputs) != fun)
+            return 0;
+        const int test = emit(branch[0]);
+        if (test < 0)
+            return 0;
+        const auto split = used;
+        for (unsigned i = 0; i < arity; ++i) {
+            const int r = emit(inputs[i]);
+            if (r < 0)
+                return 0;
+            next[i] = r;
+        }
+        word calls = 0;
+        while (budget > cost) {
+            for (unsigned i = 0; i < arity; ++i)
+                regs[i] = scope[2 * i + 1];
+            for (unsigned pc = 8;; ++pc) {
+                if (pc == split && (regs[test] != nil) != yes)
+                    return calls;
+                if (pc == used)
+                    break;
+                const auto [kind, a, b] = code[pc];
+                if (kind == literal) {
+                    regs[pc] = a;
+                    continue;
+                }
+                const auto x = regs[a], y = regs[b];
+                if (kind == equal) {
+                    regs[pc] = x == y ? t : nil;
+                    continue;
+                }
+                if (tag_of(x) != tag::integer || tag_of(y) != tag::integer)
+                    return calls;
+                const std::int64_t l = integer(x), r = integer(y);
+                if (kind == less || kind == greater) {
+                    regs[pc] = (kind == less ? l < r : l > r) ? t : nil;
+                    continue;
+                }
+                const auto value = kind == add   ? l + r
+                                   : kind == sub ? l - r
+                                                 : l * r;
+                if (value < min_fixnum || value > max_fixnum)
+                    return calls; // Replay this iteration for the
+                                  // condition.
+                regs[pc] = fixnum(static_cast<std::int32_t>(value));
+            }
+            for (unsigned i = 0; i < arity; ++i)
+                scope[2 * i + 1] = regs[next[i]];
+            budget -= cost;
+            ++calls;
+        }
+        return calls;
+    }
+};
+
 } // namespace
 
 evaluator::evaluator(heap & storage, std::nullptr_t)
@@ -320,7 +463,9 @@ struct eval_step
     heap & h;
     word exp, val, err, env, way, meta;
     values active_runs;
+    std::size_t & budget;
     word step_target = nil;
+    word slice = nah; // STEP! has no guest budget or status result.
     std::size_t depth = 0;
     std::size_t progress_used = 0;
 
@@ -1062,6 +1207,7 @@ struct eval_step
     {
         const auto [captured, parameters, body, name, count] = closure;
         const auto size = scan_count(parameters);
+        word calls = 1;
         with_words(2 * size, [&](std::span<word> scope) {
             bool optional = false;
             std::size_t used = 0, bound = 0;
@@ -1095,10 +1241,28 @@ struct eval_step
                 fail(
                     "PROGRAM-ERROR",
                     {vm.known("INVALID-ARGUMENT-COUNT"), fun});
+            if (budget >= 64 && tag_of(fun) == tag::fun
+                && tag_of(body) == tag::duo && !optional && size <= 8
+                && size == args.size() && bound == scope.size()
+                && !h.profiling()) {
+                bool lexical = true;
+                for (std::size_t i = 0; i < bound; i += 2)
+                    if (h.get<tag::sym, field::pkg>(scope[i])
+                        == vm.keywords_.get())
+                        lexical = false;
+                // The host wraps top-level forms in a thunk. Allow its
+                // single frame: emit only loads this function's parameters.
+                if (lexical
+                    && (captured == nil
+                        || (tag_of(captured) == tag::duo
+                            && h.get<tag::duo, field::cdr>(captured)
+                                   == nil)))
+                    calls += register_loop{h, scope}.run(fun, body, budget);
+            }
             env = h.cons(h.newv32(scope.first(bound)), captured);
         });
         if (tag_of(fun) == tag::fun)
-            h.set<tag::fun, field::cnt>(fun, count + 1);
+            h.set<tag::fun, field::cnt>(fun, count + calls);
         else
             h.set<tag::mac, field::cnt>(fun, count + 1);
         enter(executable_body(body));
@@ -1995,6 +2159,14 @@ struct eval_step
         give(nil);
     }
 
+    void advance_run(word target, word budget)
+    {
+        if (number(budget) < 0)
+            fail("BOUNDS-ERROR", {budget});
+        step_run(target);
+        slice = budget;
+    }
+
     void gc()
     {
         vm.collect_ = true;
@@ -2403,6 +2575,9 @@ std::span<const builtin> builtins()
             "RUN-VAL", false, true),
         builtin::bind<&eval_step::get_field<tag::run, field::err>>(
             "RUN-ERR", false, true),
+        builtin::bind<&eval_step::advance_run>("ADVANCE-RUN!", false, true),
+        builtin::bind<&eval_step::fresh_symbol>("GENSYM"),
+        builtin::bind<&eval_step::print_to_string>("DESCRIBE-VALUE"),
     };
     static_assert(
         [] {
@@ -2420,7 +2595,8 @@ std::span<const builtin> builtins()
 
 evaluation evaluator::step(word run)
 {
-    return execute(run, 1, false);
+    std::size_t budget = 1;
+    return execute(run, budget, false);
 }
 
 evaluation evaluator::advance(word run, std::size_t budget)
@@ -2428,7 +2604,7 @@ evaluation evaluator::advance(word run, std::size_t budget)
     return execute(run, budget, true);
 }
 
-evaluation evaluator::execute(word run, std::size_t budget, bool poll_gc)
+evaluation evaluator::execute(word run, std::size_t & budget, bool poll_gc)
 {
     // STEP! can itself step another run. Commit each row before dispatching
     // the next, without growing the native stack or collecting scratch
@@ -2437,12 +2613,41 @@ evaluation evaluator::execute(word run, std::size_t budget, bool poll_gc)
     std::array<word, 16> local;
     std::optional<nxtrt::rack<word>> overflow;
     std::span<word> active = local;
-    auto result = status(run);
-    while (budget != 0 && result == evaluation::runnable
-           && !(poll_gc && collect_)) {
-        std::size_t depth = 0;
-        auto current = run;
-        while (status(current) == evaluation::runnable) {
+
+    // A guest slice borrows fuel from its enclosing guest slice. Host
+    // step counts the entire primitive once, as it does for STEP!.
+    struct caller
+    {
+        std::size_t reserved;
+        bool report;
+    };
+
+    std::vector<caller> callers;
+    std::size_t depth = 1;
+    active[0] = run;
+    for (;;) {
+        const auto current = active[depth - 1];
+        const auto result = status(current);
+        if (!budget || result != evaluation::runnable
+            || (collect_ && (poll_gc || depth > 1))) {
+            if (depth == 1)
+                return result;
+            const auto parent = callers.back();
+            callers.pop_back();
+            --depth;
+            if (parent.report) {
+                const auto state = result == evaluation::done ? "DONE"
+                                   : result == evaluation::failed
+                                       ? "FAILED"
+                                       : "PAUSED";
+                heap_.set<tag::run, field::val>(
+                    active[depth - 1], keyword(state));
+            }
+            budget =
+                parent.reserved + (depth > 1 && parent.report ? budget : 0);
+            continue;
+        }
+        {
             if (depth == active.size()) {
                 nxtrt::rack<word> grown{2 * depth};
                 std::uninitialized_copy_n(
@@ -2450,7 +2655,6 @@ evaluation evaluator::execute(word run, std::size_t budget, bool poll_gc)
                 overflow = std::move(grown);
                 active = {overflow->data(), overflow->size()};
             }
-            std::construct_at(active.data() + depth++, current);
             const auto [exp, val, err, env, way, meta] =
                 heap_.read<tag::run>(current);
             eval_step s{
@@ -2462,7 +2666,8 @@ evaluation evaluator::execute(word run, std::size_t budget, bool poll_gc)
                 env,
                 way,
                 meta,
-                active.first(depth)};
+                active.first(depth),
+                budget};
             if (auto * p = heap_.profiling())
                 ++p->evaluator_batches;
             do {
@@ -2476,20 +2681,24 @@ evaluation evaluator::execute(word run, std::size_t budget, bool poll_gc)
                         s.err = unhandled.value;
                     }
                 }
-                if (current != run)
-                    break; // A nested STEP! always takes just one step.
                 --budget;
             } while (budget != 0 && s.step_target == nil
                      && s.state() == evaluation::runnable
-                     && !(poll_gc && collect_));
+                     && !((poll_gc || depth > 1) && collect_));
             s.commit();
-            if (s.step_target == nil)
-                break;
-            current = s.step_target;
+            if (s.step_target != nil) {
+                const bool report = s.slice != nah;
+                auto fuel = report ? std::size_t(integer(s.slice)) : 1u;
+                if (depth > 1 && report) {
+                    fuel = std::min(fuel, budget);
+                    budget -= fuel;
+                }
+                callers.push_back({budget, report});
+                active[depth++] = s.step_target;
+                budget = fuel;
+            }
         }
-        result = status(run);
     }
-    return result;
 }
 
 } // namespace wisp

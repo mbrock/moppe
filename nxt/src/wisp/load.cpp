@@ -14,6 +14,23 @@ namespace {
 #endif
 constexpr unsigned char base_source[] = {
 #embed "base.wisp"
+    ,
+#embed "sequence.wisp"
+    ,
+#embed "places.wisp"
+    ,
+#embed "control.wisp"
+    ,
+#embed "engine.wisp"
+    ,
+#embed "deck.wisp"
+    ,
+#embed "game.wisp"
+    ,
+#embed "decision.wisp"
+};
+constexpr unsigned char room_source[] = {
+#embed "room.wisp"
 };
 constexpr unsigned char compiler_source[] = {
 #embed "compiler.wisp"
@@ -30,6 +47,12 @@ std::string_view base_library() noexcept
 {
     return {
         reinterpret_cast<const char *>(base_source), sizeof(base_source)};
+}
+
+std::string_view room_library() noexcept
+{
+    return {
+        reinterpret_cast<const char *>(room_source), sizeof(room_source)};
 }
 
 std::string_view compiler_library() noexcept
@@ -53,9 +76,10 @@ loader::loader(
 
 evaluation loader::advance(std::size_t budget)
 {
-    while (budget-- != 0 && state_ == evaluation::runnable) {
+    while (budget != 0 && state_ == evaluation::runnable) {
         if (run_.get() == nil
             || machine_.status(run_.get()) == evaluation::done) {
+            --budget;
             try {
                 if (auto form = input_.next())
                     run_.set(machine_.start(*form));
@@ -70,7 +94,8 @@ evaluation loader::advance(std::size_t budget)
                     run_.get(), heap_.newv32(details));
                 state_ = evaluation::failed;
             }
-        } else if (machine_.step(run_.get()) == evaluation::failed) {
+        } else if (machine_.execute(run_.get(), budget, true)
+                   == evaluation::failed) {
             state_ = evaluation::failed;
         }
         // Every transition has committed its registers, including nested

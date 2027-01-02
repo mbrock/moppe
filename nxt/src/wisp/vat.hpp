@@ -213,6 +213,15 @@ public:
         return capacity_;
     }
 
+    // Replace the nursery suffix with its compacted survivors.
+    void promote(std::size_t start, const tab & young) noexcept
+    {
+        assert(start + young.size_ <= size_);
+        for (std::size_t i = 0; i < young.size_; ++i)
+            put(start + i, young.read(i));
+        size_ = start + young.size_;
+    }
+
     void reserve(std::size_t n)
     {
         if (n > std::size_t{max_index} + 1)

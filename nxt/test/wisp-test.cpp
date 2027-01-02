@@ -21,6 +21,35 @@ static_assert(column_index<tag::ktx, field::arg>() == 4);
 
 static suite wisp_tests{
     "WISP", [] {
+        "nursery promotion follows old rows and payloads once"_test = [] {
+            heap h;
+            root pair{h, h.cons(nil, nil)};
+            root box{h, h.filledv32(2, nil)};
+            h.collect();
+            const auto era = h.era();
+            for (word i = 1; i <= 3; ++i) {
+                h.cons(nil, nil);
+                h.newv08("dead");
+                const auto live = h.cons(h.newv08("live"), box.get());
+                h.v32set(box.get(), 0, live);
+                h.set<tag::duo, field::car>(pair.get(), live);
+                h.v32set(box.get(), 1, live);
+                h.collect_young();
+                expect(h.era() == era);
+                expect(h.table<tag::duo>().size() == i + 1);
+                const auto moved = h.get<tag::duo, field::car>(pair.get());
+                expect(h.v32slice(box.get())[0] == moved);
+                expect(h.v32slice(box.get())[1] == moved);
+                expect(h.get<tag::duo, field::cdr>(moved) == box.get());
+                expect(
+                    h.v08slice(h.get<tag::duo, field::car>(moved))
+                    == "live");
+            }
+            h.collect();
+            expect(h.table<tag::duo>().size() == 2u);
+            expect(h.byte_count() == 4u);
+        };
+
         "word packing matches Zig's explicit bit identities"_test = [] {
             expect(nil == 0x88000000u);
             expect(t == 0x88000001u);

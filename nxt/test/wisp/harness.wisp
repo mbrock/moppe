@@ -75,3 +75,8 @@
 
 (defun %nth (xs i)
   (if (eq? i 0) (head xs) (%nth (tail xs) (- i 1))))
+
+;; Zig represents conditions as lists. Keep NXT's records in the guest.
+(defun %condition-list (e)
+  (cons (type-of e)
+        (collecting (dotimes (i (record-length e)) (emit! (record-get e i))))))

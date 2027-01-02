@@ -9,6 +9,9 @@ namespace wisp {
 /// constructing an evaluator installs only primitives.
 std::string_view base_library() noexcept;
 
+/// Addressable waits and process inspection. Load after the base library.
+std::string_view room_library() noexcept;
+
 /// The guest compiler from RFC 0020, which analyzes source forms into
 /// semantic records. Load it after the base library.
 std::string_view compiler_library() noexcept;

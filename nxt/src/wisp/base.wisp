@@ -122,10 +122,11 @@
   (%cond clauses))
 
 (defmacro and-2 (x y)
-  (list 'if x y x))
+  (list 'if x y nil))
 
 (defmacro or-2 (x y)
-  (list 'if x x y))
+  (let ((value (fresh-symbol!)))
+    (list 'let (list (list value x)) (list 'if value value y))))
 
 (defun nil? (x)
   (eq? x nil))

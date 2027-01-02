@@ -215,6 +215,80 @@ See
 [RFC 0021](https://github.com/mbrock/nxtui/blob/main/rfc/new/rfc-0021-wisp-lowered-code.md)
 for the representation and the deferred flat-code/activation-frame decisions.
 
+## Engines and suspended processes {#wisp_engines}
+
+An engine can finish, fail, pause for fuel or block for an answer. A nested
+engine borrows fuel from its caller. A collection request can end the turn
+early. Pass the ticket back with the answer: an old ticket cannot wake a
+later wait, even if the question is identical.
+
+```lisp
+(defvar job (make-engine (fn () (+ 1 (engine-await :number)))))
+(advance! job 2048)                     ; :blocked
+(answer! job (engine-ticket job) 41)
+(advance! job 2048)                     ; :done
+(engine-value job)                      ; 42
+```
+
+`deck.wisp` schedules engines with bounded inboxes, timers and exit events.
+`game.wisp` lets rules post, wait for and veto events at a synchronization
+point. Both run as guest code. The CLI also loads `room.wisp`; embedders
+can load `room_library()` after `base_library()` to opt in.
+
+```lisp
+(observe-room!)
+(room-start (fn ()
+  (let ((receipt 41))
+    (restart-choice :lost (1 "Recover" (+ receipt 1)) (2 "Stop" :stopped)))))
+(processes)
+```
+
+`processes` shows process IDs, states, outstanding wait IDs, choices and
+captured locals. Answer a wait with `(room-turn 0 1 1)` (clock, wait ID,
+choice). To compare futures, encode the suspended machine once and decode
+a fresh NXT tape for each alternative. **`rehearse!` mutates its machine.**
+Run `(rehearse! '((1 . 1)) nil)` on one copy and `(rehearse! '((1 . 2)) nil)`
+on another. The two roots finish with `42` and `:stopped`. The host owns
+the copies; the guest does not clone itself or provide a service sandbox.
+The Zig Town server, browser inspector and Zig tape format are not included.
+
+## Building and timing the core {#wisp_core_bench}
+
+From the NXT root, build the same single translation unit with each compiler:
+
+```sh
+time env FTLC_NOCACHE=1 ftlc -std=c++23 -O3 -DNDEBUG -Isrc bench/wisp-core.cpp -o build/core-ftlc
+time clang++ -std=c++23 -O3 -DNDEBUG -Isrc bench/wisp-core.cpp -o build/core-clang
+build/core-ftlc '(defun walk (n a) (if (< n 1) a (walk (- n 1) (+ a 3)))) (walk 10000000 4)'
+```
+
+This builds and links the reader, printer, loader, heap and evaluator. It
+excludes the tape codec, host and native I/O. Each argument is source text;
+the runner reads the base library from source before the first argument.
+
+On an x86-64 Linux orb, three fresh compile-and-link processes took a
+median **159 ms with FTLC a00807dc** (cache disabled, no persistent
+server) and **6,024 ms with Clang 21**. These are core builds, not full
+CLI builds. Median wall times for three fresh processes including startup:
+
+| Workload | FTLC core | Clang core | Clang CLI | Zig CLI |
+| --- | ---: | ---: | ---: | ---: |
+| `walk` above (30,000,004) | 464 ms | 480 ms | 203 ms | 206 ms |
+| Five Gabriel `tak(18,12,6)` calls (7) | 403 ms | 394 ms | 208 ms | 15 ms |
+
+Compare CLI to CLI for execution: both start from boot images. The NXT
+CLI used Clang `-O2` on epoll; the reference was `mbrock/wisp` 90b1b94
+with Zig 0.17.1, `-Doptimize=fast -Dbytecode=true`. The tail loop is close
+on this machine, but nested recursion still spends most of its time in
+the ordinary evaluator. These two cases do not establish general parity.
+
+The evaluator compiles simple arithmetic tail loops to a bounded register
+program for one batch. It charges the same transitions as stepping, then
+returns to ordinary evaluation on a yield or arithmetic fault. It does not
+implement Zig's general bytecode compiler or native code generator. The
+host promotes nursery survivors and tracks writes from mature objects. An
+explicit `(gc)` still traces the whole heap.
+
 ## Loading files {#wisp_load}
 
 ```sh

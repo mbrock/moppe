@@ -76,6 +76,9 @@ public:
     {
         assert(data[0] != zap);
         auto result = pointer(T, std::get<tab<T>>(vat_).push(data), era_);
+        if constexpr (word_payload<T> || T == tag::v08)
+            if (data[0] < (T == tag::v08 ? old_bytes_ : old_words_))
+                minors_left_ = 0; // A descriptor aliases an older pool.
         if (auto * p = profiling())
             ++p->allocations[std::size_t(T)];
         return result;
@@ -99,6 +102,10 @@ public:
         constexpr auto c = column_index<T, F>();
         assert(c != 0 || value != zap);
         std::get<tab<T>>(vat_).set(check<T>(x), c, value);
+        if constexpr (schema<T>::columns[c].kind == field_kind::value)
+            remember(x, value);
+        else if constexpr (word_payload<T> || T == tag::v08)
+            minors_left_ = 0;
     }
 
     template<tag T>
@@ -106,6 +113,10 @@ public:
     {
         assert(data[0] != zap);
         std::get<tab<T>>(vat_).put(check<T>(x), data);
+        if constexpr (word_payload<T> || T == tag::v08)
+            minors_left_ = 0;
+        else if (index_of(x) < mature_[word(T)])
+            remember_row(x);
     }
 
     /// Shallow copy: vector descriptors share payload until collection.
@@ -180,6 +191,7 @@ public:
         assert(
             i < len && idx <= words_.size() && len <= words_.size() - idx);
         words_[idx + i] = value;
+        remember(x, value);
     }
     std::span<const word> v32slice(word x) const noexcept
     {
@@ -218,7 +230,31 @@ public:
     /// reclaiming garbage.
     void collect();
 
+    /// Promote young survivors at a host safepoint. Falls back to a full
+    /// trace periodically or when the remembered set fills. Like collect,
+    /// invalidates unrooted words, even if the era did not change.
+    void collect_young();
+
 private:
+    // Mutators are noexcept. A full log costs one major collection, never
+    // a missed edge. Consecutive writes to one run need only one entry.
+    void remember_row(word x) noexcept
+    {
+        if (!minors_left_ || (dirty_count_ && dirty_[dirty_count_ - 1] == x))
+            return;
+        if (dirty_count_ == dirty_.size())
+            minors_left_ = 0;
+        else
+            dirty_[dirty_count_++] = x;
+    }
+
+    void remember(word x, word value) noexcept
+    {
+        if (index_of(x) < mature_[word(tag_of(x))] && is_pointer(tag_of(value))
+            && index_of(value) >= mature_[word(tag_of(value))])
+            remember_row(x);
+    }
+
     /// Appends to the word pool, returning the slice's offset.
     word append_words(std::span<const word> data);
 
@@ -235,9 +271,13 @@ private:
         return i;
     }
 
-    void release_externals() noexcept;
+    void release_externals(std::size_t start = 0) noexcept;
 
     vat vat_;
+    std::array<word, 32> mature_{};
+    std::array<word, 512> dirty_;
+    std::size_t dirty_count_ = 0, old_words_ = 0, old_bytes_ = 0;
+    unsigned minors_left_ = 0;
     std::vector<char> bytes_;
     std::vector<word> words_;
     std::map<word, word> pins_;

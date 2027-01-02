@@ -46,10 +46,10 @@ heap::~heap()
     release_externals();
 }
 
-void heap::release_externals() noexcept
+void heap::release_externals(std::size_t start) noexcept
 {
     if (host_.release)
-        for (word id : table<tag::ext>().col(0))
+        for (word id : table<tag::ext>().col(0).subspan(start))
             if (id != zap)
                 host_.release(host_.context, id);
 }
@@ -170,29 +170,48 @@ struct tidy
     std::array<std::size_t, std::tuple_size_v<vat>> scan{};
     std::size_t word_scan = 0;
 
-    explicit tidy(heap & source)
+    bool minor;
+    std::array<word, 32> base{};
+    std::size_t word_base = 0, byte_base = 0;
+
+    explicit tidy(heap & source, bool young = false)
         : old(source)
+        , minor(young)
     {
+        if (minor) {
+            base = old.mature_;
+            word_base = old.old_words_;
+            byte_base = old.old_bytes_;
+        }
         // Reserve an upper bound before overwriting any old rows. Even
         // distinct descriptors sharing one payload are copied separately.
         std::apply(
             [&]<tag... Tags>(tab<Tags> &... tables) {
-                (tables.reserve(old.table<Tags>().size()), ...);
+                (tables.reserve(
+                     old.table<Tags>().size() - base[word(Tags)]),
+                 ...);
             },
             next);
         std::size_t total = 0;
-        for (word len : old.table<tag::v32>().col(
-                 column_index<tag::v32, field::len>()))
+        for (word len : old.table<tag::v32>()
+                            .col(column_index<tag::v32, field::len>())
+                            .subspan(base[word(tag::v32)]))
             total = pool_size(total, len);
-        for (word len : old.table<tag::rec>().col(
-                 column_index<tag::rec, field::len>()))
+        for (word len : old.table<tag::rec>()
+                            .col(column_index<tag::rec, field::len>())
+                            .subspan(base[word(tag::rec)]))
             total = pool_size(total, len);
         words.reserve(total);
+        if (minor)
+            old.words_.reserve(pool_size(word_base, total));
         total = 0;
-        for (word len : old.table<tag::v08>().col(
-                 column_index<tag::v08, field::len>()))
+        for (word len : old.table<tag::v08>()
+                            .col(column_index<tag::v08, field::len>())
+                            .subspan(base[word(tag::v08)]))
             total = pool_size(total, len);
         bytes.reserve(total);
+        if (minor)
+            old.bytes_.reserve(pool_size(byte_base, total));
     }
 
     template<tag T>
@@ -202,22 +221,25 @@ struct tidy
             return x; // Already relocated through another root or edge.
         auto & from = std::get<tab<T>>(old.vat_);
         auto i = old.check<T>(x);
+        if (i < base[word(T)])
+            return x;
         if (from.get(i, 0) == zap)
             return from.get(i, 1);
         auto data = from.read(i);
         if constexpr (heap::word_payload<T>) {
             auto payload = old.words<T>(x);
             data[column_index<T, field::idx>()] =
-                static_cast<word>(words.size());
+                static_cast<word>(word_base + words.size());
             words.insert(words.end(), payload.begin(), payload.end());
         } else if constexpr (T == tag::v08) {
             auto payload = old.v08slice(x);
             data[column_index<T, field::idx>()] =
-                static_cast<word>(bytes.size());
+                static_cast<word>(byte_base + bytes.size());
             bytes.insert(bytes.end(), payload.begin(), payload.end());
         }
         auto & to = std::get<tab<T>>(next);
-        auto y = pointer(T, to.push(data), !old.era_);
+        auto y = pointer(
+            T, base[word(T)] + to.push(data), minor ? old.era_ : !old.era_);
         if (auto * p = old.profiling()) {
             ++p->gc_copies[std::size_t(T)];
             if constexpr (T == tag::v08)
@@ -279,8 +301,36 @@ struct tidy
         return changed;
     }
 
+    template<tag T>
+    void revisit(tab<T> & table, word x) noexcept
+    {
+        if (tag_of(x) != T)
+            return;
+        if constexpr (heap::word_payload<T>) {
+            auto [start, length] = table.read(index_of(x));
+            for (auto & edge : std::span{old.words_}.subspan(start, length))
+                edge = copy(edge);
+        } else {
+            for (std::size_t c = 0; c < tab<T>::width; ++c)
+                if (schema<T>::columns[c].kind == field_kind::value)
+                    table.set(
+                        index_of(x), c, copy(table.get(index_of(x), c)));
+        }
+    }
+
     void run() noexcept
     {
+        if (minor) {
+            // Promotion preserves the era. Visit each old slot exactly
+            // once so a relocated index is never mistaken for a source.
+            auto dirty = std::span{old.dirty_}.first(old.dirty_count_);
+            std::sort(dirty.begin(), dirty.end());
+            auto end = std::unique(dirty.begin(), dirty.end());
+            for (auto it = dirty.begin(); it != end; ++it)
+                std::apply(
+                    [&](auto &... tables) { (revisit(tables, *it), ...); },
+                    old.vat_);
+        }
         for (auto & [id, value] : old.pins_)
             value = copy(value);
         for (auto * r = old.roots_; r; r = r->next_)
@@ -299,14 +349,48 @@ struct tidy
                 changed = true;
             }
         } while (changed);
-        old.release_externals(); // Forwarded rows are marked, not released.
-        old.vat_ = std::move(next);
-        old.bytes_ = std::move(bytes);
-        old.words_ = std::move(words);
-        old.era_ = !old.era_;
+        old.release_externals(base[word(tag::ext)]);
+        if (minor) {
+            std::apply(
+                [&]<tag... Tags>(tab<Tags> &... tables) {
+                    (std::get<tab<Tags>>(old.vat_).promote(
+                         base[word(Tags)], tables),
+                     ...);
+                },
+                next);
+            old.bytes_.resize(byte_base);
+            old.bytes_.insert(old.bytes_.end(), bytes.begin(), bytes.end());
+            old.words_.resize(word_base);
+            old.words_.insert(old.words_.end(), words.begin(), words.end());
+            --old.minors_left_;
+        } else {
+            old.vat_ = std::move(next);
+            old.bytes_ = std::move(bytes);
+            old.words_ = std::move(words);
+            old.era_ = !old.era_;
+            old.minors_left_ = 8;
+        }
+        std::apply(
+            [&]<tag... Tags>(tab<Tags> &... tables) {
+                ((old.mature_[word(Tags)] =
+                      static_cast<word>(tables.size())),
+                 ...);
+            },
+            old.vat_);
+        old.old_bytes_ = old.bytes_.size();
+        old.old_words_ = old.words_.size();
+        old.dirty_count_ = 0;
         old.freeze_continuations();
     }
 };
+
+void heap::collect_young()
+{
+    if (minors_left_ && !profiling())
+        tidy{*this, true}.run();
+    else
+        collect();
+}
 
 void heap::collect()
 {

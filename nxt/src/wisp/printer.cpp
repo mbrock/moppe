@@ -88,7 +88,7 @@ class compact_printer
     }
 
     template<tag T>
-    void function(word x)
+    void print_function(word x)
     {
         const auto sym = h_.get<T, field::sym>(x);
         if (sym == nil) {
@@ -215,10 +215,10 @@ class compact_printer
             out_ += "<package>";
             break;
         case tag::fun:
-            function<tag::fun>(x);
+            print_function<tag::fun>(x);
             break;
         case tag::mac:
-            function<tag::mac>(x);
+            print_function<tag::mac>(x);
             break;
         case tag::ext:
             diagnostic("ext", h_.get<tag::ext, field::idx>(x));
