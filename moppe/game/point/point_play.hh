@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_POINT_POINT_PLAY_HH
 #define MOPPE_GAME_POINT_POINT_PLAY_HH
 
+#include <moppe/game/adventure_camera.hh>
 #include <moppe/game/cruise_camera.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/frame_view.hh>
@@ -85,6 +86,8 @@ namespace moppe::game {
     RidePull pull;
     RideSteering steering;
     CruiseCamera vistas;
+    Outlook landscape;
+    seconds_t next_outlook {};
     std::optional<RoadRide> road;
     // Holding forward borrows the lane controller until the rider lets go.
     bool assisting = false;

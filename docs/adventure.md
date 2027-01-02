@@ -26,6 +26,19 @@ the hiker and riding. A manual adjustment has priority over a scenic
 move. At the edge of the frame the camera can follow again. The same
 boom still handles walls, looking around and entering buildings.
 
+Once you leave the still frame, the camera comes closer in the woods.
+Five sight lines across the direction of travel read the trunks, canopy
+and rising ground. As the shoulders clear, the boom eases up and back
+and the view tilts toward the horizon. A lake or a drop beyond the
+clearing gives it a little more room. Holding a course shifts the focus
+along that course without turning the hiker toward the pointer.
+
+For a trailer, `MOPPE_CINEMATIC=1 MOPPE_HUD=none tools/record ride.mp4 cruise`
+adds a slow arc to that same adventure view. The arc narrows under cover
+and yields to the cruise camera's own side glances. For a walk, use
+`MOPPE_POINT=1` with `play` and `--control` inputs. A scene supplying its
+own camera keeps its authored shots.
+
 ## Wave, sit and dress up
 
 Hold **Q** to wave with the left hand, **E** with the right, or both

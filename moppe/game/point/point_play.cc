@@ -2287,6 +2287,19 @@ namespace moppe::game {
         const auto& camp = logic ().m_camp;
         const auto at_fire =
           foot && pan_focus (camp.pan, logic ().m_total_time) > proportion_t {};
+        static const bool cinematic = environment ("MOPPE_CINEMATIC");
+        const auto course = p.pull.dragging && p.pull.course ? *p.pull.course
+                            : !foot && p.road && p.lead
+                              ? along (p.lead->way, 12.f * u::m)
+                              : plan_displacement_t {};
+        if (p.age >= p.next_outlook) {
+          const auto way =
+            length (course) > 1.f * u::m
+              ? unit_direction (lift (plan_value (direction_of (course))))
+              : heading;
+          p.landscape = outlook (world_ground (), here, way);
+          p.next_outlook = p.age + .2f * u::s;
+        }
         s.adventure = AdventureIntent {
           .destination =
             guiding ? std::optional { *p.destination () } : std::nullopt,
@@ -2300,7 +2313,10 @@ namespace moppe::game {
           .busy = examining || p.focusing > seconds_t {} ||
                   p.from_dial.has_value () || camp.resting || at_fire,
           .vista = abs (vista.yaw) > .01f * u::rad,
-          .reveal = vista.reveal
+          .reveal = vista.reveal,
+          .landscape = p.landscape,
+          .course = course,
+          .cinematic = cinematic
         };
       }
       s.orbit_zoom +=

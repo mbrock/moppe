@@ -1,4 +1,5 @@
 #include <moppe/game/adventure_camera.hh>
+#include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/runtime/decision.hh>
 #include <moppe/terrain/torus.hh>
@@ -7,6 +8,49 @@
 #include <cmath>
 
 namespace moppe::game {
+  Outlook
+  outlook (const WorldGround& ground, position_t feet, direction_t way) {
+    // A road through trees has a long centre ray but little room on either
+    // shoulder. Count both shoulders, and stop at the first enclosing ridge.
+    constexpr auto reach = 22.f * u::m;
+    const auto eye = displacement (meters_t {}, 1.7f * u::m, meters_t {});
+    Outlook view;
+    for (int i = -2; i <= 2; ++i) {
+      const auto ray =
+        unit_direction (yawed (direction_value (way), i * .54f * u::rad));
+      const auto clear = ground.trunks.cast_mover (
+        feet, eye, eye, .85f * u::m, along (ray, reach));
+      auto room = band (.05f * proportion[one], .85f * proportion[one], clear);
+      for (int step : { 6, 18, 45, 110, 260 }) {
+        const auto d = float (step) * u::m;
+        const auto at = plan (feet) + plan (along (ray, d));
+        const auto land = ground.elevation (at);
+        const auto water = ground.still_water (at);
+        const auto height =
+          terrain::surface_elevation_value (std::max (land, water)) * u::m;
+        const auto rise = height - y_of (feet);
+        if (rise > 2.f * u::m + .12f * d) {
+          if (step <= 45)
+            room *= .35f;
+          break;
+        }
+        if (step <= 45) {
+          const auto cover = ground.generated.reading<map::forest_cover> (
+            at_height (at, height));
+          room = std::min (room,
+                           band (.65f * map::forest_cover[one],
+                                 .1f * map::forest_cover[one],
+                                 cover));
+        } else if (water - land > .3f * u::m || rise < -15.f * u::m) {
+          view.vista += room / 5.f;
+          break;
+        }
+      }
+      view.room += room / 5.f;
+    }
+    return view;
+  }
+
   namespace {
     enum class Shot { still, travel, follow, ride };
     struct Survey {
@@ -125,6 +169,10 @@ namespace moppe::game {
     scale_factor_t zoom = 1.f * scale_factor[one];
     speed_t framed_speed {};
     seconds_t pickup {};
+    Outlook air;
+    bool travelling = false;
+    degrees_t lower {};
+    radians_t sweep {}, phase {};
     bool walking = true, composed = false, crossing = false;
 
     Shot select (const Survey& s) {
@@ -172,10 +220,17 @@ namespace moppe::game {
       r.zoom = intent.zoom;
       r.shot = Shot::still;
       r.pickup = {};
+      r.air = intent.landscape.value_or (Outlook {});
+      r.travelling = false;
+      r.lower = {};
+      r.sweep = r.phase = {};
       r.last.reset ();
     }
 
-    const Stage stage (a, r.width, intent);
+    auto frame = a;
+    frame.elevation -= r.lower.numerical_value_in (u::rad) * u::rad;
+    frame.ahead = unit_direction (yawed (direction_value (a.ahead), r.sweep));
+    const Stage stage (frame, r.width, intent);
     const auto range = intent.destination
                          ? terrain::torus_offset (plan (a.pivot),
                                                   plan (*intent.destination),
@@ -248,14 +303,61 @@ namespace moppe::game {
       drive
         ? (glance ? 0.f : .19f * pace)
         : std::max (.24f * horizon, action == Shot::still ? 0.f : .27f * pace);
-    const auto width = (1.f + open) * scale_factor[one];
-    if (!r.composed && !intent.busy)
+    auto width = (1.f + open) * scale_factor[one];
+    if (!r.composed && !intent.busy) {
+      // Let the original still shot stand through short errands. Once the
+      // hiker has crossed the margin, let the reveal finish at a stop.
+      r.travelling |= action != Shot::still || intent.cinematic;
+      if (intent.landscape && r.travelling) {
+        // Open slowly enough to ride through gaps between trunks. Come in
+        // sooner on entering cover. A second spring eases both ends.
+        const auto& scene = *intent.landscape;
+        const auto rate = (scene.room > r.air.room ? 1.05f : 2.4f) / u::s;
+        r.air.room = lerp (r.air.room, scene.room, smoothing_alpha (rate, dt));
+        r.air.vista =
+          lerp (r.air.vista, scene.vista, smoothing_alpha (.85f / u::s, dt));
+        const auto room =
+          band (.12f * proportion[one], .88f * proportion[one], r.air.room);
+        const auto vista =
+          band (.15f * proportion[one], .75f * proportion[one], r.air.vista);
+        const auto wide =
+          (intent.cinematic ? 1.92f : 1.48f) * scale_factor[one];
+        const auto near = (drive ? .87f : .79f) * scale_factor[one];
+        width = lerp (near, wide, room) +
+                portion (width - 1.f * scale_factor[one], room) +
+                portion (.22f * scale_factor[one], vista);
+        const auto level = (drive ? 5.f : 9.f) * u::deg;
+        const auto lower =
+          intent.vista ? degrees_t {}
+                       : portion (level, room) + portion (3.f * u::deg, vista);
+        r.lower = lerp (r.lower, lower, smoothing_alpha (1.7f / u::s, dt));
+        // Sweep the rig, never the steering heading. Only the film crosses
+        // the rider's shoulders; ordinary play leaves the azimuth alone.
+        if (intent.cinematic) {
+          r.phase += .31f * u::rad / u::s * dt;
+          const auto arc = lerp (.15f * u::rad, .92f * u::rad, room);
+          const auto aim =
+            intent.vista ? radians_t {} : arc * libm::cos (r.phase);
+          r.sweep = lerp (r.sweep, aim, smoothing_alpha (1.2f / u::s, dt));
+        }
+      }
       r.width +=
         (width - r.width) * smooth ((width > r.width ? 2.9f : 1.65f) / u::s);
+    }
+
+    // The held cursor is itself projected through this camera. Borrow only
+    // a fraction of its displacement, never rotate toward the moving ray.
+    const auto course = intent.course;
+    const auto reach = length (course);
+    const auto bias =
+      glance || reach <= meters_t {}
+        ? displacement_t {}
+        : displacement (x_of (course), {}, z_of (course)) *
+            std::min (.13f, scalar_value (.18f * a.distance / reach));
 
     if (drive) {
       const auto time = (glance ? 0.f : .085f * pace) * u::s;
-      auto lead = displacement_t (planar * time);
+      auto lead = displacement_t (planar * time) + bias;
       const auto span = magnitude (lead);
       if (span > .19f * a.distance)
         lead *= scalar_value (.19f * a.distance / span);
@@ -266,16 +368,18 @@ namespace moppe::game {
       constexpr auto pullback = .42f * scale_factor[one];
       const auto extra =
         glance ? scale_factor_t {} : portion (pullback, intent.reveal);
-      return { offset (a.pivot, r.lead), a.velocity, r.width + extra };
+      return {
+        offset (a.pivot, r.lead), a.velocity, r.width + extra, r.lower, r.sweep
+      };
     }
     if (action == Shot::still) {
       r.pickup = {};
-      return { r.anchor, {}, r.width };
+      return { r.anchor, {}, r.width, r.lower, r.sweep };
     }
 
     // Ease the first step into a journey. Follow the intention of the
     // click, not every little obstacle-avoidance turn on the way there.
-    auto lead = displacement_t (planar * ((.12f + .10f * pace) * u::s));
+    auto lead = displacement_t (planar * ((.12f + .10f * pace) * u::s)) + bias;
     if (action == Shot::travel) {
       const auto reach = (.36f + .10f * pace) * a.distance;
       const auto ahead =
@@ -311,6 +415,6 @@ namespace moppe::game {
       smoothstep (5.5f, 12.f, motion),
     });
     r.anchor = offset (r.anchor, travel * gain);
-    return { r.anchor, planar * gain, r.width };
+    return { r.anchor, planar * gain, r.width, r.lower, r.sweep };
   }
 }

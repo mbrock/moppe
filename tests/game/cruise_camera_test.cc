@@ -1,3 +1,4 @@
+#include <moppe/game/adventure_camera.hh>
 #include <moppe/game/cruise_camera.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/world_ground.hh>
@@ -90,6 +91,26 @@ namespace {
       world.trunks.focus (frame.at);
     }
   };
+}
+
+MOPPE_TEST (adventure_camera_reads_the_view_in_the_direction_of_travel) {
+  CruiseRun valley (CruiseRun::valley);
+  const direction_t south = unit_direction (Vec3 (0, 0, 1));
+  const auto ground = valley.world.ground ();
+  const position_t feet = valley.frame.at;
+  MOPPE_CHECK (game::outlook (ground, feet, south).vista >
+               .5f * proportion[one]);
+
+  CruiseRun lake (CruiseRun::water);
+  const auto bridge = lake.world.ground ();
+  MOPPE_CHECK (game::outlook (bridge, lake.frame.at, south).vista >
+               .5f * proportion[one]);
+  lake.wall (163.f * u::m);
+  const auto blocked = game::outlook (bridge, lake.frame.at, south);
+  MOPPE_CHECK (blocked.room < .2f * proportion[one]);
+  MOPPE_CHECK (blocked.vista < .2f * proportion[one]);
+  MOPPE_CHECK (game::outlook (bridge, lake.frame.at, -south).vista >
+               .5f * proportion[one]);
 }
 
 MOPPE_TEST (cruise_camera_finds_a_real_view_and_returns_without_a_cut) {

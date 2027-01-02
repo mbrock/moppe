@@ -24,7 +24,7 @@ namespace {
         if (intent.pan != plan_displacement_t {})
           rig.pan_to (view.pivot);
         intent.pan = {};
-        rig.frame (33.f * u::deg,
+        rig.frame (33.f * u::deg - view.lower,
                    actor.distance * view.width.numerical_value_in (one),
                    .9f * u::m);
         rig.update (view.pivot, actor.ahead, view.velocity, dt);
@@ -36,6 +36,7 @@ namespace {
 
 MOPPE_TEST (adventure_camera_short_walk_keeps_the_entire_shot_still) {
   Clearing c;
+  c.intent.landscape = game::Outlook { .room = 1.f * proportion[one] };
   const auto start = c.tick ();
   const auto eye = c.rig.position ();
   const auto aim = c.rig.forward ();
@@ -232,4 +233,60 @@ MOPPE_TEST (adventure_camera_keeps_pace_then_stays_put_at_the_new_scene) {
     MOPPE_CHECK (rested.width < 1.002f * scale_factor[one]);
     MOPPE_CHECK (c.tick (60).pivot == rested.pivot);
   }
+}
+
+MOPPE_TEST (adventure_camera_opens_over_seconds_and_yields_to_the_player) {
+  for (bool film : { false, true }) {
+    Clearing c;
+    c.intent.cinematic = film;
+    c.intent.landscape = game::Outlook {};
+    c.intent.destination = position (Vec3 (100, 10, 155));
+    auto last = c.tick (180);
+    MOPPE_CHECK (last.width < .9f * scale_factor[one]);
+    const meters_t low = y_of (c.rig.position ());
+    c.intent.landscape->room = 1.f * proportion[one];
+    for (int i = 0; i < 240; ++i) {
+      const auto next = c.tick ();
+      MOPPE_CHECK (abs (next.width - last.width) < .025f * scale_factor[one]);
+      MOPPE_CHECK (abs (next.lower - last.lower) < .2f * u::deg);
+      MOPPE_CHECK (abs (next.sweep - last.sweep) < .012f * u::rad);
+      if (i == 15)
+        MOPPE_CHECK (next.width < 1.f * scale_factor[one]);
+      last = next;
+    }
+    MOPPE_CHECK (last.width > 1.4f * scale_factor[one]);
+    MOPPE_CHECK (last.lower > 7.f * u::deg);
+    MOPPE_CHECK (y_of (c.rig.position ()) > low + 1.f * u::m);
+    c.intent.landscape->vista = 1.f * proportion[one];
+    const auto view = c.tick (180);
+    MOPPE_CHECK (view.width > last.width + .15f * scale_factor[one]);
+    MOPPE_CHECK (view.lower > last.lower);
+    MOPPE_CHECK (film ? abs (view.sweep) > .6f * u::rad
+                      : view.sweep == radians_t {});
+    c.intent.looking = true;
+    c.tick ();
+    c.intent.looking = false;
+    c.intent.landscape = game::Outlook {};
+    const auto held = c.tick (180);
+    MOPPE_CHECK (held.width == view.width && held.lower == view.lower);
+    MOPPE_CHECK (held.sweep == view.sweep);
+  }
+}
+
+MOPPE_TEST (adventure_camera_off_centre_pull_settles_without_steering) {
+  Clearing c;
+  c.actor.walking = false;
+  auto view = c.tick ();
+  // On level ground, sliding the pivot shifts a fixed cursor's hit by
+  // the same amount. Feed that shift back into the next course.
+  const auto pin = plan_displacement (4.f * u::m, -2.f * u::m);
+  for (int i = 0; i < 300; ++i) {
+    c.intent.course = pin + (plan (view.pivot) - plan (c.actor.pivot));
+    view = c.tick ();
+  }
+  const displacement_t offset = view.pivot - c.actor.pivot;
+  MOPPE_CHECK (x_of (offset) > .4f * u::m && x_of (offset) < .8f * u::m);
+  MOPPE_CHECK (z_of (offset) < -.2f * u::m);
+  MOPPE_CHECK (view.sweep == radians_t {});
+  MOPPE_CHECK (c.tick (60).pivot == view.pivot);
 }

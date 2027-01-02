@@ -9,6 +9,13 @@
 namespace moppe::game {
   inline constexpr auto max_orbit_zoom = 2.4f * scale_factor[one];
 
+  struct WorldGround;
+  struct Outlook {
+    proportion_t room {};
+    proportion_t vista {};
+  };
+  Outlook outlook (const WorldGround&, position_t feet, direction_t way);
+
   // Point play sends intent before the step. The camera reads the actor
   // after the step, so neither a route nor an input event has to outlive it.
   struct AdventureIntent {
@@ -25,6 +32,9 @@ namespace moppe::game {
     bool busy = false;
     bool vista = false;
     proportion_t reveal {};
+    std::optional<Outlook> landscape;
+    plan_displacement_t course {};
+    bool cinematic = false;
   };
 
   struct AdventureFrame {
@@ -43,6 +53,8 @@ namespace moppe::game {
     position_t pivot {};
     velocity_t velocity {};
     scale_factor_t width = 1.f * scale_factor[one];
+    degrees_t lower {};
+    radians_t sweep {};
   };
 
   class AdventureCamera {

@@ -426,6 +426,10 @@ namespace moppe::game {
           rig.pivot = shot.pivot;
           rig.velocity = shot.velocity;
           rig.distance *= shot.width.numerical_value_in (one);
+          rig.elevation -= shot.lower;
+          if (shot.sweep != radians_t {})
+            rig.ahead =
+              unit_direction (yawed (direction_value (rig.ahead), shot.sweep));
           const auto floor =
             session_detail::ground_at (surface, rig.pivot) + .55f * u::m;
           if (y_of (rig.pivot) < floor)
