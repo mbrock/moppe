@@ -316,8 +316,9 @@ namespace moppe {
       if (m_run && length (plan (frame.camera.position) -
                            plan (m_run->site.at)) < 190.f * u::m) {
         m_caster_dl.clear (frame.camera.position);
-        m_run->draw (m_caster_dl);
-        r.draw_list (m_caster_dl);
+        m_run->draw (r, m_caster_dl, frame.camera.position);
+        if (!m_caster_dl.empty ())
+          r.draw_list (m_caster_dl);
         m_caster_dl.clear ();
       }
       m_places.riga_landscape.draw (
@@ -1004,7 +1005,7 @@ namespace moppe {
       const auto ground = world_ground ();
       if (m_run && length (plan (frame.camera.position) -
                            plan (m_run->site.at)) < 190.f * u::m)
-        m_run->draw (m_world_dl.next ());
+        m_run->draw (r, m_world_dl.next (), frame.camera.position);
       sky::draw (m_world_dl.next (),
                  logic ().m_flocks,
                  frame.camera,

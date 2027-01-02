@@ -7,6 +7,7 @@
 
 namespace moppe::render {
   class DrawList;
+  class Renderer;
 }
 namespace moppe::game {
   struct WorldGround;
@@ -19,6 +20,8 @@ namespace moppe::game {
     meters_t rise = 12.f * u::m;
     static std::optional<Toboggan> find (const WorldGround&);
     static constexpr auto start = -64.f * u::m;
+    // Keep the return wheel clear of the kiosk counter and its customers.
+    static constexpr auto tow_offset = 10.f * u::m;
     static meters_t line (meters_t z);
     meters_t bed (meters_t z) const;
     meters_t deck (meters_t z) const;
@@ -88,7 +91,7 @@ namespace moppe::game {
     void act (Action);
     void step (seconds_t, const InputFrame&);
     void frame (FrameViewInput&) const;
-    void draw (render::DrawList&) const;
+    void draw (render::Renderer&, render::DrawList&, position_t eye) const;
     displacement_t sled () const;
   };
 }

@@ -1,6 +1,15 @@
 #include <moppe/game/toboggan.hh>
 
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/run_berries_model.hh>
+#include <moppe/game/run_bus_model.hh>
+#include <moppe/game/run_guests_model.hh>
+#include <moppe/game/run_kiosk_model.hh>
+#include <moppe/game/run_lake_model.hh>
+#include <moppe/game/run_sled_model.hh>
+#include <moppe/game/run_station_model.hh>
+#include <moppe/game/run_tow_model.hh>
+#include <moppe/game/run_track_model.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/render/draw.hh>
 
@@ -105,47 +114,138 @@ namespace moppe::game {
     input.override_depth_of_field = FrameDepthOfField {};
   }
 
-  void Toboggan::draw (render::DrawList& d) const {
-    using C = DisplayColor;
-    constexpr C pine (.78f, .54f, .31f), oak (.47f, .29f, .16f),
-      red (.82f, .12f, .055f), cream (1, .93f, .75f), sun (1, .64f, .04f),
-      ink (.085f, .11f, .14f), blue (.13f, .27f, .53f), leaf (.27f, .43f, .12f);
-    constexpr C jackets[] {
-      red, blue, sun, { .16f, .56f, .48f }, { .72f, .36f, .57f }, cream
-    };
+  // Both ends of every metre use the same section, even where the bank
+  // meets the road. The sled rides that same frame, including the pitch
+  // along the curve rather than the steeper slope projected onto Z.
+  static Mat4 section (const Toboggan& run, meters_t s) {
+    constexpr auto ds = .01f * u::m;
+    const auto a = s - ds, b = s + ds;
+    const auto tangent = normalized (displacement_value (displacement (
+      run.line (b) - run.line (a), run.deck (b) - run.deck (a), b - a)));
+    const auto right = normalized (cross (Vec3 (0, 1, 0), tangent));
+    return Mat4::basis (right,
+                        cross (tangent, right),
+                        tangent,
+                        displacement_value (
+                          displacement (run.line (s), run.deck (s), s))) *
+           Mat4::rotation (run.tilt (s), Vec3 (0, 0, 1));
+  }
+
+  static render::MeshPtr bend_panel (render::Renderer& r,
+                                     const Toboggan& run,
+                                     const model_mesh::Mesh& source,
+                                     meters_t at) {
+    auto panel =
+      model_mesh::prepare (source, nullptr, render::surface_detail (r));
+    for (auto& v : panel.vertices) {
+      const auto s = at + v.pz * u::m;
+      const auto frame = section (run, s);
+      const auto offset = displacement (v.px * u::m, v.py * u::m, 0.f * u::m);
+      const auto point = [&] (const Mat4& m) {
+        return m.transform_point (displacement_value (offset));
+      };
+      const auto p = point (frame);
+      // The outside rail stretches while the inside compresses. Include
+      // twist and stretch in the inverse transpose, preserving baked AO.
+      const auto along = (point (section (run, s + .01f * u::m)) -
+                          point (section (run, s - .01f * u::m))) *
+                         50.f;
+      const auto jacobian = Mat4::basis (frame.transform_vector ({ 1, 0, 0 }),
+                                         frame.transform_vector ({ 0, 1, 0 }),
+                                         along);
+      const auto n = NormalMat::from (jacobian).apply ({ v.nx, v.ny, v.nz });
+      v.px = p[0];
+      v.py = p[1];
+      v.pz = p[2];
+      v.nx = n[0];
+      v.ny = n[1];
+      v.nz = n[2];
+    }
+    return r.create_indexed_mesh (panel);
+  }
+
+  void Toboggan::draw (render::Renderer& renderer,
+                       render::DrawList& d,
+                       position_t eye) const {
     render::DrawList::Object world (d);
-    d.translate (site.at);
-    const auto f = direction_value (site.forward);
-    d.rotate (std::atan2 (f[0], f[2]) * u::rad, 0, 1, 0);
-    const auto box = [&] (C tint, displacement_t centre, displacement_t size) {
-      d.push ();
-      d.color (tint);
-      d.translate (centre);
-      d.scale (displacement_value (size));
-      d.cube (1.f * u::m);
-      d.pop ();
+    // Retained parts carry their own world origin. Cancel the stream's
+    // camera-relative translation before using its stack for local poses.
+    d.translate (d.origin ());
+    const auto axes = Mat4::basis (direction_value (site.across ()),
+                                   { 0, 1, 0 },
+                                   direction_value (site.forward));
+    d.mult (axes);
+    const auto relative_eye = position_value (eye) - position_value (site.at);
+    const auto near = [&] (const Mat4& pose, meters_t reach) {
+      return length (relative_eye - pose.transform_point ({})) <
+             meters_value (reach);
     };
-    const auto ball = [&] (C tint, displacement_t centre, displacement_t size) {
-      d.push ();
-      d.color (tint);
-      d.translate (centre);
-      d.scale (displacement_value (size));
-      d.sphere (1.f * u::m, 9, 6);
-      d.pop ();
+    const auto part = [&] (const model_mesh::Mesh& close,
+                           const model_mesh::Mesh& far,
+                           meters_t reach = 32.f * u::m,
+                           int outfit = -1) {
+      const auto& source = near (d.matrix (), reach) ? close : far;
+      constexpr DisplayColor coats[] {
+        { .83f, .17f, .08f }, { .15f, .32f, .65f }, { .96f, .65f, .13f },
+        { .13f, .51f, .43f }, { .73f, .32f, .47f }, { .95f, .86f, .63f }
+      };
+      using Wardrobe = std::array<render::MeshPtr, 1 + std::size (coats)>;
+      auto& models = renderer.cached_resource<Wardrobe> (
+        &source, [] (render::Renderer&) { return Wardrobe {}; });
+      auto& mesh = models[outfit + 1];
+      if (!mesh) {
+        model_mesh::PaintStyle paint;
+        if (outfit >= 0)
+          paint.body_colour = coats[outfit];
+        mesh =
+          model_mesh::bake (renderer, source, outfit >= 0 ? &paint : nullptr);
+      }
+      if (mesh)
+        renderer.draw_mesh_at (*mesh, { d.matrix (), site.at });
     };
-    const auto flag = [&] (displacement_t p, C c) {
-      d.push ();
-      d.translate (p);
-      box (cream, displacement ({ 0, 1, 0 }), displacement ({ .06f, 2, .06f }));
-      for (int i = 0; i < 3; ++i)
-        box (i == 1 ? cream : c,
-             displacement ({ .38f, 1.94f - i * .14f, 0 }),
-             displacement ({ .76f, .14f, .035f }));
-      ball (sun,
-            displacement ({ 0, 2.05f, 0 }),
-            displacement ({ .07f, .07f, .07f }));
-      d.pop ();
+    struct Course {
+      meters_t rise {};
+      int bank = 0, ramp = 0;
+      std::array<std::array<render::MeshPtr, 2>, 64> panels;
     };
+    static constexpr int course_key = 0;
+    auto& course = renderer.cached_resource<Course> (
+      &course_key, [] (render::Renderer&) { return Course {}; });
+    for (int i = -64; i < 0; ++i) {
+      namespace track = run_track_model;
+      const auto s = i * 1.f * u::m;
+      const bool turn = i >= -44 && i < -20;
+      const bool lip = i >= -5;
+      auto& levels = course.panels[i + 64];
+      if (rise != course.rise || (turn && course.bank != works.bank) ||
+          (lip && course.ramp != works.ramp))
+        levels = {};
+      const bool detail = near (axes * section (*this, s), 30.f * u::m);
+      auto& panel = levels[detail];
+      if (!panel) {
+        const auto& source =
+          turn && works.bank  ? (detail ? track::bank : track::bank_far)
+          : lip && works.ramp ? (detail ? track::ramp : track::ramp_far)
+                              : (detail ? track::road : track::road_far);
+        panel = bend_panel (renderer, *this, source, s);
+      }
+      if (panel)
+        renderer.draw_mesh_at (*panel, { axes, site.at });
+      if (i % 2 != 0) {
+        d.push ();
+        // Seat the cap against both stringers, but keep the posts plumb.
+        auto support = section (*this, s);
+        support.set (1, 0, 0);
+        support.set (1, 1, 1);
+        support.set (1, 2, 0);
+        d.mult (support);
+        part (track::trestle, track::trestle_far);
+        d.pop ();
+      }
+    }
+    course.rise = rise;
+    course.bank = works.bank;
+    course.ramp = works.ramp;
     const auto seconds = seconds_value (clock);
     const auto since = seconds_value (age);
     // Damped heave from the impact velocity, shared by raft and sled.
@@ -153,230 +253,121 @@ namespace moppe::game {
                          ? vertical.numerical_value_in (u::m / u::s) * .034f *
                              std::exp (-3.4f * since) * std::sin (12.f * since)
                          : .035f * std::sin (seconds * 2.2f);
-    const auto person = [&] (int id, displacement_t p, bool seated, bool ice) {
-      d.push ();
-      d.translate (p);
-      if (!seated)
-        d.rotate (.056f * std::sin (seconds * 3.7f + id) * u::rad, 0, 0, 1);
-      const auto coat = jackets[id % 6];
-      constexpr C skin (.95f, .68f, .46f);
-      const bool flying =
-        seated && (phase == Phase::flying || phase == Phase::splash);
-      const bool afraid = seated && id % 2 == 0 && id >= 7;
-      for (int side : { -1, 1 }) {
+    if (works.lift) {
+      namespace tow = run_tow_model;
+      for (int i = -64; i <= 0; ++i) {
+        const auto s = i * 1.f * u::m;
+        const auto next = s + 1.f * u::m;
+        const auto across = meters_value (line (next) - line (s));
+        const auto up = meters_value (bed (next) - bed (s));
         d.push ();
-        d.translate (.12f * side, .64f, 0);
-        if (seated)
-          d.rotate (-1.3f * u::rad, 1, 0, 0);
-        box (blue,
-             displacement ({ 0, -.29f, 0 }),
-             displacement ({ .18f, .56f, .2f }));
-        box (ink,
-             displacement ({ 0, -.57f, .04f }),
-             displacement ({ .2f, .14f, .32f }));
-        d.pop ();
-        d.push ();
-        d.translate (.24f * side, 1.03f, 0);
-        d.rotate ((afraid   ? -2.6f
-                   : flying ? 2.42f
-                   : ice    ? -1.65f
-                   : seated ? -1.3f
-                            : .2f) *
-                    u::rad,
-                  1,
-                  0,
-                  0);
-        ball (coat,
-              displacement ({ 0, -.19f, 0 }),
-              displacement ({ .099f, .26f, .1f }));
-        ball (skin,
-              displacement ({ 0, -.43f, 0 }),
-              displacement ({ .09f, .1f, .09f }));
-        d.pop ();
-      }
-      ball (coat,
-            displacement ({ 0, .86f, 0 }),
-            displacement ({ .27f, .4f, .22f }));
-      box (cream,
-           displacement ({ 0, .88f, 0 }),
-           displacement ({ .51f, .069f, .43f }));
-      ball (skin,
-            displacement ({ 0, 1.36f, 0 }),
-            displacement ({ .216f, .24f, .21f }));
-      ball (oak,
-            displacement ({ 0, 1.4f, -.075f }),
-            displacement ({ .225f, .23f, .19f }));
-      for (int side : { -1, 1 })
-        ball (ink,
-              displacement ({ side * .083f, 1.36f, .198f }),
-              displacement ({ .025f, .03f, .015f }));
-      ball (seated ? sun : coat,
-            displacement ({ 0, 1.51f, 0 }),
-            displacement ({ .25f, .18f, .25f }));
-      ball (seated ? sun : coat,
-            displacement ({ 0, 1.48f, .2f }),
-            displacement ({ .2f, .035f, .134f }));
-      if (ice) {
-        box (pine,
-             displacement ({ .25f, 1.13f, .43f }),
-             displacement ({ .085f, .23f, .085f }));
-        ball (cream,
-              displacement ({ .25f, 1.28f, .43f }),
-              displacement ({ .108f, .11f, .107f }));
-      }
-      d.pop ();
-    };
-    // Butt the sleepers together on the centreline. The outside edge of
-    // the bank gets its own posts and a painted guard strip.
-    for (int i = -256; i < 0; ++i) {
-      const auto a = i * .25f * u::m, b = a + .25f * u::m;
-      const auto x = meters_value (line (a)), y = meters_value (deck (a)),
-                 s = meters_value (a);
-      const auto dx = meters_value (line (b) - line (a));
-      const auto dy = meters_value (deck (b) - deck (a));
-      const bool timber =
-        (works.bank && i >= -176 && i < -80) || (works.ramp && i >= -20);
-      d.push ();
-      d.translate (x, y, s);
-      d.rotate (std::atan2 (dx, .25f) * u::rad, 0, 1, 0);
-      const auto pitch = -std::atan2 (dy, std::hypot (.25f, dx)) * u::rad;
-      d.rotate (pitch, 1, 0, 0);
-      d.rotate (tilt (a), 0, 0, 1);
-      const auto width = timber ? 4.4f : 3.8f;
-      const auto shade = .025f * (i % 4);
-      const C board = timber ? C (.84f + shade, .63f + shade, .39f + shade)
-                             : C (.64f, .53f, .39f);
-      box (board,
-           displacement ({ 0, -.092f, .125f }),
-           displacement ({ width, .18f, .29f + std::abs (dx) }));
-      for (int side : { -1, 1 }) {
-        if (!timber)
-          box ({ .75f, .65f, .5f },
-               displacement ({ side * .54f, .002f, .125f }),
-               displacement ({ .39f, .012f, .28f + std::abs (dx) }));
-        else {
-          box (i / 4 % 2 ? red : cream,
-               displacement ({ side * (width / 2 - .09f), .055f, .125f }),
-               displacement ({ .18f, .13f, .28f + std::abs (dx) }));
-          if (i % 5 == 0)
-            box (oak,
-                 displacement ({ side * 2.06f, -.17f, 0 }),
-                 displacement ({ .16f, .52f, .15f }));
+        d.translate (
+          displacement (line (s) + tow_offset, bed (s) + 1.54f * u::m, s));
+        d.rotate (std::atan (across) * u::rad, 0, 1, 0);
+        d.rotate (-std::atan2 (up, std::hypot (1.f, across)) * u::rad, 1, 0, 0);
+        if (i == -64)
+          part (tow::head, tow::head_far);
+        else if (!i)
+          part (tow::tail, tow::tail_far);
+        else if (i % 8 == 0)
+          part (tow::tower, tow::tower_far);
+        if (i < 0) {
+          d.scale (1, 1, std::hypot (across, up, 1.f));
+          part (tow::cable, tow::cable_far);
         }
+        d.pop ();
       }
-      if (i % 8 == 0) {
-        box (pine,
-             displacement ({ 0, -.25f, 0 }),
-             displacement ({ 3.6f, .19f, .23f }));
-        for (int side : { -1, 1 }) {
+    }
+    namespace fruit = run_berries_model;
+    for (int i = 0; i < 52; ++i) {
+      const auto s = -35.f + float (i % 8) * .69f;
+      const auto x = -14.f + (i / 8) * .66f + .28f * std::sin (float (i));
+      d.push ();
+      d.translate (x, meters_value (bed (s * u::m)) - .8f, s);
+      d.rotate (i * 2.4f * u::rad, 0, 1, 0);
+      d.scale (1.15f, .96f + .14f * std::sin (i * 3.1f), 1.15f);
+      part (fruit::bush, fruit::bush_far, 15.f * u::m);
+      if (phase == Phase::berries && since < 1.f) {
+        for (int j = 0; j < 3; ++j) {
           d.push ();
-          d.translate (side * 1.35f, -.26f, 0);
-          d.rotate (-tilt (a), 0, 0, 1);
-          d.rotate (-pitch, 1, 0, 0);
-          box (
-            oak, displacement ({ 0, -3, 0 }), displacement ({ .22f, 6, .22f }));
+          d.rotate (j * 2.1f * u::rad, 0, 1, 0);
+          const auto t = since * (1 + .15f * j);
+          d.translate (t * 1.3f, 1.1f + t * (3 + i % 7 - 10 * t), 0);
+          part (fruit::berry, fruit::berry_far, 12.f * u::m);
           d.pop ();
         }
       }
       d.pop ();
-      if (works.lift && i % 4 == 0) {
-        const auto next = a + 1.f * u::m;
-        const auto across = meters_value (line (next)) - x;
-        const auto up = meters_value (bed (next) - bed (a));
-        d.push ();
-        d.translate (x + 5, meters_value (bed (a)) + 1.54f, s);
-        d.rotate (std::atan (across) * u::rad, 0, 1, 0);
-        d.rotate (-std::atan2 (up, std::hypot (1.f, across)) * u::rad, 1, 0, 0);
-        const auto span = std::hypot (across, up, 1.f);
-        box (ink,
-             displacement ({ 0, 0, span / 2 }),
-             displacement ({ .06f, .06f, span + .01f }));
-        d.pop ();
-        if (i % 32 == 0)
-          box (red,
-               displacement ({ x + 5.56f, y - 1.3f, s }),
-               displacement ({ .16f, 6, .16f }));
-      }
-    }
-    for (int i = 0; i < 52; ++i) {
-      const auto s = -35.f + float (i % 8) * .69f;
-      const auto x = -14.f + (i / 8) * .66f + .28f * std::sin (float (i));
-      const auto y = meters_value (bed (s * u::m));
-      ball (i % 2 ? leaf : C (.4f, .54f, .17f),
-            displacement ({ x, y - .27f, s }),
-            displacement ({ .64f, .8f, .66f }));
-      for (int j = 0; j < 3; ++j) {
-        auto bounce = phase == Phase::berries
-                        ? std::max (0.f, std::sin (seconds_value (age) * 4.f)) *
-                            float (i % 9) * .21f
-                        : 0.f;
-        ball (blue,
-              displacement ({ x + j * .13f, y + .51f + bounce, s - .11f * j }),
-              displacement ({ .086f, .09f, .086f }));
-      }
     }
     const auto h = meters_value (bed (start));
-    for (int x = -20; x <= 0; x += 4)
-      for (int s : { -71, -65 })
-        box (oak,
-             displacement ({ float (x), h - 4, float (s) }),
-             displacement ({ .32f, 7.5f, .32f }));
-    box (oak,
-         displacement ({ -10, h - .25f, -68 }),
-         displacement ({ 21, .45f, 8 }));
-    for (int i = 0; i < 32; ++i)
-      box (i % 3 ? pine : C (.71f, .48f, .3f),
-           displacement ({ -10, h - .06f, -64.13f - i * .25f }),
-           displacement ({ 21, .11f, .242f }));
-    flag (displacement ({ -13.8f, h, -64 }), open ? leaf : red);
-    box (ink,
-         displacement ({ -10.6f, h + .36f, -64 }),
-         displacement ({ .25f, .8f, .25f }));
+    namespace station = run_station_model;
     d.push ();
-    d.translate (-10.6f, h + .7f, -64);
-    d.rotate ((manual ? .66f : -.66f) * u::rad, 1, 0, 0);
-    box (ink,
-         displacement ({ 0, .32f, 0 }),
-         displacement ({ .071f, .64f, .071f }));
-    ball (
-      red, displacement ({ 0, .64f, 0 }), displacement ({ .15f, .15f, .15f }));
+    d.translate (-10, h, -68);
+    part (station::deck, station::deck_far, 52.f * u::m);
     d.pop ();
-    if (works.queue)
-      for (int side : { -1, 1 }) {
-        for (int i = 0; i < 5; ++i)
-          box (cream,
-               displacement ({ -12 + side * .69f, h + .47f, -65.f - i }),
-               displacement ({ .107f, .97f, .107f }));
-        box (red,
-             displacement ({ -12 + side * .69f, h + .86f, -67 }),
-             displacement ({ .11f, .1f, 4.2f }));
-      }
-    if (works.kiosk) {
-      box (red,
-           displacement ({ -6, h + 1.3f, -67 }),
-           displacement ({ 3.8f, 2.6f, 2.7f }));
-      box (ink,
-           displacement ({ -6, h + 1.7f, -65.62f }),
-           displacement ({ 3.15f, 1.24f, .09f }));
-      box (cream,
-           displacement ({ -6, h + 1, -65.39f }),
-           displacement ({ 3.6f, .16f, .62f }));
-      for (int i = 0; i < 13; ++i) {
-        box (i % 2 ? red : cream,
-             displacement ({ -8.04f + .34f * i, h + 2.7f, -66.5f }),
-             displacement ({ .34f, .21f, 4 }));
-        box (i % 2 ? red : cream,
-             displacement ({ -8.04f + .34f * i, h + 2.5f, -64.5f }),
-             displacement ({ .34f, .35f, .09f }));
-      }
-      ball (cream,
-            displacement ({ -6, h + 3.27f, -66 }),
-            displacement ({ .58f, .61f, .58f }));
-      ball ({ 1, .58f, .52f },
-            displacement ({ -6, h + 3.91f, -66 }),
-            displacement ({ .44f, .45f, .44f }));
+    d.push ();
+    d.translate (-13.8f, h, -64);
+    if (open)
+      part (station::flag_open, station::flag_open_far);
+    else
+      part (station::flag_closed, station::flag_closed_far);
+    d.pop ();
+    d.push ();
+    d.translate (-10.6f, h, -64);
+    part (station::lever_base, station::lever_base_far);
+    d.translate (0, .7f, 0);
+    d.rotate ((manual ? .66f : -.66f) * u::rad, 1, 0, 0);
+    part (station::lever_handle, station::lever_handle_far);
+    d.pop ();
+    if (works.queue) {
+      d.push ();
+      d.translate (-12, h, -67);
+      part (station::queue, station::queue_far);
+      d.pop ();
     }
+    if (works.kiosk) {
+      d.push ();
+      d.translate (-6, h, -67);
+      part (run_kiosk_model::kiosk, run_kiosk_model::kiosk_far, 45.f * u::m);
+      d.pop ();
+    }
+    const auto person = [&] (int id, displacement_t p, bool seated, bool ice) {
+      namespace guest = run_guests_model;
+      d.push ();
+      d.translate (p);
+      const auto jacket = id % 6;
+      const auto reach = 24.f * u::m;
+      if (!seated)
+        d.rotate (.035f * std::sin (seconds * 3.7f + id) * u::rad, 0, 0, 1);
+      if (seated)
+        part (guest::seated, guest::seated_far, reach, jacket);
+      else
+        part (guest::standing, guest::standing_far, reach, jacket);
+      const bool flying = phase == Phase::flying || phase == Phase::splash;
+      const bool afraid = id >= 7 && id % 2 == 0;
+      for (int side : { -1, 1 }) {
+        d.push ();
+        d.translate (side < 0 ? guest::shoulder_neg : guest::shoulder_pos);
+        const auto angle = seated            ? (afraid   ? -2.6f
+                                                : flying ? 2.42f
+                                                         : -1.3f)
+                           : ice && side > 0 ? -1.65f
+                                             : .2f;
+        d.rotate (angle * u::rad, 1, 0, 0);
+        if (side < 0)
+          part (guest::arm_neg, guest::arm_neg_far, reach, jacket);
+        else
+          part (guest::arm_pos, guest::arm_pos_far, reach, jacket);
+        d.pop ();
+      }
+      if (ice) {
+        d.translate (guest::grip);
+        part (guest::cone, guest::cone_far);
+      }
+      d.pop ();
+    };
     if (open || bus > -36.f * u::m || view == View::bus) {
+      namespace coach = run_bus_model;
       d.push ();
       d.translate (meters_value (bus) - 11, h, -70.5f);
       const auto settle = seconds_value (stop);
@@ -385,27 +376,19 @@ namespace moppe::game {
                 0,
                 0,
                 1);
-      box (
-        sun, displacement ({ 0, 1.45f, 0 }), displacement ({ 8, 2.15f, 2.4f }));
-      box (cream,
-           displacement ({ 0, 2.57f, 0 }),
-           displacement ({ 8.04f, .15f, 2.45f }));
-      box (ink,
-           displacement ({ 0, .89f, 0 }),
-           displacement ({ 8.03f, .12f, 2.45f }));
-      for (int i = 0; i < 7; ++i)
-        box ({ .12f, .22f, .28f },
-             displacement ({ i * 1.1f - 3.3f, 1.83f, 0 }),
-             displacement ({ .99f, .93f, 2.43f }));
-      for (int i : { -1, 1 })
-        for (int side : { -1, 1 }) {
-          ball (ink,
-                displacement ({ 2.65f * i, .45f, side * 1.15f }),
-                displacement ({ .49f, .49f, .24f }));
-          ball (cream,
-                displacement ({ 2.65f * i, .45f, side * 1.36f }),
-                displacement ({ .21f, .21f, .064f }));
-        }
+      part (coach::body, coach::body_far, 52.f * u::m);
+      for (const auto& hub : { coach::wheel_fl,
+                               coach::wheel_fr,
+                               coach::wheel_rl,
+                               coach::wheel_rr }) {
+        d.push ();
+        d.translate (hub);
+        d.rotate (-meters_value (bus) / hub[1] * u::rad, 0, 0, 1);
+        if (hub[2] < 0)
+          d.rotate (PI * u::rad, 0, 1, 0);
+        part (coach::wheel, coach::wheel_far);
+        d.pop ();
+      }
       d.pop ();
       for (int i = 0; i < arriving; ++i) {
         auto t = seconds_value (stop) - i;
@@ -438,67 +421,53 @@ namespace moppe::game {
     if (works.raft) {
       d.push ();
       d.translate (0, heave, meters_value (landing ()));
-      for (int i = 0; i < 24; ++i)
-        box (i % 3 ? pine : oak,
-             displacement ({ 0, .32f, i * .25f - 2.875f }),
-             displacement ({ 5, .2f, .24f }));
-      for (int i : { -1, 1 }) {
-        flag (displacement ({ 2.35f * i, .42f, 2.75f }), red);
-        for (int j = 0; j < 8; ++j)
-          box (j % 2 ? cream : red,
-               displacement ({ 2.26f * i, .13f, -2.625f + j * .75f }),
-               displacement ({ .64f, .39f, .74f }));
-      }
+      part (run_lake_model::raft, run_lake_model::raft_far, 46.f * u::m);
       d.pop ();
     }
     if (open || view == View::boat || splash > meters_t {}) {
       d.push ();
-      d.translate (
-        -4, .21f + .06f * std::sin (seconds * 2), meters_value (boat));
-      ball (red, displacement ({ 0, 0, 0 }), displacement ({ 1, .38f, 1.97f }));
-      ball (ink,
-            displacement ({ 0, .15f, 0 }),
-            displacement ({ .78f, .28f, 1.64f }));
-      box (cream,
-           displacement ({ 0, .42f, 0 }),
-           displacement ({ 1.6f, .11f, .34f }));
-      box (ink,
-           displacement ({ 0, .49f, -1.65f }),
-           displacement ({ .52f, .68f, .45f }));
+      d.translate (-4, .06f * std::sin (seconds * 2), meters_value (boat));
+      d.rotate (.041f * std::cos (seconds * 1.8f) * u::rad, 0, 0, 1);
+      part (run_lake_model::boat, run_lake_model::boat_far);
       if (view == View::boat)
-        person (player, displacement ({ 0, -.04f, 0 }), true, false);
+        person (player, displacement ({ 0, .17f, 0 }), true, false);
       d.pop ();
     }
     if (splash > meters_t {}) {
+      d.push ();
+      d.load_identity ();
+      d.translate (site.at);
+      d.mult (axes);
+      d.color (.93f, .97f, 1.f);
       const auto t = phase == Phase::splash ? seconds_value (age) : 3.f;
       for (int i = 0; i < 32; ++i) {
         const auto a = i * PI / 16, r = 1.f + std::min (2.f, t);
-        ball (cream,
-              displacement (
-                { r * std::cos (a),
-                  .08f + std::max (0.f, 4 * t - 5 * t * t) * (1 + i % 3),
-                  meters_value (splash) + r * std::sin (a) }),
-              displacement ({ .13f, .085f, .14f }));
+        d.push ();
+        d.translate (r * std::cos (a),
+                     .08f + std::max (0.f, 4 * t - 5 * t * t) * (1 + i % 3),
+                     meters_value (splash) + r * std::sin (a));
+        d.scale (.13f, .085f, .14f);
+        d.sphere (1.f * u::m, 9, 6);
+        d.pop ();
       }
+      d.pop ();
     }
     d.push ();
-    d.translate (sled ());
-    if (phase == Phase::running || phase == Phase::ready ||
-        phase == Phase::hauling) {
-      d.rotate (
-        std::atan2 (
-          meters_value (line (z + .5f * u::m) - line (z - .5f * u::m)), 1.f) *
-          u::rad,
-        0,
-        1,
-        0);
-      d.rotate (tilt (z), 0, 0, 1);
-      d.rotate (
-        -std::atan2 (meters_value (deck (z) - deck (z - .25f * u::m)), .25f) *
-          u::rad,
-        1,
-        0,
-        0);
+    if (phase == Phase::running || phase == Phase::ready)
+      d.mult (section (*this, z));
+    else
+      d.translate (sled ());
+    if (phase == Phase::hauling) {
+      d.rotate (std::atan (meters_value (line (z + .5f * u::m) -
+                                         line (z - .5f * u::m))) *
+                  u::rad,
+                0,
+                1,
+                0);
+      d.push ();
+      d.translate (0, .54f, 0);
+      part (run_tow_model::hanger, run_tow_model::hanger_far);
+      d.pop ();
     }
     if (phase == Phase::flying)
       d.rotate (-.8f *
@@ -529,22 +498,16 @@ namespace moppe::game {
     }
     if (phase == Phase::splash)
       d.translate (0, -.33f, 0);
-    box (
-      red, displacement ({ 0, .29f, 0 }), displacement ({ .77f, .16f, 1.55f }));
-    box (pine,
-         displacement ({ 0, .39f, 0 }),
-         displacement ({ .66f, .07f, 1.42f }));
-    box (red,
-         displacement ({ 0, .5f, .69f }),
-         displacement ({ .78f, .23f, .12f }));
-    for (int i : { -1, 1 })
-      for (int j : { -1, 1 }) {
-        ball (ink,
-              displacement ({ i * .42f, .18f, j * .53f }),
-              displacement ({ .113f, .18f, .18f }));
-        ball (cream,
-              displacement ({ i * .52f, .18f, j * .53f }),
-              displacement ({ .035f, .09f, .09f }));
+    part (run_sled_model::body, run_sled_model::body_far);
+    for (int axle : { -1, 1 })
+      for (int side : { -1, 1 }) {
+        d.push ();
+        d.translate (side * .42f, .18f, axle * .53f);
+        d.rotate (meters_value (z - start) / .18f * u::rad, 1, 0, 0);
+        if (side < 0)
+          d.rotate (PI * u::rad, 0, 1, 0);
+        part (run_sled_model::wheel, run_sled_model::wheel_far);
+        d.pop ();
       }
     if (phase == Phase::running) {
       const auto chatter = .031f * std::sin (meters_value (z) * 3.14f);

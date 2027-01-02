@@ -900,8 +900,12 @@ namespace moppe {
         const auto z = z_of (local), x = x_of (local);
         const bool station = z < -55.f * u::m && z > -74.f * u::m &&
                              x > -22.f * u::m && x < 2.f * u::m;
-        if (!station && (z < Toboggan::start || z > 1.f * u::m ||
-                         abs (x - Toboggan::line (z)) > 4.f * u::m))
+        const auto across = x - Toboggan::line (z);
+        const bool corridor =
+          z >= Toboggan::start && z <= 1.f * u::m &&
+          (abs (across) <= 4.f * u::m ||
+           abs (across - Toboggan::tow_offset) <= 1.5f * u::m);
+        if (!station && !corridor)
           continue;
         m_forest.mark_felled (tree.tree_index);
         m_trunk_field.remove_tree (tree.tree_index);

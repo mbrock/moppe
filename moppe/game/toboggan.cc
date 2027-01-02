@@ -255,6 +255,8 @@ namespace moppe::game {
   }
 
   displacement_t Toboggan::sled () const {
+    if (phase == Phase::hauling)
+      return displacement (line (z) + tow_offset, bed (z) + 1.f * u::m, z);
     const bool rolling = phase == Phase::running || phase == Phase::ready ||
                          phase == Phase::missed || phase == Phase::berries;
     return displacement (line (z) + offset, rolling ? deck (z) : height, z);
@@ -382,8 +384,6 @@ namespace moppe::game {
       }
     } else if (phase == Phase::hauling) {
       z -= 12.f * u::m / u::s * dt;
-      height = bed (z) + 1.f * u::m;
-      offset = 5.f * u::m;
       if (z <= start) {
         phase = Phase::ready;
         z = start;
