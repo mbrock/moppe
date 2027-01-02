@@ -69,6 +69,13 @@ def main():
                 "  capabilities:",
                 ", ".join(info.get("capabilities", ["record"])) or "none",
             )
+            if "disk_free_gb" in info:
+                print(
+                    "  disk_free_gb:",
+                    info["disk_free_gb"],
+                    "accepting:",
+                    info.get("accepting"),
+                )
             if until := info.get("paused_until"):
                 if until - time.time() > 86400:
                     print("  paused for setup")
@@ -77,7 +84,8 @@ def main():
             elif not info["jobs"]:
                 print("  idle")
             for position, job in enumerate(info["jobs"], 1):
-                print(" ", position, job["state"], job["id"])
+                kind = job.get("kind", "record")
+                print(" ", position, job["state"], kind, job["id"])
         return
     if host != "chapel":
         root /= host

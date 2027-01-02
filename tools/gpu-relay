@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Relay one Mac GPU worker's spool to and from this checkout, over SSH.
+# Relay one remote moppe-gpu worker's spool to and from this checkout, over SSH.
 #
 #   tools/gpu-relay HOST [SECONDS]
 #
 # Run from the checkout. Every SECONDS (default 5) it:
-#   - sends each settled .amp/in/gpu/HOST/in/*.der to the Mac's
+#   - sends each settled .amp/in/gpu/HOST/in/*.{der,req} to the remote
 #     ~/.local/state/moppe-gpu/repo/.amp/in/gpu/in/, written under a
 #     temporary name and renamed there, and removes it here once sent;
-#   - mirrors the Mac's worker.pem, queue.json and out/* into
+#   - mirrors the remote worker.pem, queue.json and out/* into
 #     .amp/in/gpu/HOST/, each file renamed into place whole (out/ files
-#     the Mac has removed go here too); nothing is ever sent back;
+#     the remote has removed go here too); nothing is ever sent back;
 #   - removes requests and replies here older than ten minutes.
+# Used for Metal Macs and shared Linux CPU builders (swa/igloo/squire).
 # Only regular files are copied. One SSH connection is reused throughout.
 set -uo pipefail
 
@@ -40,10 +41,10 @@ report () {
 
 send () {
   local path name
-  for path in "$local"/in/*.der; do
+  for path in "$local"/in/*.der "$local"/in/*.req; do
     [[ -f $path && ! -L $path ]] || continue
     name=${path##*/}
-    [[ $name =~ ^[0-9a-f]{32}\.der$ ]] || continue
+    [[ $name =~ ^[0-9a-f]{32}\.(der|req)$ ]] || continue
     # The writer may still be at it within its first second.
     (( $(date +%s) - $(stat -c %Y "$path") >= 1 )) || continue
     "${ssh[@]}" "$host" "umask 077 && cd $remote/in &&

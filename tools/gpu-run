@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Run one queued general GPU job in a Bubblewrap sandbox.
+#
+#   tools/gpu-run JOB_DIR
+#
+# JOB_DIR holds job.json, changes.patch (possibly empty), optional source.tar,
+# and optional inputs/. Declared outputs are copied to JOB_DIR/result/.
+# Nix is evaluated on the host before the sandbox: "moppe" uses the public
+# Moppe flake at spec.base; "job" uses flake.nix / shell.nix from source.tar.
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+  exit 2
+fi
+job=$1
+[[ $job == /* && -d $job && ! -L $job ]] ||
+  { echo "gpu-run: bad job directory" >&2; exit 2; }
+[[ -f $job/job.json && ! -L $job/job.json ]] ||
+  { echo "gpu-run: no job.json" >&2; exit 2; }
+patch=$job/changes.patch
+[[ -f $patch && ! -L $patch ]] ||
+  { echo "gpu-run: no changes.patch" >&2; exit 2; }
+
+python3 - "$job" <<'PY'
+import json, shlex, sys
+from pathlib import Path
+
+job = Path(sys.argv[1])
+spec = json.loads((job / "job.json").read_text())["spec"]
+if spec.get("kind") != "run":
+    raise SystemExit("gpu-run: not a run job")
+nix = spec.get("nix", "moppe")
+if nix not in ("moppe", "job"):
+    raise SystemExit("gpu-run: nix must be moppe or job")
+base = spec.get("base", "")
+if nix == "moppe" and not (
+    isinstance(base, str)
+    and len(base) == 40
+    and all(c in "0123456789abcdef" for c in base)
+):
+    raise SystemExit("gpu-run: moppe jobs need a 40-hex base")
+disk = int(spec.get("disk_mb", 4096))
+memory = int(spec.get("memory_mb", 4096))
+if not 64 <= disk <= 16384 or not 256 <= memory <= 12288:
+    raise SystemExit("gpu-run: limits out of range")
+command = spec["command"]
+if not isinstance(command, list) or not 1 <= len(command) <= 64:
+    raise SystemExit("gpu-run: bad command")
+for arg in command:
+    if not isinstance(arg, str) or not arg or len(arg) > 4096:
+        raise SystemExit("gpu-run: bad command argument")
+outputs = spec["outputs"]
+(job / "command.sh").write_text(
+    "#!/usr/bin/env bash\nset -euo pipefail\nexec "
+    + " ".join(shlex.quote(a) for a in command)
+    + "\n"
+)
+(job / "outputs.list").write_text("\n".join(outputs) + "\n")
+(job / "run.env").write_text(f"NIX={nix}\nBASE={base}\nDISK_MB={disk}\nMEMORY_MB={memory}\n")
+PY
+chmod 700 "$job/command.sh"
+# shellcheck disable=SC1091
+source "$job/run.env"
+
+repo=$(pwd -P)
+state=${MOPPE_GPU_STATE:-$HOME/.local/state/moppe-gpu}
+result=$job/result
+work=$job/work
+rm -rf -- "$result" "$work"
+mkdir -m 700 -- "$result" "$work"
+
+if [[ $NIX == moppe ]]; then
+  [[ -d $state/cache ]] ||
+    { echo "gpu-run: no cache/ in $state" >&2; exit 1; }
+  head=$(git rev-parse HEAD)
+  if [[ $BASE != "$head" ]] &&
+     ! git merge-base --is-ancestor "$BASE" origin/master 2>/dev/null; then
+    git fetch --quiet https://github.com/mbrock/moppe refs/heads/master
+    git merge-base --is-ancestor "$BASE" FETCH_HEAD ||
+      { echo "gpu-run: base must be on master" >&2; exit 1; }
+  fi
+  nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
+    "git+file://$repo?rev=$BASE&allRefs=1" > "$job/devenv.sh"
+  git archive --format=tar "$BASE" | tar -x --no-same-owner -C "$work"
+  if [[ -s $patch ]]; then
+    inputs=$( (cd "$work" && sha256sum flake.nix flake.lock moppe/platform/sdl/shell.nix) )
+    git apply --whitespace=nowarn --directory="$work" "$patch"
+    (cd "$work" && sha256sum --check --quiet <<<"$inputs") || {
+      echo "gpu-run: use a master base with the requested Nix inputs" >&2
+      exit 1
+    }
+  fi
+else
+  [[ -f $job/source.tar && ! -L $job/source.tar ]] ||
+    { echo "gpu-run: job nix requires source.tar" >&2; exit 1; }
+  tar -xf "$job/source.tar" --no-same-owner -C "$work"
+  if [[ -f $work/flake.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
+      "path:$work" > "$job/devenv.sh"
+  elif [[ -f $work/shell.nix || -f $work/default.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
+      -f "$work" > "$job/devenv.sh"
+  else
+    echo "gpu-run: source needs flake.nix, shell.nix, or default.nix" >&2
+    exit 1
+  fi
+fi
+
+if [[ -d $job/inputs && ! -L $job/inputs ]]; then
+  mkdir -m 700 -- "$work/inputs"
+  cp -a -- "$job/inputs"/. "$work/inputs"/
+fi
+
+bwrap_bin=${MOPPE_BWRAP:-$(command -v bwrap || true)}
+[[ -n ${bwrap_bin:-} && -x $bwrap_bin ]] ||
+  { echo "gpu-run: bubblewrap not found (set MOPPE_BWRAP or install bwrap)" >&2; exit 1; }
+
+sandbox=(
+  "$bwrap_bin" --unshare-all --die-with-parent --new-session --clearenv
+  --ro-bind /nix/store /nix/store
+  --ro-bind /usr/bin/env /usr/bin/env
+  --ro-bind /bin/sh /bin/sh
+  --dev /dev
+  --proc /proc --ro-bind /sys /sys
+  --size $((1 << 30)) --tmpfs /tmp
+  --ro-bind "$job/devenv.sh" /env/devenv.sh
+  --ro-bind "$job/command.sh" /env/command.sh
+  --ro-bind "$job/outputs.list" /env/outputs.list
+  --bind "$result" /out
+  --size $((DISK_MB << 20)) --tmpfs /work
+  --setenv HOME /tmp/home
+  --setenv TMPDIR /tmp
+  --setenv SDL_VIDEO_DRIVER offscreen
+)
+# GPU mounts are optional: CPU builders have no useful /dev/dri or ICD tree.
+if [[ -e /run/opengl-driver ]]; then
+  sandbox+=(--ro-bind /run/opengl-driver /run/opengl-driver)
+fi
+if [[ -e /dev/dri ]]; then
+  sandbox+=(--dev-bind /dev/dri /dev/dri)
+fi
+if [[ $NIX == moppe ]]; then
+  sandbox+=(--overlay-src "$state/cache" --tmp-overlay /cache --setenv MOPPE_CACHE_DIR /cache)
+fi
+
+echo "gpu-run: nix=$NIX disk_mb=$DISK_MB memory_mb=$MEMORY_MB bwrap=$bwrap_bin"
+"${sandbox[@]}" \
+  --ro-bind "$work" /stage \
+  --chdir /work \
+  "$(readlink -f "$(command -v bash)")" -c 'set -euo pipefail
+source /env/devenv.sh
+PATH=$(tr : "\n" <<<"${PATH:-}" | grep -v -- -gamescope- | paste -sd: || true)
+export PATH
+unset VK_DRIVER_FILES VK_ICD_FILENAMES
+tar -C /stage -cf - . | tar -C /work -xf -
+cd /work
+bash /env/command.sh
+while IFS= read -r path; do
+  [[ -n $path ]] || continue
+  [[ -f $path && ! -L $path ]] || { echo "gpu-run: missing output $path" >&2; exit 1; }
+  mkdir -p "/out/$(dirname -- "$path")"
+  cp -a -- "$path" "/out/$path"
+done < /env/outputs.list
+'

@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""ForceCommand entrypoint for Tailscale GPU clients.
+
+Install one restricted authorized_keys line per client. The client id is the
+only identity the key receives; it cannot open a shell or touch other owners'
+tickets. Chapel jobs use the local queue socket. Remote jobs go through the
+relay spool under the checkout that contains this script (not $PWD). When no
+matching device is accepting, chapel stores the ticket as waiting and
+forwards it later. See docs/gpu.md.
+"""
+
+import base64
+import json
+import os
+import re
+import shlex
+import struct
+import sys
+import time
+from pathlib import Path
+
+from gpu_devices import METAL_HOSTS, STEAM_DECK_HOSTS, get_device, wants_cpu, wants_deck
+from gpu_paths import spool_root, state_root
+from gpu_schedule import DEVICES, pick
+
+STATE = state_root()
+SOCK = STATE / "queue.sock"
+SPOOL = spool_root()
+ID = re.compile(r"[0-9a-f]{32}")
+CLIENT = re.compile(r"[A-Za-z0-9._-]{1,40}")
+MAX_MESSAGE = 48 * 1024 * 1024
+
+
+def die(message, code=2):
+    print(message, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def read_message(conn):
+    header = b""
+    while len(header) < 4:
+        chunk = conn.recv(4 - len(header))
+        if not chunk:
+            die("gpu queue closed", 1)
+        header += chunk
+    (size,) = struct.unpack("!I", header)
+    if size > MAX_MESSAGE:
+        die("reply too large", 1)
+    data = b""
+    while len(data) < size:
+        chunk = conn.recv(min(65536, size - len(data)))
+        if not chunk:
+            die("gpu queue closed", 1)
+        data += chunk
+    return json.loads(data)
+
+
+def write_message(conn, obj):
+    data = json.dumps(obj).encode()
+    if len(data) > MAX_MESSAGE:
+        die("request too large", 1)
+    conn.sendall(struct.pack("!I", len(data)) + data)
+
+
+def call_local(req):
+    import socket
+
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(120)
+        client.connect(str(SOCK))
+        write_message(client, req)
+        reply = read_message(client)
+    if "error" in reply:
+        die(reply["error"], 1)
+    return reply
+
+
+def read_inventory(name):
+    if name == "chapel":
+        return call_local({"action": "status"})
+    try:
+        meta = get_device(name)
+        backend = meta.get("backend", "unknown")
+    except KeyError:
+        backend = "unknown"
+    path = SPOOL / name / "queue.json"
+    if not path.exists():
+        return {
+            "host": name,
+            "backend": backend,
+            "device": "unknown",
+            "base": "",
+            "capabilities": [],
+            "paused_until": None,
+            "disk_free_gb": None,
+            "accepting": False,
+            "updated": 0,
+            "jobs": [],
+            "missing": True,
+        }
+    info = json.loads(path.read_text())
+    info.setdefault("host", name)
+    return info
+
+
+def all_inventories():
+    return [read_inventory(name) for name in DEVICES]
+
+
+def publish(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj) + "\n")
+    tmp.replace(path)
+
+
+def relay_request(device, owner, req, *, timeout=180.0):
+    nonce = req["nonce"]
+    inbound = SPOOL / device / "in" / f"{nonce}.req"
+    outbound = SPOOL / device / "out" / f"{nonce}.json"
+    publish(inbound, {"owner": owner, "request": req})
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if outbound.exists():
+            time.sleep(0.2)
+            try:
+                reply = json.loads(outbound.read_text())
+            except json.JSONDecodeError:
+                time.sleep(0.5)
+                continue
+            outbound.unlink(missing_ok=True)
+            if "error" in reply:
+                die(reply["error"], 1)
+            return reply
+        time.sleep(1)
+    inbound.unlink(missing_ok=True)
+    die(f"no reply from {device}; is gpu-relay running?", 1)
+
+
+def call_device(device, owner, req):
+    if device == "chapel":
+        return call_local(dict(req, owner=owner))
+    return relay_request(device, owner, req)
+
+
+def read_stdin_json():
+    header = sys.stdin.buffer.readline()
+    if not header:
+        die("missing request body")
+    req = json.loads(header)
+    files = {}
+    for name, size in req.pop("attachments", {}).items():
+        if type(size) is not int or size < 0 or size > MAX_MESSAGE:
+            die(f"bad attachment size for {name}")
+        data = sys.stdin.buffer.read(size)
+        if len(data) != size:
+            die(f"truncated attachment {name}")
+        files[name] = data
+    return req, files
+
+
+def parse_device_args(args):
+    device = None
+    rest = list(args)
+    if rest and rest[0] == "--device":
+        if len(rest) < 2:
+            die("missing --device value")
+        device = rest[1]
+        rest = rest[2:]
+    if device is not None and device not in DEVICES:
+        die(f"unknown device {device}")
+    return device, rest
+
+
+def build_body(kind, ticket, req, files, target):
+    body = {"action": kind, "ticket": ticket, "nonce": ticket}
+    if kind == "record":
+        for key in ("base", "scene", "seconds", "size"):
+            if key not in req and key != "base":
+                die(f"missing {key}")
+            if key in req:
+                body[key] = req[key]
+        body.setdefault("scene", req.get("scene"))
+        body.setdefault("seconds", req.get("seconds", 5))
+        body.setdefault("size", req.get("size", "1280x720"))
+        body.setdefault("base", req.get("base", ""))
+        if target != "chapel":
+            body["patch"] = ""
+        else:
+            if not body["base"]:
+                die("chapel record needs --base")
+            body["patch"] = base64.b64encode(files.get("changes.patch", b"")).decode()
+    elif kind == "metal-profile":
+        body["scene"] = req.get("scene")
+        if body["scene"] not in ("walk", "boat", "flight"):
+            die("metal-profile scene must be walk, boat, or flight")
+        body["seconds"] = int(req.get("seconds", 1))
+        body["size"] = req.get("size", "1920x1080")
+        body["base"] = req.get("base", "")
+        body["patch"] = ""
+    else:
+        for key in ("command", "outputs"):
+            if key not in req:
+                die(f"missing {key}")
+        remote_host = target in METAL_HOSTS or target in STEAM_DECK_HOSTS
+        body.update(
+            {
+                "command": req["command"],
+                "outputs": req["outputs"],
+                "nix": req.get("nix", "host" if remote_host else "job"),
+                "disk_mb": req.get("disk_mb", 4096),
+                "memory_mb": req.get("memory_mb", 4096),
+                "scene": req.get("scene", "run"),
+                "patch": base64.b64encode(files.get("changes.patch", b"")).decode(),
+            }
+        )
+        if "base" in req:
+            body["base"] = req["base"]
+        if "source.tar" in files:
+            body["source"] = base64.b64encode(files["source.tar"]).decode()
+        inputs = {
+            name[7:]: base64.b64encode(data).decode()
+            for name, data in files.items()
+            if name.startswith("inputs/")
+        }
+        if inputs:
+            body["inputs"] = inputs
+    return body
+
+
+def soft_local(req):
+    import socket
+
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(30)
+        client.connect(str(SOCK))
+        write_message(client, req)
+        return read_message(client)
+
+
+def resolve_ticket(owner, ticket, device):
+    """Find a ticket on the pending store or a concrete device queue."""
+    reply = soft_local(
+        {
+            "action": "pending-get",
+            "owner": owner,
+            "ticket": ticket,
+            "nonce": ticket,
+        }
+    )
+    if "error" not in reply:
+        return "pending", reply
+    if device:
+        return device, None
+    die(f"ticket {ticket} not found; pass --device if it never deferred", 1)
+
+
+def main():
+    if len(sys.argv) != 2 or not CLIENT.fullmatch(sys.argv[1]):
+        die("usage: gpu-ssh-gate CLIENT_ID")
+    owner = "ssh:" + sys.argv[1]
+    raw = os.environ.get("SSH_ORIGINAL_COMMAND", "").strip()
+    if not raw:
+        die("missing SSH_ORIGINAL_COMMAND")
+    argv = shlex.split(raw)
+    if not argv:
+        die("empty command")
+    action, *args = argv
+    device, args = parse_device_args(args)
+
+    if action in ("hosts", "list") or (action == "status" and not args and device is None):
+        devices = all_inventories()
+        pending = call_local({"action": "pending-list"})
+        json.dump({"devices": devices, "pending": pending.get("jobs", [])}, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action == "status" and device and not args:
+        json.dump(read_inventory(device), sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action in ("get", "logs", "cancel", "wait", "fetch", "status") and args:
+        if not ID.fullmatch(args[0]):
+            die("expected a 32-digit hex ticket")
+        ticket = args[0]
+        where, pending_reply = resolve_ticket(owner, ticket, device)
+
+        def pending_call(op):
+            return call_local(
+                {
+                    "action": f"pending-{op}",
+                    "owner": owner,
+                    "ticket": ticket,
+                    "nonce": ticket,
+                }
+            )
+
+        if where == "pending" and pending_reply is not None:
+            # Follow the ticket on chapel's deferred store. When it has been
+            # forwarded, state updates arrive through the worker forwarder.
+            if action == "wait":
+                timeout = 1800.0
+                if len(args) >= 3 and args[1] == "--timeout":
+                    timeout = float(args[2])
+                deadline = time.monotonic() + timeout
+                while True:
+                    reply = pending_call("get")
+                    if reply["state"] in ("done", "cancelled", "failed", "timeout"):
+                        json.dump(reply, sys.stdout)
+                        sys.stdout.write("\n")
+                        raise SystemExit(0 if reply["state"] == "done" else 1)
+                    if time.monotonic() >= deadline:
+                        die("wait timed out; ticket is still active", 1)
+                    time.sleep(2)
+            if action == "fetch":
+                reply = pending_call("fetch")
+                files = reply.pop("files", {})
+                header = {
+                    "id": reply["id"],
+                    "state": reply["state"],
+                    "spec": reply.get("spec"),
+                    "device": reply.get("device"),
+                    "attachments": {
+                        name: len(base64.b64decode(blob)) for name, blob in files.items()
+                    },
+                }
+                sys.stdout.buffer.write(json.dumps(header).encode() + b"\n")
+                for name in header["attachments"]:
+                    sys.stdout.buffer.write(base64.b64decode(files[name]))
+                return
+            mapped = "get" if action == "status" else action
+            reply = pending_call(mapped)
+            json.dump(reply, sys.stdout)
+            sys.stdout.write("\n")
+            return
+
+        # Direct device path (legacy / explicit).
+        if not device:
+            die("ticket commands need --device when the job is not deferred")
+        if action == "wait":
+            timeout = 1800.0
+            if len(args) >= 3 and args[1] == "--timeout":
+                timeout = float(args[2])
+            deadline = time.monotonic() + timeout
+            while True:
+                reply = call_device(
+                    device,
+                    owner,
+                    {"action": "get", "ticket": ticket, "nonce": ticket},
+                )
+                if reply["state"] in ("done", "cancelled", "failed", "timeout"):
+                    json.dump(reply, sys.stdout)
+                    sys.stdout.write("\n")
+                    raise SystemExit(0 if reply["state"] == "done" else 1)
+                if time.monotonic() >= deadline:
+                    die("wait timed out; ticket still active", 1)
+                time.sleep(2 if device != "chapel" else 1)
+        if action == "fetch":
+            nonce = os.urandom(16).hex()
+            reply = call_device(
+                device,
+                owner,
+                {"action": "fetch", "ticket": ticket, "nonce": nonce},
+            )
+            files = reply.pop("files", {})
+            header = {
+                "id": reply["id"],
+                "state": reply["state"],
+                "spec": reply.get("spec"),
+                "device": device,
+                "attachments": {
+                    name: len(base64.b64decode(blob)) for name, blob in files.items()
+                },
+            }
+            sys.stdout.buffer.write(json.dumps(header).encode() + b"\n")
+            for name in header["attachments"]:
+                sys.stdout.buffer.write(base64.b64decode(files[name]))
+            return
+        mapped = "get" if action == "status" else action
+        nonce = os.urandom(16).hex() if mapped == "get" else ticket
+        reply = call_device(
+            device,
+            owner,
+            {"action": mapped, "ticket": ticket, "nonce": nonce},
+        )
+        reply.setdefault("device", device)
+        json.dump(reply, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action != "submit":
+        die(
+            "allowed: hosts|list|status|submit|get|logs|wait|cancel|fetch",
+            2,
+        )
+
+    req, files = read_stdin_json()
+    kind = req.get("action") or req.get("kind") or "run"
+    if kind not in ("run", "record", "metal-profile", "deck-deploy"):
+        die("submit only accepts run, record, metal-profile, or deck-deploy")
+    ticket = req.get("ticket")
+    if not ticket or not ID.fullmatch(ticket):
+        die("submit body needs a 32-hex ticket")
+    requires = list(req.get("requires") or [])
+    if kind == "metal-profile":
+        requires = list(dict.fromkeys([*requires, "metal-profile"]))
+    elif kind == "deck-deploy":
+        requires = list(dict.fromkeys([*requires, "steam-deck"]))
+    elif kind == "run":
+        requires = list(dict.fromkeys([*requires, "run"]))
+    elif kind == "record":
+        requires = list(dict.fromkeys([*requires, "record"]))
+
+    inventories = all_inventories()
+    # CPU builders, the Deck, and Macs go through chapel's pending store.
+    # Chapel-local Vulkan work stays on the local socket (not deferred).
+    cpu_job = wants_cpu(requires, device)
+    deck_job = wants_deck(requires, device) or kind == "deck-deploy"
+    chapel_only = device == "chapel" or (
+        not device
+        and not cpu_job
+        and not deck_job
+        and "vulkan" in requires
+        and "metal" not in requires
+        and kind not in ("metal-profile", "deck-deploy")
+    )
+    if chapel_only:
+        chosen = pick(inventories, requires, "chapel", allow_paused=False)
+        if not chosen or not chosen.get("accepting"):
+            die("chapel is not accepting this job right now", 1)
+        body = build_body(kind, ticket, req, files, "chapel")
+        reply = call_device("chapel", owner, body)
+        reply["device"] = "chapel"
+        json.dump(reply, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if kind == "metal-profile" and device not in (None, "yawl"):
+        die("metal-profile requires yawl")
+    if kind == "deck-deploy" and device not in (None, "gokart"):
+        die("deck-deploy requires gokart")
+    if kind in ("record", "metal-profile", "deck-deploy") and cpu_job:
+        die("CPU builders do not accept that job kind")
+    if kind in ("metal-profile",) and deck_job:
+        die("Steam Deck does not run metal-profile")
+
+    # Remote work is recorded on chapel first so bots can disconnect.
+    # The worker forwards immediately when a fresh accepting host matches,
+    # and otherwise keeps state=waiting (never pins generic jobs to a pause,
+    # and never sends generic run/metal/vulkan work to CPU builders or gokart).
+    target_hint = device
+    if target_hint is None:
+        if kind == "metal-profile":
+            target_hint = "yawl"
+        elif kind == "deck-deploy" or deck_job:
+            target_hint = "gokart"
+    if kind == "deck-deploy":
+        body = {
+            "action": "deck-deploy",
+            "ticket": ticket,
+            "nonce": ticket,
+            "scene": req.get("scene", "ride"),
+            "seconds": int(req.get("seconds", 2)),
+            "size": req.get("size", "640x360"),
+        }
+        if "source.tar" in files:
+            body["source"] = base64.b64encode(files["source.tar"]).decode()
+        elif "moppe-steamdeck.tar.gz" in files:
+            body["source"] = base64.b64encode(files["moppe-steamdeck.tar.gz"]).decode()
+        else:
+            die("deck-deploy needs a moppe-steamdeck archive attachment")
+    else:
+        default_body_host = (
+            target_hint
+            or ("gokart" if deck_job else "swa" if cpu_job else "temple")
+        )
+        body = build_body(kind, ticket, req, files, default_body_host)
+    reply = call_local(
+        {
+            "action": "pending-submit",
+            "owner": owner,
+            "ticket": ticket,
+            "nonce": ticket,
+            "requires": requires,
+            "device": target_hint,
+            "request": body,
+        }
+    )
+    json.dump(reply, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BrokenPipeError:
+        raise SystemExit(1)

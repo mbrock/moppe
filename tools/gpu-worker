@@ -9,22 +9,56 @@ import re
 import shutil
 import socketserver
 import stat
+import struct
 import subprocess
 import threading
 import time
 from pathlib import Path
 
 import jwt
-from gpu_queue import TERMINAL, Queue, result_names
+from gpu_deck import deck_block_reason, game_install
+from gpu_devices import get_device, is_cpu, is_metal, is_steam_deck
+from gpu_paths import spool_root, state_root
+from gpu_pending import Pending
+from gpu_queue import (
+    DEFAULT_DISK_MB,
+    DEFAULT_MEMORY_MB,
+    TERMINAL,
+    Queue,
+    free_bytes,
+    result_names,
+    validate_limits,
+    validate_outputs,
+)
 
 ISSUER = "https://ampcode.com/api/workload-identity"
 KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
-STATE = Path.home() / ".local/state/moppe-gpu"
-SPOOL = Path(".amp/in/gpu")
+HOST = os.environ.get("GPU_HOST", "chapel")
+try:
+    DEVICE = get_device(HOST)
+except KeyError:
+    DEVICE = {
+        "family": "chapel",
+        "backend": "Vulkan",
+        "base_capabilities": ("record", "run", "vulkan"),
+        "min_free_bytes": 8 * 1024**3,
+        "nice": None,
+        "ionice_class": None,
+    }
+METAL = is_metal(HOST)
+CPU = is_cpu(HOST)
+DECK = is_steam_deck(HOST)
+STATE = state_root()
+# Chapel ForceCommand may start outside the checkout; remotes still run from theirs.
+# Relayed hosts use the checkout-relative spool that gpu-relay mirrors under
+# ~/.local/state/moppe-gpu/repo/.amp/in/gpu.
+SPOOL = Path(".amp/in/gpu") if (METAL or CPU or DECK) else spool_root()
 OUT = SPOOL / "out"
 ID = r"[0-9a-f]{32}"
-HOST = os.environ.get("GPU_HOST", "chapel")
-METAL = HOST in ("temple", "yawl")
+MAX_MESSAGE = 48 * 1024 * 1024
+MAX_AMP = 4 * 1024 * 1024
+OWNER_SSH = re.compile(r"ssh:[A-Za-z0-9._-]{1,40}")
+PENDING = None
 
 
 def authenticate(path):
@@ -68,47 +102,122 @@ def authenticate(path):
 
 
 def capabilities():
-    if not METAL:
-        return ["record"]
-    if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
-        return []
-    kinds = ["record"]
-    if (
-        HOST == "yawl"
-        and "M5" in os.environ["GPU_DEVICE"]
-        and (STATE / "enable-metal-profile").exists()
-        and shutil.which("gpucapture")
-        and shutil.which("gpudebug")
-    ):
-        kinds.append("metal-profile")
+    kinds = list(DEVICE.get("base_capabilities") or [])
+    if METAL:
+        if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
+            # Still advertise Metal run for non-Moppe bot workloads when the
+            # worker is up; record stays off until the game build exists.
+            kinds = [c for c in kinds if c != "record"]
+            if "run" not in kinds:
+                kinds.insert(0, "run")
+            if "metal" not in kinds:
+                kinds.append("metal")
+        if HOST == "yawl" and "M5" in os.environ.get("GPU_DEVICE", ""):
+            if "ray-tracing" not in kinds:
+                kinds.append("ray-tracing")
+            if (
+                (STATE / "enable-metal-profile").exists()
+                and shutil.which("gpucapture")
+                and shutil.which("gpudebug")
+                and os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK)
+                and "metal-profile" not in kinds
+            ):
+                kinds.append("metal-profile")
+    if DECK:
+        install = game_install(HOST)
+        if not (
+            os.access(install / "moppe", os.X_OK)
+            or os.access(install / "bin" / "moppe", os.X_OK)
+        ):
+            kinds = [c for c in kinds if c != "record"]
+        # Deploy is always available as a distinct action when the worker is up.
+        if "steam-deck" not in kinds:
+            kinds.append("steam-deck")
     return kinds
 
 
 def inventory(queue):
+    free = free_bytes(queue.root)
+    block = queue.live_block_reason() if hasattr(queue, "live_block_reason") else None
     with queue.changed:
-        return {
+        info = {
             "host": HOST,
-            "backend": "Metal 4" if METAL else "Vulkan",
-            "device": os.environ["GPU_DEVICE"],
+            "backend": DEVICE.get("backend", "Vulkan"),
+            "device": os.environ.get("GPU_DEVICE", DEVICE.get("arch", "unknown")),
             "base": queue.base,
             "capabilities": capabilities(),
             "paused_until": queue.paused_until(),
+            "disk_free_gb": round(free / (1024**3), 2),
+            # Do not call paused(): that helper may clear an expired Mac hold.
+            "accepting": queue.disk_ok() and queue.paused_until() is None,
             "updated": time.time(),
             "jobs": [
                 {
                     "id": j["id"],
                     "state": j["state"],
                     "submitted": j["submitted"],
-                    "scene": j["spec"]["scene"],
+                    "scene": j["spec"].get("scene", j["spec"].get("kind", "job")),
                     "kind": j["spec"].get("kind", "record"),
                 }
                 for j in queue.active()
             ],
         }
+    if block:
+        info["hold_reason"] = block
+    if DECK:
+        info["game_install"] = str(game_install(HOST))
+    if PENDING is not None:
+        info["pending"] = PENDING.active()
+    return info
+
+
+def decode_files(entries, *, limit=MAX_MESSAGE):
+    files = {}
+    total = 0
+    if entries is None:
+        return files
+    if not isinstance(entries, dict) or len(entries) > 32:
+        raise ValueError("invalid files")
+    for name, blob in entries.items():
+        data = base64.b64decode(blob, validate=True)
+        total += len(data)
+        if total > limit:
+            raise ValueError("files too large")
+        files[name] = data
+    return files
 
 
 def respond(queue, owner, req):
     ticket = req["ticket"]
+    if req["action"] == "deck-deploy":
+        if not DECK:
+            raise ValueError("deck-deploy is Steam Deck only")
+        if "steam-deck" not in capabilities():
+            raise ValueError("capability unavailable")
+        if ticket != req.get("nonce", ticket) or not re.fullmatch(ID, ticket):
+            raise ValueError("invalid ticket")
+        if (
+            not re.fullmatch("[a-z][a-z0-9_-]{0,40}", req.get("scene", "ride"))
+            or type(req.get("seconds", 2)) is not int
+            or not 1 <= req.get("seconds", 2) <= 120
+            or req.get("size", "640x360") not in ("640x360", "1280x720", "1920x1080")
+        ):
+            raise ValueError("invalid deck-deploy")
+        source = base64.b64decode(req.get("source", ""), validate=True)
+        if not source:
+            raise ValueError("deck-deploy requires moppe-steamdeck source.tar")
+        inputs = decode_files(req.get("inputs"))
+        spec = {
+            "kind": "deck-deploy",
+            "base": "",
+            "scene": req.get("scene", "ride"),
+            "seconds": req.get("seconds", 2),
+            "size": req.get("size", "640x360"),
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "has_source": True,
+        }
+        job = queue.submit(owner, ticket, spec, b"", source=source, inputs=inputs or None)
+        return {"id": ticket, "state": job["state"]}
     if req["action"] in ("record", "metal-profile"):
         if req["action"] not in capabilities():
             raise ValueError("capability unavailable")
@@ -130,20 +239,125 @@ def respond(queue, owner, req):
         patch = base64.b64decode(req["patch"], validate=True)
         if METAL and (patch or req["base"] != queue.base):
             raise ValueError("Macs only run the installed build")
+        if CPU:
+            raise ValueError("CPU builders do not run Moppe recordings")
+        if DECK and patch:
+            raise ValueError("Deck recordings use the installed Games/moppe build")
         spec = {k: req[k] for k in ("base", "scene", "seconds", "size")}
         spec["kind"] = req["action"]
         spec["sha256"] = hashlib.sha256(patch).hexdigest()
         job = queue.submit(owner, ticket, spec, patch)
-        # The ticket itself appears in the inventory. Only a fresh signed
-        # get request receives metadata or file names.
+        return {"id": ticket, "state": job["state"]}
+    if req["action"] == "run":
+        if "run" not in capabilities():
+            raise ValueError("capability unavailable")
+        if ticket != req.get("nonce", ticket) or not re.fullmatch(ID, ticket):
+            raise ValueError("invalid ticket")
+        command = req.get("command")
+        if (
+            not isinstance(command, list)
+            or not 1 <= len(command) <= 64
+            or any(not isinstance(a, str) or not a or len(a) > 4096 for a in command)
+        ):
+            raise ValueError("invalid command")
+        outputs = validate_outputs(req.get("outputs"))
+        nix = req.get("nix", "host" if (METAL or DECK) else "moppe")
+        disk_mb, memory_mb = validate_limits(
+            {
+                "disk_mb": req.get("disk_mb", DEFAULT_DISK_MB),
+                "memory_mb": req.get("memory_mb", DEFAULT_MEMORY_MB),
+            }
+        )
+        patch = base64.b64decode(req.get("patch", ""), validate=True)
+        if METAL or DECK:
+            if nix not in ("host", "job"):
+                raise ValueError("nix must be host or job on this host")
+            if patch:
+                raise ValueError("use source.tar, not a moppe patch, on this host")
+            source = base64.b64decode(req.get("source", ""), validate=True)
+            if nix == "job" and not source:
+                raise ValueError("job nix requires source.tar")
+            if METAL and not source:
+                raise ValueError(f"{nix} requires source.tar")
+            base = ""
+        elif nix == "job":
+            if patch:
+                raise ValueError("job nix uses source.tar, not a moppe patch")
+            source = base64.b64decode(req.get("source", ""), validate=True)
+            if not source:
+                raise ValueError("job nix requires source")
+            base = ""
+        elif nix == "moppe":
+            base = req.get("base", "")
+            if not re.fullmatch("[a-f0-9]{40}", base):
+                raise ValueError("invalid base")
+            source = None
+        else:
+            raise ValueError("nix must be moppe or job on Linux hosts")
+        inputs = decode_files(req.get("inputs"))
+        label = req.get("scene") or re.sub(
+            r"[^a-z0-9_-]+", "-", command[0].lower()
+        ).strip("-")[:40] or "run"
+        if not re.fullmatch("[a-z][a-z0-9_-]{0,40}", label):
+            label = "run"
+        blob = patch + (source or b"") + b"".join(inputs[k] for k in sorted(inputs))
+        spec = {
+            "kind": "run",
+            "nix": nix,
+            "base": base,
+            "command": command,
+            "outputs": list(outputs),
+            "disk_mb": disk_mb,
+            "memory_mb": memory_mb,
+            "scene": label,
+            "sha256": hashlib.sha256(blob).hexdigest(),
+            "input_names": sorted(inputs),
+            "has_source": source is not None,
+        }
+        job = queue.submit(
+            owner, ticket, spec, patch, inputs=inputs or None, source=source
+        )
         return {"id": ticket, "state": job["state"]}
     if req["action"] == "cancel":
         return queue.cancel(owner, ticket)
+    if req["action"] == "logs":
+        with queue.changed:
+            job = queue.lookup(owner, ticket).copy()
+        log = queue.root / ticket / "capture.log"
+        text = ""
+        if log.is_file() and not log.is_symlink():
+            text = log.read_text(errors="replace")[-200_000:]
+        return {"id": ticket, "state": job["state"], "log": text}
+    if req["action"] == "fetch":
+        with queue.changed:
+            job = queue.lookup(owner, ticket).copy()
+        if job["state"] not in TERMINAL:
+            raise ValueError("ticket is still active")
+        folder = queue.root / ticket
+        files = {}
+        paths = [("capture.log", folder / "capture.log")]
+        if job["state"] == "done":
+            for name in result_names(job["spec"]):
+                paths.append((name, folder / "result" / name))
+        total = 0
+        for name, src in paths:
+            if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
+                continue
+            data = src.read_bytes()
+            total += len(data)
+            if total > MAX_MESSAGE:
+                raise ValueError("result too large; copy from the host")
+            files[name] = base64.b64encode(data).decode()
+        job["files"] = files
+        return job
     if req["action"] != "get":
         raise ValueError("unknown request")
     with queue.changed:
         job = queue.lookup(owner, ticket).copy()
-    if job["state"] in TERMINAL and owner != "local":
+    export_files = job["state"] in TERMINAL and owner != "local" and not str(
+        owner
+    ).startswith("ssh:")
+    if export_files:
         folder = queue.root / ticket
         job["files"] = []
         paths = [folder / "capture.log"]
@@ -152,7 +366,18 @@ def respond(queue, owner, req):
         for src in paths:
             if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
                 continue
-            suffix = "." + src.name if src.suffix == ".json" else src.suffix
+            exported = (
+                src.name
+                if src.parent.name != "result"
+                else src.relative_to(folder / "result").as_posix().replace("/", "__")
+            )
+            suffix = (
+                "." + exported
+                if src.suffix == ".json" or "/" in exported or "__" in exported
+                else src.suffix
+            )
+            if not suffix.startswith("."):
+                suffix = "." + suffix
             dest = OUT / (req["nonce"] + suffix)
             shutil.copyfile(src, dest)
             job["files"].append(
@@ -161,15 +386,69 @@ def respond(queue, owner, req):
     return job
 
 
+def read_message(conn, limit=MAX_MESSAGE):
+    header = b""
+    while len(header) < 4:
+        chunk = conn.recv(4 - len(header))
+        if not chunk:
+            raise ValueError("closed")
+        header += chunk
+    (size,) = struct.unpack("!I", header)
+    if size > limit:
+        raise ValueError("message too large")
+    data = b""
+    while len(data) < size:
+        chunk = conn.recv(min(65536, size - len(data)))
+        if not chunk:
+            raise ValueError("closed")
+        data += chunk
+    return json.loads(data)
+
+
+def write_message(conn, obj):
+    data = json.dumps(obj).encode()
+    if len(data) > MAX_MESSAGE:
+        raise ValueError("reply too large")
+    conn.sendall(struct.pack("!I", len(data)) + data)
+
+
+def handle_req_file(queue, path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_MESSAGE:
+        raise ValueError("invalid file")
+    if time.time() - info.st_mtime < 1:
+        return None
+    data = json.loads(path.read_text())
+    owner = data["owner"]
+    if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
+        raise ValueError("invalid owner")
+    req = data["request"]
+    if req.get("nonce") != path.stem:
+        raise ValueError("nonce mismatch")
+    return respond(queue, owner, req)
+
+
 class Local(socketserver.StreamRequestHandler):
     def handle(self):
-        self.connection.settimeout(3)
+        import socket as socket_mod
+
+        self.connection.settimeout(60)
         queue = self.server.queue
+        framed = False
         try:
-            req = json.loads(self.rfile.readline(4096))
+            first = self.connection.recv(4, socket_mod.MSG_PEEK)
+            if len(first) == 4 and first[:1] not in (b"{", b"["):
+                framed = True
+                req = read_message(self.connection)
+            else:
+                req = json.loads(
+                    self.rfile.readline(MAX_MESSAGE if framed or not METAL else 4096)
+                )
             action = req["action"]
             with queue.changed:
                 if action in ("take", "release", "status"):
+                    if not METAL and action in ("take", "release"):
+                        raise ValueError("pause controls are Mac-only")
                     if action == "take":
                         publish(queue.hold, float(req["until"]))
                     elif action == "release":
@@ -177,14 +456,63 @@ class Local(socketserver.StreamRequestHandler):
                     if action != "status":
                         queue.changed.notify_all()
                     reply = inventory(queue)
+                elif action == "pending-list":
+                    if PENDING is None:
+                        raise ValueError("pending store unavailable")
+                    reply = {"jobs": PENDING.active()}
+                elif action.startswith("pending-"):
+                    if PENDING is None:
+                        raise ValueError("pending store unavailable")
+                    owner = req.get("owner", "")
+                    if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
+                        raise ValueError("invalid owner")
+                    op = action[len("pending-") :]
+                    if op == "submit":
+                        reply = PENDING.submit(
+                            owner,
+                            req["ticket"],
+                            req.get("requires") or [],
+                            req["request"],
+                            device=req.get("device"),
+                        )
+                        # Opportunistic forward so an accepting Mac is used
+                        # without waiting for the poll interval.
+                        try:
+                            PENDING.forward_once()
+                            reply = PENDING.get(owner, req["ticket"])
+                        except OSError:
+                            pass
+                    elif op == "get":
+                        reply = PENDING.get(owner, req["ticket"])
+                    elif op == "cancel":
+                        reply = PENDING.cancel(owner, req["ticket"])
+                    elif op == "logs":
+                        reply = PENDING.logs(owner, req["ticket"])
+                    elif op == "fetch":
+                        reply = PENDING.fetch(owner, req["ticket"])
+                    else:
+                        raise ValueError("unknown pending request")
                 else:
+                    owner = req.get("owner", "local")
+                    if framed:
+                        if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
+                            raise ValueError("invalid owner")
+                    else:
+                        owner = "local"
                     if not re.fullmatch(ID, req["ticket"]):
                         raise ValueError("invalid ticket")
-                    req.update(nonce=req["ticket"], patch="", base=queue.base)
-                    reply = respond(queue, "local", req)
-        except (ValueError, TypeError, KeyError) as error:
+                    if "nonce" not in req:
+                        req = dict(req, nonce=req["ticket"])
+                    if action in ("record", "metal-profile", "deck-deploy"):
+                        req.setdefault("patch", "")
+                        req.setdefault("base", queue.base)
+                    reply = respond(queue, owner, req)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
             reply = {"error": str(error)}
-        self.wfile.write(json.dumps(reply).encode() + b"\n")
+        if framed:
+            write_message(self.connection, reply)
+        else:
+            self.wfile.write(json.dumps(reply).encode() + b"\n")
 
 
 def publish(path, obj):
@@ -194,41 +522,75 @@ def publish(path, obj):
 
 
 def main():
+    global PENDING
     os.umask(0o077)
+    if METAL:
+        capture = ["tools/gpu-metal"]
+        runner = ["tools/gpu-run-metal"]
+    elif DECK:
+        capture = ["tools/gpu-capture-deck"]
+        runner = ["tools/gpu-run-deck"]
+    else:
+        capture = ["tools/gpu-capture"]
+        runner = ["tools/gpu-run"]
     queue = Queue(
         STATE / "jobs",
-        ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
+        capture,
         metal=METAL,
+        deck=DECK,
+        run_command=runner,
+        deploy_command=["tools/gpu-deck-deploy"],
+        min_free=DEVICE.get("min_free_bytes"),
+        nice=DEVICE.get("nice"),
+        ionice_class=DEVICE.get("ionice_class"),
+        block_reason=(lambda: deck_block_reason(HOST)) if DECK else None,
     )
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
     ).strip()
-    if METAL:
-        sock = STATE / "queue.sock"
-        sock.unlink(missing_ok=True)
-        server = socketserver.UnixStreamServer(str(sock), Local)
-        server.queue = queue
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    # Only chapel owns the deferred pending store for offline remotes.
+    if HOST == "chapel":
+        PENDING = Pending(STATE / "pending", SPOOL)
+        threading.Thread(target=PENDING.run, daemon=True).start()
+    sock = STATE / "queue.sock"
+    sock.unlink(missing_ok=True)
+    # Relayed workers need the Amp/Tailscale spool directories.
+    (SPOOL / "in").mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    server = socketserver.ThreadingUnixStreamServer(str(sock), Local)
+    server.queue = queue
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     thread = threading.Thread(target=queue.run, daemon=True)
     thread.start()
     while thread.is_alive():
-        incoming = (SPOOL / "in").glob("*.der")
-        for path in sorted(incoming, key=lambda p: p.lstat().st_mtime_ns):
+        incoming = sorted(
+            list((SPOOL / "in").glob("*.der")) + list((SPOOL / "in").glob("*.req")),
+            key=lambda p: p.lstat().st_mtime_ns,
+        )
+        for path in incoming:
             if not re.fullmatch(ID, path.stem):
                 continue
             info = path.lstat()
             if time.time() - info.st_mtime < 1:
                 continue
             try:
-                if not stat.S_ISREG(info.st_mode) or info.st_size > 4194304:
-                    raise ValueError("invalid file")
-                reply = respond(queue, *authenticate(path))
+                if path.suffix == ".der":
+                    if CPU or DECK:
+                        raise ValueError("Amp CMS tickets are chapel-only")
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_AMP:
+                        raise ValueError("invalid file")
+                    reply = respond(queue, *authenticate(path))
+                else:
+                    reply = handle_req_file(queue, path)
+                    if reply is None:
+                        continue
             except (
                 jwt.PyJWTError,
                 subprocess.CalledProcessError,
                 ValueError,
                 TypeError,
                 KeyError,
+                json.JSONDecodeError,
             ):
                 reply = {"error": "invalid request or ticket unavailable"}
             publish(OUT / (path.stem + ".json"), reply)

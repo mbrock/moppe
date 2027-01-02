@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Submit and manage GPU queue jobs over Tailscale SSH.
+
+SSH always goes to the chapel gateway (GPUQ_HOST) with a restricted key.
+Jobs target chapel, temple, yawl, or the shared CPU builders (swa, igloo,
+squire) by --device or by --require capabilities. Waiting for an offline
+host does not block other queues. See docs/gpu.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+from gpu_devices import get_device
+from gpu_schedule import DEVICES, KNOWN_CAPS
+
+DEFAULT_GATEWAY = os.environ.get("GPUQ_HOST", "chapel.whale-justice.ts.net")
+DEFAULT_USER = os.environ.get("GPUQ_USER", "")
+ID = re.compile(r"[0-9a-f]{32}")
+
+
+def ssh_base():
+    user_host = f"{DEFAULT_USER}@{DEFAULT_GATEWAY}" if DEFAULT_USER else DEFAULT_GATEWAY
+    cmd = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+    ]
+    if key := os.environ.get("GPUQ_SSH_KEY"):
+        cmd.extend(["-i", key, "-o", "IdentitiesOnly=yes"])
+    cmd.append(user_host)
+    return cmd
+
+
+def remote(argv, *, input_bytes=None):
+    cmd = [*ssh_base(), "--", *argv]
+    try:
+        completed = subprocess.run(
+            cmd,
+            input=input_bytes,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise SystemExit("ssh not found on PATH") from None
+    if completed.returncode:
+        err = completed.stderr.decode(errors="replace").strip() or completed.stdout.decode(
+            errors="replace"
+        ).strip()
+        raise SystemExit(err or f"ssh failed ({completed.returncode})")
+    return completed.stdout
+
+
+def write_json(data):
+    json.dump(data, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+
+
+def pack_source(path: Path) -> bytes:
+    path = path.resolve()
+    if not path.is_dir():
+        raise SystemExit(f"source directory not found: {path}")
+    with tempfile.TemporaryFile() as tmp:
+        with tarfile.open(fileobj=tmp, mode="w") as tar:
+            tar.add(path, arcname=".")
+        tmp.seek(0)
+        return tmp.read()
+
+
+def attach_submit(body: dict, files: dict[str, bytes]) -> bytes:
+    attachments = {name: len(data) for name, data in files.items()}
+    header = dict(body, attachments=attachments)
+    payload = json.dumps(header).encode() + b"\n"
+    for name in attachments:
+        payload += files[name]
+    return payload
+
+
+def device_argv(device):
+    return ["--device", device] if device else []
+
+
+def cmd_hosts(args):
+    raw = remote(["hosts"])
+    payload = json.loads(raw)
+    devices = payload.get("devices", [payload])
+    pending = payload.get("pending") or []
+    if args.json:
+        write_json({"devices": devices, "pending": pending})
+        return
+    if pending:
+        print("pending on chapel:")
+        for job in pending:
+            print(
+                f"  {job['state']}  {job['id']}  requires={','.join(job.get('requires') or [])}"
+                f"  device={job.get('device') or '-'}"
+            )
+    for info in devices:
+        host = info.get("host", "?")
+        if info.get("missing"):
+            print(host, "unreachable; refresh relay or wake the machine")
+            continue
+        caps = ", ".join(info.get("capabilities", [])) or "none"
+        base = (info.get("base") or "")[:8] or "-"
+        print(f"{host}  {info.get('backend')}  {info.get('device')}  base={base}")
+        print(
+            f"  capabilities: {caps}"
+            f"  disk_free_gb={info.get('disk_free_gb', '?')}"
+            f"  accepting={info.get('accepting')}"
+        )
+        try:
+            heartbeat = get_device(host)["heartbeat"]
+        except KeyError:
+            heartbeat = 60
+        stale = abs(time.time() - float(info.get("updated") or 0)) > heartbeat
+        if stale:
+            print("  stale heartbeat")
+        if until := info.get("paused_until"):
+            print(f"  paused_until={time.ctime(until)} (jobs still queue)")
+        if not info.get("jobs"):
+            print("  idle")
+        for i, job in enumerate(info.get("jobs", []), 1):
+            print(
+                f"  {i}  {job['state']}  {job.get('kind', 'record')}  "
+                f"{job.get('scene', '')}  {job['id']}"
+            )
+
+
+def cmd_submit(args):
+    ticket = secrets.token_hex(16)
+    files: dict[str, bytes] = {}
+    requires = list(args.require or [])
+    for cap in requires:
+        if cap not in KNOWN_CAPS:
+            raise SystemExit(f"unknown capability {cap!r}")
+
+    if args.profile:
+        body = {
+            "action": "metal-profile",
+            "ticket": ticket,
+            "scene": args.scene or "walk",
+            "seconds": args.seconds,
+            "size": args.size,
+            "requires": list(dict.fromkeys([*requires, "metal-profile"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        if args.device and args.device != "yawl":
+            raise SystemExit("metal-profile only runs on yawl")
+    elif args.deck_deploy:
+        if args.device and args.device != "gokart":
+            raise SystemExit("deck-deploy only runs on gokart")
+        archive = args.source
+        if not archive:
+            raise SystemExit("deck-deploy requires --source path/to/moppe-steamdeck.tar.gz")
+        path = Path(archive)
+        if not path.is_file():
+            raise SystemExit(f"deck-deploy archive not found: {path}")
+        files["source.tar"] = path.read_bytes()
+        body = {
+            "action": "deck-deploy",
+            "ticket": ticket,
+            "scene": args.scene or args.label or "ride",
+            "seconds": args.seconds if args.seconds != 5 else 2,
+            "size": args.size if args.size != "1280x720" else "640x360",
+            "requires": list(dict.fromkeys([*requires, "steam-deck"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        args.device = args.device or "gokart"
+    elif args.record:
+        if not args.scene:
+            raise SystemExit("record requires --scene")
+        body = {
+            "action": "record",
+            "ticket": ticket,
+            "base": args.base or "",
+            "scene": args.scene,
+            "seconds": args.seconds,
+            "size": args.size,
+            "requires": list(dict.fromkeys([*requires, "record"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        if args.patch:
+            files["changes.patch"] = Path(args.patch).read_bytes()
+        else:
+            files["changes.patch"] = b""
+    else:
+        if not args.command:
+            raise SystemExit("provide --command, --record, or --profile")
+        command = args.command if isinstance(args.command, list) else [args.command]
+        if len(command) == 1 and " " in command[0]:
+            command = ["bash", "-lc", command[0]]
+        outputs = args.output or []
+        if not outputs:
+            raise SystemExit("provide at least one --output")
+        nix = args.nix
+        body = {
+            "action": "run",
+            "ticket": ticket,
+            "command": command,
+            "outputs": outputs,
+            "nix": nix,
+            "disk_mb": args.disk_mb,
+            "memory_mb": args.memory_mb,
+            "scene": args.label or args.scene or "run",
+            "requires": list(dict.fromkeys([*requires, "run"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        if nix == "moppe":
+            if not args.base:
+                raise SystemExit("moppe nix requires --base <40-hex master sha>")
+            body["base"] = args.base
+            files["changes.patch"] = (
+                Path(args.patch).read_bytes() if args.patch else b""
+            )
+        else:
+            if not args.source:
+                raise SystemExit(f"{nix} requires --source DIR")
+            files["source.tar"] = pack_source(Path(args.source))
+            files["changes.patch"] = b""
+        for path in args.input or []:
+            p = Path(path)
+            files[f"inputs/{p.name}"] = p.read_bytes()
+
+    # Optional local preflight using the last hosts snapshot is intentional:
+    # the gate still selects and waits so a race cannot pin the wrong queue.
+    if args.device and args.device not in DEVICES:
+        raise SystemExit(f"unknown device {args.device}")
+
+    argv = ["submit", *device_argv(args.device)]
+    raw = remote(argv, input_bytes=attach_submit(body, files))
+    reply = json.loads(raw)
+    if args.json:
+        write_json(reply)
+    else:
+        print(reply["id"])
+        if device := reply.get("device"):
+            print(device, file=sys.stderr)
+
+
+def cmd_ticket(args):
+    action = args.action
+    if not ID.fullmatch(args.ticket):
+        raise SystemExit("expected a 32-digit hex ticket")
+    # Deferred tickets are looked up on chapel without --device.
+    prefix = device_argv(args.device)
+    if action == "wait":
+        raw = remote(
+            [*prefix, "wait", args.ticket, "--timeout", str(args.timeout)]
+        )
+        reply = json.loads(raw)
+        if args.json:
+            write_json(reply)
+        else:
+            print(reply["state"], reply.get("reason", ""))
+        raise SystemExit(0 if reply["state"] == "done" else 1)
+    if action == "fetch":
+        raw = remote([*prefix, "fetch", args.ticket])
+        line, _, rest = raw.partition(b"\n")
+        header = json.loads(line)
+        dest = Path(args.destination)
+        dest.mkdir(parents=True, exist_ok=True)
+        offset = 0
+        for name, size in header["attachments"].items():
+            data = rest[offset : offset + size]
+            offset += size
+            target = dest / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        if args.json:
+            write_json(
+                {
+                    "id": header["id"],
+                    "state": header["state"],
+                    "device": header.get("device", args.device),
+                    "files": list(header["attachments"]),
+                }
+            )
+        else:
+            print(header["state"], *header["attachments"])
+        raise SystemExit(0 if header["state"] == "done" else 1)
+    if action == "logs":
+        raw = remote([*prefix, "logs", args.ticket])
+        reply = json.loads(raw)
+        if args.json:
+            write_json(reply)
+        else:
+            sys.stdout.write(reply.get("log", ""))
+            if reply.get("log") and not reply["log"].endswith("\n"):
+                sys.stdout.write("\n")
+        return
+    raw = remote([*prefix, action, args.ticket])
+    reply = json.loads(raw)
+    if args.json:
+        write_json(reply)
+    else:
+        print(reply["state"], reply.get("reason", ""))
+        if action == "get" and "spec" in reply:
+            write_json({k: reply[k] for k in reply if k != "files"})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        choices=DEVICES,
+        help="host queue (chapel/temple/yawl/swa/igloo/squire/gokart); omit to pick by --require",
+    )
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    hosts = sub.add_parser("hosts", aliases=["list"], help="show every GPU queue")
+    hosts.set_defaults(func=cmd_hosts)
+
+    submit = sub.add_parser(
+        "submit", help="queue a run, recording, or yawl metal-profile job"
+    )
+    submit.add_argument("--record", action="store_true", help="Moppe tools/record job")
+    submit.add_argument(
+        "--profile",
+        action="store_true",
+        help="yawl M5 metal-profile (reuses tools/metal-scene + metal-profile)",
+    )
+    submit.add_argument(
+        "--deck-deploy",
+        action="store_true",
+        help="install moppe-steamdeck.tar.gz on gokart and smoke-test (preserves saves)",
+    )
+    submit.add_argument("--scene", help="record/profile scene or inventory label")
+    submit.add_argument("--label", help="inventory label for run jobs")
+    submit.add_argument("--seconds", type=int, default=5)
+    submit.add_argument(
+        "--size", default="1280x720", choices=["640x360", "1280x720", "1920x1080"]
+    )
+    submit.add_argument("--base", help="40-hex moppe revision")
+    submit.add_argument("--patch", help="git binary diff against --base")
+    submit.add_argument(
+        "--nix",
+        choices=["moppe", "job", "host"],
+        default="job",
+        help="moppe/job on chapel; host/job on Metal (default job)",
+    )
+    submit.add_argument("--source", help="directory packed as source.tar")
+    submit.add_argument(
+        "--command",
+        nargs=argparse.REMAINDER,
+        help="argv to run (put after other flags; prefix with -- if needed)",
+    )
+    submit.add_argument("--output", action="append", default=[])
+    submit.add_argument("--input", action="append", default=[])
+    submit.add_argument("--disk-mb", type=int, default=4096)
+    submit.add_argument("--memory-mb", type=int, default=4096)
+    submit.add_argument(
+        "--require",
+        action="append",
+        default=[],
+        help=(
+            "capability tag (repeatable): metal, vulkan, ray-tracing, metal-profile, "
+            "run, record, cpu, linux, x86_64-linux, aarch64-linux, steam-deck"
+        ),
+    )
+    submit.add_argument(
+        "--wait",
+        action="store_true",
+        help="accepted for compatibility; unavailable devices are always deferred on chapel",
+    )
+    submit.add_argument(
+        "--wait-timeout",
+        type=float,
+        default=3600,
+        help="ignored; chapel keeps deferred tickets until a device accepts",
+    )
+    submit.set_defaults(func=cmd_submit)
+
+    for name in ("status", "get", "logs", "cancel", "wait", "fetch"):
+        p = sub.add_parser(name)
+        p.add_argument("ticket")
+        if name == "wait":
+            p.add_argument("--timeout", type=float, default=1800)
+        if name == "fetch":
+            p.add_argument("destination")
+        p.set_defaults(func=cmd_ticket)
+
+    args = parser.parse_args()
+    if args.action == "submit" and args.command == []:
+        args.command = None
+    elif args.action == "submit" and args.command and args.command[0] == "--":
+        args.command = args.command[1:]
+    # Profile defaults to 1s / 1080p like tools/gpu metal-profile.
+    if args.action == "submit" and args.profile:
+        if args.seconds == 5:
+            args.seconds = 1
+        if args.size == "1280x720":
+            args.size = "1920x1080"
+        args.device = args.device or "yawl"
+        args.require = list(dict.fromkeys([*(args.require or []), "metal-profile"]))
+    if args.action == "submit" and getattr(args, "deck_deploy", False):
+        args.device = args.device or "gokart"
+        args.require = list(dict.fromkeys([*(args.require or []), "steam-deck"]))
+    args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None

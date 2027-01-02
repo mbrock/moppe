@@ -1,0 +1,29 @@
+;; Seatbelt profile for tools/gpu-run-metal.
+;; sandbox-exec is deprecated but still the practical per-job sandbox on
+;; macOS without a custom App Sandbox entitlement. Network is denied.
+;; Writes are limited to the job work/result trees and temp. Metal needs
+;; broad mach/iokit access; that is intentional and documented in docs/gpu.md.
+(version 1)
+(deny default)
+(allow process*)
+(allow signal)
+(allow sysctl-read)
+(allow mach-lookup)
+(allow mach-register)
+(allow iokit-open)
+(allow file-read*)
+(allow file-write-data
+  (subpath "/private/tmp")
+  (subpath "/tmp")
+  (subpath "/var/folders")
+  (literal "/dev/null"))
+; Job-specific write roots are injected as -D JOB_WORK=... -D JOB_RESULT=...
+(allow file-write*
+  (subpath (param "JOB_WORK"))
+  (subpath (param "JOB_RESULT"))
+  (subpath (param "JOB_DIR")))
+(allow file-ioctl)
+(allow file-read-metadata)
+(allow user-preference-read)
+(allow distributed-notification-post)
+(allow appleevent-send)
