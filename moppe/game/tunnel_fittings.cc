@@ -220,16 +220,26 @@ namespace moppe::game {
     void drain_cover (render::DrawList& dl, int side, meters_t width) {
       // Recessed slots sit flush against the gutter below the kerb.
       const auto x = side * (width - .695f * m);
-      dl.material (.5f, .5f, .09f);
-      part (dl, x, .011f * m, m0, .246f * m, .011f * m, .64f * m, rubber);
+      dl.material (.18f, .64f, .38f);
+      part (dl, x, .006f * m, m0, .27f * m, .01f * m, .66f * m, rubber);
+      dl.material (.66f, .48f, .24f);
+      for (int rim : { -1, 1 })
+        part (dl,
+              x + rim * .123f * m,
+              .017f * m,
+              m0,
+              .024f * m,
+              .022f * m,
+              .66f * m,
+              iron);
       for (int bar = -4; bar <= 4; ++bar)
         part (dl,
               x,
-              .02f * m,
-              bar * .07f * m,
-              .239f * m,
-              .01f * m,
-              .021f * m,
+              .018f * m,
+              bar * .078f * m,
+              .222f * m,
+              .019f * m,
+              .033f * m,
               alloy);
     }
 
@@ -261,20 +271,26 @@ namespace moppe::game {
         };
         sleeve (1.05f * m, 1.84f * m, .43f * m, .43f * m, alloy, rubber);
         sleeve (1.02f * m, 1.09f * m, .455f * m, .455f * m, iron, iron);
-        sleeve (1.84f * m, 1.9f * m, .43f * m, .49f * m, zinc, rubber);
-        for (int bar = -2; bar <= 2; ++bar) {
-          const auto h = bar * .16f;
-          const auto chord = 2.f * std::sqrt (.45f * .45f - h * h);
-          part (dl,
-                x,
-                y + h * m,
-                end * 1.915f * m,
-                chord * m,
-                .016f * m,
-                .014f * m,
-                iron);
+        // Seat the guard in a rolled rim. The blade recess is darker
+        // than the galvanised bearers even under a grazing headlight.
+        sleeve (1.84f * m, 1.944f * m, .43f * m, .49f * m, zinc, alloy);
+        sleeve (1.943f * m, 1.947f * m, .437f * m, .437f * m, iron, rubber);
+        constexpr auto radius = .45f * m;
+        for (int bar = -3; bar <= 3; ++bar) {
+          const auto h = bar * .12f * m;
+          const auto chord = 2.f * sqrt (radius * radius - h * h);
+          part (
+            dl, x, y + h, end * 1.962f * m, chord, .032f * m, .036f * m, alloy);
         }
-        part (dl, x, y, end * 1.922f * m, .016f * m, .88f * m, .012f * m, iron);
+        for (int rib : { -1, 1 })
+          part (dl,
+                x + rib * .145f * m,
+                y,
+                end * 1.99f * m,
+                .031f * m,
+                .84f * m,
+                .026f * m,
+                zinc);
         // The hanger, strapped round the casing.
         const auto band = end * .72f * m;
         emit_cyl_z (dl,
@@ -441,6 +457,14 @@ namespace moppe::game {
       const auto& b = stations[j + 1];
       const auto t = scalar_value ((s - a.along) / (b.along - a.along));
       const auto at = a.centre + (b.centre - a.centre) * t;
+      if (!rail) {
+        // The station heading is level on roads. Pitch the grates with
+        // the gutter so the downhill end cannot float above the deck.
+        frame (at, direction_of (b.centre - a.centre), s);
+        for (const int verge : { -1, 1 })
+          drain_cover (dl, verge, width);
+        dl.pop ();
+      }
       frame (at, a.forward, s);
       const int side = i % 2 == 0 ? 1 : -1;
       if (rail) {
@@ -451,10 +475,8 @@ namespace moppe::game {
       } else {
         ceiling_light (dl, crown);
         lights.push_back ({ at + along (world_up, crown - .48f * m), a.left });
-        for (const int verge : { -1, 1 }) {
+        for (const int verge : { -1, 1 })
           reflector (dl, verge, width);
-          drain_cover (dl, verge, width);
-        }
       }
       if (i % 4 == 1) {
         dl.translate (displacement (m0, m0, 2.45f * m));

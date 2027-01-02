@@ -114,42 +114,6 @@ namespace moppe::game {
       dl.end ();
     }
 
-    void emit_faceted_quad (render::DrawList& dl,
-                            const displacement_t& p0,
-                            const displacement_t& p1,
-                            const displacement_t& p2,
-                            const displacement_t& p3,
-                            DisplayColor col,
-                            const displacement_t& interior_ref,
-                            bool face_inward = true) {
-      const auto tri = [&] (const displacement_t& a,
-                            const displacement_t& b,
-                            const displacement_t& c) {
-        const displacement_t raw_n = displacement (
-          cross (displacement_value (b - a), displacement_value (c - a)));
-        const meters_t len = raw_n.magnitude ();
-        if (len < 1e-6f * m)
-          return;
-        direction_t n = direction_of (raw_n);
-        const displacement_t mid = (a + b + c) * (1.0f / 3.0f);
-        const meters_t s =
-          dot (direction_value (n), displacement_value (interior_ref - mid)) *
-          m;
-        const bool flip = face_inward ? (s < 0.0f * m) : (s > 0.0f * m);
-        if (flip)
-          n = -n;
-        dl.normal (n);
-        dl.begin (render::Prim::Triangles);
-        dl.color (col);
-        tile_vertex (dl, a, n);
-        tile_vertex (dl, flip ? c : b, n);
-        tile_vertex (dl, flip ? b : c, n);
-        dl.end ();
-      };
-      tri (p0, p1, p2);
-      tri (p0, p2, p3);
-    }
-
     void emit_oriented_box (render::DrawList& dl,
                             const displacement_t& centre,
                             const direction_t& u,
@@ -215,13 +179,18 @@ namespace moppe::game {
           // Successive drill cuts break out along oblique joint sets.
           // Couple broad splits across stations, leave the plinth straight.
           const int i = int (r);
-          const auto patch = rock_relief (seed, (i + k / 4) / 3, k / 3);
-          const auto chip = rock_relief (seed + 97U, i, k);
+          const auto bedding = [&] (int column) {
+            return rock_relief (seed, (i + column / 4) / 3, column / 3);
+          };
+          const scale_factor_t chip = rock_relief (seed + 97U, i, k);
           const auto damp =
             hash_unit (seed ^ (std::uint32_t ((i + k / 5) / 2) * 51749U));
           sample.seep = smoothstep (.52f, .97f, damp.numerical_value_in (one)) *
                         proportion[one];
-          sample.lift = .61f * patch + .39f * chip;
+          // Keep the broad bedding planes, but let them roll over a
+          // shoulder instead of stepping a whole drill width at a time.
+          const scale_factor_t shoulder = bedding (k + 1) + bedding (k - 1);
+          sample.lift = .42f * bedding (k) + .2f * shoulder + .18f * chip;
           const auto relief =
             level <= 2
               ? meters_t {}
@@ -316,10 +285,14 @@ namespace moppe::game {
           (.49f - .42f * lift - .25f * wash) * blend_weight[one];
         const auto tint = mix_display (granite_base, granite_pale, variation);
         const auto drift = st.along * .107f + .18f * m * lift;
-        dl.material (0.f, .81f, .08f + .34f * wash);
-        dl.uv (meters_value (st.along + .13f * m * lift) / 8.f,
-               meters_value (arc[k] + drift) / 8.f);
-        dl.color (level == 2 ? granite_damp : tint);
+        constexpr meters_t fracture_period = 5.2f * m;
+        dl.material (0.f, .84f - .26f * wash, .06f + .42f * wash);
+        dl.uv (scalar_value ((st.along + .13f * m * lift) / fracture_period),
+               scalar_value ((arc[k] + drift) / fracture_period));
+        dl.color (level == 2 ? granite_damp
+                             : mix_display (tint,
+                                            granite_damp,
+                                            .38f * wash * blend_weight[one]));
       }
       dl.vertex (v.at);
     };
@@ -545,9 +518,32 @@ namespace moppe::game {
   }
 
   namespace {
-    // The arch is a separate course, with an inset bed of mortar, a
-    // chamfer in the opening and a drip edge on the outside. Align every
-    // joint with a sample of the same vault that cuts the hillside.
+    // Clockwise corners as seen from outside. Derive the normal from
+    // the actual cut, including the taper of a radial joint.
+    using StoneFace = std::array<displacement_t, 4>;
+    void stone_edge (render::DrawList& dl,
+                     const StoneFace& lower,
+                     const StoneFace& upper,
+                     int k,
+                     DisplayColor low,
+                     DisplayColor high) {
+      const int next = (k + 1) % 4;
+      const direction_t n = unit_direction (
+        normalized (cross (displacement_value (upper[k] - lower[k]),
+                           displacement_value (lower[next] - lower[k]))));
+      emit_quad (dl,
+                 lower[k],
+                 lower[next],
+                 upper[next],
+                 upper[k],
+                 n,
+                 low,
+                 low,
+                 high,
+                 high);
+    }
+
+    // Align every joint with a sample of the vault that cuts the hillside.
     void arch_stones (render::DrawList& dl,
                       const TunnelProfile& section,
                       const displacement_t& front,
@@ -573,54 +569,49 @@ namespace moppe::game {
           mix_display (DisplayColor (.61f, .59f, .54f),
                        DisplayColor (.76f, .75f, .71f),
                        ray.numerical_value_in (one) * blend_weight[one]);
-        const meters_t back = .012f * m;
-        const meters_t face =
-          (.188f + .045f * ray.numerical_value_in (one)) * m;
-        const meters_t width = .49f * m;
-        const auto a = pt (i, {}, back);
-        const auto b = pt (i + 1, {}, back);
-        emit_quad (dl,
-                   a,
-                   b,
-                   pt (i + 1, width, back),
-                   pt (i, width, back),
-                   outward,
-                   granite_damp,
-                   granite_damp,
-                   granite_damp,
-                   granite_damp);
-        const direction_t tangent = direction_of (b - a);
-        const auto inset = along (tangent, .013f * m);
-        const direction_t radial = unit_direction (normalized (
-          cross (direction_value (tangent), direction_value (outward))));
-        const auto band = [&] (meters_t r0,
-                               meters_t z0,
-                               meters_t r1,
-                               meters_t z1,
-                               direction_t normal,
-                               DisplayColor c0,
-                               DisplayColor c1) {
-          emit_quad (dl,
-                     pt (i, r0, z0) + inset,
-                     pt (i + 1, r0, z0) - inset,
-                     pt (i + 1, r1, z1) - inset,
-                     pt (i, r1, z1) + inset,
-                     normal,
-                     c0,
-                     c0,
-                     c1,
-                     c1);
+        // All four returns start on shared arrises. Only the dressed
+        // face pulls away from its neighbours, leaving a shallow V joint.
+        constexpr meters_t width = .59f * m;
+        constexpr meters_t bevel = .034f * m;
+        const meters_t face = (.19f + .024f * ray.numerical_value_in (one)) * m;
+        const auto ring = [&] (meters_t z, meters_t cut) {
+          const auto a = pt (i, cut, z);
+          const auto b = pt (i + 1, cut, z);
+          const auto c = pt (i + 1, width - cut, z);
+          const auto d = pt (i, width - cut, z);
+          const displacement_t inner = along (direction_of (b - a), cut * .52f);
+          const displacement_t outer = along (direction_of (c - d), cut * .52f);
+          return std::array { a + inner, b - inner, c - outer, d + outer };
         };
-        band ({},
-              back,
-              .085f * m,
-              face,
-              unit_direction (normalized (direction_value (outward) -
-                                          direction_value (radial))),
-              portal_trim,
-              granite_pale);
-        band (.085f * m, face, width, face, outward, ashlar, ashlar);
-        band (width, face, width, {}, radial, granite_base, granite_damp);
+        const auto bed = ring ({}, {});
+        const auto joint = ring (.145f * m, {});
+        const auto top = ring (face, bevel);
+        dl.material (0.f, .78f, .06f);
+        dl.occlusion (.68f * proportion[one]);
+        stone_edge (dl, bed, joint, 0, portal_trim, granite_base);
+        stone_edge (dl, bed, joint, 2, granite_damp, granite_base);
+        if (i == 0 || i == arch_segments - 1)
+          stone_edge (
+            dl, bed, joint, i == 0 ? 3 : 1, granite_damp, granite_base);
+        for (int k = 0; k < 4; ++k) {
+          dl.occlusion ((k % 2 ? .66f : .92f) * proportion[one]);
+          stone_edge (
+            dl, joint, top, k, k % 2 ? granite_damp : granite_base, ashlar);
+        }
+        dl.occlusion (1.f * proportion[one]);
+        dl.material (0.f, .68f, .09f);
+        const auto stone =
+          i == 0 || i == arch_segments - 1 ? granite_base : ashlar;
+        emit_quad (dl,
+                   top[0],
+                   top[1],
+                   top[2],
+                   top[3],
+                   outward,
+                   stone,
+                   stone,
+                   stone,
+                   stone);
       }
     }
 
@@ -632,7 +623,9 @@ namespace moppe::game {
                direction_t away,
                direction_t up,
                int side,
-               scale_factor_t bend) {
+               scale_factor_t bend,
+               const render::Texture* rock,
+               std::uint32_t seed) {
       const auto skew = std::clamp (bend.numerical_value_in (one), -1.5f, 1.5f);
       const meters_t reach = (7.f - 2.4f * std::abs (skew)) * m;
       const auto run =
@@ -664,7 +657,9 @@ namespace moppe::game {
         emit_quad (dl, a, b, c, d, -normal, low, low, high, high);
         emit_quad (dl, e, f, g, h, normal, low, low, high, high);
         emit_quad (dl, b, c, g, f, out, low, high, high, low);
-        emit_quad (dl, d, c, g, h, up, high, high, high, high);
+        const direction_t slope =
+          direction_of (along (up, reach) + along (out, top0 - top1));
+        emit_quad (dl, d, c, g, h, slope, high, high, high, high);
       };
       panel ({},
              -3.6f * m,
@@ -687,6 +682,61 @@ namespace moppe::game {
              1.23f * m,
              granite_base,
              granite_pale);
+
+      // Stagger two courses of splash stone along the actual splay.
+      // The bottom course stays dark and wet up to the road shoulder.
+      dl.push ();
+      dl.set_texture (rock, true);
+      const meters_t length = run.magnitude ();
+      const direction_t axis = direction_of (run);
+      const int bays =
+        std::max (2, int (std::round (scalar_value (length / (1.15f * m)))));
+      const meters_t pitch = length / bays;
+      for (int row : { 0, 1 }) {
+        const meters_t bottom = (row ? .32f : -.34f) * m;
+        const meters_t top = (row ? .76f : .32f) * m;
+        dl.material (0.f, row ? .71f : .51f, row ? .1f : .34f);
+        for (int j = 0; j < bays + row; ++j) {
+          const meters_t start =
+            std::max (meters_t {}, (j - .5f * row) * pitch);
+          const meters_t stop = std::min (length, (j + 1 - .5f * row) * pitch);
+          const proportion_t grain = hash_unit (seed ^ (j + 31 * row) * 397U);
+          const auto colour =
+            mix_display (row ? granite_base : granite_damp,
+                         row ? granite_pale : granite_base,
+                         grain.numerical_value_in (one) * blend_weight[one]);
+          const auto corners = [&] (meters_t cut, meters_t proud) {
+            const auto a =
+              base + along (axis, start + cut) - along (normal, proud);
+            const auto b =
+              base + along (axis, stop - cut) - along (normal, proud);
+            const auto low = along (up, bottom + cut);
+            const auto high = along (up, top - cut);
+            StoneFace face { a + low, b + low, b + high, a + high };
+            if (side < 0)
+              std::reverse (face.begin (), face.end ());
+            return face;
+          };
+          const auto bed = corners ({}, {});
+          const auto face = corners (
+            .018f * m, (.034f + .022f * grain.numerical_value_in (one)) * m);
+          dl.occlusion (.64f * proportion[one]);
+          for (int k = 0; k < 4; ++k)
+            stone_edge (dl, bed, face, k, granite_damp, colour);
+          dl.occlusion ((row ? .92f : .74f) * proportion[one]);
+          emit_quad (dl,
+                     face[0],
+                     face[1],
+                     face[2],
+                     face[3],
+                     -normal,
+                     colour,
+                     colour,
+                     colour,
+                     colour);
+        }
+      }
+      dl.pop ();
     }
 
     void hazard_board (render::DrawList& dl,
@@ -694,26 +744,34 @@ namespace moppe::game {
                        direction_t out,
                        direction_t away,
                        direction_t up) {
+      // A folded zinc tray seats against the jamb. Cut the reflective
+      // sheet into adjoining bands rather than floating paint over black.
+      dl.push ();
+      dl.material (.65f, .46f, .04f);
       emit_oriented_box (
-        dl, at, out, up, away, .06f * m, 1.02f * m, .185f * m, chevron_black);
-      const auto edge = at + along (out, .065f * m);
-      const auto band = [&] (meters_t h, meters_t x) {
-        return edge + along (away, x) + along (up, h + .72f * x);
+        dl, at, out, up, away, .105f * m, 1.02f * m, .185f * m, granite_base);
+      const auto edge = at + along (out, .108f * m);
+      const auto band = [&] (int line, meters_t x) {
+        const auto h = line == 0   ? -.995f * m
+                       : line == 9 ? .995f * m
+                                   : (line - 4.5f) * .232f * m + .8f * x;
+        return edge + along (away, x) + along (up, h);
       };
-      for (int i = 0; i < 5; ++i) {
-        const meters_t start = (-.875f + .39f * i) * m;
-        const meters_t stop = start + .19f * m;
+      for (int i = 0; i < 9; ++i) {
+        const auto colour = i % 2 ? chevron_yellow : chevron_black;
+        dl.material (0.f, i % 2 ? .34f : .57f, i % 2 ? .38f : .12f);
         emit_quad (dl,
-                   band (start, -.17f * m),
-                   band (start, .17f * m),
-                   band (stop, .17f * m),
-                   band (stop, -.17f * m),
+                   band (i, -.17f * m),
+                   band (i, .17f * m),
+                   band (i + 1, .17f * m),
+                   band (i + 1, -.17f * m),
                    out,
-                   chevron_yellow,
-                   chevron_yellow,
-                   chevron_yellow,
-                   chevron_yellow);
+                   colour,
+                   colour,
+                   colour,
+                   colour);
       }
+      dl.pop ();
     }
 
     // How the headwall was poured, and how it has weathered since. Each
@@ -1112,19 +1170,14 @@ namespace moppe::game {
                  portal_trim,
                  granite_base,
                  granite_base);
-      // Stop at the surveyed start of the bore. From here the cast
-      // lining continues on the grade, sharing this exact end ring.
-      const auto throat = along (outward, lip);
-      const auto ref = front_c - throat * .5f + displacement ({}, 2.f * m, {});
-      emit_faceted_quad (
-        shell,
-        fi0,
-        fi0 - throat,
-        fi1 - throat,
-        fi1,
-        scale_display (portal_concrete, .79f * scale_factor[one]),
-        ref);
     }
+    // Carry the collar's smooth normals and arc-length mapping out to
+    // the lip. Both ends use the same clearance section as the bore.
+    const std::array throat {
+      TunnelStation { front_c, -outward, side_r, {} },
+      TunnelStation { front_c - along (outward, lip), -outward, side_r, lip }
+    };
+    build_lining (shell, throat, shuttering, rock, seed);
     // Heavy chamfered top granite coping / brow slab resting flush on the
     // concrete headwall parapet.
     emit_oriented_box (shell,
@@ -1162,7 +1215,16 @@ namespace moppe::game {
       const auto base = front_c + along (away, half_width + .72f * m) -
                         along (outward, .12f * m);
       shell.set_texture (shuttering, true);
-      wing (shell, base, outward, away, world_up, side, bend);
+      shell.material (0.f, .82f, .07f);
+      wing (shell,
+            base,
+            outward,
+            away,
+            world_up,
+            side,
+            bend,
+            rock,
+            seed ^ (side > 0 ? 127U : 281U));
       shell.set_texture (nullptr);
       if (hazard_boards)
         hazard_board (shell,

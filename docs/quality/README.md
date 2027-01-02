@@ -38,7 +38,9 @@ pending. The last column records what the next pass must check.
 | [Shop fronts](https://ampcode.com/threads/T-01a2d6f4-3b37-7719-8841-8b36315a5669) | Compare the café and hotel at dawn and midmorning. |
 | [Markets](https://ampcode.com/threads/T-01a2d6f4-4648-71e0-9c04-00e66d3ced00) | Check the sunburst gables on approach and the rib shadows under the vault. |
 
-Work continues on [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9),
+The [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9)
+now have closed arch joints and fitted granite wings. Local road and rail
+views still show the old pavement transition. Work continues on
 [railway platforms](https://ampcode.com/threads/T-01a2d70d-c9e6-7402-8db2-7c2cc79c2bb8)
 and the [garage and depot](https://ampcode.com/threads/T-01a2d6e4-ae62-74fc-b7d0-5ae485b1d051).
 Check the boarding edge and clock hands from the stairs, then the garage
