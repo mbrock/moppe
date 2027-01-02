@@ -460,20 +460,66 @@ namespace moppe::mov {
     }
   }
 
-  // Check a tripped chassis while a wheel or the frame is supported.
-  // No change to a jump in progress, an overturned rig, or a yaw skid.
+  // Limit the requested angle, preserving small road-assist corrections.
+  // In a right turn the left wheels take the load.
+  // If they're downhill, gravity already uses some of the available
+  // overturning moment. Leave steering authority even on a steep bank.
+  inline radians_t road_steer (radians_t requested,
+                               speed_t forward,
+                               meters_t wheelbase,
+                               meters_t half_track,
+                               meters_t height,
+                               magnitude_t left_rise,
+                               friction_coefficient_t grip) {
+    if (abs (forward) < 2.f * u::m / u::s || requested == radians_t {})
+      return requested;
+    constexpr auto reserve = .85f * one;
+    const auto bank = requested > radians_t {} ? left_rise : -left_rise;
+    const magnitude_t margin =
+      reserve * half_track / height + std::min (bank, magnitude_t {});
+    constexpr magnitude_t minimum = .65f * one;
+    const auto lateral = standard_gravity * std::max (margin, minimum);
+    const auto tangent = wheelbase * lateral / (forward * forward);
+    const auto limit = libm::atan2 (tangent.numerical_value_in (one), 1.f);
+    // A low, wide car slides before it lifts a wheel. Ease its drift
+    // range back in rather than snapping to full lock as the bank eases.
+    constexpr magnitude_t transition = .25f * one;
+    const magnitude_t spare = margin - grip.numerical_value_in (one) * one;
+    const auto drift = std::clamp (spare / transition, 0.f * one, 1.f * one);
+    const auto safe = std::clamp (requested, -limit, limit);
+    return safe + (requested - safe) * drift;
+  }
+
+  // A wheel can kick the chassis on the very step it breaks contact.
+  // Check that last impulse, then leave the flight alone.
   inline void steady_chassis (b3BodyId body,
-                              const std::array<bool, 4>& touching) {
+                              const std::array<bool, 4>& touching,
+                              bool was_grounded) {
     const auto up = b3RotateVector (b3Body_GetRotation (body), { 0, 1, 0 });
     const bool on_wheels =
       std::ranges::find (touching, true) != touching.end ();
-    if (up.y <= .25f || (!on_wheels && !hull_touches_ground (body)))
+    if (up.y <= .25f ||
+        (!on_wheels && !was_grounded && !hull_touches_ground (body)))
       return;
-    limit_tumble (body, 2.f * si::radian / si::second);
+    constexpr auto pitch_rate = 1.35f * u::rad / u::s;
+    constexpr auto spin_rate = 2.f * u::rad / u::s;
+    limit_tumble (body, pitch_rate, spin_rate);
     limit_outward_roll (body,
-                        1.4f * si::radian / si::second,
+                        .9f * si::radian / si::second,
                         .10f * proportion[one],
                         1.9f * scale_factor[one]);
+  }
+
+  inline bool
+  needs_righting (b3BodyId body, seconds_t& overturned, seconds_t dt) {
+    constexpr speed_t rest = 2.f * u::m / u::s;
+    constexpr seconds_t settled = 1.25f * u::s;
+    const auto moving = linear_velocity (body);
+    const auto up = b3RotateVector (b3Body_GetRotation (body), { 0, 1, 0 });
+    overturned = up.y < .35f && dot (moving, moving) < rest * rest
+                   ? overturned + dt
+                   : seconds_t {};
+    return overturned > settled;
   }
 
   // Whether a wheel touched the ground in the last step, and the mean

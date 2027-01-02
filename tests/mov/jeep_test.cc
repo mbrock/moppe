@@ -174,6 +174,36 @@ MOPPE_TEST (a_jeep_lifts_a_wheel_over_a_one_sided_bump_and_lands) {
   MOPPE_CHECK (direction_value (jeep.up ())[1] > .95f);
 }
 
+MOPPE_TEST (the_jeep_and_snowmobile_keep_driving_across_staggered_crests) {
+  // Build speed on the flat, then weave through successive diagonal
+  // bumps. A clean landing on the first one isn't enough.
+  const auto field = jeep_test_ground ([] (auto x, auto z) {
+    const auto rough = std::clamp ((z - 150.f) / 8.f, 0.f, 1.f);
+    return 60.f + rough * (.65f * std::sin (.7f * (x + 128.f) + 7.f) *
+                             std::cos (.6f * z) +
+                           .35f * std::sin (.51f * z + 7.f));
+  });
+  for (const auto* rig : { &mov::jeep_rig, &mov::snowmobile_rig }) {
+    mov::Car car (field, *rig);
+    car.place (position (Vec3 (128.5f, 0, 110)),
+               unit_direction (Vec3 (0, 0, 1)));
+    car.set_parked (false);
+    meters_t farthest {};
+    constexpr seconds_t tick = 1.f / 120.f * u::s;
+    for (int i = 0; i < 120 * 9 && farthest < 225.f * u::m; ++i) {
+      car.set_drive ((farthest < 156.f * u::m ? 1.f : .45f) *
+                     control_signal[one]);
+      car.set_turn (.28f * std::sin (i * .013f) * control_signal[one]);
+      car.update (tick, -100.f * u::m, 1.f * proportion[one]);
+      farthest = std::max (farthest, meters_t (z_of (car.position ())));
+      MOPPE_CHECK (direction_value (car.up ())[1] > .4f);
+    }
+    // Cross at least twenty metres of crests, even if the weave turns
+    // the machine back across the field.
+    MOPPE_CHECK (farthest > 170.f * u::m);
+  }
+}
+
 MOPPE_TEST (a_tall_truck_still_turns_at_speed_without_tripping_over_its_tyres) {
   const auto surface = jeep_test_ground ([] (auto, auto) { return 10.f; });
   for (const auto* rig :
@@ -262,7 +292,11 @@ MOPPE_TEST (a_jeep_on_its_back_is_set_on_its_wheels_again) {
   upset.chassis.rotation = rolled;
   jeep.restore (upset);
   MOPPE_CHECK (direction_value (jeep.up ())[1] < -0.9f);
-  jeep_test_run (jeep, 8.0f);
+  jeep.set_slung (true);
+  jeep_test_run (jeep, 3.f);
+  MOPPE_CHECK (direction_value (jeep.up ())[1] < -0.9f);
+  jeep.set_slung (false);
+  jeep_test_run (jeep, 2.f);
   MOPPE_CHECK (direction_value (jeep.up ())[1] > 0.95f);
   MOPPE_CHECK_NEAR (position_value (jeep.position ())[1],
                     10.0f + meters_value (mov::jeep_rig.wheel_radius),

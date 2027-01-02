@@ -299,22 +299,18 @@ namespace moppe::mov {
       // about its axis down the chassis, so a positive angle turns to the
       // right.
       const magnitude_t fade = speed / rig.lock_fade_speed;
-      radians_t lock = rig.full_lock / (1.0f * one + fade * fade);
-      // A tall truck can unload its inside wheels before the tyres slide.
-      // Keep some reserve below that lateral acceleration, g times the
-      // half track over the centre-of-mass height. For the steering angle
-      // use tan(lock) = wheelbase * acceleration / speed squared.
-      const meters_t height = radius + y_of (rig.mass_centre);
-      const meters_t track = std::min (rig.front_track, rig.rear_track);
-      if (!kept.parked && !kept.slung && rig.ski_half_length == meters_t {} &&
-          abs (vf) > 2.f * u::m / u::s &&
-          track < height * rig.tyre_friction.numerical_value_in (one)) {
-        const auto cornering = .85f * standard_gravity * track / height;
-        const auto tangent = 2.f * rig.axle * cornering / (vf * vf);
-        lock =
-          std::min (lock, libm::atan2 (tangent.numerical_value_in (one), 1.f));
+      const radians_t lock = rig.full_lock / (1.0f * one + fade * fade);
+      radians_t steer (clamp_control (kept.turn) * lock);
+      // Skis need slip to generate bite, unlike rolling tyres.
+      const bool skis = rig.ski_half_length > meters_t {};
+      if (!skis && !kept.parked && !kept.slung) {
+        const meters_t height = radius + y_of (rig.mass_centre);
+        const meters_t track = std::min (rig.front_track, rig.rear_track);
+        const magnitude_t bank = axis (Vec3 (1, 0, 0))[1] * one;
+        const meters_t wheelbase = 2.f * rig.axle;
+        steer = road_steer (
+          steer, vf, wheelbase, track, height, bank, rig.tyre_friction);
       }
-      const radians_t steer (clamp_control (kept.turn) * lock);
       b3WheelJoint_SetTargetSteeringAngle (joints[0], radians_value (steer));
       b3WheelJoint_SetTargetSteeringAngle (joints[1], radians_value (steer));
 
@@ -327,7 +323,6 @@ namespace moppe::mov {
         rig.engine_force,
         newtons_t (rig.engine_power / std::max (abs (vf), 2.0f * u::m / u::s)));
       kept.throttle = abs (drive);
-      const bool skis = rig.ski_half_length > meters_t {};
       const int driven = rig.front_drive || skis ? 2 : 4;
       for (int wheel = 0; wheel < wheel_count; ++wheel) {
         const bool front = wheel < 2;
@@ -442,23 +437,20 @@ namespace moppe::mov {
     void finish (seconds_t dt) {
       // An impact during the step may have woken a parked car.
       if (b3Body_IsAwake (chassis)) {
+        const bool supported =
+          std::ranges::any_of (kept.touching, std::identity {});
         for (int wheel = 0; wheel < wheel_count; ++wheel)
           kept.touching[wheel] =
             wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
         if (!kept.parked && !kept.slung)
-          steady_chassis (chassis, kept.touching);
+          steady_chassis (chassis, kept.touching, supported);
         kept.wheel_spin = rolled (kept.wheel_spin, joints[2], dt);
       }
 
       // Left on its side or back, it is set on its wheels again.
-      const velocity_t moving = linear_velocity (chassis);
-      constexpr speed_t rest = 2.f * u::m / u::s;
-      const bool resting = dot (moving, moving) < rest * rest;
-      const proportion_t upright = axis (Vec3 (0, 1, 0))[1] * proportion[one];
-      kept.overturned = upright < .25f * proportion[one] && resting
-                          ? kept.overturned + dt
-                          : seconds_t {};
-      if (kept.overturned > 2.5f * u::s)
+      if (kept.slung)
+        kept.overturned = {};
+      else if (needs_righting (chassis, kept.overturned, dt))
         place (point (Vec3 ()), axis (Vec3 (0, 0, 1)));
     }
   };

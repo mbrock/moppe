@@ -609,7 +609,17 @@ namespace moppe::mov {
       const magnitude_t fade = speed / tractor_rig::lock_fade_speed;
       const radians_t lock =
         tractor_rig::full_lock / (1.0f * one + fade * fade);
-      const radians_t steer (clamp_control (kept.turn) * lock);
+      constexpr meters_t wheelbase = front_axle - rear_axle;
+      const meters_t height = y_of (tractor_rig::mass_centre);
+      const magnitude_t bank = axis (Vec3 (1, 0, 0))[1] * one;
+      const radians_t request (clamp_control (kept.turn) * lock);
+      const radians_t steer = road_steer (request,
+                                          vf,
+                                          wheelbase,
+                                          front_track,
+                                          height,
+                                          bank,
+                                          tractor_rig::front_friction);
       b3WheelJoint_SetTargetSteeringAngle (joints[0], radians_value (steer));
       b3WheelJoint_SetTargetSteeringAngle (joints[1], radians_value (steer));
 
@@ -719,25 +729,20 @@ namespace moppe::mov {
     void finish (seconds_t dt) {
       // A blow to either hull can wake the whole rig during the step.
       if (b3Body_IsAwake (chassis)) {
+        const bool supported =
+          std::ranges::any_of (kept.touching, std::identity {});
         for (int wheel = 0; wheel < wheel_count; ++wheel)
           kept.touching[wheel] =
             wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
         if (!kept.parked)
-          steady_chassis (chassis, kept.touching);
+          steady_chassis (chassis, kept.touching, supported);
         kept.front_spin = rolled (kept.front_spin, joints[0], dt);
         kept.rear_spin = rolled (kept.rear_spin, joints[2], dt);
         kept.trailer_spin = rolled (kept.trailer_spin, trailer_joints[0], dt);
       }
 
       // Left on its side or back, it is set on its wheels again.
-      const velocity_t moving = linear_velocity (chassis);
-      constexpr speed_t rest = 2.f * u::m / u::s;
-      const bool resting = dot (moving, moving) < rest * rest;
-      const proportion_t upright = axis (Vec3 (0, 1, 0))[1] * proportion[one];
-      kept.overturned = upright < .25f * proportion[one] && resting
-                          ? kept.overturned + dt
-                          : seconds_t {};
-      if (kept.overturned > 2.5f * u::s)
+      if (needs_righting (chassis, kept.overturned, dt))
         place (point (Vec3 ()), axis (Vec3 (0, 0, 1)));
     }
   };
