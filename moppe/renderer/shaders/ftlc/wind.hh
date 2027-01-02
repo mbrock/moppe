@@ -9,17 +9,20 @@ inline float wind_hash (const float2& cell) {
   return hash_unit (seed);
 }
 
-inline float wind_pressure (const float2& xz, float time) {
-  float2 air = xz * 0.083f - float2 { 0.83f, 0.56f } * (time * 0.249f);
-  float2 cell = gpu_floor (air);
-  float2 f = gpu_fract (air);
+inline float value_noise (const float2& p) {
+  float2 cell = gpu_floor (p);
+  float2 f = gpu_fract (p);
   float2 u = f * (f * (3.0f - f * 2.0f));
   float a = wind_hash (cell);
   float b = wind_hash (cell + float2 { 1.0f, 0.0f });
   float c = wind_hash (cell + float2 { 0.0f, 1.0f });
   float d = wind_hash (cell + float2 { 1.0f, 1.0f });
-  float noise = mix (mix (a, b, u.x), mix (c, d, u.x), u.y);
-  return gpu_smoothstep (0.13f, 0.89f, noise);
+  return mix (mix (a, b, u.x), mix (c, d, u.x), u.y);
+}
+
+inline float wind_pressure (const float2& xz, float time) {
+  float2 air = xz * 0.083f - float2 { 0.83f, 0.56f } * (time * 0.249f);
+  return gpu_smoothstep (0.13f, 0.89f, value_noise (air));
 }
 
 inline float3 wind_offset (const float3& root,

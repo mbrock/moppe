@@ -87,8 +87,8 @@ inline float bilinear_height (const Texture2D<Binding>& heights,
 
 // terrain.lisp's ground-height-between. The four fine taps must all be
 // resident. Wrap the world coordinates before addressing the smaller atlas.
-template <unsigned Binding>
-inline float ground_height_between (const Texture2D<16>& heights,
+template <unsigned Base, unsigned Binding>
+inline float ground_height_between (const Texture2D<Base>& heights,
                                     const Texture2D<Binding>& fine_heights,
                                     const float2& grid,
                                     const float2& extent,

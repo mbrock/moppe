@@ -1,0 +1,58 @@
+#include "far_canopy.hh"
+
+FarCanopyVertex
+far_canopy_macro_guided_vertex (unsigned index,
+                                unsigned instance,
+                                Uniform<Frame, 0> frame,
+                                Uniform<Terrain, 1> terrain,
+                                Uniform<Chunk, 2> chunk,
+                                Storage<float4, 6> chunk_origins,
+                                Texture2D<16> heights,
+                                Texture2D<20> fine_heights,
+                                Texture2D<23> canopy_species,
+                                Texture2D<25> closure,
+                                Sampler<49> linear_repeat) {
+  return far_canopy_vertex (index,
+                            instance,
+                            frame,
+                            terrain,
+                            chunk,
+                            chunk_origins,
+                            heights,
+                            fine_heights,
+                            canopy_species,
+                            closure,
+                            linear_repeat);
+}
+
+GuidedOut far_canopy_macro_guided_fragment (float3 entry_pos,
+                                            float entry_lift,
+                                            FragCoord pixel,
+                                            Uniform<Frame, 0> frame,
+                                            Uniform<Terrain, 1> terrain,
+                                            Texture2D<17> normals,
+                                            Texture2D<18> ground,
+                                            Texture2D<19> landscape,
+                                            Texture2D<22> crown_relief,
+                                            Texture2D<23> canopy_species,
+                                            Texture2D<25> closure,
+                                            Texture2D<26> sky_gi,
+                                            Texture2D<27> horizon_a,
+                                            Texture2D<28> horizon_b,
+                                            Sampler<49> linear_repeat) {
+  return far_canopy_surface (entry_pos,
+                             entry_lift,
+                             swizzle (pixel.value, 0, 1),
+                             frame,
+                             terrain,
+                             normals,
+                             ground,
+                             landscape,
+                             crown_relief,
+                             canopy_species,
+                             closure,
+                             sky_gi,
+                             horizon_a,
+                             horizon_b,
+                             linear_repeat);
+}
