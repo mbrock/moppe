@@ -1653,7 +1653,7 @@
 ;;; (lichen, heather, bilberry, sphagnum; dwarf birch, sedge, alvar turf)
 ;;; and, in MORE's last lane, the limestone; SCARS what has happened to
 ;;; the ground (fireweed, grazing, how recently it burnt, how far it has
-;;; recovered); BEDROCK the basement scoured bare and the spring fen.
+;;; recovered); BEDROCK the basement scoured bare, spring fen, chalk and sand.
 ;;; ABOVE-SEA is in metres.
 (define-shader-function ground-surface (winter world normal land floor rise
                                         above-sea stand plants more scars
@@ -2068,7 +2068,18 @@
          (limestone-cliff (mix limestone-base (vec3 0.34 0.32 0.29)
                                (* 0.45 opened-joint)))
          (cliff-rock (mix gneiss-cliff limestone-cliff (swizzle more :w)))
-         (rocky (mix shoreline cliff-rock cliff))
+         (chalk (* (swizzle bedrock :z) (- 1.0 (smoothstep 0.76 0.94 up))))
+         (white (* (vec3 0.96 0.93 0.84) (- 1.0 (* 0.14 bed-seam))
+                   (+ 0.87 (* 0.13 patch))))
+         (headland (mix (mix shoreline cliff-rock cliff) white chalk))
+         (desert (swizzle bedrock :w))
+         (dune (mix (vec3 0.73 0.40 0.19) (vec3 0.98 0.76 0.44)
+                    (+ (* 0.58 drift) (* 0.42 patch))))
+         (red-bed (* (mix (vec3 0.55 0.25 0.16) (vec3 0.76 0.42 0.26)
+                          (smoothstep -0.7 0.8 bed-tone))
+                     (- 1.0 (* 0.25 bed-seam))))
+         (mesa (max cliff (smoothstep 150.0 200.0 above-sea)))
+         (rocky (mix headland (mix dune red-bed mesa) desert))
 
          (trail-w (band (+ (swizzle floor :z) (* 0.12 edge)) 0.87))
          (trail-earth (mix (mix (vec3 0.44 0.34 0.22) (vec3 0.35 0.26 0.17)
@@ -2118,7 +2129,8 @@
          (cobble-cover (* (max channel-cobbles (* strand-band (- 1.0 sand-bed)))
                           (- 1.0 cliff) (- 1.0 snow)))
          ;; Gentle wave-sorted sand ripples on wet beaches and shallow bars.
-         (sand-ripple-w (* strand-band sand-bed (- 1.0 cliff) (- 1.0 snow)))
+         (sand-ripple-w (* (max (* strand-band sand-bed) (* desert (- 1.0 mesa)))
+                           (- 1.0 cliff) (- 1.0 snow)))
          (ripple-ph (+ (* 16.0 (dot (swizzle world :xz) (vec2 0.78 0.62)))
                        (* 2.5 fleck)))
          (sand-ripple-slope (* (vec2 0.78 0.62) (cos ripple-ph) 0.055

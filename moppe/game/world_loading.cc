@@ -4,6 +4,7 @@
 
 #include <moppe/game/world_loading.hh>
 
+#include <moppe/game/biome_study.hh>
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/raster_files.hh>
@@ -349,8 +350,9 @@ namespace moppe::game {
         recipe.resolution (), recipe.resolution (), recipe.extent ());
       const auto& landscape = job.params.landscape;
       const auto& levels = landscape.levels;
+      const bool study = biome_study (domain);
       if (const std::string bundled = bundled_world_cache ();
-          !landscape.reshapes_land () && !bundled.empty () &&
+          !study && !landscape.reshapes_land () && !bundled.empty () &&
           terrain::uses_default_route_policy (domain)) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
@@ -377,6 +379,8 @@ namespace moppe::game {
                                 ? std::string {}
                                 : world_cache_name (recipe, state.cache_config);
       // Reuse the pristine land, never another landscape's finished roads.
+      if (study && !world_cache_file.empty ())
+        world_cache_file += ".biomes2";
       if (landscape.reshapes_land () && !world_cache_file.empty ()) {
         world_cache_file += ".shape1-";
         for (auto feature :
@@ -575,6 +579,75 @@ namespace moppe::game {
                                (lakes == Landscape::high ? -.75f : .65f));
         }
       }
+      if (study) {
+        const auto sea =
+          terrain::surface_elevation_point (recipe.water_datum ());
+        auto& heights = spatial::get<terrain::surface_elevation> (surface);
+        const auto deposit = [&] (std::size_t i, meters_t sand) {
+          heights[i] += quantity_cast<terrain::surface_elevation> (sand);
+          spatial::get<terrain::sediment_thickness> (surface)[i] +=
+            quantity_cast<terrain::sediment_thickness> (sand);
+          spatial::get<map::deposited_surface_material> (surface)[i] +=
+            quantity_cast<map::deposited_surface_material> (sand);
+        };
+        for (std::size_t i = 0; i < heights.size (); ++i) {
+          const auto [chalk, desert] = provinces (domain, i);
+          if (std::max (chalk, desert) == 0.f * proportion[one])
+            continue;
+          const auto site = domain.index (i);
+          const auto [east, south] = domain.lap_position (site);
+          const auto variation = [&] (unsigned patches) {
+            return periodic_noise (east, south, patches, recipe.seed ().value)
+              .numerical_value_in (one);
+          };
+          auto& height = heights[i];
+          const auto h = quantity_cast<isq::length> (height - sea);
+          // Keep the tidal shelf. Lift the turf almost in one cell, then
+          // roll it gently back into the existing uplands.
+          if (chalk > 0.f * proportion[one]) {
+            const auto lip = band (.05f * u::m, .86f * u::m, h);
+            const auto uplift = (59.f + 68.f * variation (55)) * u::m;
+            const auto down = band (230.f * u::m, 8.f * u::m, h);
+            height += quantity_cast<terrain::surface_elevation> (
+              portion (uplift, portion (portion (lip, down), chalk)));
+          }
+          if (desert <= 0.f * proportion[one] || h <= 0.f * u::m)
+            continue;
+          // Highlight the high sandstone beds. Sand collects below them,
+          // in long asymmetric ridges with a wandering crest.
+          const auto cap = band (155.f * u::m, 171.f * u::m, h);
+          const auto x = float (site.column) * domain.spacing_x ();
+          const auto z = float (site.row) * domain.spacing_z ();
+          const auto wave = [] (meters_t d, int cycles) {
+            return sin ((d / (80000.f * u::m)).numerical_value_in (one) *
+                        float (cycles) * 6.2831853f * u::rad);
+          };
+          const auto wind = x + .25f * z + 74.f * u::m * wave (z, 51) +
+                            275.f * u::m * variation (89);
+          const auto sand = portion (band (42.f * u::m, 97.f * u::m, h),
+                                     band (160.f * u::m, 125.f * u::m, h));
+          const auto crest =
+            (16.f + 12.f * wave (wind, 220) - 3.f * wave (wind, 440)) * u::m;
+          height += quantity_cast<terrain::surface_elevation> (
+            portion (115.f * u::m, portion (cap, desert)));
+          deposit (i,
+                   portion (crest * (.35f + 1.4f * variation (135)),
+                            portion (sand, desert)));
+        }
+        // Prevailing winds fill closed interdune basins to the spillway.
+        // Leave the sea and through-flowing channels to normal hydrology.
+        const auto flood = terrain::analyze_standing_water (surface, sea);
+        for (std::size_t i = 0; i < heights.size (); ++i) {
+          if (flood.ocean[i] || flood.water_level (i) <= heights[i])
+            continue;
+          const auto depth =
+            quantity_cast<isq::length> (flood.water_level (i) - heights[i]);
+          const auto fill = band (0.f * proportion[one],
+                                  .7f * proportion[one],
+                                  provinces (domain, i).desert);
+          deposit (i, portion (depth, fill));
+        }
+      }
       if (state.survey)
         state.publish (state.survey->surface (surface));
       state.report ("Calculating slopes",
@@ -587,7 +660,7 @@ namespace moppe::game {
                     "Following the ridges and dry ground");
       co_await turns.receive ();
       SurfaceBuildCache build_cache;
-      if (!landscape.reshapes_land () && found != land_paths.end () &&
+      if (!study && !landscape.reshapes_land () && found != land_paths.end () &&
           terrain::wants_convivial_route_graph (domain)) {
         // Embedded files are unpacked individually. Resolve the matching
         // companion through the same provider as the land that was read.
@@ -662,6 +735,30 @@ namespace moppe::game {
       co_await turns.receive ();
       disturb_surface (
         surface, recipe, water, roads, readings, &build_cache, &route_graph);
+      if (study) {
+        for (std::size_t i = 0; i < domain.size (); ++i) {
+          const auto [chalk, desert] = provinces (domain, i);
+          const auto retain = 1.f * proportion[one] - std::max (chalk, desert);
+          if (retain == 1.f * proportion[one])
+            continue;
+          const auto thin = [&] (auto& value) {
+            value = portion (value, retain);
+          };
+          thin (spatial::get<map::tree_habitat> (readings)[i]);
+          thin (spatial::get<map::forest_cover> (readings)[i]);
+          // Open pine, fell birch and standing snags recruit independently
+          // of closed canopy cover.
+          thin (spatial::get<map::pine_abundance> (readings)[i]);
+          thin (spatial::get<map::mountain_birch_abundance> (readings)[i]);
+          thin (spatial::get<map::spruce_abundance> (readings)[i]);
+          thin (spatial::get<map::birch_abundance> (readings)[i]);
+          thin (spatial::get<map::burn_recency> (readings)[i]);
+          auto& lime = spatial::get<map::limestone_cover> (readings)[i];
+          lime = lerp (lime, 1.f * map::limestone_cover[one], chalk);
+          auto& moisture = spatial::get<map::surface_moisture> (readings)[i];
+          moisture = portion (moisture, 1.f * proportion[one] - desert);
+        }
+      }
       log_memory_phase ("gen.disturb_surface");
 
       ForestPlan forest;

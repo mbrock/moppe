@@ -1,5 +1,6 @@
 #include <moppe/game/surface_presentation.hh>
 
+#include <moppe/game/biome_study.hh>
 #include <moppe/game/river_stones.hh>
 
 #include <moppe/parallel.hh>
@@ -101,6 +102,9 @@ namespace moppe::game {
       const auto& source = *static_cast<const TerrainMaterialSource*> (opaque);
       const std::size_t stride = render::bytes_per_pixel (format);
       const std::size_t count = source.readings.domain ().size ();
+      constexpr bool bedrock = ((Lanes == map::bedrock_exposure) || ...);
+      static_assert (!bedrock || sizeof...(Lanes) == 2);
+      const bool study = bedrock && biome_study (source.readings.domain ());
       parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t pixel = begin; pixel < end; ++pixel) {
           std::byte* at = destination + pixel * stride;
@@ -111,6 +115,14 @@ namespace moppe::game {
              render::detail::stored_scalar (
                spatial::get<Lanes> (source.readings)[pixel])),
            ...);
+          if (study) {
+            const auto [chalk, desert] =
+              provinces (source.readings.domain (), pixel);
+            render::detail::write_channel (
+              at + lane++, format, chalk.numerical_value_in (one));
+            render::detail::write_channel (
+              at + lane++, format, desert.numerical_value_in (one));
+          }
           for (; lane < stride; ++lane)
             at[lane] = std::byte { 0 };
         }
