@@ -5,7 +5,34 @@ set -euo pipefail
 
 # One uninterrupted play. Cut in on the pass, then come back out to
 # see the draught cross the court. Hold the last two faces together.
-ffmpeg -v error -i "$1" -filter_complex '
+# A felt piano phrase, interrupted by the two kicks and answered an
+# octave up as the leaves come in. Times belong to the edited picture.
+score=''
+note() {
+  score+="aevalsrc=0.14*(1-exp(-210*t))*exp(-1.9*t)*(sin(2*PI*$1*t)+
+    0.32*sin(4.01*PI*$1*t)+0.12*sin(6.04*PI*$1*t)):s=48000:d=3,
+    adelay=$2[n$2];"
+  voices+="[n$2]"
+}
+voices=''
+note 220 180
+note 330 620
+note 370 1080
+note 277 1990
+note 165 2010
+note 440 5170
+note 147 5200
+note 660 5610
+note 740 6070
+note 554 6980
+note 220 7010
+note 440 7870
+ffmpeg -v error -i "$1" -filter_complex "$score
+  aevalsrc=0.55*exp(-22*t)*sin(2*PI*(88*t-0.9*exp(-65*t))):s=48000:d=0.3,
+    asplit[one][two];
+  [one]adelay=3540[pass];[two]adelay=4820[shot];
+  ${voices}[pass][shot]amix=inputs=14:normalize=0,
+    aecho=0.9:0.85:72|153:0.23|0.11,afade=out:st=9:d=0.8[music];"'
   [0:v]scale=1280:720,setsar=1,split=4[door][touch][wide][pair];
   [door]trim=end=3.2,setpts=PTS-STARTPTS,fade=in:d=0.25[a];
   [touch]trim=start=3.2:end=4.65,setpts=1.6*(PTS-STARTPTS),
@@ -14,4 +41,5 @@ ffmpeg -v error -i "$1" -filter_complex '
   [pair]trim=start=6.3,setpts=PTS-STARTPTS,
     crop=704:396:396:100,scale=1280:720,setsar=1,fade=out:st=2:d=0.65[d];
   [a][b][c][d]concat=n=4:v=1:a=0,fps=30[out]
-' -map '[out]' -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart "$2"
+' -map '[out]' -map '[music]' -shortest -c:a aac -b:a 160k \
+  -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart "$2"
