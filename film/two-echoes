@@ -12,7 +12,7 @@ export SDL_AUDIO_DRIVER=dummy MOPPE_DOWNHILL=1
 take() {
   "$root/tools/record" "$work/$1.mp4" two-echoes --window --audio \
     --size "$size" --start "$2" --seconds "$3" -- \
-    --render-scale 1 --graphics-disable motion-blur
+    --graphics-quality low
   echo "file '$1.mp4'" >> "$work/cut"
 }
 take grid 0.2 2.4
