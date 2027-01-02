@@ -1090,6 +1090,14 @@ MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
   illuminate ();
   MOPPE_CHECK (length2 (relative (0) - head) > 1e-4f);
   frame_view_check_vector (relative (1), stop);
+  // The Ripa's lights sit on the bonnet and just beneath the rack.
+  session.set_mode (game::Doing::driving (game::Machine::snowmobile));
+  auto& sled = frame.actors.fleet.snowmobile;
+  sled.position = position (Vec3 (0, 12.23f, 0));
+  illuminate ();
+  MOPPE_CHECK (lights.size () == 2);
+  MOPPE_CHECK_NEAR (meters_value (y_of (lights[0].source)), 12.624f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (y_of (lights[1].source)), 12.438f, .001f);
   session.set_mode (game::Doing::on_foot ());
   illuminate ();
   MOPPE_CHECK (lights.empty ());

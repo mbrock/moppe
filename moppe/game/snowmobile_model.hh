@@ -10,18 +10,18 @@ namespace moppe::game::snowmobile_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh bars { "snowmobile", 0u,   232u,
                                            0u,           296u, false };
-  inline constexpr model_mesh::Mesh body { "snowmobile", 232u,  11703u,
-                                           296u,         8160u, false };
-  inline constexpr model_mesh::Mesh cleat { "snowmobile", 11935u, 48u,
-                                            8456u,        24u,    false };
-  inline constexpr model_mesh::Mesh glass { "snowmobile", 11983u, 264u,
-                                            8480u,        132u,   false };
-  inline constexpr model_mesh::Mesh ski_left { "snowmobile", 12247u, 1408u,
-                                               8612u,        852u,   false };
-  inline constexpr model_mesh::Mesh ski_right { "snowmobile", 13655u, 1408u,
-                                                9464u,        852u,   false };
-  inline constexpr model_mesh::Mesh track { "snowmobile", 15063u, 2736u,
-                                            10316u,       2120u,  false };
+  inline constexpr model_mesh::Mesh body { "snowmobile", 232u,  12999u,
+                                           296u,         8860u, false };
+  inline constexpr model_mesh::Mesh cleat { "snowmobile", 13231u, 48u,
+                                            9156u,        24u,    false };
+  inline constexpr model_mesh::Mesh glass { "snowmobile", 13279u, 264u,
+                                            9180u,        132u,   false };
+  inline constexpr model_mesh::Mesh ski_left { "snowmobile", 13543u, 1408u,
+                                               9312u,        852u,   false };
+  inline constexpr model_mesh::Mesh ski_right { "snowmobile", 14951u, 1408u,
+                                                10164u,       852u,   false };
+  inline constexpr model_mesh::Mesh track { "snowmobile", 16359u, 2736u,
+                                            11016u,       2120u,  false };
 
   // Points in model space.
   inline const Vec3 cleat_origin (0.0f, 0.01f, -1.03f);
@@ -31,6 +31,7 @@ namespace moppe::game::snowmobile_model {
   inline const Vec3 foot_right (-0.338f, 0.377f, -0.008f);
   inline const Vec3 grip_left (0.287f, 1.034f, 0.024f);
   inline const Vec3 grip_right (-0.287f, 1.034f, 0.024f);
+  inline const Vec3 headlight (0.0f, 0.624f, 1.316f);
   inline const Vec3 passenger_foot_left (0.338f, 0.377f, -0.576f);
   inline const Vec3 passenger_foot_right (-0.338f, 0.377f, -0.576f);
   inline const Vec3 passenger_grip_left (0.235f, 0.654f, -0.72f);
@@ -39,6 +40,7 @@ namespace moppe::game::snowmobile_model {
   inline const Vec3 seat (0.0f, 0.695f, -0.198f);
   inline const Vec3 ski_pivot_left (0.48f, 0.197f, 0.9f);
   inline const Vec3 ski_pivot_right (-0.48f, 0.197f, 0.9f);
+  inline const Vec3 tail_light (0.0f, 0.438f, -1.393f);
 }
 
 #endif

@@ -520,7 +520,8 @@
          (toward (max 0.0 (* -1.0 (dot to-eye sun))))
          (onward (+ 0.90 (* 1.55 toward toward toward toward
                             (- 1.0 (* 0.6 packed)))))
-         (berm (* (smoothstep 0.004 0.041 press) 0.16 direct))
+         (lip (smoothstep 0.004 0.041 press))
+         (berm (* lip 0.16 direct))
          (arrives (+ (* 1.16 onward
                         (+ (* lands (vec3 0.50 0.44 0.36))
                            (* soaked (vec3 0.50 0.56 0.64))))
@@ -533,7 +534,11 @@
          ;; the drifts once they lie in shade.
          (side (+ 1.0 (* 0.40 (- 1.0 (* 0.8 overcast))
                          (dot (swizzle shaded :xz) (swizzle sun :xz)))))
-         (sky (* 1.16 side bounced)))
+         ;; The loose lip sees open sky even before sunrise. The deeper
+         ;; the cut, the more blue light returns from its packed walls.
+         (cut-fill (+ (vec3 1.0 1.0 1.0) (* lip (vec3 0.18 0.20 0.22))
+                      (* packed (vec3 -0.24 -0.16 -0.06))))
+         (sky (* 1.16 side bounced cut-fill)))
     (make-snow-response
      :sky (mix (vec3 1.0 1.0 1.0) sky snow-share)
      :sun (mix (vec3 bare bare bare) arrives snow-share))))

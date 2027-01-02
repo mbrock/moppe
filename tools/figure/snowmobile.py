@@ -178,6 +178,7 @@ for mat, outline, lift in [
 box(body, 'Headlamp binnacle', (0, .624, 1.221), (.195, .083, .076), navy, .025)
 box(body, 'Bright bezel', (0, .623, 1.292), (.171, .062, .012), chrome, .009)
 box(body, 'Fluted headlamp', (0, .624, 1.305), (.16, .052, .008), lens, .008)
+mark('headlight', (0, .624, 1.316))
 for i in range(-7, 8):
     box(body, 'Lens prism', (i * .021, .624, 1.314), (.0016, .045, .0018), ivory)
 rail(body, 'Wraparound brush bow', [(-.37, .39, .88), (-.34, .383, 1.19),
@@ -203,7 +204,30 @@ for i in range(-2, 3):
         (.039, .014, .185), ivory, .009)
 box(body, 'Tail lamp plinth', (0, .435, -1.361), (.119, .039, .018), rubber, .008)
 box(body, 'Tail lamp', (0, .438, -1.381), (.106, .028, .012), red, .007)
+mark('tail_light', (0, .438, -1.393))
 box(body, 'Flexible snow flap', (0, .304, -1.355), (.25, .10, .01), rubber, .008)
+
+# A rolled picnic blanket, pinched beneath two leather straps. Leave
+# the passenger's grab rails and the light below the slats clear.
+wool = material('Lingonberry wool', (.86, .115, .085), sheen=.48)
+stripe = material('Oatmeal wool', (.98, .84, .55), sheen=.42)
+leather = material('Oiled hide', (.30, .145, .075), roughness=.56)
+brass = material('Brass clasp', (.94, .70, .31), metallic=.75, roughness=.3)
+
+
+def roll(name, rings, mat):
+    solid(body, name, loft([(V((x, .626, -1.175)), r, r * 1.12)
+                            for x, r in rings], UP, sides=16), mat)
+
+
+end = [(.084, .118), (.125, .105), (.16, .119), (.202, .12), (.214, .107)]
+roll('Blanket', [(-x, r) for x, r in reversed(end)] + [(0, .122)] + end, wool)
+for s in (-1, 1):
+    roll('Woven border', [(s * .165, .121), (s * .19, .122)], stripe)
+    roll('Tie down', [(s * .108, .115), (s * .142, .115)], leather)
+    box(body, 'Buckle', (s * .125, .633, -1.305), (.022, .018, .005), brass, .004)
+    box(body, 'Tab', (s * .125, .633, -1.311), (.013, .01, .002), leather)
+
 for s in (1, -1):
     rail(body, 'Cargo and pillion rail', [(s * .244, .47, -1.32),
          (s * .25, .55, -1.34), (s * .25, .587, -1.29), (s * .25, .605, -.99),

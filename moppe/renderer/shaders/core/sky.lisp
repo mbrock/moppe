@@ -425,7 +425,9 @@
           (moonlight (swizzle sky-moon :w))
           (cloudiness (swizzle sun-direction :w))
           (daylight (smoothstep -0.08 0.18 (swizzle sun :y)))
-          (golden (* daylight (- 1.0 (smoothstep 0.06 0.36 (swizzle sun :y)))))
+          ;; At first light the crowns catch a thin but warm beam. Fade
+          ;; its energy in cloud-step-radiance, not its colour as well.
+          (golden (- 1.0 (smoothstep 0.06 0.36 (swizzle sun :y))))
           (overcast (smoothstep 0.72 0.98 cloudiness))
           (fog-rgb (swizzle fog-color :xyz))
           (below (< eye-y-km 1.35))
@@ -1119,4 +1121,3 @@
 (define-shader-program rain-overlay
   :vertex rain-vertex
   :fragment rain-fragment-overlay)
-

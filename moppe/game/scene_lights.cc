@@ -17,6 +17,7 @@
 #include <moppe/game/police_car_model.hh>
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/game/school_bus_model.hh>
+#include <moppe/game/snowmobile_model.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -62,8 +63,15 @@ namespace moppe::game {
         return { Vec3 (0, .60f, .42f), Vec3 (0, .59f, -.39f) };
       case Machine::long_john:
         return { Vec3 (0, .44f, .90f), Vec3 (0, .49f, -1.04f) };
-      case Machine::snowmobile:
-        return { Vec3 (0, .624f, 1.32f), Vec3 (0, .438f, -1.40f) };
+      case Machine::snowmobile: {
+        // The model starts at the snow, the pose at the bogie axle.
+        const auto axle = displacement (
+          meters_t {}, mov::snowmobile_rig.wheel_radius, meters_t {});
+        Lamps sled { snowmobile_model::headlight - displacement_value (axle),
+                     snowmobile_model::tail_light - displacement_value (axle) };
+        sled.clearance = .008f * u::m;
+        return sled;
+      }
       case Machine::jeep:
         return { jeep_model::headlight_left, Vec3 (.50f, .56f, -1.80f) };
       case Machine::caddy: {
