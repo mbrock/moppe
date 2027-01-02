@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from port import interface, stage_io, starter
+from port import interface, shader_command, stage_io, starter
 
 
 def metal_source(path, stage, resources):
@@ -54,19 +54,18 @@ class Program:
         self.metal = metal
         self.original = {s: (metal / p.with_suffix('.metal').name if metal else p).read_bytes()
                          for s, p in original.items()}
-        # Like Luv, let the driver fuse arithmetic in shader code. Rounding
-        # matters for tiny triangles such as flakes in the snow pass.
-        self.command = [compiler / 'build/ftlc', '-ffp-contract=fast',
-                        '-I' + str(compiler / 'examples/fragment')]
-        stages = meta['stages']
         self.expected = contract(original)
-        prefix = work / self.name
-        self.outputs = {s: work / f'{self.name}.{s}.spv' for s in original}
-        output = prefix if len(original) > 1 else next(iter(self.outputs.values()))
-        self.scan = [*self.command, '-MM', '-MT', 'deps', source]
+        # Luv strips debug names from the binary. Restore them from the
+        # host manifest so a swap of two float4 fields fails the ABI check.
+        uniforms = {r['binding']: r['members'] for r in self.resources
+                    if r['kind'] == 'uniform_block'}
+        for stage in self.expected.values():
+            for block in stage.get('ubos', []):
+                for field, host in zip(block['members'], uniforms[block['binding']]):
+                    field['name'] = host['name']
+        entries = {s['stage']: s['entry'] for s in meta['stages']}
+        self.command, self.outputs, self.scan = shader_command(compiler, source, entries, work)
         self.headers = set()
-        self.command += [f'--{s["stage"]}={s["entry"]}' for s in stages]
-        self.command += [source, '-o', output]
         self.session = None
 
     def close(self):
@@ -115,7 +114,7 @@ class Program:
         for stage, expected in self.expected.items():
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
-                    raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
+                    raise ValueError(f'{self.name}.{stage}: {key} differ from the built shader')
         return {s: metal_source(p, s, self.resources) if self.metal else p.read_bytes()
                 for s, p in self.outputs.items()}
 
@@ -226,6 +225,12 @@ def run(args, work, preview=None):
             raise ValueError('use --scratch with --watch --only present')
         src = shutil.copytree(src, work / 'src')
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
+    if args.emit_world:
+        from world import build_world
+        if (ref / 'compiler.txt').read_text().strip() != 'ftlc':
+            raise ValueError('configure with -DMOPPE_FTLC_WORLD=ON before emitting shaders')
+        build_world(src, args.compiler, work, ref)
+        return 0
     metal = None
     if sys.platform == 'darwin':
         metal = ref
@@ -269,6 +274,13 @@ def run(args, work, preview=None):
     if not programs:
         raise ValueError('no shader sources')
     snapshot = work / 'shaders.bin'
+    # A stride change can still produce a valid storage-buffer binding.
+    # Freeze shared CPU/GPU constants for the lifetime of the host. Only
+    # the FTLC build uses these exact headers; Luv emits its own versions.
+    producer = ref / 'compiler.txt'
+    embedded = producer.exists() and producer.read_text().strip() == 'ftlc'
+    layouts = {p: ((ref / p.name) if embedded else p).read_bytes()
+               for p in (src / 'layouts').glob('*.hh')}
 
     def inputs():
         files = {(args.compiler / 'examples/fragment/gpu.hh').resolve(),
@@ -310,6 +322,9 @@ def run(args, work, preview=None):
                     elif p.source in edited:
                         pending.add(p)
                 try:
+                    for path, data in layouts.items():
+                        if current.get(path) != data:
+                            raise ValueError(f'{path.name} changed: rebuild and restart the host')
                     changes = {}
                     # Each program owns its compiler session and output paths.
                     # Drain a failed batch before retrying any of its sessions.
@@ -392,6 +407,7 @@ if __name__ == '__main__':
     parser.add_argument('--scratch', action='store_true', help='watch a private copy of present.cc')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--emit-world', action='store_true', help='build Vulkan modules and host headers for CMake')
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
     mode.add_argument('--check', action='store_true', help='validate without launching')
     mode.add_argument('--check-targets', action='store_true',
@@ -402,6 +418,8 @@ if __name__ == '__main__':
     options = parser.parse_args()
     if not options.compiler and not options.starter:
         parser.error('set --compiler or FTLC_SHADER_ROOT')
+    if options.emit_world and (options.only or options.demo):
+        parser.error('--emit-world builds the complete world renderer')
     if options.only and (options.starter or options.check_interfaces):
         parser.error('--only selects runnable programs, not interface probes')
     if options.game[:1] == ['--']:

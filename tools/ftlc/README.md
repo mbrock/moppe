@@ -264,17 +264,18 @@ upload arena without starting a recording. We needed this on lavapipe.
 
 ### What changes on save
 
-The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/81767e615402c671ed1a3d32271dceb77a06cfed/examples/fragment)
+The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/1fbebf7091aa86828058063164adcd1a00b1d4d8/examples/fragment)
 once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
 The game itself can still be built with Clang. Use `--host PATH` to run
 another executable from the same build, such as the native live
-host. Start the executable directly for Luv.
+host. Start the executable directly to use the embedded shaders.
 
 Each top-level `.cc` is named after a Luv program. Its JSON in `build/nhal-world`
 or `build/nhal-shaders` names the entries and reference modules. FTLC
 checks the pair together, so you can change the varyings between stages.
 SPIRV-Tools validates the result and SPIRV-Cross checks the external
-layout against Luv, including workgroup size, bindings and field offsets.
+layout against the build, including workgroup size, bindings, uniform
+field names and offsets. Swapping two `float4` fields fails this check.
 The device also checks the original bytes against the executable.
 
 On Metal the launcher builds a separate `-spirv` reference directory,
@@ -315,11 +316,34 @@ The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
 
-The build still needs Luv for typed host
-layouts and reference modules. The separate terrain generation device
-(`nhal-orogeny`) is outside the world renderer. Device C++ currently uses
-explicit GPU types and does not check physical units. The CPU edit session
-below runs separately.
+### Embed the C++ world renderer on Linux
+
+The default build ships Luv shaders. Mirror changes to their calculations
+in the C++ shaders by hand. Check both against the same scene: matching
+bindings alone can't tell you whether the lighting agrees.
+
+On native x86-64 Linux, you can instead build the game directly from the
+C++ world shaders. In `nix develop`:
+
+```sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOPPE_FTLC_WORLD=ON
+cmake --build build --target moppe
+./build/moppe --windowed
+```
+
+No watcher is needed. To edit live, use `--watch` as above. In this build
+the watcher checks edits against the embedded FTLC modules. Reconfigure
+with `-DMOPPE_FTLC_WORLD=OFF` and rebuild to compare against Luv again.
+The separate terrain generator (`nhal-orogeny`) and demo still use Luv.
+
+[world.py](world.py) compiles each `.cc` as a vertex/fragment pair unless
+listed as compute or vertex-only. It reads the SPIR-V to generate the
+host structs, binding tables and program lists in `nhal-world`. Shader
+and host share [vertex offsets and tree counts](../../moppe/renderer/shaders/ftlc/layouts).
+Rebuild the host after changing those constants or a uniform layout.
+SPIR-V doesn't record physical units. [packing.py](packing.py) supplies
+the annotations for typed host setters. Device C++ still uses raw GPU
+types and does not check physical units.
 
 ### Keep coverage as the renderer changes
 

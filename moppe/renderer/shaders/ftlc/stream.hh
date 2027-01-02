@@ -1,5 +1,8 @@
 #pragma once
 #include "gpu.hh"
+#include "layouts/streamed_vertex.hh"
+
+namespace streamed = moppe::nhal::streamed_vertex;
 
 // The first three words of both streamed vertices and skin positions.
 inline float4 position (Storage<unsigned, 1> vertices, unsigned first) {

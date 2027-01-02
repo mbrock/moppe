@@ -1,4 +1,4 @@
-"""Build C++ entry signatures from the Luv manifest and stage decorations."""
+"""Reflect stage interfaces and build C++ entry signatures."""
 import json
 import subprocess as sp
 
@@ -11,9 +11,50 @@ RESOURCES = {'uniform_block': 'Uniform', 'texture_2d': 'Texture2D',
              'read_write_storage_buffer': 'RWStorage'}
 
 
-def interface(path):
-    """Keep layout and access, not SPIR-V IDs, source names or private types."""
+def shader_command(compiler, source, entries, work):
+    # Use identical flags for the embedded and live modules. Contraction
+    # affects even coverage for tiny triangles such as snowflakes.
+    flags = [compiler / 'build/ftlc', '-ffp-contract=fast',
+             '-I' + str(compiler / 'examples/fragment')]
+    outputs = {s: work / f'{source.stem}.{s}.spv' for s in entries}
+    output = work / source.stem if len(entries) > 1 else next(iter(outputs.values()))
+    stages = [f'--{s}={entry}' for s, entry in entries.items()]
+    return [*flags, *stages, source, '-o', output], outputs, [*flags, '-MM', '-MT', 'deps', source]
+
+
+def reflect(path):
     info = json.loads(sp.check_output(['spirv-cross', path, '--reflect']))
+    if not info.get('separate_images'):
+        return info
+    # Cross reports both Texture2D and Depth2D as texture2D. Follow the
+    # depth bit through the pointer and variable to its set-zero binding.
+    words = memoryview(path.read_bytes()).cast('I')
+    bindings, depth = {}, set()
+    i = 5
+    while i < len(words):
+        count, op = words[i] >> 16, words[i] & 65535
+        if not count or i + count > len(words):
+            raise ValueError(f'{path}: malformed SPIR-V')
+        if op == 54:  # OpFunction: end of globals
+            break
+        if op == 71 and words[i+2] == 33:  # OpDecorate Binding
+            bindings[words[i+1]] = words[i+3]
+        elif op == 25 and words[i+4] == 1:  # OpTypeImage Depth
+            depth.add(words[i+1])
+        elif op == 32 and words[i+3] in depth:  # OpTypePointer
+            depth.add(words[i+1])
+        elif op == 59 and words[i+1] in depth:  # OpVariable
+            depth.add(words[i+2])
+        i += count
+    slots = {binding for var, binding in bindings.items() if var in depth}
+    for image in info['separate_images']:
+        image['depth'] = image['binding'] in slots
+    return info
+
+
+def interface(path):
+    """Keep layout, uniform field names and access, not private types or IDs."""
+    info = reflect(path)
     types = info.pop('types', {})
     for group, items in info.items():
         if group == 'entryPoints':
@@ -22,7 +63,7 @@ def interface(path):
             item.pop('name', None)
             if item.get('type') in types:
                 members = types[item.pop('type')]['members']
-                item['members'] = [{k: v for k, v in m.items() if k != 'name'}
+                item['members'] = [{k: v for k, v in m.items() if k != 'name' or group == 'ubos'}
                                    for m in members]
         items.sort(key=lambda i: (i.get('set'), i.get('binding'), i.get('location')))
     return info
