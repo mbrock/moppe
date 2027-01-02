@@ -1,4 +1,5 @@
 #include <moppe/environment.hh>
+#include <moppe/game/cable_cradle_model.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/companion_codec.hh>
 #include <moppe/game/companion_link.hh>
@@ -42,7 +43,7 @@ namespace {
   }
 }
 
-MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
+static CableCar test_cable_span () {
   CableCar car;
   car.top = position (Vec3 (0, 120, 0));
   car.bottom = position (Vec3 (0, 80, 1000));
@@ -50,6 +51,43 @@ MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
   car.rise = 35.f * u::m;
   car.right = unit_direction (Vec3 (1, 0, 0));
   car.forward = unit_direction (Vec3 (0, 0, 1));
+  return car;
+}
+
+MOPPE_TEST (the_cradle_stops_on_the_wire_before_each_brake_catches) {
+  auto car = test_cable_span ();
+  auto& line = car.line;
+  line.outing = 1;
+  constexpr auto frame = 1.f * u::s / 60;
+  for (int i = 1; i <= 3; ++i) {
+    line.trims = line.pulls = i;
+    car.advance_swing (line.pull);
+    car.swing = .14f * u::s; // In the green but off centre.
+    MOPPE_CHECK (abs (car.tilt ()) < CableCar::centre);
+    line.travel = i * line.pull - frame;
+    const auto approach = car.trolley ();
+    line.travel = i * line.pull;
+    const auto stop = car.trolley ();
+    MOPPE_CHECK ((stop - approach).magnitude () < .001f * u::m);
+    MOPPE_CHECK_NEAR (meters_value (z_of (stop)), 476.f + 12.f * i, .001f);
+
+    auto peer = line;
+    ++peer.catches;
+    line.hear (peer);
+    MOPPE_CHECK (car.trolley () == stop);
+    const auto axis = Mat4::rotation (car.cradle_tilt (), Vec3 (0, 0, 1));
+    const auto grip = stop + as_move (displacement (axis.transform_vector (
+                               cable_cradle_model::pivot)));
+    const auto wire = car.cable (car.carriage (true), true) +
+                      as_move (along (car.right, 3.2f * u::m));
+    MOPPE_CHECK ((grip - wire).magnitude () < .001f * u::m);
+    car.advance_swing (1.f * u::s);
+    MOPPE_CHECK (abs (car.cradle_tilt () - car.tilt ()) < .001f * u::rad);
+  }
+}
+
+MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
+  auto car = test_cable_span ();
   const auto quarter = .25f * proportion[one];
   const auto midpoint = .5f * proportion[one];
   const auto first = car.cable (quarter);

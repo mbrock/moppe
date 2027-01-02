@@ -7,6 +7,7 @@
 #include <moppe/game/cable_supper_model.hh>
 #include <moppe/game/cable_tower_model.hh>
 #include <moppe/game/game.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <cmath>
 
@@ -118,7 +119,7 @@ namespace moppe::game {
         }
       }
     }
-    const auto spin = (line.travel + line.crossing) * (2.f * u::rad / u::s);
+    const auto spin = (line.haul () + line.crossing) * (2.f * u::rad / u::s);
     const auto wheel = [&] (position_t at, const Mat4& axes) {
       draw (near (at, 38.f * u::m) ? tower::sheave : tower::sheave_far,
             at,
@@ -157,15 +158,13 @@ namespace moppe::game {
             line.latched & CableSignal::power);
     }
 
-    const auto cradle = frame * Mat4::rotation (c.tilt (), Vec3 (0, 0, 1));
+    const auto cradle =
+      frame * Mat4::rotation (c.cradle_tilt (), Vec3 (0, 0, 1));
     const auto trolley = c.trolley ();
-    const auto grip = trolley + as_move (displacement (cradle.transform_vector (
-                                  cable_cradle_model::pivot)));
-    const auto centre = dot (grip - c.top, c.forward);
-    const auto jaw = .4f * u::m;
     // Keep the braid at its authored pitch near the camera. Further away
     // one lightweight section can span several metres of the same curve.
     for (const auto service : { false, true }) {
+      const auto load = c.carriage (service);
       const auto side =
         as_move (along (c.right, (service ? 3.2f : 0.f) * u::m));
       auto last = c.cable ({}, service) + side;
@@ -186,15 +185,11 @@ namespace moppe::game {
         };
         for (int j = 1; j <= steps; ++j) {
           const auto t = (i + float (j) / steps) / count;
-          // The clamp holds a short, level length even on a steep span.
-          if (service && t * c.span >= centre - 2.f * jaw) {
-            if (!clamped) {
-              section (grip - as_move (along (c.forward, jaw)));
-              section (grip + as_move (along (c.forward, jaw)));
-              clamped = true;
-            }
-            if (t * c.span <= centre + 2.f * jaw)
-              continue;
+          // Split both ropes at the moving load. A level splice makes
+          // a kink on steep spans; an unsplit chord misses the grip.
+          if (!clamped && t >= load.numerical_value_in (one)) {
+            section (c.cable (load, service) + side);
+            clamped = true;
           }
           section (c.cable (t * proportion[one], service) + side);
         }
@@ -210,10 +205,25 @@ namespace moppe::game {
       lamp (head,
             frame * shift (s < 0 ? -3.85f : 4.1f, 2.76f, s < 0 ? .48f : 0.f),
             line.repaired ());
-      const auto t = .5f + s * .65f / meters_value (c.span);
-      for (auto x : { 0.f, 3.2f })
-        wheel (c.cable (t * proportion[one], x != 0.f),
-               frame * shift (x, .43f, 0));
+      const auto t = (.5f + s * .65f / meters_value (c.span)) * proportion[one];
+      for (auto x : { 0.f, 3.2f }) {
+        const bool service = x != 0.f;
+        const auto rope = c.cable (t, service);
+        const auto load = c.carriage (service);
+        const auto gap = abs (portion (c.span, load - t));
+        // The groove rides 43 cm above the rope, but the rim has a
+        // 50 cm radius. Let the sprung roller ride over the moving jaw,
+        // accounting for the difference in height on a steep approach.
+        const auto jaw = (service ? .38f : .68f) * u::m;
+        auto height = .43f * u::m;
+        if (gap < jaw + .5f * u::m) {
+          const auto lift =
+            y_of (c.cable (load, service)) - y_of (rope) + .09f * u::m;
+          height += portion (std::max (meters_t {}, lift),
+                             band (jaw + .5f * u::m, jaw, gap));
+        }
+        wheel (rope, frame * shift (x, meters_value (height), 0));
+      }
     }
     draw (near (trolley, 50.f * u::m) ? cable_cradle_model::cradle
                                       : cable_cradle_model::cradle_far,

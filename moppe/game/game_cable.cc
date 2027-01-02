@@ -1,4 +1,5 @@
 #include <moppe/game/game.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <array>
@@ -25,13 +26,22 @@ namespace moppe::game {
       return std::exp (-.32f * seconds_value (age)) * libm::sin (age * rate);
     }
 
-    auto carriage (const CableSignal& line, bool service) {
-      if (service)
-        return .476f + .036f * seconds_value (line.travel) /
-                         seconds_value (line.approach);
-      const auto t =
-        seconds_value (line.crossing) / seconds_value (line.duration);
-      return t * t * (3.f - 2.f * t);
+    seconds_t pull_age (const CableSignal& line) {
+      const auto turns =
+        int ((line.travel / line.pull).numerical_value_in (one));
+      return line.travel - turns * line.pull;
+    }
+
+    radians_t swing_limit (const CableSignal& line) {
+      return line.repaired ()
+               ? radians_t {}
+               : CableCar::free_swing - .062f * u::rad * line.catches;
+    }
+
+    radians_t lean (seconds_t swing, radians_t amplitude) {
+      const auto phase = swing * (2.4f * u::rad / u::s);
+      return amplitude *
+             libm::sin (phase + .24f * libm::sin (.46f * phase) * u::rad);
     }
 
     struct Suspension {
@@ -175,26 +185,47 @@ namespace moppe::game {
     return "Rider  /  Yellow to cradle";
   }
 
+  // Only travel drives the drum. Latching the brake (even in a late
+  // snapshot) must not move a stopped carriage or restart its rebound.
+  seconds_t CableSignal::haul () const {
+    const auto age = cable::pull_age (*this);
+    return travel - age + portion (pull, band (seconds_t {}, pull, age));
+  }
+
+  proportion_t CableCar::carriage (bool service) const {
+    if (!service)
+      return band (seconds_t {}, line.duration, line.crossing);
+    return (.476f + .036f * seconds_value (line.haul ()) /
+                      seconds_value (line.approach)) *
+           proportion[one];
+  }
+
   position_t CableCar::cable (proportion_t at, bool service) const {
     const auto t = at.numerical_value_in (one);
     const auto tent = 1.f - std::abs (2.f * t - 1.f);
     // Superpose the weight of the rope (parabola) and a travelling
     // point load (two straight segments), pinned at all three supports.
-    const auto load = cable::carriage (line, service);
+    const auto load = carriage (service).numerical_value_in (one);
     const auto x = 2.f * t - (load < .5f ? 0.f : 1.f);
     const auto a = 2.f * load - (load < .5f ? 0.f : 1.f);
     const auto influence = std::max (0.f, std::min (x, a) - x * a);
-    const auto tension =
-      service && line.trims <= line.catches && !line.repaired ()
-        ? 1.f + .11f * libm::sin (swing * (4.8f * u::rad / u::s))
-        : 1.f;
+    const auto tension = service && loose > proportion_t {}
+                           ? 1.f + .11f * loose.numerical_value_in (one) *
+                                     libm::sin (swing * (4.8f * u::rad / u::s))
+                           : 1.f;
     const auto sag =
       span * (tent * (1.f - tent) * cable::slack * tension +
               influence * cable::payload * (service ? .5f : 1.f));
-    const auto age = service ? line.travel - line.pull * line.catches
-                             : line.crossing - .5f * line.duration;
-    const auto bounce = cable::rebound (age, 5.7f * u::rad / u::s) * .46f *
-                        u::m * std::min (1.f, influence * 56.f);
+    const auto age =
+      service ? cable::pull_age (line) : line.crossing - .5f * line.duration;
+    auto bounce = cable::rebound (age, 5.7f * u::rad / u::s) * .46f * u::m *
+                  std::min (1.f, influence * 56.f);
+    if (service) {
+      constexpr auto take_up = .15f * u::s;
+      constexpr auto settle = 1.f * u::s;
+      bounce = portion (bounce, band (seconds_t {}, take_up, age));
+      bounce = portion (bounce, band (line.pull, line.pull - settle, age));
+    }
     const auto sway =
       service ? meters_t {}
               : cable::suspension (line.crossing).rope * (4.f * influence);
@@ -224,27 +255,38 @@ namespace moppe::game {
            Mat4::rotation (pitch, Vec3 (1, 0, 0));
   }
 
+  void CableCar::advance_swing (seconds_t dt) {
+    swing += dt;
+    // The needle and brake take effect immediately. The suspended load
+    // and the rope take up the change over the next fraction of a swing.
+    constexpr auto damping = 6.f / u::s;
+    const auto response = smoothing_alpha (damping, dt);
+    amplitude = lerp (amplitude, cable::swing_limit (line), response);
+    const bool slack = line.trims <= line.catches && !line.repaired ();
+    loose =
+      lerp (loose, slack ? 1.f * proportion[one] : proportion_t {}, response);
+  }
+
   radians_t CableCar::tilt () const {
-    if (line.repaired ())
-      return {};
-    const auto phase = swing * (2.4f * u::rad / u::s);
-    const auto amplitude = (.44f - .062f * line.catches) * u::rad;
-    return amplitude *
-           libm::sin (phase + .24f * libm::sin (.46f * phase) * u::rad);
+    return cable::lean (swing, cable::swing_limit (line));
+  }
+
+  radians_t CableCar::cradle_tilt () const {
+    return cable::lean (swing, amplitude);
   }
 
   position_t CableCar::trolley () const {
-    return cable (cable::carriage (line, true) * proportion[one], true) +
+    const auto angle = cradle_tilt ();
+    return cable (carriage (true), true) +
            as_move (
-             along (right, 3.2f * u::m + cable::hanger * libm::sin (tilt ())) -
-             along (cable::up, cable::hanger * libm::cos (tilt ())));
+             along (right, 3.2f * u::m + cable::hanger * libm::sin (angle)) -
+             along (cable::up, cable::hanger * libm::cos (angle)));
   }
 
   position_t CableCar::cabin () const {
     const auto hanger = cabin_axes ().transform_vector (
       Vec3 (0, meters_value (cable::hanger), 0));
-    return cable (cable::carriage (line, false) * proportion[one]) -
-           as_move (displacement (hanger));
+    return cable (carriage (false)) - as_move (displacement (hanger));
   }
 
   void MoppeGame::clear_cable_sites () {
@@ -394,12 +436,14 @@ namespace moppe::game {
         shot == "tower" || shot == "gondola" || shot == "haul") {
       line.latched = 15;
       line.pulls = line.trims = 3;
+      car.loose = {};
       line.cradle = shot == "pylon" || shot == "haul";
       line.travel = shot == "haul" ? seconds_t {}
                     : line.cradle  ? line.pull
                                    : line.approach;
       if (!line.cradle) {
         line.catches = 3;
+        car.amplitude = {};
         line.boarded = true;
         line.crossing = shot == "ride"      ? 76.f * u::s
                         : shot == "tower"   ? 87.f * u::s
@@ -514,7 +558,7 @@ namespace moppe::game {
       }
     }
     car.meeting = std::max (seconds_t {}, car.meeting - dt);
-    car.swing += dt;
+    car.advance_swing (dt);
     car.rider = occupied;
     const auto stop = (s.catches + 1) * S::pull;
     if (s.running () && !s.repaired () && (s.cradle || occupied)) {
@@ -714,7 +758,7 @@ namespace moppe::game {
       : eating ? bottom + as_move (along (forward, 6.f * u::m))
       : line.cradle
         ? trolley () -
-            as_move (along (right, 2.1f * u::m * libm::sin (tilt ())))
+            as_move (along (right, 2.1f * u::m * libm::sin (cradle_tilt ())))
         : cabin () - as_move (along (right, 2.8f * u::m * libm::sin (roll ())));
     const auto target = aim + as_move (along (cable::up, 1.15f * u::m));
     const auto drift = libm::sin (progress * PI * u::rad);

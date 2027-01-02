@@ -25,6 +25,7 @@ namespace moppe::game {
     static constexpr auto pull = 10.f * u::s;
     static constexpr auto approach = 3 * pull;
 
+    seconds_t haul () const;
     bool running () const {
       return latched == 15;
     }
@@ -53,6 +54,9 @@ namespace moppe::game {
     direction_t forward {}, right {};
     meters_t span {}, rise {};
     seconds_t waiting {}, swing {}, supper {}, idle {}, meeting {};
+    static constexpr auto free_swing = .44f * u::rad;
+    radians_t amplitude = free_swing;
+    proportion_t loose = 1.f * proportion[one];
     int seat = 0;
     bool pressed = false;
     // Local guidance only. The stations remain open to any player.
@@ -75,11 +79,14 @@ namespace moppe::game {
     Action action = none;
     const char* label () const;
     const char* cue () const;
+    proportion_t carriage (bool service) const;
     position_t cable (proportion_t along_line, bool service = false) const;
     position_t trolley () const;
     position_t cabin () const;
     radians_t roll () const;
     Mat4 cabin_axes () const;
+    void advance_swing (seconds_t dt);
+    radians_t cradle_tilt () const;
     radians_t tilt () const;
     static constexpr auto centre = .18f * u::rad;
     bool in_green () const {
