@@ -55,7 +55,7 @@ from 6 to 9. The prompt and `take_egg` both read it, in different files.
 Each revision includes **all edits since launch**. Undo one file to
 restore just its original behavior. Type `quit` to stop the watcher.
 
-To [tune a jump](https://github.com/mbrock/ftlc/tree/18ca033e27d213c040da5e1ac528d6c07c64c8e0/examples/live#tune-a-shared-quantity),
+To [tune a jump](https://github.com/mbrock/ftlc/tree/7c399f20cddddb550dfd07155016d9ce6868c6f1/examples/live#tune-a-shared-quantity),
 change `jump_speed` from 5.4 to 6.7 in [character.hh](../moppe/mov/character.hh).
 Jump again, then lower `gravity` from 15 to 10 and repeat. FTLC follows
 readers of these quantities across files. You can also change
@@ -63,6 +63,13 @@ readers of these quantities across files. You can also change
 and scroll to the new limit. Changing `step_height` requires a restart:
 startup already used it for the collision capsule. Undo that edit and
 save again to keep tuning the jump.
+
+Leave `jump_speed` at 6.7. In [character.cc](../moppe/mov/character.cc),
+replace `jump_speed * pace` with
+`jump_speed * (intent.crouching ? 0.7f : 1.2f) * pace`. Try a standing
+jump and a crouching jump, then undo just the branch. Both jumps should
+use the edited speed again. FTLC [checks both changes together](https://github.com/mbrock/ftlc/tree/7c399f20cddddb550dfd07155016d9ce6868c6f1/examples/live#change-the-rule-and-the-number-together),
+including readers in source files you didn't touch.
 
 For automation, use **`make ftlc FTLC_LIVE=.`**. Pipe stdin to the watcher
 and keep the pipe open. It builds once, then waits for `update\n` after
