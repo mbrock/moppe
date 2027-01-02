@@ -311,7 +311,7 @@ This is a Moppe Space session. For substantial approved work, coordinate with th
         digest.find_first_not_of ("0123456789abcdef") != digest.npos ||
         !url.starts_with (
           "https://ampcode.com/user-content/temporary-files/") ||
-        !url.ends_with ("-moppe-preview") || url.contains (".."))
+        !url.ends_with ("-moppe-preview.bin") || url.contains (".."))
       throw std::runtime_error ("preview response");
     progress ("Downloading preview");
     const auto file = m_work / "preview";
