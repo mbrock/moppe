@@ -2,6 +2,10 @@
 
 #include "gpu.hh"
 
+struct Chunk {
+  float4 placement, morph;
+};
+
 inline float2 wrap_grid (const float2& cell, const float2& extent) {
   return cell - extent * gpu_floor (cell / extent);
 }

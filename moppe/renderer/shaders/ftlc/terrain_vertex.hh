@@ -4,10 +4,6 @@
 #include "ground_height.hh"
 #include "shadow_roadbed.hh"
 
-struct Chunk {
-  float4 placement, morph;
-};
-
 float2 road_seam (const float2& d, const float2& period) {
   return d - period * gpu_floor (d / period + 0.5f);
 }

@@ -4,10 +4,6 @@
 #include "ground_height.hh"
 #include "shadow_roadbed.hh"
 
-struct Chunk {
-  float4 placement, morph;
-};
-
 // Each Gerstner train packs wave vector, amplitude and phase, followed by
 // frequency, horizontal amplitude, wavelength and wave number.
 struct Sea {
