@@ -43,7 +43,8 @@
 #   boat      the autopilot taking the boat out        (MOPPE_DEMO=boat)
 #   jet_ski   the autopilot riding the jet ski         (MOPPE_DEMO=jet_ski)
 #   snowmobile the Ripa riding the high snowfield      (MOPPE_DEMO=snowmobile)
-#   first-tracks  three lenses on the Ripa at winter dawn, with sound
+#   first-tracks  three lenses on the Ripa in morning light, with sound
+#   year-lake, year-ridge  Cinematic rolls for The long way home (film/year.py)
 #   tractor   the autopilot driving the tractor        (MOPPE_DEMO=tractor)
 #   caddy     the autopilot driving the Caddy          (MOPPE_DEMO=caddy)
 #   passenger enter the Caddy through the passenger door and cross the cab
@@ -302,6 +303,7 @@ esac
 case $scene in
   website-*) exec bash "$root/film/website" "$output" "${scene#website-}" "$size" ;;
   first-tracks) exec bash "$root/film/first-tracks" "$output" "$size" ;;
+  year-lake|year-ridge) exec bash "$root/film/year" "$output" "$scene" "$size" ;;
   hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival|hola-cove)
     exec bash "$root/film/hola" "$output" "${scene#hola-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;

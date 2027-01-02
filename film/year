@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The long way home. Two rolls, each on one land survey.
+set -euo pipefail
+out=$1 roll=$2 size=$3
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export MOPPE_HUD=none MOPPE_DAY=0 MOPPE_WEATHER=clear SDL_AUDIO_DRIVER=dummy
+export MOPPE_CINEMATIC=1 MOPPE_CUSTOMIZER=off MOPPE_OROGENY=cpu
+touch "$work/list"
+take() {
+  local clip="$work/$(wc -l < "$work/list").mp4"
+  MOPPE_SEASON=$1 tools/record "$clip" "$2" --window --audio --size "$size" \
+    --clock "$3" --start "$4" --seconds "$5" -- \
+    --seed 123 --world-size "$km" --terrain-resolution 4096 \
+    --graphics-quality cinematic --render-scale 1
+  echo "file '$clip'" >> "$work/list"
+}
+if [[ $roll == year-lake ]]; then
+  km=10
+  MOPPE_OPENING="$PWD/film/year.shots" take winter opening 10.5 0 6
+  MOPPE_OPENING="$PWD/film/year.shots" take spring opening 8 0 6
+  MOPPE_OPENING="$PWD/film/year.shots" take summer opening 18 0 6
+  MOPPE_OPENING="$PWD/film/year.shots" take autumn opening 16.55 0 6
+  MOPPE_OPENING="$PWD/film/year.shots" take spring opening 7.4 6 5
+  take spring cranes 7.2 0 6
+  MOPPE_RIDE_CAMERA=side take spring jet_ski 8 2 6
+  take summer toboggan-trailer 15.2 16 10
+  MOPPE_HUD=play take autumn grill 17.5 0 10
+  MOPPE_RIDE_CAMERA_DISTANCE=4.8 MOPPE_RIDE_CAMERA_ANGLE=-110 \
+    MOPPE_RIDE_CAMERA=orbit take winter snowmobile 10.5 0 9
+  MOPPE_OPENING="$PWD/film/year.shots" MOPPE_OPENING_TIME_LAPSE=1 \
+    MOPPE_DAY=2.7 take autumn opening 17.6 11 8
+  MOPPE_OPENING="$PWD/film/nysno-wood.shots" take winter opening 19.5 13 6
+else
+  km=80
+  MOPPE_OPENING="$PWD/film/year-shadow.shots" take winter opening 9 0 4
+  take winter ski 10.5 6 6
+  MOPPE_WALK_CAMERA=side take winter ski 10.5 8 5
+  MOPPE_HUD=play take summer point 16.4 6 7
+  take summer reveal 16.7 4 10
+  MOPPE_RIDE_CAMERA=ridge take summer downhill 16.3 1 6
+  MOPPE_RIDE_CAMERA=lip take summer downhill 16.3 4 5
+  take summer glide 16.7 8 9
+  MOPPE_WEATHER=mist MOPPE_CRUISE_MACHINE=caddy MOPPE_CRUISE_INTRO=6 \
+    take autumn cruise 18.12 7 10
+  take autumn murmuration 17.5 0 6
+fi
+ffmpeg -v error -y -f concat -safe 0 -i "$work/list" -c copy "$out"
+ffmpeg -v error -y -i "$out" -vf 'fps=1,scale=240:-2,tile=8x13' \
+  -frames:v 1 "${out%.*}.png"
