@@ -1052,6 +1052,10 @@ namespace moppe::game {
           }
         }
       }
+      // The hill draws its own riders. The walker's parked position is
+      // under the gate, where it would also invite a spurious lift.
+      if (theirs.run)
+        theirs.walker.reset ();
       const auto time = session.logic ().m_total_time;
       const bool warm =
         theirs.hearth_laid && theirs.fire_burn > proportion_t {};
