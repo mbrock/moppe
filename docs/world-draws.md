@@ -162,8 +162,8 @@ The body mapping is in `moppe/shared/machines.inc`.
 | `fleet_render.cc` | batch | `render_snowmobile render_fire_truck render_harvester render_caddy render_pickup render_rally_car render_police_car render_garbage_truck render_school_bus render_crane_truck render_timber_truck render_monster_truck render_ice_cream_truck render_jeep` | `mov/car.cc:Car::set_trunks` Road vehicle rigs, including tracked variants. |
 | `car_render.cc` | mesh_at | `mesh` | `mov/car.cc:Car::set_trunks` Shared chassis and wheels on fleet vehicles. |
 | `snowmobile_render.cc` | mesh | `body bars i?*right:*left track cleat glass` | `mov/car.cc:Car::set_trunks` Snowmobile chassis proxy. |
-| `fire_truck_render.cc` | mesh | `meshes.turret meshes.barrel` | Exception: roof-mounted water cannon follows fire truck. |
-| `fun_trucks_render.cc` | mesh | `meshes.cone` | Exception: ice cream truck ornament. |
+| `fire_truck_render.cc` | mesh | `meshes.turret meshes.barrel` | `game/work_equipment.cc:GameSession::sync_work_equipment` Monitor follows both yaw and pitch pivots. |
+| `fun_trucks_render.cc` | mesh | `meshes.cone` | `game/work_equipment.cc:GameSession::sync_work_equipment` Three tiers follow the cone base independently of stripe rotation. |
 | `harvester_render.cc` | mesh | `meshes.bogie_track meshes.bogie_wheel` | `mov/car.cc:Car::set_trunks` Harvester running gear. |
 | `harvester_render.cc` | mesh | `meshes.crane_boom meshes.crane_stick meshes.harvester_head` | `game/work_equipment.cc:GameSession::sync_work_equipment` Arm and cutting head follow their working poses. |
 | `work_trucks_render.cc` | mesh | `meshes.turntable meshes.boom meshes.middle meshes.tip meshes.ram meshes.rod meshes.hook meshes.rope meshes.outrigger meshes.jack` | `game/work_equipment.cc:GameSession::sync_work_equipment` Boom, hook and stabilizers push bodies without transferring reaction to the truck. Flexible line excluded. |

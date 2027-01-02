@@ -2,10 +2,13 @@
 
 #include <moppe/game/crane_truck.hh>
 #include <moppe/game/crane_truck_model.hh>
+#include <moppe/game/fire_truck.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/heli_bucket.hh>
+#include <moppe/game/ice_cream_truck_model.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/gfx/signal.hh>
@@ -168,6 +171,25 @@ namespace moppe::game {
              Mat4::scaling (Vec3 (1, 1, 1) * size.numerical_value_in (one));
     };
     const auto& equip = m_logic.m_equip;
+    constexpr auto fire = Machine::fire_truck;
+    const auto& engine = fire_truck ();
+    const auto cannon = cannon_frames (
+      { .position = engine.position (),
+        .forward = engine.forward (),
+        .up = engine.up (),
+        .scale = m_logic.m_customization.avatar.vehicle_scale (fire) },
+      equip.fire_truck);
+    box (fire, cannon.turret, { 0, .15f, 0 }, { .22f, .15f, .18f });
+    box (fire, cannon.barrel, { 0, 0, .4f }, { .09f, .09f, .56f });
+
+    // The cone is round. Keep its collision still as the stripes spin.
+    constexpr auto ice = Machine::ice_cream_truck;
+    const auto cone = frame (ice, ice_cream_truck ()) *
+                      Mat4::translation (ice_cream_truck_model::cone_base);
+    box (ice, cone, { 0, .31f, 0 }, { .22f, .31f, .22f });
+    box (ice, cone, { 0, 1.f, 0 }, { .37f, .38f, .37f });
+    box (ice, cone, { 0, 1.6f, 0 }, { .19f, .22f, .19f });
+
     constexpr auto crane = Machine::crane_truck;
     const auto truck = frame (crane, crane_truck ());
     const auto rig = crane_pose (equip.crane_truck);

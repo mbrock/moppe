@@ -152,6 +152,8 @@ MOPPE_TEST (work_equipment_moves_loose_bodies_and_releases_its_load) {
   session.harvester ().place (position (Vec3 (120, 10, 150)), forward);
   session.timber_truck ().place (position (Vec3 (140, 10, 150)), forward);
   session.garbage_truck ().place (position (Vec3 (160, 10, 150)), forward);
+  session.fire_truck ().place (position (Vec3 (180, 10, 150)), forward);
+  session.ice_cream_truck ().place (position (Vec3 (200, 10, 150)), forward);
   auto& equip = session.logic ().m_equip;
   equip.harvester.held_tree.emplace ();
   equip.timber_truck.crane_yaw = .5f * PI * u::rad;
@@ -166,6 +168,19 @@ MOPPE_TEST (work_equipment_moves_loose_bodies_and_releases_its_load) {
   const auto grapple = position (Vec3 (142.6f, 15, 146.78f));
   const auto bin = position (Vec3 (160, 15, 145.95f));
   MOPPE_CHECK (hit (stem) && hit (grapple) && hit (bin));
+  // Stop the probes above the cab, so the chassis cannot mask a miss.
+  const auto nozzle = [&] {
+    const auto above =
+      session.fire_truck ().point (displacement (Vec3 (0, 3.2f, .6f)));
+    return scene.cast_down (above, .05f * u::m, .62f * u::m).hit;
+  };
+  MOPPE_CHECK (nozzle ());
+  const auto cherry =
+    session.ice_cream_truck ().point (displacement (Vec3 (0, 4, -1.3f)));
+  MOPPE_CHECK (scene.cast_down (cherry, .05f * u::m, .7f * u::m).hit);
+  equip.fire_truck.cannon_yaw = .5f * PI * u::rad;
+  session.sync_work_equipment ({});
+  MOPPE_CHECK (!nozzle ());
   equip.harvester.held_tree.reset ();
   equip.timber_truck.crane_yaw = {};
   equip.garbage_truck.compacting = false;
