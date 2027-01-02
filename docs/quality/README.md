@@ -17,6 +17,7 @@ Chapel views. The last column records what the next pass must check.
 | [City](../../tools/figure/city.py) | Recessed stonework, fanlights, display glass and fitted canvas. | Check awnings, distant walls and the very angular street trees. |
 | [Programming House](../../moppe/game/trailhead_base_render.cc) | Recessed glazing, shaded soffits, zinc coping and radar feet. | Look through the windows and check the open balcony. |
 | [Piers](../../moppe/game/brygga_render.cc) | Wet piles, fittings, contact shade and a simplified distant deck. | Boat approach, waterline and change of detail. |
+| [Repair bay](../../moppe/game/boatyard_render.cc) | Bolted red gable truss, braced bench, vise and tool rack. Lake 14252 fixture: 17,936 → 19,916 triangles, four material runs, 23 collision boxes unchanged. | Check tool highlights from the water and at the bench on Chapel. No separate distant mesh. |
 | [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
 | [Cable stations](../../moppe/game/cable_station_model.hh) | Staggered masonry, curved larch and brass trim at both stops. | Inspect the change of detail on arrival. |
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
@@ -70,6 +71,12 @@ backlit clock. Local summer and winter views show the sign and boarding
 line. Check the slab joints in motion and clock hands from the stairs.
 
 ## Parallel ride and renderer work
+
+**First vehicle priority: [fire truck](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19).**
+From standing height, the equipment shutters over the rear wheel read as
+painted windows. Compare that side first, then the cab glass separately.
+Look for recessed guides, a grip casting a shadow, distinct enamel and
+aluminium, and slats that stay steady as the truck passes.
 
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|

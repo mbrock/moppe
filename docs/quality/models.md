@@ -48,7 +48,8 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | B | `police_car`, `school_bus`, `ice_cream_truck` | 0/31, 0/30, 0/36 | – | Light bars, long window divisions and small livery at a passing distance. |
 | B | `tractor`, `harvester`, `timber_truck` | 0/19, 0/17, 0/39 | – | Tread rhythm, cutter teeth and stacked log ends. Separate dust from paint. |
 | B | `glider`, `plane`, `helicopter` | 0/16, 0/18, 0/29 | – | Inspect sail edges, wing struts and rotor against sky. |
-| C | `fire_truck`, `crane_truck`, `garbage_truck`, `monster_truck` | 0/27, 0/36, 0/38, 0/28 | – | Ladder, boom, bin arms, tall tread. Check moving self-shadow and metal pinpoints. |
+| A | [`fire_truck`](../../tools/figure/fire_truck.py) | 0/27 | – | Player-reported close view. The middle aluminium shutter sits proud of the frame with three ribs. It reads as a flat window above the rear wheel. Check the red body, step, shutter and actual cab glazing separately. |
+| C | `crane_truck`, `garbage_truck`, `monster_truck` | 0/36, 0/38, 0/28 | – | Boom, bin arms, tall tread. Check moving self-shadow and metal pinpoints. |
 | C | `nasa_shuttle`, `spaceship` | 0/27, 0/6 | – | Hull contours and fins against sky. Spaceship has 1,124 stored triangles. |
 
 ## Places and wildlife repeat across the route
