@@ -1,5 +1,6 @@
 #include "forest.hh"
 #include "hzb_cull.hh"
+#include "layouts/tree_steps.hh"
 #include "noise.hh"
 
 float3 tree_root (const float4& root, const float4& world, const float3& eye) {
@@ -93,9 +94,9 @@ void forest_cull_compute (Invocation<64> lane,
                           Storage<float, 9> hzb,
                           Storage<float, 10> loaded) {
   // Match tree_steps: the camera adds the close spruce and stand handoff.
-  unsigned species_count = 7u;
-  unsigned variants = 3u;
-  unsigned tiers = 3u + 2u;
+  unsigned species_count = moppe::nhal::tree_steps::species;
+  unsigned variants = moppe::nhal::tree_steps::variants;
+  unsigned tiers = moppe::nhal::tree_steps::tiers + 2u;
   unsigned shadow_classes = species_count * variants;
   unsigned classes = shadow_classes * tiers;
   unsigned partners = 5u * (2u * classes + 2u * shadow_classes);

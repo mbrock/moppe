@@ -25,13 +25,25 @@ set(MOPPE_NHAL_RENDERER_SOURCES
   ${MOPPE_RENDERER_WORLD_SOURCES}
 )
 
-# Compile the survey against its own reflection, even when the caller
-# embeds the same programs in the larger world shader set.
+# Luv compiles the standalone survey separately. FTLC reflects its two
+# programs once, alongside the world that embeds them.
 set(MOPPE_SITE_SHADERS ${CMAKE_CURRENT_BINARY_DIR}/site-shaders)
+if(MOPPE_FTLC_WORLD)
+  set(MOPPE_SITE_SHADERS ${MOPPE_NHAL_WORLD})
+endif()
 set(MOPPE_SITE_SHADER_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/site/shaders/genesis.lisp)
 function(moppe_genesis language extension)
   if(TARGET moppe-genesis)
+    return()
+  endif()
+  add_library(moppe-genesis STATIC EXCLUDE_FROM_ALL moppe/site/genesis.cc)
+  target_include_directories(moppe-genesis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${MOPPE_SITE_SHADERS})
+  target_link_libraries(moppe-genesis PUBLIC mp-units::mp-units)
+  if(MOPPE_FTLC_WORLD)
+    add_custom_target(moppe_site_shaders DEPENDS moppe_nhal_world_spirv)
+    add_dependencies(moppe-genesis moppe_site_shaders)
     return()
   endif()
   set(written)
@@ -48,10 +60,6 @@ function(moppe_genesis language extension)
     COMMENT "Lowering the shared survey shaders to ${language}"
     VERBATIM)
   add_custom_target(moppe_site_shaders DEPENDS ${written})
-  add_library(moppe-genesis STATIC EXCLUDE_FROM_ALL moppe/site/genesis.cc)
-  target_include_directories(moppe-genesis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-    PRIVATE ${MOPPE_SITE_SHADERS})
-  target_link_libraries(moppe-genesis PUBLIC mp-units::mp-units)
   add_dependencies(moppe-genesis moppe_site_shaders)
 endfunction()
 

@@ -45,25 +45,25 @@ inline MeshVertex mesh_vertex (unsigned index,
                                Storage<unsigned, 1> vertices,
                                const Uniform<Draw, 2>& draw,
                                Storage<unsigned, 3> vertices_before) {
-  unsigned first = index * 11u;
+  unsigned first = index * streamed::stride;
   float4 local = position (vertices, first);
   float4 local_before = local;
   // Streamed history contains XYZ triples, not full vertices.
   if (draw.value.normal_x.w > 0.5f) {
-    unsigned prior = index * 3u;
+    unsigned prior = index * streamed::history;
     local_before =
       float4 { gpu_as_float (gpu_load (vertices_before, prior)),
                gpu_as_float (gpu_load (vertices_before, prior + 1u)),
                gpu_as_float (gpu_load (vertices_before, prior + 2u)),
                1.0f };
   }
-  float3 normal = rgb (position (vertices, first + 3u));
-  float2 uv = { gpu_as_float (gpu_load (vertices, first + 6u)),
-                gpu_as_float (gpu_load (vertices, first + 7u)) };
-  float4 color = unpack_bytes (gpu_load (vertices, first + 8u));
-  unsigned flags = gpu_load (vertices, first + 9u);
+  float3 normal = rgb (position (vertices, first + streamed::nx));
+  float2 uv = { gpu_as_float (gpu_load (vertices, first + streamed::u)),
+                gpu_as_float (gpu_load (vertices, first + streamed::v)) };
+  float4 color = unpack_bytes (gpu_load (vertices, first + streamed::color));
+  unsigned flags = gpu_load (vertices, first + streamed::lit);
   float4 channels = unpack_bytes (flags);
-  float4 made = unpack_bytes (gpu_load (vertices, first + 10u));
+  float4 made = unpack_bytes (gpu_load (vertices, first + streamed::surface));
 
   // Materials repurpose the wind byte for baked AO darkness.
   float material = made.w >= 0.5f ? 1.0f : 0.0f;

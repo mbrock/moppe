@@ -17,12 +17,12 @@ float channel (unsigned word, unsigned shift) {
 HudVertex hud_vertex (unsigned index,
                       Uniform<Hud, 0> hud,
                       Storage<unsigned, 1> vertices) {
-  unsigned first = index * 11u;
-  unsigned packed = gpu_load (vertices, first + 8u);
+  unsigned first = index * streamed::stride;
+  unsigned packed = gpu_load (vertices, first + streamed::color);
   float4 p = hud.value.projection * position (vertices, first);
   return { clip (p),
-           { gpu_as_float (gpu_load (vertices, first + 6u)),
-             gpu_as_float (gpu_load (vertices, first + 7u)) },
+           { gpu_as_float (gpu_load (vertices, first + streamed::u)),
+             gpu_as_float (gpu_load (vertices, first + streamed::v)) },
            { channel (packed, 0u),
              channel (packed, 8u),
              channel (packed, 16u),
