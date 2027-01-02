@@ -1,9 +1,10 @@
 # Tune the running game with FTLC
 
-Use **`FTLC_LIVE`** for the next tick of an existing game. **`FTLC_EDIT`**
-checks a save and relinks on `build`; it never changes a running process.
-Use that for startup code such as `SkyClock::begin`, then launch the new
-`moppe-ftlc` for each observation. Keep the same seed and staging inputs.
+Run **`make ftlc` in a terminal** to watch the project's C++ inputs and
+change the running game between frames. For startup code such as
+`SkyClock::begin`, use `make ftlc FTLC_EDIT=moppe/game/sky_clock.cc`
+instead. It checks a save and relinks on `build`. Launch the new
+`moppe-ftlc` for each observation with the same seed and staging inputs.
 
 ## Start once, measure several edits
 
@@ -11,7 +12,7 @@ From the checkout root in an x86-64 Linux orb or a private Chapel checkout,
 keep this command running in a terminal (a tmux window works):
 
 ```sh
-nix develop -c make ftlc FTLC_LIVE=moppe/game/point/point_play.cc
+nix develop -c make ftlc
 ```
 
 After `Live host ready`, run the printed executable in a second terminal.
@@ -49,8 +50,15 @@ again. This confirms frame submission, not GPU completion or that a
 particular branch ran. Trigger the behavior, take another `state` or
 `shot`, undo, and compare. For other scenes see [features](features.md).
 
-For automation, pipe stdin to the watcher and **keep the pipe open**. It
-builds once, then waits for `update\n` after each save. Flush each command.
+In the same session, try changing `basket_holds_eggs` in `basket.hh`
+from 6 to 9. The prompt and `take_egg` both read it, in different files.
+Each revision includes **all edits since launch**. Undo one file to
+restore just its original behavior. Type `quit` to stop the watcher.
+
+For automation, use **`make ftlc FTLC_LIVE=.`**. Pipe stdin to the watcher
+and keep the pipe open. It builds once, then waits for `update\n` after
+each save. Flush each command. A bare noninteractive `make ftlc` still
+builds an optimized executable and exits, as does `make ftlc FTLC_LIVE=0`.
 Drain both processes' output concurrently. Wait for the matching rendered
 revision before sending another update: publications can skip ahead, and
 failed attempts consume numbers. On `update failed`, a loader error or a
@@ -63,17 +71,21 @@ The live build uses `-O0`. It replaces code, not objects or past actions.
 Use [the optimized build](../tools/ftlc/README.md) for final timings and
 check the result with Clang and upstream mp-units.
 
-- Pick one C++ source or included header. For a cross-file example, start
-  with `FTLC_LIVE=moppe/game/basket.hh` and change `basket_holds_eggs`.
-  FTLC tracks folded values in the prompt and the egg collection action.
-  It can reparse a more complicated edit before deciding what to replace.
+- Project mode reuses the checked program for many `float` literals and
+  integer constants. An ordinary code change can take several seconds to
+  recheck. For repeated logic changes in one file, start with e.g.
+  `FTLC_LIVE=moppe/game/point/point_play.cc` to resume after its includes.
+  A directory or included header also works as a narrower selection.
+- The watcher follows the sources and headers FTLC actually compiled.
+  Restart for new files, build flags, generated code, C inputs or files
+  copied by the compiler's [compatibility patch](https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/moppe/moppe.patch).
 - A syntax or units error leaves the last working revision active. Fix it
   and save again. Undo also works after a refused edit.
 - Tuning a method that contains a lambda works. FTLC regenerates the
   lambda with its enclosing function so it sees new folded constants.
   Changing the lambda body or capture layout still needs a restart.
 - For an incompatible edit, restart **both** processes to keep it. This
-  includes changes to other files, declarations, stored data, callback
+  includes changes outside the selection, declarations, stored data, callback
   identities or exception behavior. Templates, local statics and
   new instantiations can also need a restart. A fresh host frees old images.
 

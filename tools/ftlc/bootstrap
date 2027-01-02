@@ -27,7 +27,13 @@ build=$(cd "$build" && pwd)
 if [[ ! -f "$build/build.ninja" ]]; then
   cmake -B "$build" "${configure[@]}"
 fi
-if [[ -n ${FTLC_LIVE:-} ]]; then
+# Only a bare interactive invocation should wait for saves. Scripts, test
+# targets and builds with explicit compiler flags still exit after linking.
+if [[ -t 0 && $# == 0 && $FTLC_NATIVE == 1 && -z ${FTLC_EDIT:-} &&
+      -z ${FTLC_LIVE+x} && -z ${FTLC_NOCACHE:-} ]]; then
+  FTLC_LIVE=.
+fi
+if [[ -n ${FTLC_LIVE:-} && $FTLC_LIVE != 0 ]]; then
   if [[ -n ${FTLC_EDIT:-} ]]; then
     echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
     exit 1
@@ -41,7 +47,7 @@ elif [[ $FTLC_NATIVE == 1 ]]; then
   set -- --cache "$@"
 fi
 if [[ $FTLC_NATIVE == 1 ]]; then
-  revision=bc4446da43dd9b45b9329e5e79dea9b289024a5a
+  revision=97631e9bd4a805d9a1b0aa30180401d873e21961
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
