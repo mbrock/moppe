@@ -38,6 +38,9 @@ namespace moppe::game {
   struct WorldGround;
   struct SaunaSite;
 
+  displacement_t companion_grip (direction_t facing, scale_factor_t size);
+  displacement_t companion_waist (scale_factor_t size);
+
   struct PeerChatEvent {
     std::uint64_t player = 0;
     Outfit outfit = Outfit::green_jacket;

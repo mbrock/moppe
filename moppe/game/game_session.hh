@@ -30,6 +30,7 @@ namespace moppe::game {
   // for the following cameras the point on the subject they swing about,
   // how it moves, and how far behind and how high above it they stand.
   struct CameraRig {
+    scale_factor_t scale = 1.f * scale_factor[one];
     position_t eye = position (Vec3 ());
     // A seat in motion keeps the fractional part of its offset, even
     // close to the far edge of the map.

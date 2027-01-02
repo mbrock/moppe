@@ -638,7 +638,8 @@ namespace moppe {
         else if (std::string_view (hair) == "yule")
           customization.avatar.hairstyle = HairStyle::Yule;
       }
-      if (const char* size = moppe::environment ("MOPPE_AVATAR_SIZE")) {
+      const char* size = moppe::environment ("MOPPE_AVATAR_SIZE");
+      if (size) {
         if (std::string_view (size) == "tiny")
           customization.avatar.size = AvatarSize::Tiny;
         else if (std::string_view (size) == "giant")
@@ -658,6 +659,9 @@ namespace moppe {
       }
 
       make_room ({}, true);
+      // Capture overrides arrive after the initial camera was settled.
+      if (size)
+        session ().settle_camera (surface ());
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
       const bool forced_cutscene =
         cutscene_env && (std::string_view (cutscene_env) == "fire" ||

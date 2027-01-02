@@ -19,6 +19,7 @@ namespace moppe::game {
 
     LooseGear (Load, b3WorldId, const map::SurfaceGeometry&, position_t);
     position_t centre () const;
+    meters_t radius () const;
     bool packed () const {
       return !b3Body_IsEnabled (body);
     }

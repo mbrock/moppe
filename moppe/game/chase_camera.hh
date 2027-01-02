@@ -54,10 +54,15 @@ namespace moppe {
       // How far behind and how steeply above the subject the camera
       // sits: a figure on foot wants a closer, lower view than a bike.
       // `nearest` is as close as the ground may pull it in.
-      void frame (degrees_t pitch_offset, meters_t distance, meters_t nearest) {
+      void frame (degrees_t pitch_offset,
+                  meters_t distance,
+                  meters_t nearest,
+                  scale_factor_t size = 1.f * scale_factor[one]) {
         m_pitch_offset = pitch_offset;
         m_distance = distance;
         m_nearest = nearest;
+        // Match the near plane. A giant still looks through a normal lens.
+        m_clearance = std::min (size, 1.f * scale_factor[one]);
       }
 
       // Swings the camera about its look point at once, `yaw`
@@ -215,6 +220,7 @@ namespace moppe {
       radians_t m_pitch_offset;
       meters_t m_distance;
       meters_t m_nearest;
+      scale_factor_t m_clearance = 1.f * scale_factor[one];
 
       // The far end of the boom as the spring carries it, the point it
       // looks at, the subject point it swings about, and the camera as

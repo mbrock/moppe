@@ -262,6 +262,108 @@ MOPPE_TEST (frame_view_snapshots_hud_and_overlay_readings) {
     1e-6f);
 }
 
+MOPPE_TEST (tiny_and_colossal_cameras_frame_the_walker_and_personal_car) {
+  using namespace moppe::game;
+  FrameFixture fixture;
+  auto& s = fixture.running ();
+  const auto feet = position (Vec3 (48, 10, 48));
+  const auto way = unit_direction (Vec3 (0, 0, 1));
+  for (auto size : { AvatarSize::Tiny, AvatarSize::Colossal }) {
+    const auto k = size == AvatarSize::Tiny ? .125f : 10.f;
+    s.logic ().m_customization.avatar.size = size;
+    s.apply_avatar_scale ();
+    s.set_mode (Doing::on_foot ());
+    s.walker ().spawn (feet, way);
+    s.logic ().m_cam_mode = CAM_CHASE;
+    s.orbit.reset ();
+    s.settle_camera (fixture.surface);
+    const auto pivot = s.camera_rig ().pivot;
+    MOPPE_CHECK_NEAR (meters_value (y_of (pivot - feet)), 1.35f * k, .001f);
+    MOPPE_CHECK_NEAR (
+      meters_value ((s.camera ().position () - pivot).magnitude ()),
+      3.8f * k,
+      .001f);
+    MOPPE_CHECK_NEAR (
+      direction_value (s.camera ().forward ())[1], -.17365f, .001f);
+    s.orbit = way;
+    s.settle_camera (fixture.surface);
+    MOPPE_CHECK_NEAR (
+      meters_value ((s.camera ().position () - pivot).magnitude ()),
+      6.2f * k,
+      .001f);
+    mov::TrunkField field;
+    const auto wall = 48 - std::max (.35f, .5f * k);
+    field.append_boxes (std::array { mov::SolidBox {
+      .center = position (Vec3 (48, 20, wall)),
+      .half_extents = spatial_extent_in_metres (Vec3 (2, 12, .01f)) } });
+    field.focus (feet);
+    s.camera ().keep_clear (field);
+    MOPPE_CHECK (z_of (s.camera ().position ()) > wall * u::m);
+    s.logic ().m_doing = Doing::gliding ();
+    const auto glider = s.camera_rig ();
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (glider.pivot - glider.eye)), .75f * k, .001f);
+    MOPPE_CHECK_NEAR (meters_value (glider.distance), 6.5f * k, .001f);
+    s.logic ().m_doing = Doing::driving (Machine::police_car);
+    s.police_car ().place (feet, way);
+    const auto offset = s.camera_rig ().eye - s.police_car ().driver_seat ();
+    MOPPE_CHECK (y_of (offset) > .67f * k * u::m &&
+                 y_of (offset) < .75f * k * u::m);
+    s.logic ().m_doing = Doing::driving (Machine::school_bus);
+    MOPPE_CHECK (s.camera_rig ().distance ==
+                 machine_kind (Machine::school_bus).view.distance);
+  }
+}
+
+MOPPE_TEST (loose_stone_meets_a_thin_wall_in_hand_and_in_flight) {
+  using namespace moppe::game;
+  FrameFixture fixture;
+  auto& s = fixture.running ();
+  const auto feet = position (Vec3 (48, 10, 48));
+  const auto way = unit_direction (Vec3 (0, 0, 1));
+  for (auto size : { AvatarSize::Tiny, AvatarSize::Colossal }) {
+    mov::PhysicsWorld world;
+    mov::TrunkField field;
+    s.logic ().m_customization.avatar.size = size;
+    s.apply_avatar_scale ();
+    s.walker ().spawn (feet, way);
+    LooseGear stone (Load::stone,
+                     world.id (),
+                     fixture.surface,
+                     position (Vec3 (48, 10.16f, 48.2f)));
+    Carry grip { Load::stone };
+    const auto step = [&] {
+      stone.prepare (&field, s.walker (), grip);
+      world.step (seconds (1.f / 120.f));
+    };
+    for (int i = 0; i < 120; ++i)
+      step ();
+    MOPPE_CHECK (grip.load == Load::stone);
+    const auto tiny = size == AvatarSize::Tiny;
+    MOPPE_CHECK_NEAR (meters_value (y_of (stone.centre () - feet)),
+                      tiny ? .145f : 11.4f,
+                      .015f);
+    const auto wall = z_of (stone.centre ()) + .5f * u::m;
+    field.append_boxes (std::array { mov::SolidBox {
+      .center = position (Vec3 (48, 18, meters_value (wall))),
+      .half_extents = spatial_extent_in_metres (Vec3 (2, 10, .025f)) } });
+    s.walker ().spawn (feet + as_move (along (way, .48f * u::m)), way);
+    for (int i = 0; i < 90; ++i)
+      step ();
+    MOPPE_CHECK (grip.load == Load::stone);
+    MOPPE_CHECK (z_of (stone.centre ()) < wall - .13f * u::m);
+    MOPPE_CHECK (z_of (stone.centre ()) > wall - .20f * u::m);
+    grip = {};
+    b3Body_SetTransform (
+      stone.body,
+      mov::world_point (stone.centre () - as_move (along (way, .5f * u::m))),
+      b3Quat_identity);
+    b3Body_SetLinearVelocity (stone.body, { 0, 0, 120 });
+    step ();
+    MOPPE_CHECK (z_of (stone.centre ()) < wall - .12f * u::m);
+  }
+}
+
 MOPPE_TEST (a_driver_starts_inside_the_cab_with_a_close_near_plane) {
   FrameFixture fixture;
   auto& session = fixture.running ();

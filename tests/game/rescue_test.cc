@@ -262,6 +262,32 @@ MOPPE_TEST (
   }
 }
 
+MOPPE_TEST (the_haul_rope_reaches_the_scaled_tractor_hitch) {
+  using namespace moppe;
+  using namespace moppe::game;
+  const auto ground = rescue_ground ([] (float, float) { return 10.f; });
+  GameSession s (ground.world, ground.surface);
+  s.start_on_foot ();
+  const auto way = unit_direction (Vec3 (0, 0, 1));
+  const auto& kind = machine_kind (Machine::tractor);
+  for (auto size : { AvatarSize::Tiny, AvatarSize::Colossal }) {
+    s.logic ().m_customization.avatar.size = size;
+    s.apply_avatar_scale ();
+    s.tractor ().place (position (Vec3 (60, 10, 180)), way);
+    const auto body = s.machine_body (Machine::tractor);
+    const auto k = size == AvatarSize::Tiny ? .125f : 10.f;
+    const auto door = body.point (kind.reach_from * k);
+    s.walker ().spawn (door - as_move (along (way, 1.1f * kind.reach * k)),
+                       way);
+    MOPPE_CHECK (!take_rope (s, Machine::tractor));
+    s.walker ().spawn (door - as_move (along (way, .9f * kind.reach * k)), way);
+    MOPPE_CHECK (take_rope (s, Machine::tractor));
+    MOPPE_CHECK ((s.rope_end () - body.point (kind.back_tie * k)).magnitude () <
+                 .001f * u::m);
+    let_go_rope (s);
+  }
+}
+
 MOPPE_TEST (a_stuck_tractor_is_hauled_out_on_a_rope) {
   using namespace moppe;
 

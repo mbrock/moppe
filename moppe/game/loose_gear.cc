@@ -43,6 +43,12 @@ namespace moppe::game {
     return position (mov::from_b3 (b3Body_GetPosition (body)));
   }
 
+  // Enclose the hull even when it tumbles. Gear stays world-sized.
+  meters_t LooseGear::radius () const {
+    const auto extent = b3Body_GetMaxExtent (body);
+    return (kind == Load::stone ? extent.x : b3Length (extent)) * u::m;
+  }
+
   void LooseGear::put_down (const Walker& walker,
                             const mov::TrunkField& trunks) {
     if (!packed ())
@@ -50,13 +56,19 @@ namespace moppe::game {
     // Release from waist height. Shorten the reach at a wall rather than
     // teleporting a packed object to the other side of it. Set it off to
     // one side so the hiker doesn't hide it from the chase camera.
-    const auto waist = along (mesh_primitives::world_up, .85f * u::m);
+    const auto size = walker.scale ().numerical_value_in (one);
+    const auto r = radius ();
+    const auto waist =
+      along (mesh_primitives::world_up, std::max (.85f * u::m * size, r));
     const auto side = unit_direction (
       cross (Vec3 (0, 1, 0), direction_value (walker.facing ())));
     const auto reach =
-      along (walker.facing (), .75f * u::m) - along (side, .72f * u::m);
+      along (walker.facing (),
+             .75f * u::m * size + r * (1.f - std::min (1.f, size))) -
+      along (side, .72f * u::m * size);
+    const mov::MoverScene scene (&trunks, b3Body_GetWorld (body));
     const auto clear =
-      trunks.cast_mover (walker.position (), waist, waist, .34f * u::m, reach);
+      scene.cast_mover (walker.position (), waist, waist, r, reach);
     const auto at =
       walker.position () + quantity_cast<isq::position_vector> (
                              waist + reach * clear.numerical_value_in (one));
@@ -79,16 +91,20 @@ namespace moppe::game {
     // A damped spring, not a transform: a wall can stop the load and
     // pull it out of the hands. Release preserves its momentum.
     const auto up = mesh_primitives::world_up;
-    const auto grip =
-      along (walker.facing (), .46f * u::m) + along (up, 1.14f * u::m);
+    const auto size = walker.scale ().numerical_value_in (one);
+    const auto r = radius ();
+    const auto forward = std::max (.46f * u::m * size, r + .1f * u::m * size);
+    const auto grip = along (walker.facing (), forward) +
+                      along (up, std::max (1.14f * u::m * size, r));
     carry.centre = centre () - walker.position ();
     const auto error = grip - carry.centre;
-    if (error.magnitude () > 2.4f * u::m) {
+    if (error.magnitude () >
+        2.4f * u::m * size + 2.f * r * (1.f - std::min (1.f, size))) {
       carry = {};
       return;
     }
     constexpr auto response = 19.f / u::s;
-    constexpr auto limit = 65.f * u::m / pow<2> (u::s);
+    const auto limit = 65.f * u::m / pow<2> (u::s) * std::max (1.f, size);
     const auto acceleration =
       error * response * response +
       (walker.velocity () - mov::linear_velocity (body)) * (2.f * response) +

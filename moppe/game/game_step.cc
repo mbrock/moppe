@@ -1040,8 +1040,8 @@ namespace moppe::game {
   }
 
   void MoppeGame::finish_camera (seconds_t dt) {
-    if (session ().orbit && !session ().interior () &&
-        logic ().m_cam_mode == CAM_CHASE) {
+    if ((session ().orbit || logic ().m_doing == Doing::gliding ()) &&
+        !session ().interior () && logic ().m_cam_mode == CAM_CHASE) {
       const auto& k = m_places.riga.kalna;
       if (!(k && logic ().m_doing == Doing::on_foot () &&
             yard::keep_overhead (*k,

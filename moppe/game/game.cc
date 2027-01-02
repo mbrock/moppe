@@ -2785,31 +2785,10 @@ namespace moppe {
         frame_sauna (input);
       if (scene == FrameSceneMode::Gameplay && !logic ().m_on_moon)
         yard_camera (input, aspect * aspect_ratio[one]);
-      const auto& avatar = logic ().m_customization.avatar;
-      const auto driven = driven_machine (logic ().m_doing);
       const bool play_view =
         (selected == PlayScene::field || selected == PlayScene::point) &&
         !input.capture_field_of_view && !input.hide_player &&
         !input.reveal_player;
-      if (avatar.size != AvatarSize::Normal &&
-          (play_view || selected == PlayScene::return_trip) &&
-          (driven || logic ().m_doing == Doing::on_foot ())) {
-        const auto size =
-          (driven ? avatar.vehicle_scale (*driven) : avatar.scale ())
-            .numerical_value_in (one);
-        const auto pivot = session ().subject_position ();
-        auto& eye = input.selected_camera;
-        const auto before = eye.position;
-        eye.position = pivot + (before - pivot) * size;
-        const auto floor =
-          y_of (world_ground ().on_ground (plan (eye.position)));
-        eye.position =
-          at_height (plan (eye.position),
-                     std::max (y_of (eye.position), floor + .1f * u::m));
-        eye.eye_residual *= size;
-        eye.view = eye.view * Mat4::translation (position_value (before) -
-                                                 position_value (eye.position));
-      }
       const bool glass = using_spyglass ();
       const auto room =
         play_view && !logic ().m_on_moon &&
@@ -2825,9 +2804,7 @@ namespace moppe {
         const auto gaze = Quaternion::rotate (
           ahead, cross (ahead, up), radians_t (logic ().m_look_pitch));
         auto& lens = input.selected_camera;
-        lens.position =
-          walker.position () + (walker.eye_position () - walker.position ()) *
-                                 avatar.scale ().numerical_value_in (one);
+        lens.position = walker.eye_position ();
         lens.eye_residual = {};
         lens.forward = unit_direction (gaze);
         if (sport && !glass) {

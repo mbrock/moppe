@@ -256,8 +256,12 @@ namespace moppe::game {
     // Keep the focus pull, bearing and position in one local frame.
     // On an 80 km map even the tiniest world-space pan can be several
     // pixels at the buckle. The renderer carries the eye remainder.
+    // The trio is staged around three fixed marks, not one body.
+    const auto size =
+      view == "trio" ? 1.f : walker.scale ().numerical_value_in (one);
     const auto track = [&] (displacement_t target, displacement_t from) {
-      session.camera ().place_about (walker.position (), target + from, target);
+      session.camera ().place_about (
+        walker.position (), (target + from) * size, target * size);
     };
     if (view == "trio") {
       const auto t =
@@ -298,7 +302,8 @@ namespace moppe::game {
                        displacement (meters_t {}, 1.87f * u::m, meters_t {});
       const auto aim = along (heading, 1.77f * u::m) +
                        displacement (meters_t {}, 1.16f * u::m, meters_t {});
-      session.camera ().place_about (walker.position (), eye, aim);
+      session.camera ().place_about (
+        walker.position (), eye * size, aim * size);
       m_lens = Lens { 36.5f * u::deg, 1.08f * aspect_ratio[one] };
       return;
     }
@@ -313,7 +318,7 @@ namespace moppe::game {
                           along (right, .64f * u::m) +
                           displacement (meters_t {}, .10f * u::m, meters_t {});
         track (target, from);
-        m_lens = Lens::portrait (10.6f * u::deg, from.magnitude ());
+        m_lens = Lens::portrait (10.6f * u::deg, from.magnitude () * size);
         return;
       }
       // One repeatable move past the cheek, bill, collar, sling and
@@ -338,7 +343,7 @@ namespace moppe::game {
                       .43f * direction_value (right) + Vec3 (0, .066f, 0)));
         const auto distance = (1.76f + 10.64f * pull) * u::m;
         track (target, along (bearing, distance));
-        m_lens = Lens::portrait (11.f * u::deg, distance);
+        m_lens = Lens::portrait (11.f * u::deg, distance * size);
         return;
       }
       if (view == "tailoring") {
@@ -358,7 +363,7 @@ namespace moppe::game {
           along (out, (1.63f + .26f * rise) * u::m) +
           displacement (meters_t {}, (.094f + .23f * rise) * u::m, meters_t {});
         track (target, from);
-        m_lens = Lens::portrait (9.0f * u::deg, from.magnitude ());
+        m_lens = Lens::portrait (9.0f * u::deg, from.magnitude () * size);
         return;
       }
       const bool pack = view == "pack";
@@ -377,7 +382,7 @@ namespace moppe::game {
         along (out, (1.79f + 2.00f * pull) * u::m) +
         displacement (meters_t {}, (.055f + .512f * lower) * u::m, meters_t {});
       track (target, from);
-      m_lens = Lens::portrait (10.6f * u::deg, from.magnitude ());
+      m_lens = Lens::portrait (10.6f * u::deg, from.magnitude () * size);
       return;
     }
     if (close && !walker.swimming ()) {
@@ -392,7 +397,8 @@ namespace moppe::game {
       track (displacement (
                meters_t {}, (bust ? 1.382f : 1.635f) * u::m, meters_t {}),
              along (bearing, 2.45f * u::m));
-      m_lens = Lens::portrait ((bust ? 26.f : 10.6f) * u::deg, 2.45f * u::m);
+      m_lens =
+        Lens::portrait ((bust ? 26.f : 10.6f) * u::deg, 2.45f * u::m * size);
       return;
     }
     if (study && !walker.swimming ()) {
@@ -432,14 +438,14 @@ namespace moppe::game {
       const meters_t lift = swim_lift;
       const auto out =
         along (right, 2.45f * u::m) + along (heading, 0.85f * u::m);
-      const auto eye = walker.position () + as_move (chest + out);
+      const auto eye = walker.position () + as_move ((chest + out) * size);
       const auto floor =
         terrain::surface_elevation_value (ground.elevation (plan (eye))) *
           u::m +
-        .25f * u::m;
+        .25f * u::m * size;
       track (chest,
              out + displacement (meters_t {},
-                                 std::max (lift, floor - y_of (eye)),
+                                 std::max (lift, (floor - y_of (eye)) / size),
                                  meters_t {}));
       return;
     }
@@ -756,6 +762,10 @@ namespace moppe::game {
       framing = { .aim_height = 1.15f * u::m, .distance = 4.6f * u::m };
     else if (driven)
       framing = machine_kind (*driven).capture_camera;
+    const auto size = session.camera_rig ().scale.numerical_value_in (one);
+    framing.aim_height *= size;
+    framing.distance *= size;
+    framing.eye_lift *= size;
     auto at = displacement (meters_t {}, framing.aim_height, meters_t {});
     if (tractor)
       at += (session.tractor ().trailer_position () - base) * .5f;
@@ -785,14 +795,16 @@ namespace moppe::game {
     if (sled && view == "drone") {
       session.camera ().place_about (
         base,
-        at + along (right, 4.5f * u::m) - along (heading, 6.0f * u::m) +
-          displacement (meters_t {}, 5.f * u::m, meters_t {}),
-        at - along (heading, 1.3f * u::m));
+        at + along (right, 4.5f * u::m * size) -
+          along (heading, 6.0f * u::m * size) +
+          displacement (meters_t {}, 5.f * u::m * size, meters_t {}),
+        at - along (heading, 1.3f * u::m * size));
       return;
     }
     const displacement_t from =
-      view == "front" ? along (heading, away) + along (right, away * 0.27f)
-                      : along (right, away) + along (heading, 0.6f * u::m);
+      view == "front"
+        ? along (heading, away) + along (right, away * 0.27f)
+        : along (right, away) + along (heading, 0.6f * u::m * size);
     auto eye =
       at + from + displacement (meters_t {}, framing.eye_lift, meters_t {});
     if (sled) {

@@ -2947,7 +2947,13 @@ MOPPE_TEST (wriggling_free_vetoes_the_same_held_grab) {
     hub.join ("local"), [&hub] () { return hub.now (); }, 11);
   auto host = Companionship::snapshot_of (s, {}, false);
   host.player = 15;
+  host.customization->avatar.size = AvatarSize::Colossal;
+  host.walker->position += as_move (displacement (5.f * u::m, {}, {}));
   host.walker->carry = { Load::companion, 11 };
+  host.walker->carry.centre = displacement ({}, 11.6f * u::m, 4.6f * u::m);
+  auto motion = host;
+  motion.customization.reset ();
+  MOPPE_CHECK (decode (encode (motion)).has_value ());
   company.active.push_back (decode (encode (host)).value ());
   mov::TrunkField trunks;
   const auto tick = [&] (InputFrame input = {}) {

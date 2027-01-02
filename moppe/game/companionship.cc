@@ -564,6 +564,15 @@ namespace moppe::game {
   Companionship::Companionship (Companionship&&) noexcept = default;
   Companionship& Companionship::operator= (Companionship&&) noexcept = default;
 
+  displacement_t companion_grip (direction_t facing, scale_factor_t size) {
+    return (along (facing, .46f * u::m) + displacement ({}, 1.16f * u::m, {})) *
+           size.numerical_value_in (one);
+  }
+
+  displacement_t companion_waist (scale_factor_t size) {
+    return displacement ({}, .83f * u::m * size.numerical_value_in (one), {});
+  }
+
   void Companionship::carry_along (GameSession& session,
                                    const InputFrame& input,
                                    seconds_t dt,
@@ -599,12 +608,17 @@ namespace moppe::game {
     // our feet, never accept a destination supplied by a remote player.
     const auto& arms = *host->walker;
     const auto feet = walker.position ();
-    const auto lift = along (arms.heading, .46f * u::m) +
-                      displacement (meters_t {}, .33f * u::m, meters_t {});
+    const auto size = host->customization ? host->customization->avatar.scale ()
+                                          : 1.f * scale_factor[one];
+    const auto lift =
+      companion_grip (arms.heading, size) - companion_waist (walker.scale ());
     const displacement_t step = arms.position - feet + lift;
-    const auto low = displacement (meters_t {}, .38f * u::m, meters_t {});
-    const auto high = displacement (meters_t {}, 1.32f * u::m, meters_t {});
-    if (std::abs (direction_value (arms.heading)[1]) > .5f ||
+    const auto guest = walker.scale ().numerical_value_in (one);
+    const auto low = displacement ({}, .38f * u::m * guest, {});
+    const auto high = displacement ({}, 1.32f * u::m * guest, {});
+    const mov::MoverScene scene (&trunks, session.physics ().id ());
+    if (y_of (lift) < meters_t {} ||
+        std::abs (direction_value (arms.heading)[1]) > .5f ||
         state.m_doing != Doing::on_foot () || state.m_camp.resting ||
         state.m_sitting || state.m_holding_phone || state.m_camp.pan.on ||
         line_out (state.m_fishing.line) || state.m_sand.active ||
@@ -614,8 +628,9 @@ namespace moppe::game {
         input.use || abs (input.drive) > .2f * control_signal[one] ||
         abs (input.turn) > .2f * control_signal[one] || input.point_hand[0] ||
         input.point_hand[1] ||
-        (arms.position - feet).magnitude () > 2.f * u::m ||
-        trunks.cast_mover (feet, low, high, .24f * u::m, step) <
+        (arms.position - feet).magnitude () >
+          2.f * u::m * size.numerical_value_in (one) ||
+        scene.cast_mover (feet, low, high, .24f * u::m * guest, step) <
           1.f * proportion[one]) {
       refused_lift = host->player;
       c.carried_by = 0;
@@ -1121,10 +1136,12 @@ namespace moppe::game {
       if (session.carry.peer == peer.player && theirs.walker &&
           theirs.walker->carry.carried_by == link->player ()) {
         const auto& carrier = session.walker ();
+        const auto guest = theirs.customization
+                             ? theirs.customization->avatar.scale ()
+                             : 1.f * scale_factor[one];
         theirs.walker->position =
           carrier.position () +
-          as_move (session.carry.centre -
-                   displacement (meters_t {}, .83f * u::m, meters_t {}));
+          as_move (session.carry.centre - companion_waist (guest));
         theirs.walker->heading = unit_direction (
           cross (Vec3 (0, 1, 0), direction_value (carrier.facing ())));
       }

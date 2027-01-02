@@ -173,6 +173,9 @@ namespace moppe {
         m_body.set_scale (size);
         m_size = size;
       }
+      scale_factor_t scale () const {
+        return m_size;
+      }
       void spawn (position_t pos, const direction_t& heading);
       // Let go of something moving: the body keeps that motion until its
       // feet have braked it.

@@ -12,10 +12,10 @@
     "Companion / multiplayer": {
       "share": 98.5,
       "files": 12,
-      "typed": 322,
+      "typed": 333,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 127
+      "escapes": 131
     },
     "Developer tools & site": {
       "share": 73.9,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.9,
       "files": 362,
-      "typed": 11182,
+      "typed": 11184,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4755
+      "escapes": 4765
     },
     "Garden planner": {
       "share": 66.1,
@@ -132,18 +132,18 @@
     "Tests": {
       "share": 72.2,
       "files": 200,
-      "typed": 3199,
+      "typed": 3200,
       "raw_float": 966,
       "raw_vector": 265,
-      "escapes": 2817
+      "escapes": 2825
     },
     "Vehicles & on-foot body": {
       "share": 92.2,
       "files": 69,
-      "typed": 4574,
+      "typed": 4576,
       "raw_float": 87,
       "raw_vector": 302,
-      "escapes": 1695
+      "escapes": 1698
     }
   }
 }

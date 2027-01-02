@@ -62,6 +62,9 @@ namespace moppe::game {
         return;
       }
       const MachineBody body = session.machine_body (haul.machine);
+      const auto size =
+        logic.m_customization.avatar.vehicle_scale (haul.machine)
+          .numerical_value_in (one);
       const position_t tie = body.point (haul.tie);
       Walker& walker = session.walker ();
       displacement_t out = displacement (position_value (walker.position ()) -
@@ -70,8 +73,8 @@ namespace moppe::game {
       const meters_t drop = std::abs (level[1]) * u::m;
       level[1] = 0.0f;
       // Pulled out of the hand: the machine fell away, or the walker did.
-      if (length (level) > meters_value (haul.rope + 4.0f * u::m) ||
-          drop > 4.0f * u::m) {
+      if (length (level) > meters_value (haul.rope + 4.0f * u::m * size) ||
+          drop > 4.0f * u::m * size) {
         let_go (session, false);
         return;
       }
@@ -79,12 +82,14 @@ namespace moppe::game {
         haul_force (haul, body, walker.position (), walker.velocity ());
       session.push_machine (
         haul.machine, tie, quantity_cast<isq::impulse> (force.pull * step));
-      session.push_machine (haul.machine,
-                            body.point (machine_kind (haul.machine).centre),
-                            quantity_cast<isq::impulse> (force.lift * step));
-      walker.tether (tie,
-                     std::max (0.6f * u::m, haul.rope - rope_give),
-                     haul.rope + rope_give);
+      session.push_machine (
+        haul.machine,
+        body.point (machine_kind (haul.machine).centre * size),
+        quantity_cast<isq::impulse> (force.lift * step));
+      walker.tether (
+        tie,
+        std::max (0.6f * u::m * size, haul.rope - rope_give * size),
+        haul.rope + rope_give * size);
     }
 
     // The line's pull between the helicopter and what hangs on it, each
@@ -209,10 +214,11 @@ namespace moppe::game {
     const MachineBody body = session.machine_body (machine);
     const position_t feet = session.walker ().position ();
     const auto& kind = machine_kind (machine);
-    if (length (position_value (feet) -
-                position_value (body.point (kind.reach_from))) *
-          u::m >=
-        kind.reach)
+    const auto size =
+      logic.m_customization.avatar.vehicle_scale (machine).numerical_value_in (
+        one);
+    if ((feet - body.point (kind.reach_from * size)).magnitude () >=
+        kind.reach * size)
       return false;
     const bool front =
       dot (position_value (feet) - position_value (body.position),
@@ -220,13 +226,12 @@ namespace moppe::game {
     Haul& haul = session.logic ().m_haul;
     haul = { .active = true,
              .machine = machine,
-             .tie = (front ? machine_kind (machine).front_tie
-                           : machine_kind (machine).back_tie) };
+             .tie = (front ? kind.front_tie : kind.back_tie) * size };
     displacement_t out = displacement (position_value (feet) -
                                        position_value (body.point (haul.tie)));
     Vec3& level = out.numerical_value_ref_in (si::metre);
     level[1] = 0.0f;
-    haul.rope = std::clamp (length (level), 1.0f, 1.8f) * u::m;
+    haul.rope = std::clamp (length (level), size, 1.8f * size) * u::m;
     return true;
   }
 

@@ -62,12 +62,12 @@ namespace moppe::game {
     CameraRig rig;
     switch (m_logic.m_doing.way) {
     case Doing::Way::foot: {
+      rig.scale = m_logic.m_customization.avatar.scale ();
+      const auto size = rig.scale.numerical_value_in (one);
       rig.eye = m_walker.eye_position ();
       const auto sit =
         band (proportion_t {}, 1.f * proportion[one], m_logic.m_sit);
-      const auto drop =
-        .82f * u::m * sit.numerical_value_in (one) *
-        m_logic.m_customization.avatar.scale ().numerical_value_in (one);
+      const auto drop = .82f * u::m * sit.numerical_value_in (one) * size;
       rig.eye = at_height (plan (rig.eye), y_of (rig.eye) - drop);
       rig.ahead = m_walker.heading ();
       // Lower the chase camera with the skating crouch. Stay close
@@ -76,7 +76,7 @@ namespace moppe::game {
         m_walker.position () +
         quantity_cast<isq::position_vector> (displacement (
           meters_t {},
-          (m_walker.on_runners () ? 1.04f : 1.35f) * u::m - .76f * drop,
+          (m_walker.on_runners () ? 1.04f : 1.35f) * u::m * size - .76f * drop,
           meters_t {}));
       rig.velocity = m_walker.velocity ();
       rig.distance = (m_walker.skiing ()    ? 3.96f
@@ -91,8 +91,10 @@ namespace moppe::game {
       break;
     }
     case Doing::Way::glider:
-      rig.eye = moppe::position (position_value (m_glider.position ()) -
-                                 Vec3 (0, 0.75f, 0));
+      rig.scale = m_logic.m_customization.avatar.scale ();
+      rig.eye = m_glider.position () -
+                as_move (displacement (
+                  {}, .75f * u::m * rig.scale.numerical_value_in (one), {}));
       rig.ahead = m_glider.heading ();
       rig.pivot = m_glider.position ();
       rig.velocity = m_glider.velocity ();
@@ -206,6 +208,8 @@ namespace moppe::game {
     }
     case Doing::Way::driving: {
       const Machine machine = m_logic.m_doing.machine;
+      rig.scale = m_logic.m_customization.avatar.vehicle_scale (machine);
+      const auto size = rig.scale.numerical_value_in (one);
       const SeatView& view = machine_kind (machine).view;
       const displacement_t eye = view.eye;
       visit (m_fleet, machine, [&] (Machine, const Drivable auto& b) {
@@ -230,12 +234,13 @@ namespace moppe::game {
           offset =
             along (b.up (), y_of (eye)) + along (b.forward (), z_of (eye));
         }
+        offset *= size;
         rig.eye = anchor + quantity_cast<isq::position_vector> (offset);
         rig.eye_residual = eye_residual (anchor, offset, rig.eye);
         rig.ahead = b.forward ();
-        rig.pivot =
-          b.position () + quantity_cast<isq::position_vector> (displacement (
-                            0.0f * u::m, view.pivot_height, 0.0f * u::m));
+        rig.pivot = b.position () +
+                    quantity_cast<isq::position_vector> (displacement (
+                      0.0f * u::m, view.pivot_height * size, 0.0f * u::m));
         rig.velocity = b.velocity ();
       });
       rig.distance = view.distance;
@@ -309,6 +314,8 @@ namespace moppe::game {
       break;
     }
     }
+    rig.distance *= rig.scale.numerical_value_in (one);
+    rig.nearest *= rig.scale.numerical_value_in (one);
     return rig;
   }
 
@@ -317,6 +324,7 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
       dt = seconds_t {};
     CameraRig rig = camera_rig ();
+    const auto size = rig.scale.numerical_value_in (one);
     m_interior.reset ();
     if (!orbit || !adventure || m_logic.m_cam_mode != CAM_CHASE ||
         dt == seconds_t {})
@@ -328,7 +336,7 @@ namespace moppe::game {
       rig.distance = (walking                   ? 6.2f * u::m
                       : operating_crane (*this) ? crane_view
                                                 : 8.5f * u::m) *
-                     zoom;
+                     zoom * size;
       // Keep the close approach. As the boom extends, bring the horizon
       // inside the top of the 64-degree view, with more road for riders.
       const auto normal = (walking ? 33.f : 27.f) * u::deg;
@@ -353,7 +361,7 @@ namespace moppe::game {
         // Keep yaw, pitch and the player's zoom. Let the same spring come
         // closer and higher so the floor stays legible over the near wall.
         m_adventure.reset ();
-        rig.distance = indoor::boom * zoom;
+        rig.distance = indoor::boom * zoom * size;
         rig.elevation = indoor::elevation;
         if (m_logic.m_riga.in_hot_room) {
           // The lounge wall otherwise hides the bench and the ladle.
@@ -362,7 +370,7 @@ namespace moppe::game {
           const auto& camp = m_logic.m_camp;
           const auto& rest = camp.place_rest;
           rig.elevation = 59.f * u::deg;
-          rig.distance = 3.75f * u::m * zoom;
+          rig.distance = 3.75f * u::m * zoom * size;
           if (rest.fireside && rest.kind == PlaceRest::Kind::bench) {
             const auto load = place_rest_load (camp, m_logic.m_total_time);
             const auto t = load.numerical_value_in (one);
@@ -431,7 +439,7 @@ namespace moppe::game {
             rig.ahead =
               unit_direction (yawed (direction_value (rig.ahead), shot.sweep));
           const auto floor =
-            session_detail::ground_at (surface, rig.pivot) + .55f * u::m;
+            session_detail::ground_at (surface, rig.pivot) + .55f * u::m * size;
           if (y_of (rig.pivot) < floor)
             rig.pivot = at_height (plan (rig.pivot), floor);
           if (walking && adventure->pan != plan_displacement_t {})
@@ -447,12 +455,12 @@ namespace moppe::game {
         const proportion_t close = smoothstep (0.f, .38f, since) *
                                    (1.f - smoothstep (1.2f, 2.f, since)) *
                                    proportion[one];
-        rig.distance -= 2.3f * u::m * close.numerical_value_in (one);
+        rig.distance -= 2.3f * u::m * size * close.numerical_value_in (one);
         rig.pivot += quantity_cast<isq::position_vector> (
           (body - rig.pivot) * close.numerical_value_in (one));
         rig.pivot -= quantity_cast<isq::position_vector> (
           displacement (meters_t {},
-                        .57f * u::m * close.numerical_value_in (one),
+                        .57f * u::m * size * close.numerical_value_in (one),
                         meters_t {}));
       }
     }
@@ -480,8 +488,8 @@ namespace moppe::game {
       const auto company = help.in_company.numerical_value_in (one);
       const auto side = std::max (.665f * shoulder, 1.18f * company);
       rig.pivot += quantity_cast<isq::position_vector> (
-        along (across, side * u::m) +
-        displacement ({}, .21f * u::m * company, {}));
+        along (across, side * u::m * size) +
+        displacement ({}, .21f * u::m * size * company, {}));
     }
     if (m_logic.m_riga.yard.pushing && m_logic.m_cam_mode == CAM_CHASE) {
       // Offset the boom over one shoulder so the tub remains visible
@@ -489,8 +497,8 @@ namespace moppe::game {
       const auto leaning = (m_interior ? .36f : .63f) * u::rad;
       rig.ahead = yard::turned ({ rig.pivot, rig.ahead }, leaning).forward;
       rig.pivot += quantity_cast<isq::position_vector> (
-        along (m_walker.heading (), .58f * u::m) -
-        displacement ({}, .31f * u::m, {}));
+        along (m_walker.heading (), .58f * u::m * size) -
+        displacement ({}, .31f * u::m * size, {}));
     }
     if (m_logic.m_cam_mode == CAM_HELMET) {
       // Ride inside the head, keeping gaze pitch steadier than chassis bounce
@@ -543,7 +551,7 @@ namespace moppe::game {
       displacement_t remainder = rig.eye_residual;
       if ((way == Doing::Way::foot || way == Doing::Way::glider ||
            way == Doing::Way::pogo || way == Doing::Way::parachute) &&
-          delta.magnitude () < .45f * u::m) {
+          delta.magnitude () < .45f * u::m * size) {
         m_logic.m_fp_eye += quantity_cast<isq::position_vector> (
           delta * smoothing_alpha (25.0f / u::s, dt).numerical_value_in (one));
       } else {
@@ -556,10 +564,10 @@ namespace moppe::game {
         const position_t body = subject_position ();
         const auto floor =
           mov::terrain_floor (surface, plan (rig.eye), y_of (body));
-        const auto lift =
-          floor + .20f * u::m - y_of (rig.eye) - y_of (remainder);
+        const auto clearance = .20f * u::m * std::min (1.f, size);
+        const auto lift = floor + clearance - y_of (rig.eye) - y_of (remainder);
         if (lift > meters_t {} && floor < y_of (body) + 2.5f * u::m) {
-          m_logic.m_fp_eye = at_height (plan (rig.eye), floor + .20f * u::m);
+          m_logic.m_fp_eye = at_height (plan (rig.eye), floor + clearance);
           remainder = displacement (x_of (remainder), {}, z_of (remainder));
         }
       }
@@ -580,7 +588,7 @@ namespace moppe::game {
     // Behind the subject, or before it facing back.
     const scale_factor_t flip =
       (m_logic.m_cam_mode == CAM_FRONT ? -1.0f : 1.0f) * scale_factor[one];
-    m_camera.frame (rig.elevation, rig.distance, rig.nearest);
+    m_camera.frame (rig.elevation, rig.distance, rig.nearest, rig.scale);
     m_camera.aim (m_logic.m_look_yaw, raised - base);
     m_camera.update (rig.pivot,
                      unit_direction (direction_value (rig.ahead) *

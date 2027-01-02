@@ -795,11 +795,14 @@ namespace moppe::game {
     const auto ray = p.pending_grab && platform::touch_controls ()
                        ? lens.ray (p.tap_x, p.tap_y)
                        : lens.ray (p.x, p.y);
-    auto best = 100.f * u::m;
+    const auto size = s.walker ().scale ().numerical_value_in (one);
+    auto best = lens.camera.far_plane;
     Carry result;
     const auto consider =
       [&] (Load kind, position_t at, meters_t radius, std::uint64_t peer = 0) {
-        constexpr auto reach = 1.85f * u::m;
+        const auto reach =
+          1.85f * u::m * size +
+          (peer ? meters_t {} : radius * (1.f - std::min (1.f, size)));
         if ((at - feet).magnitude () > reach)
           return;
         const auto d = at - lens.camera.position;
@@ -811,17 +814,22 @@ namespace moppe::game {
             (d - along (ray, depth)).magnitude () >
               radius + depth * scalar_value (slop / lens.focal))
           return;
-        const auto chest = displacement (meters_t {}, 1.1f * u::m, meters_t {});
-        if (world_ground ().trunks.cast_mover (
-              feet, chest, chest, .06f * u::m, at - feet - chest) <
-            1.f * proportion[one])
+        const auto chest =
+          displacement (meters_t {}, 1.1f * u::m * size, meters_t {});
+        const mov::MoverScene scene (&world_ground ().trunks,
+                                     s.physics ().id ());
+        if (scene.cast_mover (feet,
+                              chest,
+                              chest,
+                              .06f * u::m * std::min (1.f, size),
+                              at - feet - chest) < 1.f * proportion[one])
           return;
         best = depth;
         result = { kind, peer, at - feet };
       };
     for (const auto& item : s.gear)
       if (!item.packed ())
-        consider (item.kind, item.centre (), .20f * u::m);
+        consider (item.kind, item.centre (), item.radius ());
     for (const auto& peer : m_company.snapshots ()) {
       if (!peer.walker || peer.mode != Doing::on_foot () ||
           peer.lying_down () || peer.place_rest_load > proportion_t {} ||
@@ -832,11 +840,17 @@ namespace moppe::game {
           peer.walker->carry.load != Load::none ||
           peer.walker->carry.carried_by)
         continue;
+      const auto guest = peer.customization
+                           ? peer.customization->avatar.scale ()
+                           : 1.f * scale_factor[one];
+      if (y_of (companion_waist (guest)) > 1.16f * u::m * size)
+        continue;
       for (const auto height : { .55f * u::m, 1.f * u::m, 1.43f * u::m })
         consider (Load::companion,
                   at_height (plan (peer.walker->position),
-                             y_of (peer.walker->position) + height),
-                  .27f * u::m,
+                             y_of (peer.walker->position) +
+                               height * guest.numerical_value_in (one)),
+                  .27f * u::m * guest.numerical_value_in (one),
                   peer.player);
     }
     return result;
@@ -904,7 +918,7 @@ namespace moppe::game {
           (it->walker->carry.load != Load::none &&
            it->walker->carry.peer != m_company.link->player ()) ||
           (it->walker->position - s.walker ().position ()).magnitude () >
-            2.5f * u::m) {
+            2.5f * u::m * s.walker ().scale ().numerical_value_in (one)) {
         drop ();
         return;
       }
@@ -915,8 +929,7 @@ namespace moppe::game {
         drop ();
         return;
       }
-      c.centre = along (s.walker ().facing (), .46f * u::m) +
-                 displacement (meters_t {}, 1.16f * u::m, meters_t {});
+      c.centre = companion_grip (s.walker ().facing (), s.walker ().scale ());
       input.run = false;
       input.boost = {};
     }
@@ -937,14 +950,15 @@ namespace moppe::game {
     const auto aim =
       at_height (plan (eye) + plan (along (ray, depth)), y_of (feet));
     const auto distance = (aim - feet).magnitude ();
-    if (distance < .1f * u::m)
+    const auto size = s.walker ().scale ().numerical_value_in (one);
+    if (distance < .1f * u::m * size)
       return;
     const auto angle =
       -yaw_between (s.walker ().heading (), direction_of (aim - feet));
     s.walker ().turn_by (p.pull.face (angle, dt));
     if (hypot (p.x - p.tap_x, p.y - p.tap_y) > 8.f * u::pt &&
-        distance > .8f * u::m)
-      p.pull.walk (input, distance - .5f * u::m, angle, false);
+        distance > .8f * u::m * size)
+      p.pull.walk (input, distance / size - .5f * u::m, angle, false);
   }
 
   std::optional<direction_t>
@@ -952,12 +966,13 @@ namespace moppe::game {
     if (!m_point.view || !m_renderer)
       return {};
     const pointing_detail::Lens lens (*m_point.view, *m_renderer);
+    const auto& walker = session ().walker ();
+    const auto size = walker.scale ().numerical_value_in (one);
     const position_t shoulder = pointing_detail::offset (
-      session ().walker ().position (),
-      displacement (meters_t {}, 1.40f * u::m, meters_t {}));
+      walker.position (), displacement ({}, 1.40f * u::m * size, {}));
     if (hit) {
       const displacement_t delta = hit->at - shoulder;
-      if (delta.magnitude () > .15f * u::m)
+      if (delta.magnitude () > .15f * u::m * size)
         return direction_of (delta);
     }
     return lens.ray (m_point.x, m_point.y);

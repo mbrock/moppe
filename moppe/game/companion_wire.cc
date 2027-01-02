@@ -744,7 +744,9 @@ namespace moppe::game {
             io.fixed_i16_div (*lane, 1000.f * scale_factor[one]);
           if constexpr (io.is_reader) {
             w.carry.centre = displacement (x, y, z);
-            io.check (w.carry.centre.magnitude () <= 4.f * u::m);
+            // A giant's grip is over 12 m from the feet. Size travels
+            // only on wardrobe updates, not on every motion packet.
+            io.check (w.carry.centre.magnitude () <= 40.f * u::m);
           }
         } else if (point_mask & 32)
           io.field (w.carry.carried_by);

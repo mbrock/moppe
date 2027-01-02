@@ -81,8 +81,7 @@ namespace moppe {
         const auto& walker = session ().walker ();
         auto& lens = input.selected_camera;
         const auto size = avatar.scale ().numerical_value_in (one);
-        lens.position = walker.position () +
-                        (walker.eye_position () - walker.position ()) * size;
+        lens.position = walker.eye_position ();
         lens.eye_residual = {};
         input.reveal_player = m_phone.selfie ();
         input.hide_player = !m_phone.selfie ();

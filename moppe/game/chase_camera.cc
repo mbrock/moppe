@@ -73,7 +73,9 @@ namespace moppe {
     // Keeps the look point out of the slope as look-ahead carries it
     // across rolling terrain.
     void ChaseCamera::floor_target (meters_t height) {
-      const meters_t floor = 0.35f * u::m + height - y_of (m_pivot);
+      const meters_t floor =
+        0.35f * u::m * m_clearance.numerical_value_in (one) + height -
+        y_of (m_pivot);
       if (y_of (m_target) < floor) {
         m_target = displacement (x_of (m_target), floor, z_of (m_target));
         if (y_of (m_target_velocity) < 0.0f * (u::m / u::s))
@@ -308,7 +310,9 @@ namespace moppe {
       // a margin of the boom: a hand's breadth at the subject (or what it
       // has itself), half a metre at the camera.
       const meters_t pivot_clearance = y_of (m_pivot) - floor_at (m_pivot);
-      const meters_t pivot_margin = std::min (0.25f * u::m, pivot_clearance);
+      const auto eye_margin = .5f * u::m * m_clearance.numerical_value_in (one);
+      const meters_t pivot_margin =
+        std::min (.5f * eye_margin, pivot_clearance);
       meters_t clear = span;
       meters_t before = pivot_clearance - pivot_margin;
       constexpr int taps = 16;
@@ -316,7 +320,7 @@ namespace moppe {
         const proportion_t t =
           (static_cast<float> (i) / taps) * proportion[one];
         const position_t tap = world (boom * t.numerical_value_in (one));
-        const meters_t margin = pivot_margin + (0.5f * u::m - pivot_margin) *
+        const meters_t margin = pivot_margin + (eye_margin - pivot_margin) *
                                                  t.numerical_value_in (one);
         const meters_t above = y_of (tap) - floor_at (tap) - margin;
         if (above < 0.0f * u::m) {
@@ -353,7 +357,7 @@ namespace moppe {
       m_view = boom * (boom_length / span).numerical_value_in (one);
       const meters_t floor =
         lift_needed (
-          floor_at, position (), m_pivot, 0.5f * u::m, 0.25f * u::m) -
+          floor_at, position (), m_pivot, eye_margin, .5f * eye_margin) -
         y_of (m_pivot);
       if (y_of (m_view) < floor)
         m_view = displacement (x_of (m_view), floor, z_of (m_view));
@@ -436,16 +440,18 @@ namespace moppe {
       // A trunk sweeping between the rider and a held pointer mustn't
       // move the ground under it. The canopy window opens in the forest
       // shader. Solid obstacles still shorten the boom.
-      constexpr auto margin = .85f * u::m;
+      const auto margin = .85f * u::m * m_clearance.numerical_value_in (one);
       const displacement_t boom = m_view;
       const auto span = magnitude (boom);
-      if (span <= m_nearest)
+      // A giant's preferred minimum can put the eye beyond a whole wall.
+      const auto nearest = std::min (m_nearest, margin);
+      if (span <= nearest)
         return;
       const auto free = obstacles.cast_mover (
         m_pivot, {}, {}, margin, boom, mov::TrunkField::Sweep::lens);
       if (free >= 1.f * proportion[one])
         return;
-      m_boom = std::max (m_nearest, span * free.numerical_value_in (one));
+      m_boom = std::max (nearest, span * free.numerical_value_in (one));
       m_view = boom * scalar_value (m_boom / span);
     }
 
