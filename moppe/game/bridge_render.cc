@@ -1418,7 +1418,7 @@ namespace moppe::game {
                      side,
                      up,
                      (is_highway ? 0.05f : 0.06f) * u::m,
-                     (is_highway ? 0.05f : 0.06f) * u::m,
+                     (is_highway ? 0.05f : 0.065f) * u::m,
                      .5f * (top - bottom),
                      is_highway ? parapet_steel : rail,
                      is_highway ? .85f * scale_factor[one]
@@ -1457,16 +1457,15 @@ namespace moppe::game {
                   // each post hold the rail against a sliding wheel.
                   const auto shade =
                     shade_of (.78f, .14f, jitter (++detail_seed));
-                  beam (deck,
-                        across (s * (half - .55f * u::m), t) -
-                          along (up, soffit + .065f * u::m),
-                        across (s * (edge_off + .42f * u::m), t) -
-                          along (up, soffit + .065f * u::m),
-                        .06f * u::m,
-                        .13f * u::m,
-                        tarred,
-                        shade,
-                        true);
+                  fine.beam (across (s * (half - .55f * u::m), t) -
+                               along (up, soffit + .065f * u::m),
+                             across (s * (edge_off + .42f * u::m), t) -
+                               along (up, soffit + .065f * u::m),
+                             .06f * u::m,
+                             .13f * u::m,
+                             tarred,
+                             shade,
+                             true);
                   fine.beam (across (s * (edge_off + .36f * u::m), t) -
                                along (up, soffit + .05f * u::m),
                              across (s * (edge_off + .04f * u::m), t) +
@@ -2069,14 +2068,13 @@ namespace moppe::game {
             const auto at = [&] (meters_t x, meters_t y) {
               return pp + along (side, x) + along (up, y);
             };
-            beam (deck,
-                  at (.2f * u::m, -.16f * u::m),
-                  at (fb_hw + .34f * u::m, -.16f * u::m),
-                  .045f * u::m,
-                  .1f * u::m,
-                  sleeper_wood,
-                  shade,
-                  true);
+            fine.beam (at (.2f * u::m, -.16f * u::m),
+                       at (fb_hw + .34f * u::m, -.16f * u::m),
+                       .045f * u::m,
+                       .1f * u::m,
+                       sleeper_wood,
+                       shade,
+                       true);
             fine.beam (at (fb_hw + .29f * u::m, -.14f * u::m),
                        at (fb_hw - .03f * u::m, .4f * u::m),
                        .035f * u::m,
