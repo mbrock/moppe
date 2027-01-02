@@ -108,6 +108,7 @@ GrassMedium read_grass_medium (const float2& xz,
     bedrock.x * (1.0f - 0.92f * gpu_smoothstep (0.80f, 0.958f, up) *
                           gpu_smoothstep (0.46f, 0.81f, pocket));
   float soil = (1.0f - gpu_smoothstep (0.30f, 0.48f, exposure)) *
+               (1.0f - bedrock.w) *
                (1.0f - gpu_smoothstep (0.39f, 0.57f, scars.z));
   float rooted = smothered * light * damp * standable * cleared * variation *
                  alpine * (1.0f - snow) * ashore;

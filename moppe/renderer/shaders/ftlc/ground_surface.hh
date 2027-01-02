@@ -551,7 +551,30 @@ inline GroundSurface ground_surface (float winter,
   float3 limestone_cliff =
     mix (limestone_base, float3 { 0.34f, 0.32f, 0.29f }, 0.45f * opened_joint);
   float3 cliff_rock = mix (gneiss_cliff, limestone_cliff, more.w);
-  float3 rocky = mix (shoreline, cliff_rock, cliff);
+  // Chalk and desert are disjoint. Their common part marks glacier ice.
+  float tongue = gpu_min (bedrock.z, bedrock.w);
+  float chalk = gpu_smoothstep (.42f, .58f, bedrock.z - tongue + .70f * edge) *
+                (1.f - gpu_smoothstep (.76f, .87f, up + .15f * edge));
+  float3 white = float3 { .96f, .93f, .84f } * (1.f - .14f * bed_seam) *
+                 (1.f - .31f * opened_joint) * (.87f + .13f * patch);
+  float3 headland = mix (mix (shoreline, cliff_rock, cliff), white, chalk);
+  float desert = gpu_smoothstep (.38f, .62f, bedrock.w - tongue + .72f * edge);
+  float3 dune_sand = mix (float3 { .66f, .46f, .29f },
+                          float3 { .91f, .77f, .55f },
+                          .78f * drift + .22f * patch);
+  float3 dune = mix (dune_sand,
+                     pale_pebble * float3 { .78f, .69f, .59f },
+                     gpu_smoothstep (.49f, .72f, patch + .27f * edge) *
+                       gpu_smoothstep (.28f, .73f, fleck));
+  float3 red_bed = mix (float3 { .48f, .32f, .23f },
+                        float3 { .74f, .52f, .36f },
+                        gpu_smoothstep (-.7f, .8f, bed_tone)) *
+                   (1.f - .25f * bed_seam) * (1.f - .19f * opened_joint);
+  float mesa = gpu_max (
+    cliff,
+    (1.f - gpu_smoothstep (.9f, 1.f, up)) *
+      gpu_smoothstep (.4f, .58f, rock_share + .55f * edge - .35f * land.z));
+  float3 rocky = mix (headland, mix (dune, red_bed, mesa), desert);
 
   float trail_w = ground_band (floor.z + 0.12f * edge, 0.87f);
   float3 trail_earth = mix (mix (float3 { 0.44f, 0.34f, 0.22f },
@@ -572,8 +595,27 @@ inline GroundSurface ground_surface (float winter,
                                   0.05f,
                                   edge + 0.22f * (drift - 0.5f) +
                                     0.08f * woods - 0.10f * land.z);
+  float margin = tongue + .6f * edge;
+  float outlet =
+    gpu_smoothstep (.02f, .23f, tongue) * gpu_smoothstep (.04f, .27f, margin);
+  float glaze = gpu_smoothstep (.33f, .63f, margin);
+  float fold = dot (xz, float2 { .15708f, .031416f }) + 4.f * drift +
+               1.4f * patch + .48f * fleck;
+  float split = (1.f - gpu_smoothstep (.02f, .16f, gpu_abs (gpu_sin (fold)))) *
+                gpu_smoothstep (.31f, .57f, patch + .3f * edge);
+  float3 flour = mix (float3 { .47f, .49f, .47f },
+                      float3 { .79f, .83f, .82f },
+                      gpu_smoothstep (.20f, .74f, drift + .38f * edge));
+  float3 blue = mix (flour, float3 { .14f, .33f, .40f }, split);
+  float rime =
+    (1.f - split) *
+    gpu_smoothstep (.28f, .78f, .66f * patch + .34f * fleck + .42f * edge);
+  float3 ice_bed = mix (gneiss_cliff * (.58f + .6f * block),
+                        mix (blue, float3 { .91f, .94f, .94f }, rime),
+                        glaze);
   float snow =
     snow_coverage (winter, normal, rise, floor.y, land.z, drift, edge) *
+    (1.f - outlet * (1.f - gpu_smoothstep (880.f, 1210.f, above_sea))) *
     (1.0f - gpu_smoothstep (0.0f, 0.55f, woods) * opening) * (1.0f - cliff) *
     (1.0f - snow_sunk) * (1.0f - ground_band (floor.z, 0.80f));
   float2 wind_snow = snow_tone (world, patch, fleck);
@@ -581,7 +623,7 @@ inline GroundSurface ground_surface (float winter,
     mix (trodden,
          mix (0.74f * humus, litter, 0.32f),
          woods * (1.0f - gpu_max (gpu_max (cliff, trail_w), burn)));
-  float3 snowy = mix (winter_bed,
+  float3 snowy = mix (mix (winter_bed, ice_bed, outlet),
                       mix (float3 { 0.90f, 0.95f, 1.0f },
                            float3 { 0.995f, 0.998f, 1.0f },
                            wind_snow.x),
@@ -596,7 +638,9 @@ inline GroundSurface ground_surface (float winter,
   float cobble_cover =
     gpu_max (channel_cobbles, strand_band * (1.0f - sand_bed)) *
     (1.0f - cliff) * (1.0f - snow);
-  float sand_ripple_w = strand_band * sand_bed * (1.0f - cliff) * (1.0f - snow);
+  float sand_ripple_w =
+    gpu_max (strand_band * sand_bed, desert * (1.f - mesa)) * (1.0f - cliff) *
+    (1.0f - snow);
   float ripple_ph = 16.0f * dot (xz, float2 { 0.78f, 0.62f }) + 2.5f * fleck;
   float2 sand_ripple_slope =
     float2 { 0.78f, 0.62f } * gpu_cos (ripple_ph) * 0.055f * sand_ripple_w;
@@ -637,7 +681,10 @@ inline GroundSurface ground_surface (float winter,
   rough = mix (rough, 0.60f, snow);
   rough = mix (rough, 0.39f, swash);
   rough = mix (rough, 0.08f, bog_pool);
-  rough = mix (rough, 0.12f, runnel * fen_cover);
+  rough = mix (rough,
+               0.12f,
+               gpu_max (runnel * fen_cover,
+                        outlet * glaze * (1.f - snow) * (1.f - .68f * rime)));
   float substrate = exposed * mix (0.0f - burn, 1.0f, bare_rock);
   float2 extra_slope = alvar_joint_slope + sand_ripple_slope + mat_slope;
   float cobble_mask = gpu_clamp (

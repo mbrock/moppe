@@ -150,18 +150,14 @@ namespace moppe::game {
       // Dry cells carry the terrain height in the water sheet too.
       return meters_t (water.delta_from_zero () > height (p) ? -shore : shore);
     };
-    // Retained patches have local coordinates for sub-metre detail. The
-    // solid spans are the geometry, including the soffit above the beach.
-    const auto solid = [&] (render::DrawList& mesh,
-                            position_t base,
-                            meters_t x0,
-                            meters_t y0,
-                            meters_t z0,
-                            meters_t x1,
-                            meters_t y1,
-                            meters_t z1,
-                            DisplayColor colour) {
-      emit_box (mesh, x0, y0, z0, x1, y1, z1, colour);
+    // Convert local mesh coordinates to world-space collision spans.
+    const auto collider = [&] (position_t base,
+                               meters_t x0,
+                               meters_t y0,
+                               meters_t z0,
+                               meters_t x1,
+                               meters_t y1,
+                               meters_t z1) {
       terraces.push_back (
         { .center = at_height (plan_position (x_of (base) + (x0 + x1) * .5f,
                                               z_of (base) + (z0 + z1) * .5f),
@@ -237,32 +233,65 @@ namespace moppe::game {
       rock.lit (true);
       rock.fogged (true);
       const auto base = at_height (toe, sea);
-      for (int i = -20; i < 20; ++i) {
-        const auto x = (.5f * i + .25f) * m;
-        const auto joint = libm::cos (i * 1.67f * u::rad);
-        const auto front = -12.f * m + .49f * abs (x) + .43f * m * joint;
-        const auto span = 17.f * m - .72f * abs (x) + 1.2f * m * joint;
-        for (int bed = -2; bed < 18 && bed * m < span; ++bed) {
-          const auto y = (bed + .5f) * m;
-          const auto cut =
-            length (plan_displacement (x, 1.6f * (y - 1.3f * m)));
-          const auto undercut = std::max (meters_t {}, 7.f * m - cut) * 1.55f;
-          const auto seam = libm::sin (bed * 2.5f * u::rad);
-          const auto face = front + .22f * m * seam + undercut +
-                            .52f * std::max (meters_t {}, y - 7.f * m);
-          const auto tint =
-            .032f * joint + .043f * seam - (bed < 1 ? .29f : 0.f);
-          solid (rock,
-                 base,
-                 x - .25f * m,
-                 bed * m,
-                 face,
-                 x + .25f * m,
-                 (bed + 1.f) * m,
-                 14.f * m,
-                 { .82f + tint, .79f + tint, .71f + tint });
+      // Loft the face through shared samples. Both shoulders and the
+      // crown disappear into the bank rather than ending in flat caps.
+      constexpr auto step = .25f * m;
+      const auto depth = [&] (int i, int j) -> meters_t {
+        const auto x = i * step, y = j * step;
+        const auto joint = (.22f * i + .034f * j) * u::rad;
+        const auto layer =
+          (.65f * j - .041f * i + .36f * libm::sin (joint)) * u::rad;
+        const auto lip = (1.3f + .49f * libm::sin (joint) - .025f * i) * m;
+        const auto cut = length (plan_displacement (x, 1.74f * (y - lip)));
+        const auto hollow = std::max (meters_t {}, 7.f * m - cut);
+        // Flutes follow the joints, interrupted by harder sloping beds.
+        const auto flute =
+          libm::sin (joint + .19f * libm::cos (layer) * u::rad);
+        const auto relief =
+          .88f * flute + .53f * std::abs (libm::sin (2.7f * joint)) +
+          .22f * libm::sin (layer) + .11f * libm::cos (4.3f * joint + layer) +
+          .057f * libm::sin ((i * 3.71f + j * 7.53f + i * j * .93f) * u::rad);
+        return (-11.f + relief + .000009f * i * i * i * i) * m +
+               1.43f * hollow + .038f * y * j * .25f +
+               1.45f * std::max (meters_t {}, y - 11.f * m);
+      };
+      rock.begin (render::Prim::Triangles);
+      for (int i = -40; i < 40; ++i) {
+        for (int j = -8; j < 76; ++j) {
+          const auto a = depth (i, j), b = depth (i + 1, j);
+          const auto c = depth (i, j + 1), d = depth (i + 1, j + 1);
+          const auto face = (a + b + c + d) * .25f;
+          if (face < 14.f * m)
+            collider (base,
+                      i * step,
+                      j * step,
+                      face,
+                      (i + 1) * step,
+                      (j + 1) * step,
+                      14.f * m);
+          const auto p = panel_point (i * step, j * step, a);
+          const auto q = panel_point ((i + 1) * step, j * step, b);
+          const auto r = panel_point (i * step, (j + 1) * step, c);
+          const auto s = panel_point ((i + 1) * step, (j + 1) * step, d);
+          for (auto tri : { std::array { p, r, q }, std::array { q, r, s } }) {
+            const auto n =
+              normalized (cross (displacement_value (tri[1] - tri[0]),
+                                 displacement_value (tri[2] - tri[0])));
+            const auto stain =
+              .069f * libm::sin ((.42f * j - .038f * i) * u::rad) +
+              .045f *
+                libm::cos ((1.89f * j + .91f * i + i * j * .47f) * u::rad);
+            const auto shade = stain + .23f * std::min (0.f, n[1]) -
+                               .24f * std::clamp (1.f - .32f * j, 0.f, 1.f);
+            rock.color (
+              DisplayColor (.66f + shade, .64f + shade, .59f + shade));
+            rock.normal (n);
+            for (const auto& v : tri)
+              rock.vertex (v);
+          }
         }
       }
+      rock.end ();
       banks.push_back ({ renderer.create_mesh (rock), base });
       visits.push_back (
         { "Chalk cliffs", toe + plan_displacement ({}, 60.f * m) });
@@ -276,6 +305,18 @@ namespace moppe::game {
           height (bend) + 8.f * m &&
         inland (bend) < 65.f * m) {
       render::DrawList houses;
+      const auto solid = [&] (render::DrawList& mesh,
+                              position_t base,
+                              meters_t x0,
+                              meters_t y0,
+                              meters_t z0,
+                              meters_t x1,
+                              meters_t y1,
+                              meters_t z1,
+                              DisplayColor colour) {
+        emit_box (mesh, x0, y0, z0, x1, y1, z1, colour);
+        collider (base, x0, y0, z0, x1, y1, z1);
+      };
       houses.lit (true);
       houses.fogged (true);
       std::vector<plan_position_t> plots;
