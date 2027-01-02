@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gpu_queue import Queue
+from gpu_queue import Queue, result_names, validate_outputs
 
 # Hold the first ticket until cancelled. The second checks that the first
 # process no longer exists before writing its result.
@@ -29,6 +29,22 @@ if path.name == 'second':
 for name in ('capture.mp4', 'capture.png'):
     (path / 'result' / name).write_bytes(b'data')
 print('NHAL renderer on Vulkan (' + sys.argv[3] + ')')
+"""
+
+RUN = """
+import json, sys
+from pathlib import Path
+job = Path(sys.argv[1])
+spec = json.loads((job / 'job.json').read_text())['spec']
+assert spec['kind'] == 'run'
+(job / 'pid').write_text(str(__import__('os').getpid()))
+out = job / 'result'
+out.mkdir()
+for name in spec['outputs']:
+    path = out / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'data')
+print('ran', ' '.join(spec['command']))
 """
 
 
@@ -217,6 +233,89 @@ for name in ('timings.json', 'view.png', 'shaders.json'):
         self.assertLessEqual(q.jobs["first"]["finished"], q.jobs["second"]["started"])
         self.assertEqual(q.jobs["second"]["state"], "done")
         self.assertEqual(q.jobs["software"]["state"], "failed")
+
+    def test_run_job_skips_renderer_line(self):
+        q = self.queue
+        q.run_command = [sys.executable, "-c", RUN]
+        spec = {
+            "kind": "run",
+            "nix": "job",
+            "base": "",
+            "command": ["true"],
+            "outputs": ["metrics.json", "frames/out.png"],
+            "disk_mb": 256,
+            "memory_mb": 512,
+            "scene": "bench",
+            "sha256": "0" * 64,
+            "input_names": [],
+            "has_source": True,
+        }
+        q.submit("ssh:agent", "run1", spec, b"", source=b"fake")
+        self.assertEqual(result_names(spec), ("metrics.json", "frames/out.png"))
+        q.execute(q.jobs["run1"])
+        self.assertEqual(q.jobs["run1"]["state"], "done")
+        self.assertTrue((self.root / "run1/result/frames/out.png").is_file())
+
+    def test_run_job_requires_declared_outputs(self):
+        q = self.queue
+        q.run_command = [
+            sys.executable,
+            "-c",
+            """
+import json, sys
+from pathlib import Path
+job = Path(sys.argv[1])
+(job / 'result').mkdir()
+(job / 'result' / 'only.json').write_bytes(b'x')
+""",
+        ]
+        spec = {
+            "kind": "run",
+            "nix": "moppe",
+            "base": "a" * 40,
+            "command": ["echo"],
+            "outputs": ["only.json", "missing.json"],
+            "disk_mb": 256,
+            "memory_mb": 512,
+            "scene": "run",
+            "sha256": "1" * 64,
+            "input_names": [],
+            "has_source": False,
+        }
+        q.submit("ssh:agent", "run2", spec, b"")
+        q.execute(q.jobs["run2"])
+        self.assertEqual(q.jobs["run2"]["state"], "failed")
+
+    def test_low_disk_keeps_jobs_queued(self):
+        q = self.queue
+        q.submit("A", "waiting", self.spec, b"")
+        with patch.object(q, "disk_ok", return_value=False):
+            worker = threading.Thread(target=q.run, daemon=True)
+            worker.start()
+            time.sleep(0.2)
+            self.assertEqual(q.jobs["waiting"]["state"], "queued")
+            self.assertNotIn("started", q.jobs["waiting"])
+            q.cancel("A", "waiting")
+
+    def test_validate_outputs_rejects_traversal(self):
+        with self.assertRaises(ValueError):
+            validate_outputs(["../escape"])
+        with self.assertRaises(ValueError):
+            validate_outputs(["/abs"])
+        self.assertEqual(validate_outputs(["a/b.json"]), ("a/b.json",))
+
+
+class GateHelpTest(unittest.TestCase):
+    def test_gpuq_help(self):
+        tool = Path(__file__).with_name("gpuq")
+        out = subprocess.check_output([sys.executable, tool, "--help"], text=True)
+        self.assertIn("Tailscale", out)
+        gate = Path(__file__).with_name("gpu-ssh-gate")
+        completed = subprocess.run(
+            [sys.executable, gate], capture_output=True, text=True
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("CLIENT_ID", completed.stderr)
 
 
 if __name__ == "__main__":

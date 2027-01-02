@@ -12,15 +12,64 @@ import time
 from pathlib import Path
 
 TERMINAL = {"done", "cancelled", "failed", "timeout"}
+MIN_FREE_BYTES = 8 * 1024**3
+MAX_DISK_MB = 16 * 1024
+MAX_MEMORY_MB = 12 * 1024
+DEFAULT_DISK_MB = 4 * 1024
+DEFAULT_MEMORY_MB = 4 * 1024
+OUTPUT_NAME = re.compile(r"(?!\.\.?$)[A-Za-z0-9][A-Za-z0-9._+/-]{0,120}")
+INPUT_NAME = re.compile(r"(?!\.\.?$)[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
+
+
+def free_bytes(path):
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize
+
+
+def result_names(spec):
+    if spec.get("kind") == "metal-profile":
+        return ("timings.json", "shaders.json", "view.png")
+    if spec.get("kind") == "run":
+        return tuple(spec["outputs"])
+    return ("capture.mp4", "capture.png")
+
+
+def validate_outputs(outputs):
+    if not isinstance(outputs, list) or not 1 <= len(outputs) <= 16:
+        raise ValueError("outputs must list 1 to 16 paths")
+    seen = set()
+    for name in outputs:
+        if (
+            not isinstance(name, str)
+            or name.startswith("/")
+            or ".." in name.split("/")
+            or not OUTPUT_NAME.fullmatch(name)
+        ):
+            raise ValueError(f"invalid output path {name!r}")
+        if name in seen:
+            raise ValueError(f"duplicate output {name!r}")
+        seen.add(name)
+    return tuple(outputs)
+
+
+def validate_limits(spec):
+    disk = spec.get("disk_mb", DEFAULT_DISK_MB)
+    memory = spec.get("memory_mb", DEFAULT_MEMORY_MB)
+    if type(disk) is not int or not 64 <= disk <= MAX_DISK_MB:
+        raise ValueError("disk_mb out of range")
+    if type(memory) is not int or not 256 <= memory <= MAX_MEMORY_MB:
+        raise ValueError("memory_mb out of range")
+    return disk, memory
 
 
 class Queue:
-    def __init__(self, root, command, timeout=1800, *, metal=False):
+    def __init__(self, root, command, timeout=1800, *, metal=False, run_command=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = (self.root / "lock").open("a")
         fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.command = command
+        self.run_command = run_command or ["tools/gpu-run"]
         self.timeout = timeout
         self.metal = metal
         self.hold = self.root.parent / "pause"
@@ -49,7 +98,7 @@ class Queue:
             key=lambda j: j["submitted"],
         )
 
-    def submit(self, owner, key, spec, patch):
+    def submit(self, owner, key, spec, patch, *, inputs=None, source=None):
         with self.changed:
             if key in self.jobs:
                 job = self.lookup(owner, key)
@@ -61,6 +110,15 @@ class Queue:
             folder = self.root / key
             folder.mkdir(exist_ok=True)
             (folder / "changes.patch").write_bytes(patch)
+            if source is not None:
+                (folder / "source.tar").write_bytes(source)
+            if inputs:
+                indir = folder / "inputs"
+                indir.mkdir()
+                for name, data in inputs.items():
+                    if not INPUT_NAME.fullmatch(name) or "/" in name or name in (".", ".."):
+                        raise ValueError(f"invalid input name {name!r}")
+                    (indir / name).write_bytes(data)
             job = {
                 "id": key,
                 "owner": owner,
@@ -123,6 +181,9 @@ class Queue:
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
             return 0
 
+    def disk_ok(self):
+        return free_bytes(self.root) >= MIN_FREE_BYTES
+
     def run(self):
         while True:
             with self.changed:
@@ -133,24 +194,48 @@ class Queue:
                 if self.paused() or not (jobs := self.active()):
                     self.changed.wait(5 if self.metal else 60)
                     continue
+                if not self.disk_ok():
+                    # Leave queued jobs alone until space returns. Avoid a
+                    # restart storm when the home disk is nearly full.
+                    self.changed.wait(30)
+                    continue
                 job = jobs[0]
                 job.update(state="running", started=time.time())
+                job.pop("reason", None)
                 self.save(job)
             self.execute(job)
 
     def execute(self, job):
         folder = self.root / job["id"]
         spec = job["spec"]
-        args = [
-            *self.command,
-            str(folder),
-            spec["base"],
-            spec["scene"],
-            str(spec["seconds"]),
-            spec["size"],
-        ]
-        if self.metal:
-            args.append(spec["kind"])
+        kind = spec.get("kind", "record")
+        if kind == "run":
+            args = [*self.run_command, str(folder)]
+            require_device = False
+        else:
+            args = [
+                *self.command,
+                str(folder),
+                spec["base"],
+                spec["scene"],
+                str(spec["seconds"]),
+                spec["size"],
+            ]
+            if self.metal:
+                args.append(kind)
+            require_device = True
+        if kind == "run":
+            _disk_mb, memory_mb = validate_limits(spec)
+            # Soften the host-facing process; the sandbox also sizes its tmpfs.
+            wrapped = shutil.which("prlimit")
+            if wrapped:
+                args = [
+                    wrapped,
+                    f"--as={memory_mb << 20}",
+                    f"--data={memory_mb << 20}",
+                    "--",
+                    *args,
+                ]
         interrupted = False
         log = folder / "capture.log"
         with log.open("wb") as output:
@@ -169,15 +254,21 @@ class Queue:
                         break
                     self.changed.wait(min(left, 0.25))
         backend = "Metal 4" if self.metal else "Vulkan"
-        with log.open(errors="replace") as lines:
-            device = next(
-                (
-                    m[1]
-                    for line in lines
-                    if (m := re.search(rf"NHAL renderer on {backend} \((.+)\)", line))
-                ),
-                "",
-            )
+        device = ""
+        if require_device:
+            with log.open(errors="replace") as lines:
+                device = next(
+                    (
+                        m[1]
+                        for line in lines
+                        if (
+                            m := re.search(
+                                rf"NHAL renderer on {backend} \((.+)\)", line
+                            )
+                        )
+                    ),
+                    "",
+                )
         result = folder / "result"
         outputs = [result / name for name in result_names(spec)]
         with self.changed:
@@ -191,18 +282,13 @@ class Queue:
                 self.finish(job, "timeout")
             elif process.returncode:
                 self.finish(job, "failed", f"capture exited {process.returncode}")
-            elif not device or "llvmpipe" in device.lower():
+            elif require_device and (not device or "llvmpipe" in device.lower()):
                 self.finish(job, "failed", f"hardware {backend} not confirmed")
             elif result.is_symlink() or not all(
                 not p.is_symlink() and p.is_file() and p.stat().st_size for p in outputs
             ):
                 self.finish(job, "failed", "missing job output")
             else:
-                job["device"] = device
+                if device:
+                    job["device"] = device
                 self.finish(job, "done")
-
-
-def result_names(spec):
-    if spec.get("kind") == "metal-profile":
-        return ("timings.json", "shaders.json", "view.png")
-    return ("capture.mp4", "capture.png")

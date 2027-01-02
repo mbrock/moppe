@@ -5,7 +5,9 @@ second agent, pushing a branch or joining the tailnet. A systemd user
 service watches a private Amp runner worktree. Amp's file tools carry
 the requests and results. The runner must be online, but its thread can
 be idle. Chapel also relays sealed tickets over SSH to Temple (M2 Pro)
-and yawl (M5). No new port is open. Each machine has its own queue.
+and yawl (M5). No new port is open for Amp. Each machine has its own
+queue. Chapel additionally accepts general sandboxed GPU jobs from
+Tailscale clients through a restricted SSH ForceCommand and `tools/gpuq`.
 
 ## Showcase
 
@@ -174,19 +176,83 @@ from an orb or `~/.local/bin/gpu-local submit walk --profile` locally.
 Routes: `walk`, `boat`, `flight`. Fetch returns timings, the serial shader
 table, a PNG and the log. Live M5 profiling remains unverified.
 
+## General GPU jobs over Tailscale
+
+Chapel also accepts general `run` jobs on the same single-GPU queue. Macs
+do not. A `run` ticket declares a command argv, input files, output paths,
+Nix environment, and per-job disk/memory limits. The worker still runs one
+job at a time, first come first served, in Bubblewrap without network or
+home access. Moppe `record` tickets keep their Amp path and sandbox.
+
+Use `tools/gpuq` from any machine that can reach Chapel on the tailnet with
+a restricted SSH key (below). Examples:
+
+```sh
+export GPUQ_HOST=chapel.whale-justice.ts.net
+export GPUQ_USER=mbrock          # chapel login that owns the worker
+export GPUQ_SSH_KEY=~/.ssh/gpuq_agent
+
+tools/gpuq hosts
+tools/gpuq submit --nix job --source ./mybench \
+  --output results.json --disk-mb 4096 --memory-mb 4096 \
+  --command bash -lc 'cmake -B build && cmake --build build && build/bench > results.json'
+ticket=$(tools/gpuq submit --nix moppe --base "$SHA" --patch changes.patch \
+  --output out/bench.json --label probe \
+  --command bash -lc 'make -C research/bench && research/bench/probe > out/bench.json')
+tools/gpuq wait "$ticket" --timeout 1800
+tools/gpuq logs "$ticket"
+tools/gpuq fetch "$ticket" "./out-$ticket"
+tools/gpuq cancel "$ticket"
+```
+
+`--nix moppe` evaluates the public Moppe flake at `--base` (master or the
+worker HEAD), optional `--patch`, and the Moppe world cache overlay.
+`--nix job` packs `--source` into `source.tar` and evaluates that tree's
+`flake.nix`, `shell.nix`, or `default.nix` on the host before entering the
+sandbox. Declare every file the client needs back with `--output` (relative
+to the work tree, no `..`). Optional `--input FILE` lands in `inputs/`.
+
+Defaults: 4096 MiB disk tmpfs, 4096 MiB address space, 30-minute runtime.
+Caps: 16 GiB disk, 12 GiB memory. The worker refuses to start any job when
+fewer than 8 GiB are free on the jobs filesystem; queued tickets wait and
+`accepting` in `queue.json` goes false. That avoids the restart storm from
+filling Chapel's home disk. Restarting the unit still fails only the
+interrupted running job and keeps the rest of the queue. Mac pause/resume
+controls are unchanged and stay Mac-only.
+
+## Restricted Tailscale SSH access
+
+Do not hand agents a normal chapel shell. Add one `authorized_keys` line
+per client. Bake the client id into `command=` so the key can only talk to
+the queue as `ssh:CLIENT`:
+
+```
+command="/home/mbrock/moppe-gpu-worker-chapel/tools/gpu-ssh-gate agent-name",restrict,no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding ssh-ed25519 AAAA... agent-name@gpuq
+```
+
+`restrict` plus the explicit `no-*` flags block forwarding and PTYs. The
+gate reads `SSH_ORIGINAL_COMMAND` and only allows `hosts`, `list`,
+`status`, `submit`, `get`, `logs`, `wait`, `cancel`, and `fetch`. It
+connects to `~/.local/state/moppe-gpu/queue.sock` owned by the worker.
+Ownership is the forced client id; clients cannot fetch or cancel each
+other's tickets. Keep the key out of agent forwarding.
+
+On the client, install that private key as `GPUQ_SSH_KEY` (or the default
+SSH identity for `GPUQ_HOST`). `tools/gpuq` always uses `BatchMode` SSH.
+
 ## Trust boundary
 
-The client encrypts a request to the selected worker's certificate. Its
+The Amp client encrypts a request to the selected worker's certificate. Its
 short-lived Amp OIDC proof binds the host and SHA-256 of that exact request.
 The worker checks Amp's signature, expiry, project and user, rejects threads
 open to other contributors and records the signed thread ID as owner. A
 repeated submit with the same ticket cannot start a second recording.
 
-Keep the runner and worktree private. This transport trusts the owner's Amp
-account and chapel login. Exported results use random names in that worktree
-and are not encrypted at rest. Anyone with direct filesystem access can read
-them. Treat even a source patch as executable code. Do not enable this worker
-for untrusted submissions.
+Tailscale clients authenticate with the restricted SSH key above. The gate
+sets the ticket owner to `ssh:CLIENT`. Both transports trust the chapel
+login that runs the worker. Exported results are not encrypted at rest.
+Treat source patches and `run` commands as executable code. Do not enable
+this worker for untrusted submissions.
 
 ## Operating chapel
 
@@ -202,13 +268,17 @@ the Vulkan log and `SSL_CERT_FILE` for Amp's public signing keys. Its Nix
 profile provides Python with PyJWT and cryptography, OpenSSL, Bubblewrap,
 Git, Nix, Bash, coreutils and tar. `.amp/in/gpu/{in,out}` are private, ignored
 directories. `worker.pem` is the public certificate for `key.pem` below.
+Chapel now also listens on the private Unix socket
+`~/.local/state/moppe-gpu/queue.sock` for `tools/gpu-ssh-gate`.
 
 `~/.local/state/moppe-gpu/` holds the private key, jobs, tools and a seeded
 Moppe world cache in `cache/`. Each job runs `nix print-dev-env` at its
 exact base revision and roots the shell in the job directory until expiry.
-Only the installed revision and commits on master can supply a flake.
+Only the installed revision and commits on master can supply a Moppe flake.
 The worker rejects patches to the toolchain inputs inside the sandbox.
-Publish those changes to master before recording with them.
+Publish those changes to master before recording with them. General
+`--nix job` tickets evaluate the submitted source's Nix file on the host
+before sandbox entry; still treat that as trusted code.
 
 To refresh the warm build, stop the idle unit, update the checkout and
 run `nix develop --profile ~/.local/state/moppe-gpu/devprofile`. Configure
@@ -216,9 +286,27 @@ a clean `build/` with Ninja and RelWithDebInfo, build `moppe` and verify
 a headless hardware capture before restarting. A new toolchain on master
 works without this step. Refreshing saves later tickets a cold build.
 
+### Deploying this branch on chapel
+
+1. Confirm `tools/gpuq hosts` is not needed yet; on chapel, check the queue:
+   `systemctl --user status moppe-gpu-worker` and read `.amp/in/gpu/queue.json`.
+2. When the queue is idle (no active jobs), update the worker checkout to this
+   commit (or merge to the branch the unit runs from). Keep yawl paused.
+3. `systemctl --user restart moppe-gpu-worker`. Queued jobs are preserved;
+   a job that was running becomes `failed` with `worker restarted`. Prefer
+   an empty queue so nothing is interrupted.
+4. Confirm `queue.json` lists `run` under `capabilities`, publishes
+   `disk_free_gb`, and that `queue.sock` exists under
+   `~/.local/state/moppe-gpu/`.
+5. Install each client key with the `gpu-ssh-gate CLIENT` ForceCommand line
+   above. From the client: `tools/gpuq hosts` then a tiny `--nix job` submit.
+6. Free disk if `disk_free_gb` is near the 8 GiB floor before inviting load.
+
 The host fetches missing public commits. Bubblewrap unpacks a Git archive
 in memory, applies changes and runs the build and capture without networking
 or the user's home. Only the result directory is writable on the host.
 The world cache uses a disposable overlay. SDL offscreen keeps the device
-line in the log. A missing Vulkan line, llvmpipe or absent outputs fail the
-ticket. `python3 tools/gpu_queue_test.py` checks queue behavior without a GPU.
+line in the log for recordings. A missing Vulkan line, llvmpipe or absent
+outputs fail a recording ticket. General jobs skip the renderer-line check
+and require only their declared outputs. `python3 tools/gpu_queue_test.py`
+checks queue behavior without a GPU.

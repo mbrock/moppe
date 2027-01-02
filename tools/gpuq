@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Submit and manage Chapel GPU queue jobs over Tailscale SSH.
+
+Uses a restricted SSH key whose ForceCommand is tools/gpu-ssh-gate. See
+docs/gpu.md for host setup. This CLI is for agents and other projects; Amp
+orbs keep using tools/gpu for sealed Moppe recordings.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+DEFAULT_HOST = os.environ.get("GPUQ_HOST", "chapel.whale-justice.ts.net")
+DEFAULT_USER = os.environ.get("GPUQ_USER", "")
+ID = re.compile(r"[0-9a-f]{32}")
+
+
+def ssh_base(host):
+    user_host = f"{DEFAULT_USER}@{host}" if DEFAULT_USER else host
+    cmd = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+    ]
+    if key := os.environ.get("GPUQ_SSH_KEY"):
+        cmd.extend(["-i", key, "-o", "IdentitiesOnly=yes"])
+    cmd.append(user_host)
+    return cmd
+
+
+def remote(host, argv, *, input_bytes=None):
+    cmd = [*ssh_base(host), "--", *argv]
+    try:
+        completed = subprocess.run(
+            cmd,
+            input=input_bytes,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise SystemExit("ssh not found on PATH") from None
+    if completed.returncode:
+        err = completed.stderr.decode(errors="replace").strip() or completed.stdout.decode(
+            errors="replace"
+        ).strip()
+        raise SystemExit(err or f"ssh failed ({completed.returncode})")
+    return completed.stdout
+
+
+def write_json(data):
+    json.dump(data, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+
+
+def pack_source(path: Path) -> bytes:
+    path = path.resolve()
+    if not path.is_dir():
+        raise SystemExit(f"source directory not found: {path}")
+    with tempfile.TemporaryFile() as tmp:
+        with tarfile.open(fileobj=tmp, mode="w") as tar:
+            tar.add(path, arcname=".")
+        tmp.seek(0)
+        return tmp.read()
+
+
+def attach_submit(body: dict, files: dict[str, bytes]) -> bytes:
+    attachments = {name: len(data) for name, data in files.items()}
+    header = dict(body, attachments=attachments)
+    payload = json.dumps(header).encode() + b"\n"
+    for name in attachments:
+        payload += files[name]
+    return payload
+
+
+def cmd_hosts(args):
+    raw = remote(args.host, ["hosts"])
+    info = json.loads(raw)
+    if args.json:
+        write_json(info)
+        return
+    caps = ", ".join(info.get("capabilities", [])) or "none"
+    print(
+        f"{info['host']}  {info['backend']}  {info['device']}  base={info['base'][:8]}"
+    )
+    print(
+        f"  capabilities: {caps}"
+        f"  disk_free_gb={info.get('disk_free_gb', '?')}"
+        f"  accepting={info.get('accepting')}"
+    )
+    if until := info.get("paused_until"):
+        print(f"  paused_until={time.ctime(until)}")
+    if not info.get("jobs"):
+        print("  idle")
+    for i, job in enumerate(info.get("jobs", []), 1):
+        print(
+            f"  {i}  {job['state']}  {job.get('kind', 'record')}  "
+            f"{job.get('scene', '')}  {job['id']}"
+        )
+
+
+def cmd_submit(args):
+    ticket = secrets.token_hex(16)
+    files: dict[str, bytes] = {}
+    if args.record:
+        if not args.scene:
+            raise SystemExit("record requires --scene")
+        body = {
+            "action": "record",
+            "ticket": ticket,
+            "base": args.base,
+            "scene": args.scene,
+            "seconds": args.seconds,
+            "size": args.size,
+        }
+        if not args.base:
+            raise SystemExit("record over gpuq needs --base <40-hex master sha>")
+        if args.patch:
+            files["changes.patch"] = Path(args.patch).read_bytes()
+        else:
+            files["changes.patch"] = b""
+    else:
+        if not args.command:
+            raise SystemExit("provide --command or --record")
+        command = args.command if isinstance(args.command, list) else [args.command]
+        # Allow either --command 'bash' '-lc' 'script' via nargs or a shell string.
+        if len(command) == 1 and " " in command[0]:
+            command = ["bash", "-lc", command[0]]
+        outputs = args.output or []
+        if not outputs:
+            raise SystemExit("provide at least one --output")
+        body = {
+            "action": "run",
+            "ticket": ticket,
+            "command": command,
+            "outputs": outputs,
+            "nix": args.nix,
+            "disk_mb": args.disk_mb,
+            "memory_mb": args.memory_mb,
+            "scene": args.label or "run",
+        }
+        if args.nix == "moppe":
+            if not args.base:
+                raise SystemExit("moppe nix requires --base <40-hex master sha>")
+            body["base"] = args.base
+            files["changes.patch"] = (
+                Path(args.patch).read_bytes() if args.patch else b""
+            )
+        else:
+            if not args.source:
+                raise SystemExit("job nix requires --source DIR")
+            files["source.tar"] = pack_source(Path(args.source))
+            files["changes.patch"] = b""
+        for path in args.input or []:
+            p = Path(path)
+            files[f"inputs/{p.name}"] = p.read_bytes()
+    raw = remote(args.host, ["submit"], input_bytes=attach_submit(body, files))
+    reply = json.loads(raw)
+    if args.json:
+        write_json(reply)
+    else:
+        print(reply["id"])
+
+
+def cmd_ticket(args):
+    action = args.action
+    if not ID.fullmatch(args.ticket):
+        raise SystemExit("expected a 32-digit hex ticket")
+    if action == "wait":
+        argv = ["wait", args.ticket, "--timeout", str(args.timeout)]
+        raw = remote(args.host, argv)
+        reply = json.loads(raw)
+        if args.json:
+            write_json(reply)
+        else:
+            print(reply["state"], reply.get("reason", ""))
+        raise SystemExit(0 if reply["state"] == "done" else 1)
+    if action == "fetch":
+        raw = remote(args.host, ["fetch", args.ticket])
+        line, _, rest = raw.partition(b"\n")
+        header = json.loads(line)
+        dest = Path(args.destination)
+        dest.mkdir(parents=True, exist_ok=True)
+        offset = 0
+        for name, size in header["attachments"].items():
+            data = rest[offset : offset + size]
+            offset += size
+            target = dest / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        if args.json:
+            write_json(
+                {
+                    "id": header["id"],
+                    "state": header["state"],
+                    "files": list(header["attachments"]),
+                }
+            )
+        else:
+            print(header["state"], *header["attachments"])
+        raise SystemExit(0 if header["state"] == "done" else 1)
+    if action == "logs":
+        raw = remote(args.host, ["logs", args.ticket])
+        reply = json.loads(raw)
+        if args.json:
+            write_json(reply)
+        else:
+            sys.stdout.write(reply.get("log", ""))
+            if reply.get("log") and not reply["log"].endswith("\n"):
+                sys.stdout.write("\n")
+        return
+    raw = remote(args.host, [action, args.ticket])
+    reply = json.loads(raw)
+    if args.json:
+        write_json(reply)
+    else:
+        print(reply["state"], reply.get("reason", ""))
+        if action == "get" and "spec" in reply:
+            write_json({k: reply[k] for k in reply if k != "files"})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default=DEFAULT_HOST, help=f"default {DEFAULT_HOST}")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    hosts = sub.add_parser("hosts", aliases=["list"], help="show chapel queue status")
+    hosts.set_defaults(func=cmd_hosts)
+
+    submit = sub.add_parser("submit", help="queue a general run or a Moppe recording")
+    submit.add_argument("--record", action="store_true", help="Moppe tools/record job")
+    submit.add_argument("--scene", help="record scene or inventory label")
+    submit.add_argument("--label", help="inventory label for run jobs")
+    submit.add_argument("--seconds", type=int, default=5)
+    submit.add_argument(
+        "--size", default="1280x720", choices=["640x360", "1280x720", "1920x1080"]
+    )
+    submit.add_argument("--base", help="40-hex moppe revision")
+    submit.add_argument("--patch", help="git binary diff against --base")
+    submit.add_argument(
+        "--nix", choices=["moppe", "job"], default="job", help="environment source"
+    )
+    submit.add_argument("--source", help="directory packed as source.tar for --nix job")
+    submit.add_argument(
+        "--command",
+        nargs=argparse.REMAINDER,
+        help="argv to run inside the sandbox (prefix with --)",
+    )
+    submit.add_argument(
+        "--output",
+        action="append",
+        default=[],
+        help="declared output path relative to the work tree (repeatable)",
+    )
+    submit.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        help="file copied into inputs/ in the work tree (repeatable)",
+    )
+    submit.add_argument("--disk-mb", type=int, default=4096)
+    submit.add_argument("--memory-mb", type=int, default=4096)
+    submit.set_defaults(func=cmd_submit)
+
+    for name in ("status", "get", "logs", "cancel", "wait", "fetch"):
+        p = sub.add_parser(name)
+        p.add_argument("ticket")
+        if name == "wait":
+            p.add_argument("--timeout", type=float, default=1800)
+        if name == "fetch":
+            p.add_argument("destination")
+        p.set_defaults(func=cmd_ticket)
+
+    args = parser.parse_args()
+    if args.action == "submit" and args.command == []:
+        args.command = None
+    elif args.action == "submit" and args.command and args.command[0] == "--":
+        args.command = args.command[1:]
+    args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None

@@ -9,13 +9,23 @@ import re
 import shutil
 import socketserver
 import stat
+import struct
 import subprocess
 import threading
 import time
 from pathlib import Path
 
 import jwt
-from gpu_queue import TERMINAL, Queue, result_names
+from gpu_queue import (
+    DEFAULT_DISK_MB,
+    DEFAULT_MEMORY_MB,
+    TERMINAL,
+    Queue,
+    free_bytes,
+    result_names,
+    validate_limits,
+    validate_outputs,
+)
 
 ISSUER = "https://ampcode.com/api/workload-identity"
 KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
@@ -25,6 +35,7 @@ OUT = SPOOL / "out"
 ID = r"[0-9a-f]{32}"
 HOST = os.environ.get("GPU_HOST", "chapel")
 METAL = HOST in ("temple", "yawl")
+MAX_MESSAGE = 48 * 1024 * 1024
 
 
 def authenticate(path):
@@ -69,7 +80,7 @@ def authenticate(path):
 
 def capabilities():
     if not METAL:
-        return ["record"]
+        return ["record", "run"]
     if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
         return []
     kinds = ["record"]
@@ -85,6 +96,7 @@ def capabilities():
 
 
 def inventory(queue):
+    free = free_bytes(queue.root)
     with queue.changed:
         return {
             "host": HOST,
@@ -93,18 +105,37 @@ def inventory(queue):
             "base": queue.base,
             "capabilities": capabilities(),
             "paused_until": queue.paused_until(),
+            "disk_free_gb": round(free / (1024**3), 2),
+            # Do not call paused(): that helper may clear an expired Mac hold.
+            "accepting": queue.disk_ok() and queue.paused_until() is None,
             "updated": time.time(),
             "jobs": [
                 {
                     "id": j["id"],
                     "state": j["state"],
                     "submitted": j["submitted"],
-                    "scene": j["spec"]["scene"],
+                    "scene": j["spec"].get("scene", j["spec"].get("kind", "job")),
                     "kind": j["spec"].get("kind", "record"),
                 }
                 for j in queue.active()
             ],
         }
+
+
+def decode_files(entries, *, limit=MAX_MESSAGE):
+    files = {}
+    total = 0
+    if entries is None:
+        return files
+    if not isinstance(entries, dict) or len(entries) > 32:
+        raise ValueError("invalid files")
+    for name, blob in entries.items():
+        data = base64.b64decode(blob, validate=True)
+        total += len(data)
+        if total > limit:
+            raise ValueError("files too large")
+        files[name] = data
+    return files
 
 
 def respond(queue, owner, req):
@@ -137,13 +168,109 @@ def respond(queue, owner, req):
         # The ticket itself appears in the inventory. Only a fresh signed
         # get request receives metadata or file names.
         return {"id": ticket, "state": job["state"]}
+    if req["action"] == "run":
+        if "run" not in capabilities():
+            raise ValueError("capability unavailable")
+        if METAL:
+            raise ValueError("general jobs run on chapel only")
+        if ticket != req.get("nonce", ticket) or not re.fullmatch(ID, ticket):
+            raise ValueError("invalid ticket")
+        command = req.get("command")
+        if (
+            not isinstance(command, list)
+            or not 1 <= len(command) <= 64
+            or any(
+                not isinstance(a, str) or not a or len(a) > 4096 for a in command
+            )
+        ):
+            raise ValueError("invalid command")
+        outputs = validate_outputs(req.get("outputs"))
+        nix = req.get("nix", "moppe")
+        if nix not in ("moppe", "job"):
+            raise ValueError("nix must be moppe or job")
+        disk_mb, memory_mb = validate_limits(
+            {
+                "disk_mb": req.get("disk_mb", DEFAULT_DISK_MB),
+                "memory_mb": req.get("memory_mb", DEFAULT_MEMORY_MB),
+            }
+        )
+        patch = base64.b64decode(req.get("patch", ""), validate=True)
+        source = None
+        if nix == "job":
+            source = base64.b64decode(req["source"], validate=True)
+            if not source:
+                raise ValueError("job nix requires source")
+            if patch:
+                raise ValueError("job nix uses source.tar, not a moppe patch")
+            base = ""
+        else:
+            base = req.get("base", "")
+            if not re.fullmatch("[a-f0-9]{40}", base):
+                raise ValueError("invalid base")
+        inputs = decode_files(req.get("inputs"))
+        label = req.get("scene") or re.sub(
+            r"[^a-z0-9_-]+", "-", command[0].lower()
+        ).strip("-")[:40] or "run"
+        if not re.fullmatch("[a-z][a-z0-9_-]{0,40}", label):
+            label = "run"
+        spec = {
+            "kind": "run",
+            "nix": nix,
+            "base": base,
+            "command": command,
+            "outputs": list(outputs),
+            "disk_mb": disk_mb,
+            "memory_mb": memory_mb,
+            "scene": label,
+            "sha256": hashlib.sha256(
+                patch + (source or b"") + b"".join(inputs[k] for k in sorted(inputs))
+            ).hexdigest(),
+            "input_names": sorted(inputs),
+            "has_source": source is not None,
+        }
+        job = queue.submit(
+            owner, ticket, spec, patch, inputs=inputs or None, source=source
+        )
+        return {"id": ticket, "state": job["state"]}
     if req["action"] == "cancel":
         return queue.cancel(owner, ticket)
+    if req["action"] == "logs":
+        with queue.changed:
+            job = queue.lookup(owner, ticket).copy()
+        log = queue.root / ticket / "capture.log"
+        text = ""
+        if log.is_file() and not log.is_symlink():
+            text = log.read_text(errors="replace")[-200_000:]
+        return {"id": ticket, "state": job["state"], "log": text}
+    if req["action"] == "fetch":
+        with queue.changed:
+            job = queue.lookup(owner, ticket).copy()
+        if job["state"] not in TERMINAL:
+            raise ValueError("ticket is still active")
+        folder = queue.root / ticket
+        files = {}
+        paths = [("capture.log", folder / "capture.log")]
+        if job["state"] == "done":
+            for name in result_names(job["spec"]):
+                paths.append((name, folder / "result" / name))
+        total = 0
+        for name, src in paths:
+            if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
+                continue
+            data = src.read_bytes()
+            total += len(data)
+            if total > MAX_MESSAGE:
+                raise ValueError("result too large; copy from the host")
+            files[name] = base64.b64encode(data).decode()
+        job["files"] = files
+        return job
     if req["action"] != "get":
         raise ValueError("unknown request")
     with queue.changed:
         job = queue.lookup(owner, ticket).copy()
-    if job["state"] in TERMINAL and owner != "local":
+    if job["state"] in TERMINAL and owner != "local" and not str(owner).startswith(
+        "ssh:"
+    ):
         folder = queue.root / ticket
         job["files"] = []
         paths = [folder / "capture.log"]
@@ -152,7 +279,13 @@ def respond(queue, owner, req):
         for src in paths:
             if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
                 continue
-            suffix = "." + src.name if src.suffix == ".json" else src.suffix
+            # Keep Amp export names unique for nested run outputs.
+            exported = src.name if src.parent.name != "result" else src.relative_to(
+                folder / "result"
+            ).as_posix().replace("/", "__")
+            suffix = "." + exported if src.suffix == ".json" or "/" in exported or "__" in exported else src.suffix
+            if not suffix.startswith("."):
+                suffix = "." + suffix
             dest = OUT / (req["nonce"] + suffix)
             shutil.copyfile(src, dest)
             job["files"].append(
@@ -161,15 +294,55 @@ def respond(queue, owner, req):
     return job
 
 
+def read_message(conn, limit=MAX_MESSAGE):
+    header = b""
+    while len(header) < 4:
+        chunk = conn.recv(4 - len(header))
+        if not chunk:
+            raise ValueError("closed")
+        header += chunk
+    (size,) = struct.unpack("!I", header)
+    if size > limit:
+        raise ValueError("message too large")
+    data = b""
+    while len(data) < size:
+        chunk = conn.recv(min(65536, size - len(data)))
+        if not chunk:
+            raise ValueError("closed")
+        data += chunk
+    return json.loads(data)
+
+
+def write_message(conn, obj):
+    data = json.dumps(obj).encode()
+    if len(data) > MAX_MESSAGE:
+        raise ValueError("reply too large")
+    conn.sendall(struct.pack("!I", len(data)) + data)
+
+
 class Local(socketserver.StreamRequestHandler):
     def handle(self):
-        self.connection.settimeout(3)
+        import socket as socket_mod
+
+        self.connection.settimeout(60)
         queue = self.server.queue
+        framed = False
         try:
-            req = json.loads(self.rfile.readline(4096))
+            # Length-prefixed JSON for chapel/ssh clients; one JSON line for
+            # the existing Mac gpu-local tool.
+            first = self.connection.recv(4, socket_mod.MSG_PEEK)
+            if len(first) == 4 and first[:1] not in (b"{", b"["):
+                framed = True
+                req = read_message(self.connection)
+            else:
+                req = json.loads(
+                    self.rfile.readline(MAX_MESSAGE if not METAL else 4096)
+                )
             action = req["action"]
             with queue.changed:
                 if action in ("take", "release", "status"):
+                    if not METAL and action in ("take", "release"):
+                        raise ValueError("pause controls are Mac-only")
                     if action == "take":
                         publish(queue.hold, float(req["until"]))
                     elif action == "release":
@@ -178,13 +351,28 @@ class Local(socketserver.StreamRequestHandler):
                         queue.changed.notify_all()
                     reply = inventory(queue)
                 else:
+                    owner = req.get("owner", "local")
+                    if not METAL:
+                        if not isinstance(owner, str) or not re.fullmatch(
+                            r"ssh:[A-Za-z0-9._-]{1,40}", owner
+                        ):
+                            raise ValueError("invalid owner")
+                    else:
+                        owner = "local"
                     if not re.fullmatch(ID, req["ticket"]):
                         raise ValueError("invalid ticket")
-                    req.update(nonce=req["ticket"], patch="", base=queue.base)
-                    reply = respond(queue, "local", req)
-        except (ValueError, TypeError, KeyError) as error:
+                    if "nonce" not in req:
+                        req = dict(req, nonce=req["ticket"])
+                    if action in ("record", "metal-profile"):
+                        req.setdefault("patch", "")
+                        req.setdefault("base", queue.base)
+                    reply = respond(queue, owner, req)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
             reply = {"error": str(error)}
-        self.wfile.write(json.dumps(reply).encode() + b"\n")
+        if framed:
+            write_message(self.connection, reply)
+        else:
+            self.wfile.write(json.dumps(reply).encode() + b"\n")
 
 
 def publish(path, obj):
@@ -199,16 +387,16 @@ def main():
         STATE / "jobs",
         ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
         metal=METAL,
+        run_command=["tools/gpu-run"],
     )
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
     ).strip()
-    if METAL:
-        sock = STATE / "queue.sock"
-        sock.unlink(missing_ok=True)
-        server = socketserver.UnixStreamServer(str(sock), Local)
-        server.queue = queue
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    sock = STATE / "queue.sock"
+    sock.unlink(missing_ok=True)
+    server = socketserver.ThreadingUnixStreamServer(str(sock), Local)
+    server.queue = queue
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     thread = threading.Thread(target=queue.run, daemon=True)
     thread.start()
     while thread.is_alive():

@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""ForceCommand entrypoint for Tailscale GPU clients.
+
+Install one restricted authorized_keys line per client. The client id is the
+only identity the key receives; it cannot open a shell or touch other owners'
+tickets. See docs/gpu.md.
+"""
+
+import base64
+import json
+import os
+import re
+import shlex
+import struct
+import sys
+from pathlib import Path
+
+STATE = Path.home() / ".local/state/moppe-gpu"
+SOCK = STATE / "queue.sock"
+ID = re.compile(r"[0-9a-f]{32}")
+CLIENT = re.compile(r"[A-Za-z0-9._-]{1,40}")
+MAX_MESSAGE = 48 * 1024 * 1024
+
+
+def die(message, code=2):
+    print(message, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def read_message(conn):
+    header = b""
+    while len(header) < 4:
+        chunk = conn.recv(4 - len(header))
+        if not chunk:
+            die("gpu queue closed", 1)
+        header += chunk
+    (size,) = struct.unpack("!I", header)
+    if size > MAX_MESSAGE:
+        die("reply too large", 1)
+    data = b""
+    while len(data) < size:
+        chunk = conn.recv(min(65536, size - len(data)))
+        if not chunk:
+            die("gpu queue closed", 1)
+        data += chunk
+    return json.loads(data)
+
+
+def write_message(conn, obj):
+    data = json.dumps(obj).encode()
+    if len(data) > MAX_MESSAGE:
+        die("request too large", 1)
+    conn.sendall(struct.pack("!I", len(data)) + data)
+
+
+def call(req):
+    import socket
+
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(120)
+        client.connect(str(SOCK))
+        write_message(client, req)
+        reply = read_message(client)
+    if "error" in reply:
+        die(reply["error"], 1)
+    return reply
+
+
+def read_stdin_json():
+    header = sys.stdin.buffer.readline()
+    if not header:
+        die("missing request body")
+    req = json.loads(header)
+    files = {}
+    for name, size in req.pop("attachments", {}).items():
+        if type(size) is not int or size < 0 or size > MAX_MESSAGE:
+            die(f"bad attachment size for {name}")
+        data = sys.stdin.buffer.read(size)
+        if len(data) != size:
+            die(f"truncated attachment {name}")
+        files[name] = data
+    return req, files
+
+
+def main():
+    if len(sys.argv) != 2 or not CLIENT.fullmatch(sys.argv[1]):
+        die("usage: gpu-ssh-gate CLIENT_ID")
+    owner = "ssh:" + sys.argv[1]
+    raw = os.environ.get("SSH_ORIGINAL_COMMAND", "").strip()
+    if not raw:
+        die("missing SSH_ORIGINAL_COMMAND")
+    argv = shlex.split(raw)
+    if not argv:
+        die("empty command")
+    action, *args = argv
+
+    if action == "hosts" or action == "list" or action == "status" and not args:
+        reply = call({"action": "status"})
+        json.dump(reply, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action in ("get", "logs", "cancel", "wait", "fetch") or (
+        action == "status" and args
+    ):
+        if not args or not ID.fullmatch(args[0]):
+            die("expected a 32-digit hex ticket")
+        ticket = args[0]
+        if action == "wait":
+            import time
+
+            timeout = 1800.0
+            if len(args) >= 3 and args[1] == "--timeout":
+                timeout = float(args[2])
+            deadline = time.monotonic() + timeout
+            while True:
+                reply = call(
+                    {"action": "get", "ticket": ticket, "nonce": ticket, "owner": owner}
+                )
+                if reply["state"] in ("done", "cancelled", "failed", "timeout"):
+                    json.dump(reply, sys.stdout)
+                    sys.stdout.write("\n")
+                    raise SystemExit(0 if reply["state"] == "done" else 1)
+                if time.monotonic() >= deadline:
+                    die("wait timed out; ticket still active", 1)
+                time.sleep(1)
+        if action == "fetch":
+            reply = call(
+                {"action": "fetch", "ticket": ticket, "nonce": ticket, "owner": owner}
+            )
+            # Emit a JSON header, then raw attachment sizes for the client.
+            files = reply.pop("files", {})
+            header = {
+                "id": reply["id"],
+                "state": reply["state"],
+                "spec": reply.get("spec"),
+                "attachments": {name: len(base64.b64decode(blob)) for name, blob in files.items()},
+            }
+            sys.stdout.buffer.write(json.dumps(header).encode() + b"\n")
+            for name in header["attachments"]:
+                sys.stdout.buffer.write(base64.b64decode(files[name]))
+            return
+        mapped = "get" if action in ("get", "status") else action
+        reply = call(
+            {"action": mapped, "ticket": ticket, "nonce": ticket, "owner": owner}
+        )
+        json.dump(reply, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    if action != "submit":
+        die(
+            "allowed: hosts|list|status|submit|get|logs|wait|cancel|fetch",
+            2,
+        )
+
+    req, files = read_stdin_json()
+    if req.get("action") not in (None, "run", "record"):
+        die("submit only accepts run or record bodies")
+    kind = req.get("action") or req.get("kind") or "run"
+    ticket = req.get("ticket")
+    if not ticket or not ID.fullmatch(ticket):
+        die("submit body needs a 32-hex ticket")
+    body = {
+        "action": kind,
+        "ticket": ticket,
+        "nonce": ticket,
+        "owner": owner,
+    }
+    if kind == "record":
+        for key in ("base", "scene", "seconds", "size"):
+            if key not in req:
+                die(f"missing {key}")
+            body[key] = req[key]
+        body["patch"] = base64.b64encode(files.get("changes.patch", b"")).decode()
+    else:
+        for key in ("command", "outputs", "nix"):
+            if key not in req and key != "nix":
+                die(f"missing {key}")
+        body.update(
+            {
+                "command": req["command"],
+                "outputs": req["outputs"],
+                "nix": req.get("nix", "moppe"),
+                "disk_mb": req.get("disk_mb", 4096),
+                "memory_mb": req.get("memory_mb", 4096),
+                "scene": req.get("scene", "run"),
+                "patch": base64.b64encode(files.get("changes.patch", b"")).decode(),
+            }
+        )
+        if "base" in req:
+            body["base"] = req["base"]
+        if "source.tar" in files:
+            body["source"] = base64.b64encode(files["source.tar"]).decode()
+        inputs = {
+            name[7:]: base64.b64encode(data).decode()
+            for name, data in files.items()
+            if name.startswith("inputs/")
+        }
+        if inputs:
+            body["inputs"] = inputs
+    reply = call(body)
+    json.dump(reply, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BrokenPipeError:
+        raise SystemExit(1)
