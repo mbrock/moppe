@@ -1958,7 +1958,7 @@ namespace moppe::game {
 
   void HeadsUp::install_map (render::Renderer& r,
                              const GeneratedWorld& world,
-                             const WorldLayout& sites,
+                             const WorldPlaces& sites,
                              std::span<const std::string> names,
                              std::span<const std::string> route_names,
                              ReliefMap sheet) {
@@ -1984,7 +1984,7 @@ namespace moppe::game {
   }
 
   void HeadsUp::Legend::survey (const GeneratedWorld& world,
-                                const WorldLayout& sites,
+                                const WorldPlaces& sites,
                                 std::span<const std::string> names,
                                 std::span<const std::string> routes) {
     using Mark = MapSheet::Mark;
@@ -2052,6 +2052,12 @@ namespace moppe::game {
       }
     }
     stops.reserve (sites.bus.stops ().size ());
+    for (const auto& visit : sites.orchard.visits)
+      places.push_back (
+        { .kind = Mark::Kind::Place,
+          .position = on_map (at_height (visit.at, meters_t {})),
+          .colour = DisplayColor (.46f, .21f, .09f),
+          .name = visit.name });
     // Drop the pin in the clear entrance so that following the marker
     // approaches the yard on foot without crossing walls or water.
     if (const auto& site = sites.riga.fukusima)

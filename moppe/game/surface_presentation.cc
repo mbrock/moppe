@@ -5,7 +5,7 @@
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/texture_pixels.hh>
-#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/biomes.hh>
 #include <moppe/terrain/glacier_tongue.hh>
 
 namespace moppe::game {
@@ -105,9 +105,10 @@ namespace moppe::game {
       const std::size_t count = source.readings.domain ().size ();
       constexpr bool bedrock = ((Lanes == map::bedrock_exposure) || ...);
       static_assert (!bedrock || sizeof...(Lanes) == 2);
-      const bool study = bedrock && biome_study (source.readings.domain ());
+      const bool regional =
+        bedrock && has_provinces (source.readings.domain ());
       std::optional<terrain::GlacierTongue> glacier;
-      if (study)
+      if (regional)
         glacier.emplace (source.readings, source.geometry, source.water);
       parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t pixel = begin; pixel < end; ++pixel) {
@@ -119,7 +120,7 @@ namespace moppe::game {
              render::detail::stored_scalar (
                spatial::get<Lanes> (source.readings)[pixel])),
            ...);
-          if (study) {
+          if (regional) {
             const auto [chalk, desert] = terrain::provinces (
               source.readings, source.geometry, source.water, pixel);
             // Chalk and sand never overlap. Their common part is ice.

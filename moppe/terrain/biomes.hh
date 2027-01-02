@@ -1,20 +1,14 @@
 #pragma once
 
-#include <moppe/environment.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/terrain/watercourse.hh>
 
-#include <string_view>
-
 namespace moppe::terrain {
-  // A study on the large map. Keep the districts in metres so the same
-  // land can be scouted at lower resolution.
-  inline bool biome_study (const terrain::TerrainDomain& domain) {
-    const auto* flag = environment ("MOPPE_BIOMES");
-    return flag && std::string_view (flag) == "1" &&
-           domain.period_x () == 80000.f * u::m &&
+  // The districts and their separation are measured in world metres.
+  inline bool has_provinces (const TerrainDomain& domain) {
+    return domain.period_x () == 80000.f * u::m &&
            domain.period_z () == 80000.f * u::m;
   }
 

@@ -113,7 +113,8 @@ namespace moppe::game {
     // Version 58 reconnects surveyed pool outlets through the channel bed.
     // Version 59 fits trail turns between fixed junctions before grading.
     // Version 60 keeps the forest cover whole across roads and trails.
-    constexpr std::uint32_t CACHE_VERSION = 60;
+    // Version 61 surveys the chalk shore and regional canopy on the 80 km map.
+    constexpr std::uint32_t CACHE_VERSION = 61;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

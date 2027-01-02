@@ -2,10 +2,10 @@
 # Run from the repo root after tools/fetch-land 4096 play 123 80.
 set -euo pipefail
 out=${1:?usage: tools/glacier-film OUTPUT.mp4 [SIZE]}
-size=${2:-640x360}
+size=${2:-1920x1080}
 work=$(mktemp -d "$(dirname "$out")/.glacier.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-export MOPPE_BIOMES=1 MOPPE_WEATHER=clear MOPPE_SEASON=summer
+export MOPPE_WEATHER=clear MOPPE_SEASON=summer
 export MOPPE_CUSTOMIZER=off MOPPE_HUD=none SDL_AUDIO_DRIVER=dummy
 MOPPE_OPENING="$PWD/film/glacier.shots" tools/record "$work/wide.mp4" \
   biomes --size "$size" --audio --clock 17.4 --start 0.25 --seconds 2.5
@@ -13,7 +13,7 @@ export MOPPE_OPENING=none MOPPE_DEMO_ROAD=48936,38172,-100
 ride() {
   tools/record "$work/$1.mp4" ride --size "$size" --audio --clock 15.5 \
     --start "$2" --seconds "$3" -- --world-size 80 --terrain-resolution 4096 \
-    --seed 123 --graphics-quality balanced
+    --seed 123 --graphics-quality cinematic --render-scale 1
 }
 ride run 0.7 3.5
 MOPPE_RIDE_CAMERA=orbit MOPPE_RIDE_CAMERA_DISTANCE=5 \

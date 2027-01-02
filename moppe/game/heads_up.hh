@@ -38,7 +38,7 @@ namespace moppe::game {
   class Scan;
   class Scanner;
   struct TrailheadBasePlan;
-  struct WorldLayout;
+  struct WorldPlaces;
   struct PlayerCustomization;
   struct SkyReading;
 
@@ -104,7 +104,7 @@ namespace moppe::game {
     // Upload the complete base map and prepare its vector overlays.
     void install_map (render::Renderer& r,
                       const GeneratedWorld& world,
-                      const WorldLayout& sites,
+                      const WorldPlaces& sites,
                       std::span<const std::string> names,
                       std::span<const std::string> route_names,
                       ReliefMap sheet);
@@ -177,7 +177,7 @@ namespace moppe::game {
       std::vector<MapSheet::Mark> places, stops, marks;
       std::vector<std::string> tunnel_names;
       void survey (const GeneratedWorld& world,
-                   const WorldLayout& sites,
+                   const WorldPlaces& sites,
                    std::span<const std::string> names,
                    std::span<const std::string> routes);
     } m_legend;

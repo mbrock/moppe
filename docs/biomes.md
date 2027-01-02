@@ -1,20 +1,19 @@
 # Five journeys around one world
 
-This is an opt-in study for the 80 km world. Use the published land for
-these camera positions. In a development build, from the repo root:
+The desktop game's 80 km world contains all five regions. No switch is
+needed. For these particular camera positions, use the published land:
 
 ```sh
 tools/fetch-land 4096 play 123 80
 cmake --build build --target moppe
-tools/record biomes.mp4 biomes --size 1280x720 --sheet
+tools/record biomes.mp4 biomes --size 1920x1080 --sheet
 ```
 
-For free travel, launch with `MOPPE_BIOMES=1`, `--seed 123 --world-size 80
---terrain-resolution 4096`. Leave the switch unset for the ordinary world.
-The study reads the original land but skips the bundled world and route
-survey. It keeps a separate finished cache. The new road survey can move
-the start and outing sites, even outside the districts. Don't use the
-study to stage films that rely on the original coordinates.
+The road survey now runs on the uplifted coastline. The original land
+still works, but old routes, starting points and outing coordinates can
+move. Smaller maps keep their original landscape. The recording presets
+use cinematic lighting at full scale. On Chapel look for `diffuse ray
+queries active` in the log. A terrain fallback is not a hardware trace.
 
 ## Film the journeys
 
@@ -26,9 +25,9 @@ keeps the bike on the bridge, then cuts to a second lake at sunset.
 ```sh
 tools/reel film/biomes.toml --layout wide --cut chalk --sheet
 tools/reel film/biomes.toml --layout wide --cut sand --sheet
-tools/record orchard.mp4 orchard --size 1280x720 --sound full --sheet
+tools/record orchard.mp4 orchard --size 1920x1080 --sound full --sheet
 film/orchard orchard.mp4 lemon.mp4
-tools/glacier-film ice.mp4 1280x720
+tools/glacier-film ice.mp4 1920x1080
 tools/lakeland build/lakeland
 ```
 
@@ -36,7 +35,9 @@ The garden and ice are local studies, smaller than the two districts.
 At (45.83, 9.43) km a low shore supports three raised beds. The lane,
 walls and citrus trees follow offsets from a single curve. The plot
 must clear roads, other sites and water, and stay within a metre of its
-starting elevation. This is a walkable garden, not yet a hillside town.
+starting elevation. The steeper river bank at (51.035, 4.805) km carries
+the hillside houses. Follow the gaps between them up the slope. The
+houses have solid walls, with no interiors.
 
 Blåisen starts near (49.41, 38.42) km. Trace the trough west, stopping at
 a rise or the foot of the mountain. Unite signed distances to successive
@@ -72,14 +73,18 @@ Neither the raised layer nor the fill remains.
   uplift trial after erosion. Its shape belongs to the coarse surface
   so the road survey, water, distant skyline and physics can all see it.
 * **After river carving:** measure again, this time to every finished
-  waterline. Keep 120 m of reach in the study readings. Positive inland
+  waterline. Keep 120 m of reach in the regional readings. Positive inland
   distance is the negative of the water-positive convention in
   [Viken](shore-centers.md). Dry sand begins 12 m back from the bank
   and reaches full strength at 100 m. The same query drives tree and
   snag recruitment, material upload and fine relief. Grass reads the
   sand lane. Exposed rock, deposition and fractures decide which beds
   show through. The normal signed 8 m contact texture keeps its scale.
-* **Near the rider:** [geometry from fields](../ideas/geometry-from-fields.md)
+* **Near the rider:** the fine erosion solver reduces incision by up to
+  85% in small desert washes. At 20 hectares of drainage the full rate
+  returns. Chalk keeps 28% of ordinary creep across each shared edge.
+  These are local changes, not changes to the CPU or GPU land bake.
+  [Geometry from fields](../ideas/geometry-from-fields.md)
   and [RFC-008](../plan/rfc-008-geology-conditioned-tessellation.md) put
   small relief on the shared surface. Wind ribs compete with exposed
   shelves in `RockShelves`. The fine tile pins its border and projects
@@ -92,20 +97,18 @@ Neither the raised layer nor the fill remains.
 [Terrain as structure](../ideas/terrain-as-structure.md) distinguishes
 the sample lattice, the landscape's connected features and its mesh.
 The [distance-field plan](signed-distance-fields.md) makes two distinct
-uses of that distinction. This study uses the first: 2D contour offsets
+uses of that distinction. On the large map, 2D contour offsets
 drive generation. It does not yet discover persistent headlands or test
 edits against a cove's escape clearance. Compare both signs of the
 original and proposed shore with [the shore survey](shore-centers.md)
 before promoting any edit. Reject a lost mouth or navigable passage.
 
-The second use is solid geometry. A wave notch has two heights above
-one point. Never fake it with a steeper height sample or a fragment-only
-cut. Activate a sparse fine tile at the steep face, take the fine earth
-as the base solid, subtract the wave cut and tag the fresh chalk. Pin
-the extracted mesh to the tile rim. The scene, shadows, Box3D and walker
-must all consume it before the recess is walkable. Reserve
-[rock relief](rock-relief.md) for small joints. Use the same rule for
-terrace walls and glacier fronts. None of those 3D patches ships here.
+The second use is solid geometry. At (19.269, 9.590) km the wave notch
+is in a projecting bed. Each course recedes by its distance inside the
+cut. The scene, shadows, Box3D and walker share its solid spans. This
+leaves the underlying earth intact. To cut deeper into the bank would
+require replacing the height surface in that tile and pinning the new
+mesh to its rim. Reserve [rock relief](rock-relief.md) for small joints.
 
 ## The next ride should follow the water
 

@@ -3,8 +3,6 @@
 
 #include <tests/test.hh>
 
-#include <string>
-
 namespace moppe::terrain {
   MOPPE_TEST (glacier_follows_the_trough_and_reserves_water_and_paths) {
     const TerrainDomain grid (512, 512, 156.25f * u::m, 156.25f * u::m);
@@ -28,12 +26,8 @@ namespace moppe::terrain {
     spatial::get<map::trail_influence> (readings)[at (5)] =
       1.f * map::trail_influence[one];
     shore[at (7, 1)] = 120.f * map::waterline_distance[u::m];
-    const auto* old = environment ("MOPPE_BIOMES");
-    const std::string saved = old ? old : "";
-    set_environment ("MOPPE_BIOMES", "1");
     const GlacierTongue ice (readings, ground, water);
     const RockShelves shelves (readings, ground, water, 123);
-    set_environment ("MOPPE_BIOMES", old ? saved.c_str () : nullptr);
     MOPPE_CHECK (ice[at (2)] == 1.f * proportion[one]);
     MOPPE_CHECK (ice[at (3)] == proportion_t {});
     MOPPE_CHECK (ice[at (4)] == proportion_t {});

@@ -7,15 +7,15 @@ The two openings in the parapet lead out to the strand.
 ```sh
 tools/fetch-land 4096 play 123 80
 cmake --build build --target moppe
-tools/record orchard.mp4 orchard --size 1280x720 --sound full --sheet
+tools/record orchard.mp4 orchard --size 1920x1080 --sound full --sheet
 film/orchard orchard.mp4 trailer.mp4
 ```
 
-For a free walk use `MOPPE_BIOMES=1 MOPPE_OPENING=none MOPPE_WALK=orchard
+For a free walk use `MOPPE_OPENING=none MOPPE_WALK=orchard
 MOPPE_WALK_START_ONLY=1` with `--seed 123 --world-size 80
 --terrain-resolution 4096`. The lane starts the shot at (45830, 9430) m.
 
-This is one garden on the [study](biomes.md) shore. The published land is
+This is one garden on the [80 km](biomes.md) shore. The published land is
 only about a metre above the sea here. Three raised beds give the lemons
 height without changing the flood survey, lifting the shore or rerouting
 the roads. After the outing sites and approaches are planned, reject the

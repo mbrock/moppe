@@ -1,12 +1,11 @@
 # Seed 123, published 80 km land. Film the dry ground between river gaps.
 game = ["--seed", "123", "--world-size", "80", "--terrain-resolution", "4096",
-        "--graphics-quality", "balanced", "--render-scale", "1"]
+        "--graphics-quality", "cinematic", "--render-scale", "1"]
 wide_window = "1920x1080"
 sound = "game"
 brand = true
 
 [env]
-BIOMES = 1
 SEASON = "summer"
 WEATHER = "fair"
 HUD = "none"

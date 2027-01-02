@@ -1,6 +1,6 @@
 #pragma once
 
-#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/biomes.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@ namespace moppe::terrain {
                    const map::SurfaceGeometry& ground,
                    const WaterSheets& water) {
       const auto& grid = ground.domain ();
-      if (!biome_study (grid) || grid.spacing_x () != grid.spacing_z ())
+      if (!has_provinces (grid) || grid.spacing_x () != grid.spacing_z ())
         return;
       const auto step = grid.spacing_x ();
       const auto cells = [step] (meters_t distance) {

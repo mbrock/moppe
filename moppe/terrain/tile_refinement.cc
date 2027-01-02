@@ -1,5 +1,6 @@
 #include <moppe/correct_math.hh>
 #include <moppe/environment.hh>
+#include <moppe/terrain/biomes.hh>
 #include <moppe/terrain/tile_refinement.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -702,6 +703,23 @@ namespace moppe::terrain {
             }
     }
 
+    // Infiltration weakens small washes but leaves trunk streams intact.
+    // Jointed chalk resists creep. Store the climate once per coarse cell.
+    std::vector<Provinces> districts;
+    if (has_provinces (coarse_domain)) {
+      for (std::size_t z = 0; z < bounds.coarse_height; ++z)
+        for (std::size_t x = 0; x < bounds.coarse_width; ++x) {
+          const auto i = coarse_domain.offset (
+            { (bounds.origin_x + x) % coarse_domain.width (),
+              (bounds.origin_z + z) % coarse_domain.height () });
+          districts.push_back (climate (coarse_domain, i));
+        }
+    }
+    const auto district = [&] (std::size_t i) {
+      return districts[(i / fine_w / factor) * bounds.coarse_width +
+                       i % fine_w / factor];
+    };
+
     // Seed upstream water entering the tile's perimeter from the coarse
     // drainage field, routed into the lowest fine perimeter cell of each
     // border coarse cell so entering rivers carry their global catchment.
@@ -868,10 +886,17 @@ namespace moppe::terrain {
           continue;
         const ScaleF64 area_growth =
           quantity_cast<scale_factor> (area[cell] / parameters.reference_area);
-        const auto incision_velocity =
+        auto incision_velocity =
           static_cast<double> (erodibility[cell].numerical_value_in (one)) *
           area_power (area_growth).numerical_value_in (one) *
           parameters.reference_incision_rate;
+        if (!districts.empty ()) {
+          const auto wash = band (200000.f * u::m2, 5000.f * u::m2, area[cell]);
+          incision_velocity *=
+            1. -
+            .85 *
+              portion (district (cell).desert, wash).numerical_value_in (one);
+        }
         const auto implicit_weight =
           dt * (incision_velocity / receiver_run[cell]);
         const ElevationF64 current (heights[cell]);
@@ -903,11 +928,18 @@ namespace moppe::terrain {
                 heights[idx] <= parameters.sea_level)
               continue;
             const ElevationF64 center (heights[idx]);
+            const auto flux = [&] (std::size_t j) {
+              const auto delta = ElevationF64 (heights[j]) - center;
+              if (districts.empty ())
+                return delta;
+              // Same conductance from both sides of a district boundary.
+              const auto chalk =
+                std::max (district (idx).chalk, district (j).chalk);
+              return delta * (1. - .72 * chalk.numerical_value_in (one));
+            };
             const ElevationChangeF64 laplacian =
-              (ElevationF64 (heights[idx - 1]) - center) +
-              (ElevationF64 (heights[idx + 1]) - center) +
-              (ElevationF64 (heights[idx - fine_w]) - center) +
-              (ElevationF64 (heights[idx + fine_w]) - center);
+              flux (idx - 1) + flux (idx + 1) + flux (idx - fine_w) +
+              flux (idx + fine_w);
             const ElevationF64 smoothed =
               center + static_cast<double> (w.numerical_value_in (one)) *
                          sub_alpha.numerical_value_in (one) * laplacian;
