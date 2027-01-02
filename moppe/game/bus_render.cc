@@ -1,6 +1,7 @@
 #include <moppe/game/bus_render.hh>
 
 #include <moppe/game/bus_model.hh>
+#include <moppe/game/bus_shelter_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
@@ -54,11 +55,7 @@ namespace moppe::game {
         dl.pop ();
       }
 
-      // A stop: in the frame of its sign's foot (x along the road against
-      // the buses' way, y up, z toward the road), a post with the yellow
-      // plate and green H of a Swedish hållplats; and behind it, in the
-      // shelter's own frame, a falu-red timber shelter with its open
-      // front to the road, a bench inside, and a roof sloping back.
+      // The yellow plate and green H of a Swedish hållplats.
       void record_sign (render::DrawList& dl) {
         dl.color (0.55f, 0.56f, 0.57f);
         box (dl,
@@ -87,97 +84,40 @@ namespace moppe::game {
       constexpr meters_t shelter_half_width = 1.6f * u::m,
                          shelter_half_depth = 0.8f * u::m;
 
-      void record_shelter (render::DrawList& dl) {
-        constexpr meters_t hw = shelter_half_width;
-        constexpr meters_t hd = shelter_half_depth;
-        const auto pos = [] (meters_t x, meters_t y, meters_t z) {
-          return displacement (
-            Vec3 (meters_value (x), meters_value (y), meters_value (z)));
-        };
-        const auto ext = [] (meters_t x, meters_t y, meters_t z) {
-          return spatial_extent_in_metres (
-            Vec3 (meters_value (x), meters_value (y), meters_value (z)));
-        };
-        const DisplayColor falu (0.50f, 0.13f, 0.09f);
-        const DisplayColor white (0.90f, 0.89f, 0.85f);
-        // A footing of gravel and stone, sunk into the ground.
-        dl.color (0.52f, 0.50f, 0.46f);
-        box (
-          dl,
-          pos (0.0f * u::m, -0.2f * u::m, 0.0f * u::m),
-          ext (2.0f * hw + 0.4f * u::m, 0.5f * u::m, 2.0f * hd + 0.4f * u::m));
-        // The back wall and the two sides.
-        dl.color (falu);
-        box (dl,
-             pos (0.0f * u::m, 1.0f * u::m, -hd + 0.05f * u::m),
-             ext (2.0f * hw, 2.0f * u::m, 0.1f * u::m));
-        for (const meters_t x : { -hw + 0.05f * u::m, hw - 0.05f * u::m })
-          box (dl,
-               pos (x, 1.05f * u::m, -0.1f * u::m),
-               ext (0.1f * u::m, 2.1f * u::m, 2.0f * hd - 0.2f * u::m));
-        // White corner posts and the eaves' board.
-        dl.color (white);
-        for (const meters_t x : { -hw, hw })
-          for (const meters_t z : { -hd + 0.05f * u::m, hd - 0.1f * u::m })
-            box (dl,
-                 pos (x, 1.1f * u::m, z),
-                 ext (0.12f * u::m, 2.2f * u::m, 0.12f * u::m));
-        box (dl,
-             pos (0.0f * u::m, 2.2f * u::m, hd - 0.1f * u::m),
-             ext (2.0f * hw + 0.12f * u::m, 0.16f * u::m, 0.1f * u::m));
-        // The roof, sloping down to the back.
-        dl.color (0.20f, 0.20f, 0.21f);
-        dl.push ();
-        dl.translate (pos (0.0f * u::m, 2.28f * u::m, 0.0f * u::m));
-        dl.rotate (-0.12f * u::rad, unit_direction (Vec3 (1, 0, 0)));
-        dl.scale (extent_value (ext (
-          2.0f * hw + 0.4f * u::m, 0.06f * u::m, 2.0f * hd + 0.5f * u::m)));
-        dl.cube (1.0f);
-        dl.pop ();
-        // The bench along the back wall.
-        dl.color (0.62f, 0.45f, 0.28f);
-        box (dl,
-             pos (0.0f * u::m, 0.45f * u::m, -hd + 0.35f * u::m),
-             ext (2.0f * hw - 0.4f * u::m, 0.06f * u::m, 0.4f * u::m));
-        dl.color (0.25f, 0.24f, 0.23f);
-        for (const meters_t x : { -hw + 0.5f * u::m, hw - 0.5f * u::m })
-          box (dl,
-               pos (x, 0.22f * u::m, -hd + 0.35f * u::m),
-               ext (0.06f * u::m, 0.45f * u::m, 0.3f * u::m));
-        // Dark-iron & warm-glass ceiling lantern under the front soffit.
-        dl.color (0.14f, 0.15f, 0.16f);
-        box (dl,
-             pos (0.0f * u::m, 2.16f * u::m, 0.34f * u::m),
-             ext (0.22f * u::m, 0.05f * u::m, 0.22f * u::m));
-        box (dl,
-             pos (0.0f * u::m, 1.98f * u::m, 0.34f * u::m),
-             ext (0.16f * u::m, 0.03f * u::m, 0.16f * u::m));
-        dl.color (0.95f, 0.88f, 0.68f);
-        box (dl,
-             pos (0.0f * u::m, 2.06f * u::m, 0.34f * u::m),
-             ext (0.13f * u::m, 0.14f * u::m, 0.13f * u::m));
-        // Framed Swedish bus timetable board (tidtabell) on the back wall.
-        dl.color (0.16f, 0.17f, 0.18f);
-        box (dl,
-             pos (-0.82f * u::m, 1.32f * u::m, -hd + 0.115f * u::m),
-             ext (0.58f * u::m, 0.72f * u::m, 0.03f * u::m));
-        dl.color (0.94f, 0.93f, 0.89f);
-        box (dl,
-             pos (-0.82f * u::m, 1.30f * u::m, -hd + 0.132f * u::m),
-             ext (0.50f * u::m, 0.62f * u::m, 0.01f * u::m));
-        dl.color (0.97f, 0.80f, 0.12f);
-        box (dl,
-             pos (-0.82f * u::m, 1.56f * u::m, -hd + 0.138f * u::m),
-             ext (0.50f * u::m, 0.10f * u::m, 0.008f * u::m));
-        // Slatted timber waste bin outside the right corner post.
-        dl.color (0.24f, 0.22f, 0.20f);
-        box (dl,
-             pos (hw + 0.28f * u::m, 0.32f * u::m, 0.24f * u::m),
-             ext (0.06f * u::m, 0.72f * u::m, 0.06f * u::m));
-        dl.color (0.34f, 0.30f, 0.24f);
-        box (dl,
-             pos (hw + 0.28f * u::m, 0.48f * u::m, 0.30f * u::m),
-             ext (0.30f * u::m, 0.42f * u::m, 0.26f * u::m));
+      void draw_stops (render::Renderer& renderer,
+                       const BusLine& line,
+                       std::span<const render::MeshPtr> signs,
+                       plan_extent_t period,
+                       const position_t& camera,
+                       meters_t reach,
+                       meters_t detail) {
+        for (std::size_t i = 0; i < signs.size () && i < line.stops ().size ();
+             ++i) {
+          const BusStop& stop = line.stops ()[i];
+          const auto at =
+            stop.sign.point_for (terrain::world_origin, camera, period);
+          if (dot (at - camera, at - camera) >= reach * reach)
+            continue;
+          if (signs[i])
+            renderer.draw_mesh (
+              *signs[i],
+              Mat4::translation (position_value (at) -
+                                 terrain::torus_position_value (stop.sign)));
+          if (!stop.shelter)
+            continue;
+          const auto foot =
+            stop.shelter->point_for (terrain::world_origin, camera, period);
+          const auto& mesh =
+            dot (foot - camera, foot - camera) < detail * detail
+              ? bus_shelter_model::shelter
+              : bus_shelter_model::shelter_far;
+          const auto& shelter = renderer.cached_resource<render::MeshPtr> (
+            &mesh,
+            [&] (render::Renderer& r) { return model_mesh::bake (r, mesh); });
+          renderer.draw_mesh (
+            *shelter,
+            model_mesh::body_frame (foot, left_of (stop.forward), up));
+        }
       }
 
       // The frame a stop's things stand in: x along the road against the
@@ -322,10 +262,6 @@ namespace moppe::game {
       dl.pop ();
       if (stop.shelter) {
         const Mat4 frame = facing_road (*stop.shelter, stop.forward);
-        dl.push ();
-        dl.mult (frame);
-        record_shelter (dl);
-        dl.pop ();
         m_shelter_lanterns.push_back (
           position (frame.transform_point (Vec3 (0.0f, 2.04f, 0.34f))));
         if (!logged_shelter && !stop.name.empty ()) {
@@ -394,13 +330,13 @@ namespace moppe::game {
                                f0);
           };
           render::TextStyle tt_hdr;
-          tt_hdr.size = 44.0f;
+          tt_hdr.size = 72.0f;
           tt_hdr.red = 0.08f;
           tt_hdr.green = 0.10f;
           tt_hdr.blue = 0.09f;
           emit_tt ("TIDTABELL", 1.56f * u::m, tt_hdr);
           render::TextStyle tt_stop;
-          tt_stop.size = 42.0f;
+          tt_stop.size = 68.0f;
           tt_stop.red = 0.08f;
           tt_stop.green = 0.28f;
           tt_stop.blue = 0.16f;
@@ -413,14 +349,14 @@ namespace moppe::game {
                             (60.0f * static_cast<float> (line.buses ())))))
               : 10;
           render::TextStyle tt_body;
-          tt_body.size = 30.0f;
+          tt_body.size = 48.0f;
           tt_body.red = 0.18f;
           tt_body.green = 0.19f;
           tt_body.blue = 0.20f;
           emit_tt ("Linje 1 · var " + std::to_string (headway_min) + " min",
                    1.29f * u::m,
                    tt_body);
-          tt_body.size = 28.0f;
+          tt_body.size = 52.0f;
           emit_tt ("06:00 – 23:30", 1.17f * u::m, tt_body);
         }
       }
@@ -468,29 +404,18 @@ namespace moppe::game {
     constexpr meters_t stop_reach = 1500.0f * u::m;
     constexpr meters_t bus_reach = 2500.0f * u::m;
     std::uint64_t id = motion_base;
-    for (std::size_t i = 0; i < m_stops.size () && i < line.stops ().size ();
-         ++i) {
-      const terrain::torus_position_t& sign = line.stops ()[i].sign;
-      const position_t at =
-        sign.point_for (terrain::world_origin, camera, m_period);
-      if (m_stops[i] &&
-          dot (at - camera, at - camera) < stop_reach * stop_reach)
-        renderer.draw_mesh (
-          *m_stops[i],
-          Mat4::translation (position_value (at) -
-                             terrain::torus_position_value (sign)));
-    }
+    // The battens and handrails are both 42 mm across. Keep them while
+    // they span a pixel and always within the chase camera's 15 m.
+    const magnitude_t focal = renderer.scene_focal_pixels () * one;
+    const meters_t detail_reach = std::max (16.f * u::m, .042f * u::m * focal);
+    draw_stops (
+      renderer, line, m_stops, m_period, camera, stop_reach, detail_reach);
     if (m_stop_text)
       renderer.draw_world_text (*m_stop_text);
     if (!m_bus.wheel)
       return;
     const auto& models = distance_models (renderer, m_bus);
-    // Keep the handrails while their width spans a pixel, and the
-    // articulated coach until a seated torso covers fewer than three.
-    const magnitude_t focal = renderer.scene_focal_pixels () * one;
-    constexpr meters_t rail_width = 0.042f * u::m;
-    // The chase camera sits 15 m behind the front seat even on a phone.
-    const meters_t detail_reach = std::max (16.0f * u::m, rail_width * focal);
+    // Keep the articulated coach until a seated torso spans under 3 px.
     const meters_t rider_reach =
       std::max (detail_reach, 1.0f * u::m * focal / 3.0f);
     line.where (now, m_buses);
@@ -577,18 +502,7 @@ namespace moppe::game {
                               const position_t& camera) const {
     using namespace bus_render_parts;
     constexpr meters_t shadow_reach = 160.0f * u::m;
-    for (std::size_t i = 0; i < m_stops.size () && i < line.stops ().size ();
-         ++i) {
-      const terrain::torus_position_t& sign = line.stops ()[i].sign;
-      const position_t at =
-        sign.point_for (terrain::world_origin, camera, m_period);
-      if (m_stops[i] &&
-          dot (at - camera, at - camera) < shadow_reach * shadow_reach)
-        renderer.draw_mesh (
-          *m_stops[i],
-          Mat4::translation (position_value (at) -
-                             terrain::torus_position_value (sign)));
-    }
+    draw_stops (renderer, line, m_stops, m_period, camera, shadow_reach, {});
     if (m_bus.body.empty ())
       return;
     const auto& shadow = distance_models (renderer, m_bus).mid.body.front ();

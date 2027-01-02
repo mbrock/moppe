@@ -24,6 +24,7 @@ Chapel views. The last column records what the next pass must check.
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
 | [Bus](../../tools/figure/bus.py) | Chapel confirmed seat and lining finish, strapped roof case and rear route badge. | Check door seals and distant glass on Chapel. The chase camera misses the doorway. |
+| [Bus shelter](../../tools/figure/bus_shelter.py) | Braced openings, folded roof, slatted bench and larger timetable. | The Björkmon stop name remains faint in shade. Check legibility and the distance transition on Chapel. |
 
 ## Structure teams
 
