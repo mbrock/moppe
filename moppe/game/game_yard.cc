@@ -585,8 +585,8 @@ namespace moppe::game {
       const bool loaded = d.load > cubic_meters_t {};
       if (width > 650.f * u::pt)
         label (controls.middle, controls.top, hint, false);
-      else if (controls.bottom > 335.f * u::pt)
-        label (controls.middle, controls.top + 45.f * u::pt, hint, false);
+      else
+        label (controls.middle, controls.bottom - 53.f * u::pt, hint, false);
       const bool narrow = controls.pitch < 105.f * u::pt;
       const bool solo = !play.natural && !play.crew.paired;
       const bool again = solo && play.castle.towers == 3;

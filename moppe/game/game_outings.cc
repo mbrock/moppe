@@ -448,7 +448,11 @@ namespace moppe::game {
                mint);
       }
     } else {
-      const auto x = safe.left + 10.f * u::pt, y = safe.top + 9.f * u::pt;
+      // The sand tray owns the top left for passing the seat or catching.
+      const auto& sand = logic ().m_sand;
+      const auto x = safe.left + 10.f * u::pt;
+      const auto y =
+        safe.top + (sand.active && !sand.country.active ? 59.f : 9.f) * u::pt;
       const bool menu = wheel.menu_open () || ui.multiplayer_open;
       const std::string key = touch ? ""
                               : pad ? (menu ? "Y   " : "Menu   ")
