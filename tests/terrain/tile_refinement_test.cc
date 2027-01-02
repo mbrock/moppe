@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <string>
 #include <vector>
 
 using namespace moppe;
@@ -583,7 +584,12 @@ MOPPE_TEST (rock_shelves_preserve_ridges_and_leave_the_tread_alone) {
     FineTerrainCache::refine_tile_at (domain, heights, params, {}, 0, 0);
   const auto at = plan_position (215.f * u::m, 134.f * u::m);
   FineTerrainCache cache (
-    domain, heights, params, {}, RockShelves (readings, 123));
+    domain,
+    heights,
+    params,
+    {},
+    RockShelves (
+      readings, map::SurfaceGeometry (domain), WaterSheets (domain), 123));
   const auto offline = cache.snapshot_around (at, 10.f * u::m);
   cache.prime_around (at, 0);
   FineTerrainCache::ReadyTile gpu;
@@ -610,6 +616,49 @@ MOPPE_TEST (rock_shelves_preserve_ridges_and_leave_the_tread_alone) {
       MOPPE_CHECK (abs (sum) < 0.001f * u::m);
     }
   MOPPE_CHECK (ledges > 100 && granite > 100);
+}
+
+MOPPE_TEST (wind_ribs_keep_the_water_and_coarse_surface) {
+  const TerrainDomain domain (512, 512, 156.25f * u::m, 156.25f * u::m);
+  const TileBounds tile { 400, 232, 8, 8 };
+  map::SurfaceGeometry ground (domain);
+  map::SurfaceReadings readings (domain);
+  WaterSheets water (domain);
+  // The honesty projection forbids relief on a perfectly flat plane.
+  auto& coarse = spatial::get<surface_elevation> (ground);
+  for (std::size_t i = 0; i < domain.size (); ++i) {
+    const auto x = domain.index (i).column;
+    coarse[i] = surface_elevation_point (float (x) * u::m);
+    spatial::get<waterline_distance> (readings)[i] =
+      (x == 403 ? 10.f : 120.f) * waterline_distance[u::m];
+    spatial::get<surface_elevation> (water)[i] =
+      x == 402 ? coarse[i] + 1.f * u::m : coarse[i];
+  }
+  const auto* old = environment ("MOPPE_BIOMES");
+  const std::string saved = old ? old : "";
+  set_environment ("MOPPE_BIOMES", "1");
+  RockShelves shelves (readings, ground, water, 123);
+  set_environment ("MOPPE_BIOMES", old ? saved.c_str () : nullptr);
+  std::vector<SurfaceElevation> fine (32 * 32);
+  for (std::size_t i = 0; i < fine.size (); ++i)
+    fine[i] = coarse[tile.origin_x + (i % 32) / 4];
+  shelves.shape (domain, coarse, tile, 4, fine);
+  std::size_t raised = 0;
+  for (std::size_t z = 0; z < 32; z += 4)
+    for (std::size_t x = 0; x < 32; x += 4) {
+      const auto bed = coarse[tile.origin_x + x / 4];
+      meters_t sum {};
+      for (std::size_t j = z; j < z + 4; ++j)
+        for (std::size_t k = x; k < x + 4; ++k) {
+          const auto h = fine[j * 32 + k];
+          if (k == 0 || k == 31 || j == 0 || j == 31 || x == 8 || x == 12)
+            MOPPE_CHECK (h == bed);
+          sum += meters_t (h - bed);
+          raised += h > bed + .1f * u::m;
+        }
+      MOPPE_CHECK (abs (sum) < .001f * u::m);
+    }
+  MOPPE_CHECK (raised > 0);
 }
 
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {

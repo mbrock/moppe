@@ -1,11 +1,11 @@
 #include <moppe/game/surface_presentation.hh>
 
-#include <moppe/game/biome_study.hh>
 #include <moppe/game/river_stones.hh>
 
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/texture_pixels.hh>
+#include <moppe/terrain/biome_study.hh>
 
 namespace moppe::game {
   namespace {
@@ -116,8 +116,8 @@ namespace moppe::game {
                spatial::get<Lanes> (source.readings)[pixel])),
            ...);
           if (study) {
-            const auto [chalk, desert] =
-              provinces (source.readings.domain (), pixel);
+            const auto [chalk, desert] = terrain::provinces (
+              source.readings, source.geometry, source.water, pixel);
             render::detail::write_channel (
               at + lane++, format, chalk.numerical_value_in (one));
             render::detail::write_channel (

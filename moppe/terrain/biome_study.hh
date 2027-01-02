@@ -1,14 +1,14 @@
-#ifndef MOPPE_GAME_BIOME_STUDY_HH
-#define MOPPE_GAME_BIOME_STUDY_HH
+#pragma once
 
 #include <moppe/environment.hh>
 #include <moppe/gfx/signal.hh>
-#include <moppe/terrain/domain.hh>
+#include <moppe/map/surface.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/terrain/watercourse.hh>
 
 #include <string_view>
 
-namespace moppe::game {
+namespace moppe::terrain {
   // A study on the large map. Keep the districts in metres so the same
   // land can be scouted at lower resolution.
   inline bool biome_study (const terrain::TerrainDomain& domain) {
@@ -22,8 +22,7 @@ namespace moppe::game {
     proportion_t chalk, desert;
   };
 
-  inline Provinces provinces (const terrain::TerrainDomain& domain,
-                              std::size_t i) {
+  inline Provinces climate (const TerrainDomain& domain, std::size_t i) {
     const auto site = domain.index (i);
     const auto x = float (site.column) * domain.spacing_x ();
     const auto z = float (site.row) * domain.spacing_z ();
@@ -42,5 +41,19 @@ namespace moppe::game {
       district (63500.f * u::m, 37000.f * u::m, 9500.f * u::m, 11500.f * u::m)
     };
   }
+
+  // At the finished shore, reserve the strand and the gallery of trees
+  // along each channel. The sign comes from the actual painted sheet.
+  inline Provinces provinces (const map::SurfaceReadings& readings,
+                              const map::SurfaceGeometry& ground,
+                              const WaterSheets& water,
+                              std::size_t i) {
+    const auto reach = spatial::get<waterline_distance> (readings)[i];
+    const bool wet = spatial::get<surface_elevation> (water)[i] >
+                     spatial::get<surface_elevation> (ground)[i];
+    const meters_t inland (wet ? -reach : reach);
+    auto [chalk, desert] = climate (readings.domain (), i);
+    return { portion (chalk, band (120.f * u::m, 55.f * u::m, inland)),
+             portion (desert, band (12.f * u::m, 100.f * u::m, inland)) };
+  }
 }
-#endif

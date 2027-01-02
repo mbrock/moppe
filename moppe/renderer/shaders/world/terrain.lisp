@@ -2068,17 +2068,22 @@
          (limestone-cliff (mix limestone-base (vec3 0.34 0.32 0.29)
                                (* 0.45 opened-joint)))
          (cliff-rock (mix gneiss-cliff limestone-cliff (swizzle more :w)))
-         (chalk (* (swizzle bedrock :z) (- 1.0 (smoothstep 0.76 0.94 up))))
+         ;; The climate limits where beds can crop out. Fractures and
+         ;; ground relief break up the contact rather than tinting turf.
+         (chalk (* (smoothstep 0.42 0.58 (+ (swizzle bedrock :z)
+                                              (* 0.70 edge)))
+                   (- 1.0 (smoothstep 0.76 0.87 (+ up (* 0.15 edge))))))
          (white (* (vec3 0.96 0.93 0.84) (- 1.0 (* 0.14 bed-seam))
-                   (+ 0.87 (* 0.13 patch))))
+                   (- 1.0 (* 0.31 opened-joint)) (+ 0.87 (* 0.13 patch))))
          (headland (mix (mix shoreline cliff-rock cliff) white chalk))
-         (desert (swizzle bedrock :w))
-         (dune (mix (vec3 0.73 0.40 0.19) (vec3 0.98 0.76 0.44)
-                    (+ (* 0.58 drift) (* 0.42 patch))))
+         (desert (smoothstep 0.38 0.62 (+ (swizzle bedrock :w) (* 0.72 edge))))
+         (dune (mix (vec3 0.77 0.51 0.26) (vec3 0.98 0.76 0.44)
+                    (+ (* 0.78 drift) (* 0.22 patch))))
          (red-bed (* (mix (vec3 0.55 0.25 0.16) (vec3 0.76 0.42 0.26)
                           (smoothstep -0.7 0.8 bed-tone))
                      (- 1.0 (* 0.25 bed-seam))))
-         (mesa (max cliff (smoothstep 150.0 200.0 above-sea)))
+         (mesa (max cliff (smoothstep 0.4 0.58
+                           (+ rock-share (* 0.55 edge) (* -0.35 (swizzle land :z))))))
          (rocky (mix headland (mix dune red-bed mesa) desert))
 
          (trail-w (band (+ (swizzle floor :z) (* 0.12 edge)) 0.87))

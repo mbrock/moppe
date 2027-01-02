@@ -16,7 +16,7 @@ survey. It keeps a separate finished cache. The new road survey can move
 the start and outing sites, even outside the districts. Don't use the
 study to stage films that rely on the original coordinates.
 
-## Two changes to the same land
+## The district sets the climate. The shore decides the shape.
 
 The districts use shortest distances across the torus. The chalk downs
 at (19, 8) km cross the z seam. The sand basin at (63.5, 37) km lies east
@@ -24,14 +24,58 @@ of the central massif. Both fade over the outer 42% of their radius.
 For now these are art-directed locations for seed 123. On another seed
 the same coordinates might fall in open water.
 
-After either CPU or GPU erosion, the loader lifts the first strip above
-the tide into a wall with a rolling turf cap. The desert raises resistant
-beds and deposits windblown ridges beneath them. It fills enclosed dune
-hollows with sediment before planning trails, roads and rivers. Both
-districts thin canopy, open stands and snags. The spare channels of the
-bedrock texture carry the same weights to the grass and ground shaders.
-The lake and snowfield shots are controls. No new glacier simulation,
-weather, building kit or tree species ships with this experiment.
+The first study made two mistakes. It treated elevation above the tide
+as distance from the sea. It also raised an entire sandstone layer by
+115 m, laid dunes across channels and filled the resulting ponds with
+sediment from nowhere. The first dune trial put 28% of the desert core
+under water. Filling it reduced that to 9%, but broke the sediment
+account in [the accepted landforms plan](../planning/rfcs/0005-depositional-landforms.md).
+Neither the raised layer nor the fill remains.
+
+* **Before roads:** take the [flood and drainage survey](../research/terrain/README.md)
+  of the original CPU or GPU land. Keep only ocean-connected contours.
+  Measure distance to their segments across the torus. Leave the wet
+  side alone. Set the foot of the chalk back 5–25 m along the dry side,
+  roll the cap back into the land by 320 m and leave a gap wherever the
+  catchment feeds a visible river or the survey found standing water.
+  Keep 30 m clear and recover full relief at 105 m. This is an explicit
+  uplift trial after erosion. Its shape belongs to the coarse surface
+  so the road survey, water, distant skyline and physics can all see it.
+* **After river carving:** measure again, this time to every finished
+  waterline. Keep 120 m of reach in the study readings. Positive inland
+  distance is the negative of the water-positive convention in
+  [Viken](shore-centers.md). Dry sand begins 12 m back from the bank
+  and reaches full strength at 100 m. The same query drives tree and
+  snag recruitment, material upload and fine relief. Grass reads the
+  sand lane. Exposed rock, deposition and fractures decide which beds
+  show through. The normal signed 8 m contact texture keeps its scale.
+* **Near the rider:** [geometry from fields](../ideas/geometry-from-fields.md)
+  and [RFC-008](../plan/rfc-008-geology-conditioned-tessellation.md) put
+  small relief on the shared surface. Wind ribs compete with exposed
+  shelves in `RockShelves`. The fine tile pins its border and projects
+  each 4 × 4 block back to its original mean. The game and renderer get
+  the same heights. This loses the first study's giant dune silhouettes;
+  these are local folds, not a simulation of long-distance sand transport.
+
+## Where the height map stops
+
+[Terrain as structure](../ideas/terrain-as-structure.md) distinguishes
+the sample lattice, the landscape's connected features and its mesh.
+The [distance-field plan](signed-distance-fields.md) makes two distinct
+uses of that distinction. This study uses the first: 2D contour offsets
+drive generation. It does not yet discover persistent headlands or test
+edits against a cove's escape clearance. Compare both signs of the
+original and proposed shore with [the shore survey](shore-centers.md)
+before promoting any edit. Reject a lost mouth or navigable passage.
+
+The second use is solid geometry. A wave notch has two heights above
+one point. Never fake it with a steeper height sample or a fragment-only
+cut. Activate a sparse fine tile at the steep face, take the fine earth
+as the base solid, subtract the wave cut and tag the fresh chalk. Pin
+the extracted mesh to the tile rim. The scene, shadows, Box3D and walker
+must all consume it before the recess is walkable. Reserve
+[rock relief](rock-relief.md) for small joints. Use the same rule for
+terrace walls and glacier fronts. None of those 3D patches ships here.
 
 ## The next ride should follow the water
 

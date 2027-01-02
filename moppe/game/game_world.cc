@@ -215,6 +215,8 @@ namespace moppe {
           refine_params,
           m_generated_world->coarse_drainage_log2 (),
           terrain::RockShelves (m_generated_world->readings (),
+                                surface (),
+                                m_generated_world->water_surface (),
                                 m_recipe.seed ().value),
           terrain::ChannelBeds (
             m_generated_world->rivers (),
