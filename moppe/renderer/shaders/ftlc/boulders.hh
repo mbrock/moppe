@@ -349,7 +349,8 @@ BouldersOut BOULDERS_FRAGMENT (float3 relative,
          0.91f * colony);
   float old_wet = gpu_smoothstep (0.34f, 0.82f, moisture.value) *
                   (1.0f - gpu_smoothstep (0.06f, 0.49f, rise));
-  float4 neighbour = contact_near (contacts, relative, rgb (centre_rel.value));
+  float4 neighbour =
+    contact_near (contacts, relative, true, rgb (centre_rel.value));
   float pinch = 1.0f - gpu_smoothstep (-0.01f, 0.067f, neighbour.x);
   float pool = gpu_clamp (1.0f - 3.65f * neighbour.x, 0.0f, 1.0f);
   float side_shadow = neighbour.w * (0.31f * pinch + 0.69f * pool * pool);
@@ -434,6 +435,7 @@ BouldersOut BOULDERS_FRAGMENT (float3 relative,
   float2 xz = swizzle (world, 0, 2);
   BankHit bank = snow_bank (xz,
                             outward,
+                            0.0f,
                             soil_height + 0.011f * (speck - 0.5f),
                             at_foot,
                             bed_n,

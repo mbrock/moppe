@@ -42,8 +42,9 @@ the wind, raise `0.012f` in `forest_wind.cc`. For a headless check, replace
 `--watch` with `--check` to compile and validate, or with
 `-- --frames 8 --capture valley.tga` to draw the scene once and exit.
 
-For the game, omit `--demo`. Use `--only` to isolate one or more programs,
-or leave it out for every [ported pass](../../moppe/renderer/shaders/ftlc):
+For the game, omit `--demo`. The [C++ world shaders](../../moppe/renderer/shaders/ftlc)
+cover all 132 programs (236 stages). Use `--only` to isolate one or more
+programs. Leave it out to run the entire world renderer through FTLC:
 
 ```sh
 cmake --build build --target moppe
@@ -85,13 +86,13 @@ SPIRV-Tools validates the result and SPIRV-Cross checks the external
 layout against Luv, including workgroup size, bindings and field offsets.
 The device also checks the original bytes against the executable.
 
-Without a complete port, the launcher looks for `stages/SHADER.cc`,
-using the shader name in the manifest. For example `tread-vertex.cc`
-serves eight programs. Define `shader_entry` in that file. The launcher
-substitutes each program's entry name, checks the varyings including flat
-interpolation and keeps the original partner stage byte for byte. A
-complete program takes precedence. Both paths allow floating-point
-contraction as Luv does. The host's simulation flags remain unchanged.
+Each program supplies all its stages. For example, the near and distant
+grids use different vertices but share [terrain shading](../../moppe/renderer/shaders/ftlc/terrain_surface.hh)
+with roads, bridges and trails. To try a ground edit on the default
+renderer, include the `_guided` variants or leave off `--only`. Use
+`MOPPE_TERRAIN_CACHE=0` to exercise the `_live` variants, which evaluate
+the material directly. Both paths allow floating-point contraction as
+Luv does. The host's simulation flags remain unchanged.
 
 `--watch` polls every 40 ms. It keeps a compiler session per selected
 program. FTLC's include list tells it which sessions to rebuild after a
@@ -115,14 +116,17 @@ The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
 
-The live path is Vulkan only. Luv still supplies the host's typed layouts
-and all unported passes. Device C++ currently uses explicit GPU types and
-does not check physical units. The CPU edit session below runs separately.
+The live path is Vulkan only. The build still needs Luv for typed host
+layouts and reference modules. The separate terrain generation device
+(`nhal-orogeny`) is outside the world renderer. Device C++ currently uses
+explicit GPU types and does not check physical units. The CPU edit session
+below runs separately.
 
-### Start a new port
+### Keep coverage as the renderer changes
 
-Use the built game's shader manifest to get the entry points, resources,
-uniform records and varyings for one program. For example:
+An unfiltered `--check` also reports any built programs without a C++
+source. To inspect an interface, generate a skeleton in the build tree.
+For example, compare this one with the existing terrain implementation:
 
 ```sh
 python3 -B tools/ftlc/shaders.py --starter terrain > build/terrain.cc

@@ -57,7 +57,9 @@ inline DryGround eval_dry_ground (const float2& xz,
                                   const Texture2D<22>& landscape,
                                   const Texture2D<23>& ground,
                                   const Texture2D<25>& closure,
+#ifndef GROUND_LIVE
                                   const Texture2D<26>& litter,
+#endif
                                   const Texture2D<27>& scars,
                                   const Texture2D<28>& bedrock,
                                   const Texture2D<30>& water_levels,
@@ -94,8 +96,13 @@ inline DryGround eval_dry_ground (const float2& xz,
     road.found * (1.0f - gpu_smoothstep (tread + 3.0f, tread + 6.0f, d)));
   float3 road_normal = normalize (float3 { -junction.y, 1.0f, -junction.z });
   float flat = reach * share;
+#ifdef GROUND_LIVE
+  // In the uncached pass the vertex already carries the road elevation.
+  float level = y;
+#else
   float centre = road.centre - shape.z * gpu_min (d, half);
   float level = mix (y, junction.x + centre, flat);
+#endif
   float3 world = { xz.x, level, xz.y };
   float2 at = uv + 0.5f / extent;
   float2 grid = uv * extent;
@@ -130,9 +137,15 @@ inline DryGround eval_dry_ground (const float2& xz,
   float rise = above / gpu_max (frame.value.relief.y, 1.0f);
   float2 stand_uv = xz * swizzle (fields, 2, 3);
   float4 trees = gpu_sample_level (closure, repeat, stand_uv, 0.0f);
+#ifdef GROUND_LIVE
+  // Binding 26 holds the sky map. Litter shares the canopy texture.
+  float2 stand =
+    mix (float2 { land.w, 0.0f }, swizzle (trees, 0, 1) * fields.y, fields.y);
+#else
   float leaves = gpu_sample_level (litter, repeat, stand_uv, 0.0f).x;
   float2 stand =
     mix (float2 { land.w, 0.0f }, float2 { trees.x, leaves }, fields.y);
+#endif
   float metres = scale.x * extent.x;
   float2 meso_axis = { 263.0f, 129.0f };
   float4 micro = read_detail (
@@ -172,7 +185,11 @@ inline DryGround eval_dry_ground (const float2& xz,
   bool near = built > 0.0f && road.paved < 1.0f && d < tread + 1.0f;
   Roadbed worn = roadbed_where (
     near, along, across, half, shoulder, road.ground, road.cover);
+#ifdef GROUND_LIVE
+  bool defer = false;
+#else
   bool defer = footprint > 0.35f;
+#endif
   if (built > 0.0f && !defer) {
     float run =
       road_run (index, road_data (terrain.value.roads, unsigned (found.w)));

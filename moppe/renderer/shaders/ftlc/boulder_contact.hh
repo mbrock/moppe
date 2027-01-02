@@ -2,10 +2,11 @@
 
 #include "plant_cull.hh"
 
-// Same field as plant placement, but retain the nearest solid for shading
-// and exclude this block, allowing 1 cm for the periodic image.
+// Same field as plant placement, but retain the nearest solid for shading.
+// A boulder excludes itself, allowing 1 cm for the periodic image.
 inline float4 contact_near (Storage<float4, 12> contacts,
                             const float3& position,
+                            bool exclude_self,
                             const float3& self) {
   float4 at = gpu_load (contacts, 0u);
   float2 p = swizzle (position, 0, 2);
@@ -28,7 +29,7 @@ inline float4 contact_near (Storage<float4, 12> contacts,
       float d = best.x;
       if (rock) {
         float3 delta = float3 { shape.x, axes.w, shape.y } - self;
-        if (dot (delta, delta) > 0.0001f)
+        if (!exclude_self || dot (delta, delta) > 0.0001f)
           d = stone_contact (contacts, position, shape, axes, best.x);
       } else if (axes.z < 0.0f)
         d = root_contact (contacts, p, shape, axes);

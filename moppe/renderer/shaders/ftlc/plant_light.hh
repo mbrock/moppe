@@ -17,20 +17,24 @@ inline float plant_ign (const float2& px, const float4& temporal) {
 
 // Keep the receiver camera-relative. In the inset use the temporal
 // contact filter, not the mesh pass's stationary portrait filter.
-inline float2 plant_shadow (const Uniform<Frame, 0>& frame,
-                            const Depth2D<24>& map,
-                            const Sampler<51>& compare,
-                            Storage<float, 10> shade,
-                            const float3& relative,
-                            const float3& world,
-                            float bias) {
+inline float2 surface_shadow (const Uniform<Frame, 0>& frame,
+                              const Depth2D<24>& map,
+                              const Sampler<51>& compare,
+                              Storage<float, 10> shade,
+                              const float3& relative,
+                              const float3& world,
+                              float bias,
+                              const float2& pixel,
+                              float spread) {
   SunPlace place = sun_place (frame, relative, world, bias);
   float3 at = place.at;
   float texel = frame.value.shadow.y;
   float taps = 1.0f;
   if (place.trust > 0.0f) {
     if (place.fine > 0.5f) {
-      float2 grid = swizzle (at, 0, 1) * float2 { 10.0f, 4.0f } / texel;
+      float2 grid = pixel.x < 0.0f
+                      ? swizzle (at, 0, 1) * float2 { 10.0f, 4.0f } / texel
+                      : pixel;
       float phase = plant_ign (gpu_floor (grid), frame.value.temporal);
       float turn = 3.14159265f * phase;
       float2 axis = { gpu_cos (turn), gpu_sin (turn) };
@@ -43,12 +47,30 @@ inline float2 plant_shadow (const Uniform<Frame, 0>& frame,
       taps =
         (1.0f - contact) * shadow_disk (map, compare, distant, texel, wide);
     } else {
-      taps = shadow_disk (map, compare, at, texel, float2 { 0.5f, 0.5f });
+      taps = shadow_disk (map, compare, at, texel, float2 { spread, spread });
     }
   }
   float cloud = cloud_lit (
     shade, frame.value.cloud_shadow, world, rgb (frame.value.sun_direction));
   return { cloud * mix (1.0f, taps, place.trust), place.trust };
+}
+
+inline float2 plant_shadow (const Uniform<Frame, 0>& frame,
+                            const Depth2D<24>& map,
+                            const Sampler<51>& compare,
+                            Storage<float, 10> shade,
+                            const float3& relative,
+                            const float3& world,
+                            float bias) {
+  return surface_shadow (frame,
+                         map,
+                         compare,
+                         shade,
+                         relative,
+                         world,
+                         bias,
+                         float2 { -1.0f, -1.0f },
+                         0.5f);
 }
 
 // Sample once for both sides of a sward column. Flowers use the side
