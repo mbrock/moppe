@@ -7,7 +7,7 @@ for wear where hands and boots touch. Check both against the
 
 ## First structure and vehicle upgrades
 
-These changes have local or studio checks. The bus also has matched
+These changes have local or studio checks. The bike and bus have matched
 Chapel views. The last column records what the next pass must check.
 
 | Source | Change | Remaining check |
@@ -22,7 +22,7 @@ Chapel views. The last column records what the next pass must check.
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
 | [Trail entry](../../tools/figure/trail_entry.py) | Timber braces, shingles, steel straps and looped cycle stands. Gateways follow connected paths. | Check post bases through grass and the approach on Chapel. |
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
-| [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
+| [Bike](../../tools/figure/bike.py) | Chapel confirms a distinct round tail lamp and visible rack rails. Distant wheels stay centred on the axles. | Check lens detail, metal reflections, enamel and tread in daylight without boost. |
 | [Bus](../../tools/figure/bus.py) | Chapel confirmed seat and lining finish, strapped roof case and rear route badge. | Check door seals and distant glass on Chapel. The chase camera misses the doorway. |
 | [Bus shelter](../../tools/figure/bus_shelter.py) | Braced openings, folded roof, slatted bench and larger timetable. Darker 164 mm lettering fits both Björkmon and Örnforsen vägskäl. | Check names in motion. The queued Chapel comparison predates the lettering change. |
 
@@ -67,7 +67,7 @@ line. Check the slab joints in motion and clock hands from the stairs.
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|
 | 1 | In review | [Linear mesh data](https://ampcode.com/threads/T-01a2d6d4-0967-73de-8939-f69c29d27c33), upload and mip generation | Flat slope bytes now decode flat. Compare cloth in `materials`, bridge metal and sand. Protect colour tiles. |
-| 2 | In review | [Player bike](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19), bike export and rigid assemblies | `ride`: check saddle, tread, frame, fork, wheel rotation and custom paint. |
+| 2 | Rear silhouette checked | [Player bike](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19), bike export and rigid assemblies | Chapel `ride` at 0.167 s, 1080p30, engine `acd07a99`: the rider hides the tank and boost obscures tread. Check a side approach on current master for wear and moving spokes. |
 | 3 | Keep current filter | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | No road-only shimmer isolated. Chapel `pace` at 18 km/h in snow: 99th percentile one-frame brightness reversal 4/255 in lane, 6/255 at dashes. Repeat faster in clear daylight without boost. |
 | 4 | Keep current bias | [Roadside vegetation](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a), spruce filtering | [Lateral pass](surfaces.md#near-spruce-keeps-its-detail): removing the bias lost more contrast than temporal error. Repeat on Chapel and check the stand transition. |
 | 5 | Chase verified | [Route bus](https://ampcode.com/threads/T-01a2d6d3-fe5d-77d3-8d47-b0dddbea7110), bus export and boarding meshes | Chapel `bus-ride` at 28825.2 40311.6, 720p frames 9, 26 and 100. Both runs predate the linear atlas fix. Boarding views are local Vulkan. |
