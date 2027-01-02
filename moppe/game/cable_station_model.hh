@@ -14,23 +14,25 @@ namespace moppe::game::cable_station_model {
     render::SurfaceDetail::Metal, render::SurfaceDetail::Metal,
     render::SurfaceDetail::Metal, render::SurfaceDetail::Wood,
     render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Wood,  render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Wood,
     render::SurfaceDetail::Wood,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
   };
   inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh lower {
-    "cable_station", 0u, 32931u, 0u, 32431u, false, nullptr, &surfaces
+    "cable_station", 0u, 40808u, 0u, 36623u, false, nullptr, &surfaces
   };
   inline constexpr model_mesh::Mesh lower_far {
-    "cable_station", 32931u, 5421u, 32431u, 3527u, false, nullptr, &surfaces
+    "cable_station", 40808u, 5471u, 36623u, 3553u, false, nullptr, &surfaces
   };
-  inline constexpr model_mesh::Mesh upper { "cable_station", 38352u,   33313u,
-                                            35958u,          32763u,   false,
+  inline constexpr model_mesh::Mesh upper { "cable_station", 46279u,   41188u,
+                                            40176u,          36945u,   false,
                                             nullptr,         &surfaces };
   inline constexpr model_mesh::Mesh upper_far {
-    "cable_station", 71665u, 5665u, 68721u, 3655u, false, nullptr, &surfaces
+    "cable_station", 87467u, 5717u, 77121u, 3683u, false, nullptr, &surfaces
   };
 
   // Points in model space.
