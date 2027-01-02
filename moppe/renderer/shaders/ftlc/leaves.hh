@@ -1,4 +1,7 @@
-#include "forest_vertex.hh"
+#pragma once
+
+#define FOREST_REDUCED
+#include "forest_surface.hh"
 #include "ground_height.hh"
 #include "shadow_noise.hh"
 
@@ -6,7 +9,7 @@ struct Leaves {
   float4 window, lattice, stand_field, fine_window, fine_mask;
 };
 
-struct VertexOut {
+struct LeafVertex {
   float4 position;
   float3 world_position;
   float3 leaf_normal;
@@ -67,14 +70,14 @@ float3 leaf_corner (const FallingLeaf& leaf,
          leaf.radius * scale * (uv.x * 0.67f * leaf.across + uv.y * leaf.along);
 }
 
-VertexOut shader_entry (unsigned index,
-                        unsigned instance,
-                        Uniform<Frame, 0> frame,
-                        Uniform<Leaves, 1> leaves,
-                        Texture2D<16> heights,
-                        Texture2D<18> fine_heights,
-                        Texture2D<26> litter,
-                        Sampler<49> linear_repeat) {
+LeafVertex FOREST_VERTEX (unsigned index,
+                          unsigned instance,
+                          Uniform<Frame, 0> frame,
+                          Uniform<Leaves, 1> leaves,
+                          Texture2D<16> heights,
+                          Texture2D<18> fine_heights,
+                          Texture2D<26> litter,
+                          Sampler<49> linear_repeat) {
   float4 window = leaves.value.window;
   unsigned side = unsigned (window.z);
   float2 cell = swizzle (window, 0, 1) +
@@ -137,4 +140,89 @@ VertexOut shader_entry (unsigned index,
            here,
            then,
            uv };
+}
+
+ForestOut FOREST_FRAGMENT (float3 world,
+                           float3 leaf_normal,
+                           Flat<float3> albedo,
+                           float4 here,
+                           float4 then,
+                           float2 leaf_uv,
+                           Uniform<Frame, 0> frame,
+                           Storage<float, 10> cloud_shade,
+                           Storage<float4, 11> light_data,
+                           Depth2D<24> shadow_map,
+                           Texture2D<25> closure,
+                           Texture2D<27> sky_gi,
+                           Texture2D<28> horizon_a,
+                           Texture2D<29> horizon_b,
+                           Sampler<49> linear_repeat,
+                           Sampler<51> shadow_compare) {
+  // Keep the stalk, but only resolve the teeth and veins close to the eye.
+  float x = leaf_uv.x;
+  float y = leaf_uv.y;
+  float h = gpu_clamp ((y + 0.66f) * 0.6024f, 0.0f, 1.0f);
+  float across = gpu_abs (x + 0.11f * h * h * (1.0f - h));
+  float foot = gpu_abs (gpu_ddx (y)) + gpu_abs (gpu_ddy (y)) +
+               gpu_abs (gpu_ddx (x)) + gpu_abs (gpu_ddy (x));
+  float crisp = 1.0f - gpu_smoothstep (0.04f, 0.24f, foot);
+  float teeth = gpu_fract (h * 14.0f + x * 0.9f) - 0.5f;
+  float rim = gpu_sqrt (gpu_max (0.0f, h * (1.0f - h))) * (2.92f - 2.2f * h) *
+              (1.0f + crisp * 0.10f * teeth);
+  gpu_discard_if (across > gpu_max (rim, 0.034f * (1.0f - h)));
+
+  float3 to_eye = rgb (frame.value.camera_position) - world;
+  float3 view = to_eye / gpu_max (length (to_eye), 0.001f);
+  float3 light = rgb (frame.value.sun_direction);
+  float3 n =
+    normalize (dot (leaf_normal, view) < 0.0f ? -leaf_normal : leaf_normal);
+  float rachis = 1.0f - gpu_smoothstep (0.014f, 0.05f, across);
+  float curl = 0.35f * across * (0.72f + across);
+  float ribs = gpu_abs (gpu_fract (7.0f * (h - curl) + 0.5f) - 0.5f);
+  float vein =
+    crisp * gpu_max (rachis, 1.0f - gpu_smoothstep (0.0f, 0.07f, ribs));
+  float3 base = albedo.value *
+                mix (0.73f, 1.08f, gpu_smoothstep (0.0f, 0.46f, h)) *
+                (1.0f + vein * 0.42f + 0.13f * x);
+
+  float4 world_gi = frame.value.world_gi;
+  float2 inv = swizzle (world_gi, 0, 1);
+  float2 uv = swizzle (world, 0, 2) * inv;
+  float4 gi = read_sky_gi (frame, sky_gi, linear_repeat, uv);
+  float4 ha = gpu_sample_level (horizon_a, linear_repeat, uv, 0.0f);
+  float4 hb = gpu_sample_level (horizon_b, linear_repeat, uv, 0.0f);
+  float horizon = gpu_max (horizon_at (ha, hb, light) - 0.02f, 0.0f);
+  float h_lit =
+    mix (1.0f,
+         gpu_smoothstep (horizon - 0.022f, horizon + 0.036f, light.y),
+         world_gi.z);
+  float2 bend = ((255.0f * swizzle (gi, 0, 1) - 128.0f) / 127.0f) * world_gi.z;
+  float4 canopy = gpu_sample_level (closure, linear_repeat, uv, 0.0f);
+  float4 wall =
+    gpu_sample_level (closure, linear_repeat, uv - bend * 20.0f * inv, 0.0f);
+  float lit =
+    sun_lit_once (frame, shadow_map, shadow_compare, cloud_shade, world, 2.0f) *
+    h_lit;
+  float visibility = mix (0.08f, 1.0f, lit);
+  float3 indirect =
+    world_sky_indirect (frame,
+                        n,
+                        gi,
+                        bend,
+                        canopy.z,
+                        gpu_max (canopy.w, wall.w),
+                        h_lit,
+                        horizon_at (ha, hb, -light),
+                        default_bounce_albedo (world, frame.value.relief),
+                        lit,
+                        0.35f);
+
+  // Light both sides of the leaf and let the sun shine through it.
+  float3 sunlight = rgb (frame.value.sun_diffuse);
+  float sun = gpu_abs (dot (n, light));
+  float glow = gpu_pow (gpu_clamp (dot (-view, light), 0.0f, 1.0f), 3.0f);
+  float3 shaded =
+    base * (sunlight * (sun * visibility * 0.95f) + 0.9f * indirect) +
+    base * sunlight * visibility * 0.5f * glow;
+  return forest_output (frame, world, here, then, shaded, base, n, 0.71f);
 }
