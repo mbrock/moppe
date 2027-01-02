@@ -18,6 +18,10 @@ milk = material('Porcelain', (1, .94, .76), coat=.46, roughness=.38)
 light = material('Amber glass', (1, .71, .18), emission=4, emit=True)
 wood = [material('Larch ' + str(i), (.57+i*.055, .31+i*.048, .16+i*.032))
         for i in range(4)]
+for paint in wood:
+    paint['moppe_surface'] = 'wood'
+for paint in (gold, ink, green):
+    paint['moppe_surface'] = 'metal'
 
 
 def group(name):

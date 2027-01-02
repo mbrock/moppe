@@ -673,7 +673,8 @@ namespace moppe {
       draw_range_props (m_world_dl.next (),
                         m_heads_up.gallery,
                         frame.camera.position,
-                        places_period ());
+                        places_period (),
+                        &r);
       if (m_heads_up.gallery.active && !m_company.watching)
         draw_range_weapon (m_world_dl.next (),
                            m_heads_up.gallery,

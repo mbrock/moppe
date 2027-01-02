@@ -7,19 +7,32 @@
 #include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::target_range_model {
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Metal, render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Wood,  render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,  render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Metal, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+  };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh casework { "target_range", 0u,   2580u, 0u,
-                                               2608u,          false };
-  inline constexpr model_mesh::Mesh chest { "target_range", 2580u, 1092u,
-                                            2608u,          828u,  false };
-  inline constexpr model_mesh::Mesh deck { "target_range", 3672u, 960u,
-                                           3436u,          440u,  false };
-  inline constexpr model_mesh::Mesh dial { "target_range", 4632u, 1234u,
-                                           3876u,          2440u, false };
+  inline constexpr model_mesh::Mesh casework {
+    "target_range", 0u, 2580u, 0u, 2608u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh chest { "target_range", 2580u,    1092u,
+                                            2608u,          828u,     false,
+                                            nullptr,        &surfaces };
+  inline constexpr model_mesh::Mesh deck { "target_range", 3672u,    960u,
+                                           3436u,          440u,     false,
+                                           nullptr,        &surfaces };
+  inline constexpr model_mesh::Mesh dial { "target_range", 4632u,    1234u,
+                                           3876u,          2440u,    false,
+                                           nullptr,        &surfaces };
   inline constexpr model_mesh::Mesh lantern { "target_range", 5866u, 1130u,
                                               6316u,          2192u, false };
-  inline constexpr model_mesh::Mesh sun { "target_range", 6996u, 842u,
-                                          8508u,          1616u, false };
+  inline constexpr model_mesh::Mesh sun { "target_range", 6996u,    842u,
+                                          8508u,          1616u,    false,
+                                          nullptr,        &surfaces };
 
   // Points in model space.
 }

@@ -4,6 +4,7 @@
 #include <moppe/game/target_range.hh>
 #include <moppe/game/target_range_model.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/surface_detail.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -135,7 +136,8 @@ namespace moppe::game {
   inline void draw_range_props (render::DrawList& dl,
                                 const TargetRange& range,
                                 position_t eye,
-                                plan_extent_t period) {
+                                plan_extent_t period,
+                                render::Renderer* renderer = nullptr) {
     const auto line = terrain::nearest_image (range.line, eye, period);
     if (length (plan (line) - plan (eye)) > 180.f * u::m)
       return;
@@ -152,15 +154,19 @@ namespace moppe::game {
       dl.pop ();
     };
     namespace art = target_range_model;
+    const auto* atlas = renderer ? render::surface_detail (*renderer) : nullptr;
+    const auto show = [&] (const model_mesh::Mesh& mesh) {
+      model_mesh::record (dl, mesh, false, nullptr, {}, atlas);
+    };
     dl.push ();
     dl.translate (line);
-    model_mesh::record (dl, art::deck);
+    show (art::deck);
     dl.pop ();
     for (int i = 0; i < 8; ++i) {
       dl.push ();
       dl.translate (terrain::nearest_image (range.props[i], eye, period));
       if (i < 5) {
-        model_mesh::record (dl, art::casework);
+        show (art::casework);
         const auto& music = range.bells;
         const auto t =
           std::min (1.f, scalar_value (music.since[i] / music.beat));
@@ -168,7 +174,7 @@ namespace moppe::game {
                          (music.finished () && music.echo ());
         dl.push ();
         dl.rotate (t * .785398f * u::rad, 0, 0, 1);
-        model_mesh::record (dl, lit ? art::lantern : art::sun);
+        show (lit ? art::lantern : art::sun);
         dl.pop ();
         if (range.down[i]) {
           const auto elapsed =
@@ -182,9 +188,9 @@ namespace moppe::game {
           dl.rotate (1.55f * t * t * u::rad, 1, 0, 0);
           dl.translate (0, .74f, 0);
         }
-        model_mesh::record (dl, art::dial);
+        show (art::dial);
       } else if (!range.down[i]) {
-        model_mesh::record (dl, art::chest);
+        show (art::chest);
       } else if (range.broken[i]) {
         const auto t =
           seconds_value (range.age - (range.fired_rocket ? TargetRange::flight
