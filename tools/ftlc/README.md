@@ -342,6 +342,28 @@ undo. Neither timing includes driver compilation or waiting for a frame.
 Use trusted inputs: validation cannot prove a buffer index is in range or
 that every lane reaches a barrier.
 
+### Time a save to the first changed pixel
+
+On Linux with `xvfb-run`, run the game under the same scratch watcher:
+
+```sh
+bash tools/ftlc/bootstrap build --shaders --watch --only present --scratch \
+  --host python3 -- tools/ftlc/check_visible.py build/moppe
+```
+
+After two warm-up edits, the test saves 21 distinct colours at irregular
+intervals. It times each save until the watcher publishes the shader and
+until the matching pixel appears on a private 320×180 Xvfb screen. This
+includes the driver and the game's frame loop. It does not measure a
+physical monitor. Compare runs on the same machine and driver.
+
+When you watch only `present`, Vulkan can pick up a save after the scene
+closes, before temporal resolve and final colour. On a software device it
+runs the scene first, so an edit made while the scene renders can reach
+that same frame. Hardware GPUs keep a single submission. Watching several
+programs keeps all replacements at the start of the frame so a shared edit
+cannot split a frame between two revisions.
+
 ### The desktop game embeds the C++ shaders
 
 Native x86-64 Linux and Apple Silicon macOS builds compile the world

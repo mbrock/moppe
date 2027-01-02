@@ -984,15 +984,7 @@ namespace moppe::nhal {
         }
         m_serial = next;
         m_slot = slot;
-        check (vkResetCommandPool (m_device, frame.pool, 0),
-               "reset command pool");
-        frame.secondaries_used = 0;
-        m_cb = frame.primary;
-        VkCommandBufferBeginInfo begin {
-          VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
-        };
-        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        check (vkBeginCommandBuffer (m_cb, &begin), "begin command buffer");
+        start_commands (frame);
         vkCmdResetQueryPool (m_cb, frame.queries, 0, m_timestamp_limit);
         m_arena = { static_cast<std::byte*> (frame.arena.mapped),
                     arena_tag,
@@ -1009,6 +1001,30 @@ namespace moppe::nhal {
         m_entry_blit = queue_all;
         reset_bindings ();
         return true;
+      }
+
+      void prepare_present (Pipeline colour) override {
+        // Only a single live colour program can change here. A batch may
+        // also affect scene draws already recorded with the old revision.
+        // Give an edit installed at frame start its submission first.
+        if (m_edits.programs.size () != 1 || !m_pipelines[colour].recipe ||
+            m_edits.revision != m_submitted_edit)
+          return;
+        if (m_software && m_surface) {
+          // Software Vulkan spends most of the frame executing the scene
+          // synchronously at present. Run it now so saves during that work
+          // can colour this very image. No drawable access yet: keep the
+          // acquire wait, timeline signal and frame serial on the last submit.
+          check (vkEndCommandBuffer (m_cb), "end scene commands");
+          VkSubmitInfo submit { VK_STRUCTURE_TYPE_SUBMIT_INFO };
+          submit.commandBufferCount = 1;
+          submit.pCommandBuffers = &m_cb;
+          check (vkQueueSubmit (m_queue, 1, &submit, VK_NULL_HANDLE),
+                 "submit scene");
+          check (vkQueueWaitIdle (m_queue), "finish scene");
+          start_commands (m_frames[m_slot]);
+        }
+        reload_shaders ();
       }
 
       Texture backbuffer () override {
@@ -1513,6 +1529,18 @@ namespace moppe::nhal {
         bool resolved = true;
       };
 
+      void start_commands (Frame& frame) {
+        check (vkResetCommandPool (m_device, frame.pool, 0),
+               "reset command pool");
+        frame.secondaries_used = 0;
+        m_cb = frame.primary;
+        VkCommandBufferBeginInfo begin {
+          VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+        };
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check (vkBeginCommandBuffer (m_cb, &begin), "begin command buffer");
+      }
+
       // An image's next layout; `discard` lets the barrier drop its
       // contents, for attachments about to be cleared or overwritten.
       struct Transition {
@@ -1647,6 +1675,7 @@ namespace moppe::nhal {
         };
         vkGetPhysicalDeviceProperties2 (m_physical, &info);
         const auto& properties = info.properties;
+        m_software = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
         // KosmicKrisp 26.2.1 clamps our repeat textures with immutable
         // samplers on a push layout. Bind the same samplers explicitly
         // there. Other drivers keep their smaller push lists.
@@ -3188,6 +3217,7 @@ namespace moppe::nhal {
       Format m_surface_format;
       std::uint32_t m_width, m_height;
       std::string m_adapter;
+      bool m_software = false;
       bool m_push_samplers = false;
       bool m_validation = false;
       bool m_debug_utils = false;

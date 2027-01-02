@@ -632,6 +632,9 @@ namespace moppe::nhal::core {
     if (resolved ())
       return;
     close_scene (on_before_close);
+    // Keep resolve through final colour in one submission. Splitting them
+    // can change the last bit of the displayed colour on software Vulkan.
+    m_device->prepare_present (m_present);
     Texture& previous = m_history[m_frame % 2];
     Texture& next = m_history[(m_frame + 1) % 2];
     bool scaled = false;

@@ -491,6 +491,9 @@ namespace moppe::nhal {
     // Waits for the frame slot and the next drawable. False means there
     // is nothing to draw into this time (a minimized window, say).
     virtual bool begin_frame () = 0;
+    // Outside a pass, before the first use of the drawable and its final
+    // colour pipeline. A live editor can still replace that pipeline here.
+    virtual void prepare_present (Pipeline) {}
     // This frame's drawable, valid until end_frame.
     virtual Texture backbuffer () = 0;
     virtual Transient allocate (std::uint64_t size,
