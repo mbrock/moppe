@@ -234,23 +234,26 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       visitor.player = 22;
       home.walker.emplace ().position = feet;
       visitor.walker.emplace ().position = sideline;
-      const auto exchange = [&] {
-        home.pitch = city.share_pitch (11, feet, { &visitor, 1 });
-        visitor.pitch = away.share_pitch (22, sideline, { &home, 1 });
+      const auto exchange = [&] (int frames = 1) {
+        const auto host = home.walker->position;
+        const auto guest = visitor.walker->position;
+        for (int i = 0; i < frames; ++i) {
+          home.pitch = city.share_pitch (11, host, { &visitor, 1 });
+          visitor.pitch = away.share_pitch (22, guest, { &home, 1 });
+          city.step (
+            1.f * u::s / 60, country.ground (), host, 12.f * u::h, {}, true);
+          away.step (
+            1.f * u::s / 60, country.ground (), guest, 12.f * u::h, {}, true);
+        }
       };
       exchange ();
       MOPPE_CHECK (city.online () && away.online ());
       MOPPE_CHECK (!away.partner_key (Key::Enter, true));
       // A press too early to reach the ball must not rearm each frame.
       MOPPE_CHECK (away.kick (sideline, across));
-      exchange ();
-      exchange ();
-      play (20);
+      exchange (20);
       MOPPE_CHECK (city.kick (feet, across));
-      for (int i = 0; i < 40; ++i) {
-        play (1);
-        exchange ();
-      }
+      exchange (40);
       MOPPE_CHECK (away.in_reach (sideline) && !away.in_reach (feet));
       MOPPE_CHECK (away.kick (sideline, across));
       away.share_pitch (22, sideline, { &home, 1 });
@@ -261,15 +264,30 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
                    heard->pitch.partner == 11);
       packet.pop_back ();
       MOPPE_CHECK (!decode (packet));
-      for (int i = 0; i < 60; ++i) {
-        exchange ();
-        play (1);
-      }
+      exchange (60);
       MOPPE_CHECK (city.goals () == 1 && away.goals () == 1 && city.autumn () &&
                    away.autumn ());
       const auto goal = decode (encode (home));
       MOPPE_CHECK (goal && goal->pitch.goals == 1 &&
                    goal->pitch.leaves > seconds_t {});
+      // Reverse the move after kickoff: visitor passes, host finishes.
+      exchange (310);
+      home.walker->position = sideline;
+      visitor.walker->position = feet;
+      exchange ();
+      MOPPE_CHECK (!away.autumn () && away.kick (feet, across));
+      exchange (40);
+      MOPPE_CHECK (city.in_reach (sideline) && city.kick (sideline, across));
+      exchange (60);
+      MOPPE_CHECK (city.goals () == 2 && away.goals () == 2 && away.autumn ());
+      // Walking out between network updates must also reset the local game.
+      away.step (1.f * u::s / 60,
+                 country.ground (),
+                 at_height (hall->pavement, y_of (feet)),
+                 12.f * u::h,
+                 {},
+                 true);
+      MOPPE_CHECK (!away.online () && !away.goals () && away.in_reach (feet));
       home.pitch.z = 4.f * u::m;
       MOPPE_CHECK (!decode (encode (home)));
       // The outing can change before the interpolated feet clear the pitch.

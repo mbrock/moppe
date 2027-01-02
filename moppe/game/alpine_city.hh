@@ -148,6 +148,8 @@ namespace moppe::game {
     }
 
   private:
+    void reset_pitch ();
+
     struct Flag {
       int x, z;
       std::array<meters_t, 4> levels;

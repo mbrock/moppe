@@ -256,12 +256,7 @@ namespace moppe::game {
     m_guest = false;
     m_hunt = Hunt::idle;
     m_pitch.reset ();
-    m_ball_x = m_ball_z = {};
-    m_roll_x = m_roll_z = {};
-    m_rival = {};
-    m_pair = {};
-    m_goals = m_conceded = 0;
-    m_goal_time = {};
+    reset_pitch ();
     m_blocks.clear ();
     m_rooms.clear ();
     m_cars.clear ();
@@ -1226,6 +1221,15 @@ namespace moppe::game {
     constexpr auto leaf_time = 5.f * u::s;
   }
 
+  void AlpineCity::reset_pitch () {
+    m_ball_x = m_ball_z = {};
+    m_roll_x = m_roll_z = {};
+    m_rival = {};
+    m_pair = {};
+    m_goals = m_conceded = 0;
+    m_goal_time = {};
+  }
+
   PitchSignal
   AlpineCity::share_pitch (std::uint64_t me,
                            position_t feet,
@@ -1246,14 +1250,10 @@ namespace moppe::game {
       other = nullptr;
     const auto partner = other ? other->player : 0;
     if (partner != m_pair.partner) {
-      m_pair = { .active = partner != 0,
-                 .partner = partner,
-                 .guest = partner && partner < me };
-      m_rival = {};
-      m_ball_x = m_ball_z = {};
-      m_roll_x = m_roll_z = {};
-      m_goal_time = {};
-      m_goals = m_conceded = 0;
+      reset_pitch ();
+      m_pair.active = partner != 0;
+      m_pair.partner = partner;
+      m_pair.guest = partner && partner < me;
     }
     if (!other)
       return {};
@@ -1405,8 +1405,12 @@ namespace moppe::game {
     on_foot = on_foot && where == Room::outside;
     auto& rival = m_rival;
     rival.speed = {};
-    if (where != Room::pitch)
-      m_pair = {};
+    if (where != Room::pitch) {
+      if (online ())
+        reset_pitch ();
+      else
+        m_pair = {};
+    }
     if (!m_pair.guest && dt > seconds_t {})
       m_pair.leaves = std::max (seconds_t {}, m_pair.leaves - dt);
     if (paired () && !m_pair.guest && dt > seconds_t {}) {
