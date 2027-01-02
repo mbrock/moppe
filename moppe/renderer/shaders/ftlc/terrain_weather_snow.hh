@@ -302,7 +302,8 @@ inline SnowResponse ground_snow_light (float cover,
     float toward = gpu_max (0.0f, -dot (to_eye, sun));
     float onward = 0.90f + 1.55f * toward * toward * toward * toward *
                              (1.0f - 0.6f * packed);
-    float berm = gpu_smoothstep (0.004f, 0.041f, press) * 0.16f * direct;
+    float lip = gpu_smoothstep (0.004f, 0.041f, press);
+    float berm = lip * 0.16f * direct;
     float3 arrives = 1.16f * onward *
                        (lands * float3 { 0.50f, 0.44f, 0.36f } +
                         soaked * float3 { 0.50f, 0.56f, 0.64f }) +
@@ -311,8 +312,11 @@ inline SnowResponse ground_snow_light (float cover,
       white / (white - float3 { 0.68f, 0.80f, 0.91f } * (1.0f - open));
     float side = 1.0f + 0.40f * (1.0f - 0.8f * overcast) *
                           dot (swizzle (shaded, 0, 2), swizzle (sun, 0, 2));
-    response = SnowResponse { mix (white, 1.16f * side * bounced, cover),
-                              mix (bare, arrives, cover) };
+    float3 cut_fill = white + lip * float3 { 0.18f, 0.20f, 0.22f } +
+                      packed * float3 { -0.24f, -0.16f, -0.06f };
+    response =
+      SnowResponse { mix (white, 1.16f * side * bounced * cut_fill, cover),
+                     mix (bare, arrives, cover) };
   }
   return response;
 }

@@ -41,13 +41,15 @@ inline float shell_hit_km (float eye, float rise, float height) {
 
 struct SkyLight {
   float3 sun, moon, fog;
-  float moonlight, daylight, golden, cloudiness, overcast, time;
+  float moonlight, daylight, golden, cloud_golden, cloudiness, overcast, time;
   float2 wind;
 };
 
 inline SkyLight sky_light (const Uniform<Frame, 0>& frame) {
   float3 sun = normalize (rgb (frame.value.sky_sun));
   float daylight = gpu_smoothstep (-0.08f, 0.18f, sun.y);
+  // Cloud radiance already fades with daylight. Keep its dawn colour warm.
+  float cloud_golden = 1.0f - gpu_smoothstep (0.06f, 0.36f, sun.y);
   float cloudiness = frame.value.sun_direction.w;
   float time = frame.value.camera_position.w;
   return { sun,
@@ -55,7 +57,8 @@ inline SkyLight sky_light (const Uniform<Frame, 0>& frame) {
            rgb (frame.value.fog_color),
            frame.value.sky_moon.w,
            daylight,
-           daylight * (1.0f - gpu_smoothstep (0.06f, 0.36f, sun.y)),
+           daylight * cloud_golden,
+           cloud_golden,
            cloudiness,
            gpu_smoothstep (0.72f, 0.98f, cloudiness),
            time,
@@ -104,18 +107,19 @@ inline float3 cloud_step_radiance (const SkyLight& sky,
                  0.166f * gpu_exp (attenuation * 0.068f);
   float powder = mix (1.0f, 1.0f - gpu_exp (-3.2f * tau), 0.18f);
   float scatter = direct * powder * (0.295f + gpu_min (1.06f, 1.51f * phase));
-  float sunset = sky.golden * sky.golden;
+  float golden = sky.cloud_golden;
+  float sunset = golden * golden;
   float3 sun_day =
     mix (srgb (1.0f, 0.965f, 0.895f) * 4.12f,
          srgb (1.0f, 0.52f, 0.24f) * 3.55f,
-         gpu_clamp (0.55f * sky.golden + 0.45f * sunset, 0.0f, 1.0f));
+         gpu_clamp (0.55f * golden + 0.45f * sunset, 0.0f, 1.0f));
   float3 sun = mix (sun_day, sky.fog * 1.50f, 0.68f * sky.overcast);
 
   // Storm and sunset colours differ on crowns and bellies.
   float3 top =
-    mix (srgb (0.42f, 0.64f, 0.95f), srgb (0.50f, 0.40f, 0.66f), sky.golden);
+    mix (srgb (0.42f, 0.64f, 0.95f), srgb (0.50f, 0.40f, 0.66f), golden);
   float3 fair =
-    mix (srgb (0.24f, 0.355f, 0.565f), srgb (0.46f, 0.26f, 0.28f), sky.golden);
+    mix (srgb (0.24f, 0.355f, 0.565f), srgb (0.46f, 0.26f, 0.28f), golden);
   float3 storm =
     sky.fog * (0.30f + 0.48f * gpu_smoothstep (0.20f, 0.85f, weather.w));
   float3 ambient = mix (mix (fair, storm, sky.overcast),
