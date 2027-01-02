@@ -1,6 +1,8 @@
 #include <moppe/game/directions.hh>
+#include <moppe/game/fingerpost_model.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/shared/tiled_texture.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/spatial/search.hh>
 #include <moppe/terrain/torus.hh>
@@ -552,6 +554,8 @@ namespace moppe::game {
     // The painted border's band, in from the board's edge.
     constexpr meters_t k_border_outer_m = 0.011f * u::m;
     constexpr meters_t k_border_inner_m = 0.019f * u::m;
+    // Keep the chamfer outside the painted border on both faces.
+    constexpr meters_t k_chamfer = .008f * u::m;
 
     struct BoardPaint {
       DisplayColor board, letters, edge;
@@ -659,7 +663,8 @@ namespace moppe::game {
     }
 
     // The board's outline moved in by `inset`.
-    render::OutlineContour board_outline (meters_t length, meters_t inset) {
+    std::array<render::OutlinePoint, 5> inset_edge (meters_t length,
+                                                    meters_t inset) {
       const std::array<render::OutlinePoint, 5> edge = board_edge (length);
       struct InsetLine {
         meters_t px, py;
@@ -696,6 +701,11 @@ namespace moppe::game {
           meters_value (a.py + t * a.dy.numerical_value_in (one)),
         };
       }
+      return corner;
+    }
+
+    render::OutlineContour board_outline (meters_t length, meters_t inset) {
+      const auto corner = inset_edge (length, inset);
       render::OutlineContour contour;
       for (int k = 0; k < 5; ++k)
         contour.push_back (
@@ -719,29 +729,13 @@ namespace moppe::game {
 
     using spatial::moved;
 
-    void post_facet (render::DrawList& dl,
-                     const direction_t& normal,
-                     const position_t& a,
-                     const position_t& b,
-                     const position_t& c) {
-      dl.normal (direction_value (normal));
-      dl.vertex (position_value (a));
-      dl.vertex (position_value (b));
-      dl.vertex (position_value (c));
-    }
-
     void post_quad (render::DrawList& dl,
                     const position_t& a,
                     const position_t& b,
                     const position_t& c,
                     const position_t& d) {
-      const Vec3 raw = cross (position_value (b) - position_value (a),
-                              position_value (c) - position_value (a));
-      if (length2 (raw) < 1e-12f)
-        return;
-      const direction_t n = unit_direction (normalized (raw));
-      post_facet (dl, n, a, b, c);
-      post_facet (dl, n, a, c, d);
+      for (const auto& p : { a, b, c, a, c, d })
+        dl.vertex (position_value (p));
     }
   }
 
@@ -806,25 +800,30 @@ namespace moppe::game {
     dl.state (render::DrawState ());
     dl.lit (true);
     dl.fogged (true);
+    static constexpr int wood_key = 0;
+    const auto* wood = renderer.cached_texture (&wood_key, [] (auto& r) {
+      return load_tiled_tga (r, "textures/weathered-timber.tga");
+    });
 
     // The faces, in their boards' paint, and the edges round them.
     dl.begin (render::Prim::Triangles);
     for (Placed& p : placed) {
       const BoardPaint paint = p.paintwork;
-      const std::array<render::OutlinePoint, 5> edge = board_edge (p.length);
-      // A point of the board, a metres out from the post and b up from
-      // its middle line, on the side `side` of its middle plane.
-      const auto at = [&] (const render::OutlinePoint& e, int side) {
-        return moved (
-          p.middle,
-          along (p.along_dir, k_post_half + e.x * u::m) +
-            along (up, e.y * u::m) +
-            along (p.face,
-                   static_cast<float> (side) * 0.5f * k_board_thickness));
+      const auto edge = inset_edge (p.length, k_chamfer);
+      const auto rim = board_edge (p.length);
+      // Depth is signed from the middle plane of the board.
+      const auto at = [&] (const render::OutlinePoint& e, meters_t depth) {
+        return moved (p.middle,
+                      along (p.along_dir, k_post_half + e.x * u::m) +
+                        along (up, e.y * u::m) + along (p.face, depth));
       };
+      constexpr auto face = .5f * k_board_thickness;
+      constexpr auto lip = face - k_chamfer;
+      dl.material (0.f, .66f, .08f);
       dl.color (paint.board, 1.0f);
       for (const int side : { 1, -1 }) {
         const direction_t outward = side > 0 ? p.face : -p.face;
+        const auto depth = side > 0 ? face : -face;
         dl.normal (direction_value (outward));
         // A 2 mm lift from the ideal face can fall inside the timber.
         // On an 80 km map the mesh corners round independently to a
@@ -832,21 +831,38 @@ namespace moppe::game {
         // exposed corner, in the same local plane on the whole board.
         meters_t outer {};
         for (const auto& e : edge)
-          outer =
-            std::max (outer, meters_t (dot (at (e, side) - p.middle, outward)));
+          outer = std::max (outer,
+                            meters_t (dot (at (e, depth) - p.middle, outward)));
         p.paint[side > 0] = along (outward, outer + k_paint_m);
         // A fan from the corner at the post, wound to face out.
-        for (int k = 1; k + 1 < 5; ++k) {
-          dl.vertex (position_value (at (edge[0], side)));
-          dl.vertex (position_value (at (edge[side > 0 ? k : k + 1], side)));
-          dl.vertex (position_value (at (edge[side > 0 ? k + 1 : k], side)));
-        }
+        for (int k = 1; k + 1 < 5; ++k)
+          for (int i : { 0, side > 0 ? k : k + 1, side > 0 ? k + 1 : k }) {
+            dl.occlusion ((i == 0 || i == 4 ? .76f : 1.f) * proportion[one]);
+            dl.vertex (position_value (at (edge[i], depth)));
+          }
       }
-      dl.color (paint.edge, 1.0f);
+      dl.occlusion (1.f * proportion[one]);
+      dl.material (0.f, .82f, 0.f);
       for (int k = 0; k < 5; ++k) {
-        const render::OutlinePoint& a = edge[k];
-        const render::OutlinePoint& b = edge[(k + 1) % 5];
-        post_quad (dl, at (a, -1), at (b, -1), at (b, 1), at (a, 1));
+        const int j = (k + 1) % 5;
+        const auto& a = rim[k];
+        const auto& b = rim[j];
+        // Derive the normals before rounding the narrow bevel to world space.
+        const auto n = normalized (direction_value (p.along_dir) * (b.y - a.y) -
+                                   direction_value (up) * (b.x - a.x));
+        dl.color (paint.edge, 1.f);
+        dl.normal (n);
+        post_quad (dl, at (a, -lip), at (b, -lip), at (b, lip), at (a, lip));
+        dl.color (paint.board, 1.f);
+        dl.normal (normalized (n + direction_value (p.face)));
+        post_quad (
+          dl, at (a, lip), at (b, lip), at (edge[j], face), at (edge[k], face));
+        dl.normal (normalized (n - direction_value (p.face)));
+        post_quad (dl,
+                   at (b, -lip),
+                   at (a, -lip),
+                   at (edge[k], -face),
+                   at (edge[j], -face));
       }
     }
     dl.end ();
@@ -915,63 +931,36 @@ namespace moppe::game {
       }
     }
 
-    // The posts, weathered square timber with a little roof over them.
-    dl.begin (render::Prim::Triangles);
+    // Each heel iron follows its board. Only the first arm sets the square
+    // of the timber. Bake both into the same survey square as the lettering.
+    for (const auto& p : placed) {
+      dl.push ();
+      dl.mult (Mat4::basis (direction_value (p.along_dir),
+                            direction_value (up),
+                            direction_value (p.face),
+                            position_value (p.middle)));
+      model_mesh::record (dl, fingerpost_model::clamp);
+      dl.pop ();
+    }
+    const model_mesh::ReliefPaint timber[] {
+      { fingerpost_model::paint_pine, wood, up }
+    };
     for (std::size_t i = 0; i < posts.size (); ++i) {
       const auto& post = posts[i];
-      // Sink the post from the same reading used by the board picker.
-      const position_t foot =
-        moved (signs.timber[i].foot, along (up, -0.3f * u::m));
-      // Square to the first arm, as it would have been set.
       const direction_t e =
         post.arms.empty ()
           ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
           : unit_direction (lift (plan_value (post.arms.front ().direction)));
-      const direction_t f = unit_direction (
-        Vec3 (-direction_value (e)[2], 0.0f, direction_value (e)[0]));
-      const meters_t top = k_post_top + 0.3f * u::m;
-      const displacement_t corner[4] = {
-        along (e, k_post_half) + along (f, k_post_half),
-        along (f, k_post_half) - along (e, k_post_half),
-        -along (e, k_post_half) - along (f, k_post_half),
-        along (e, k_post_half) - along (f, k_post_half),
-      };
-      const displacement_t to_top = along (up, top);
-      dl.color (0.43f, 0.37f, 0.29f, 1.0f);
-      for (int k = 0; k < 4; ++k) {
-        const displacement_t& a = corner[k];
-        const displacement_t& b = corner[(k + 1) % 4];
-        post_quad (dl,
-                   moved (foot, b),
-                   moved (foot, a),
-                   moved (foot, a + to_top),
-                   moved (foot, b + to_top));
-      }
-      // Red ochre over a pale drip edge reads even end-on to the boards.
-      const position_t peak = moved (foot, along (up, top + 0.19f * u::m));
-      const displacement_t fascia = along (up, .08f * u::m);
-      std::array<position_t, 4> rim;
-      for (int k = 0; k < 4; ++k)
-        rim[k] = moved (foot, to_top + corner[k] * 2.5f);
-      dl.color (.43f, .37f, .29f, 1.f);
-      post_quad (dl,
-                 moved (rim[0], -fascia),
-                 moved (rim[1], -fascia),
-                 moved (rim[2], -fascia),
-                 moved (rim[3], -fascia));
-      for (int k = 0; k < 4; ++k) {
-        const position_t a = rim[k];
-        const position_t b = rim[(k + 1) % 4];
-        dl.color (.96f, .91f, .77f, 1.f);
-        post_quad (dl, moved (b, -fascia), moved (a, -fascia), a, b);
-        dl.color (.78f, .18f, .08f, 1.f);
-        const Vec3 n = cross (position_value (b) - position_value (peak),
-                              position_value (a) - position_value (peak));
-        if (length2 (n) > 1e-12f)
-          post_facet (dl, unit_direction (normalized (n)), peak, b, a);
-      }
+      dl.push ();
+      dl.mult (Mat4::basis (direction_value (e),
+                            direction_value (up),
+                            cross (direction_value (e), direction_value (up)),
+                            position_value (signs.timber[i].foot)));
+      model_mesh::record (
+        dl, fingerpost_model::standard, false, nullptr, timber);
+      dl.pop ();
     }
-    dl.end ();
+    dl.batch_static_materials ();
     return signs;
   }
 
