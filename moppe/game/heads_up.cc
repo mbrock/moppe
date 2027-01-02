@@ -3415,10 +3415,12 @@ namespace moppe::game {
     } else if (visibility.game_hud && multiplayer_open) {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
     } else if (visibility.game_hud && w.toboggan) {
-      hud.offer ("Space", "🛷");
-      adventure_button =
-        hud.draw_adventure_button (dl, text, width, false, true)
-          .translated (safe_insets.left, safe_insets.top);
+      if (!hud.hidden ()) {
+        hud.offer ("Space", "🛷");
+        adventure_button =
+          hud.draw_adventure_button (dl, text, width, false, true)
+            .translated (safe_insets.left, safe_insets.top);
+      }
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
       hud_state.caption_top = w.caption_top;

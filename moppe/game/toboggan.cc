@@ -260,6 +260,40 @@ namespace moppe::game {
     return displacement (line (z) + offset, rolling ? deck (z) : height, z);
   }
 
+  // Cut out the walks back up the hill, never the ride's consequences.
+  void Toboggan::direct (seconds_t dt) {
+    const auto before = *trailer;
+    *trailer += dt;
+    const auto cue = [&] (seconds_t at) {
+      return before < at && *trailer >= at;
+    };
+    const auto advance = [&] (int frames) {
+      for (int i = 0; i < frames; ++i)
+        step (1.f * u::s / 60, {});
+    };
+    if (cue (6.5f * u::s)) {
+      advance (120);
+      act (bank);
+      act (send);
+      advance (210);
+    }
+    if (cue (12.75f * u::s)) {
+      advance (120);
+      for (auto a : { ramp, raft, lift, queue, kiosk, lever, invite })
+        act (a);
+      advance (219);
+    }
+    if (cue (15.25f * u::s))
+      advance (300);
+    if (cue (18.25f * u::s)) {
+      act (send);
+      act (lever);
+      advance (318);
+    }
+    step (*trailer >= 20.6f * u::s && *trailer < 24.6f * u::s ? dt * .48f : dt,
+          {});
+  }
+
   void Toboggan::step (seconds_t dt, const InputFrame& input) {
     clock += dt;
     age += dt;

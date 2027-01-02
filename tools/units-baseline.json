@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 354,
-      "typed": 10880,
+      "files": 356,
+      "typed": 10944,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4604
+      "escapes": 4622
     },
     "Garden planner": {
       "share": 66.1,
@@ -60,10 +60,10 @@
     "HUD & map": {
       "share": 93.2,
       "files": 24,
-      "typed": 2069,
+      "typed": 2071,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 681
+      "escapes": 684
     },
     "NHAL renderer": {
       "share": 73.3,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.5,
-      "files": 159,
-      "typed": 5592,
+      "files": 160,
+      "typed": 5611,
       "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2673
+      "escapes": 2687
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -124,7 +124,7 @@
     "Terrain & world generation": {
       "share": 94.3,
       "files": 82,
-      "typed": 3069,
+      "typed": 3070,
       "raw_float": 140,
       "raw_vector": 44,
       "escapes": 908
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.9,
       "files": 199,
-      "typed": 3148,
+      "typed": 3150,
       "raw_float": 965,
       "raw_vector": 265,
       "escapes": 2799

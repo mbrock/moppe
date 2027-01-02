@@ -41,6 +41,53 @@ namespace moppe::game {
     default:
       break;
     }
+    auto lens = 62.f * u::deg;
+    if (trailer) {
+      const auto t = seconds_value (*trailer);
+      const auto subject = sled () + displacement ({ 0, .84f, 0 });
+      look = subject;
+      lens = 48.f * u::deg;
+      if (t < 1.75f) {
+        eye = sled () + displacement ({ -2.4f + t, .58f, 2.9f });
+      } else if (t < 4.7f) {
+        eye = sled () + displacement ({ .5f, 1.82f, -3.4f });
+        look += displacement ({ 0, -.16f, 2 });
+        lens = 66.f * u::deg;
+      } else if (t < 6.5f) {
+        eye = displacement (
+          -7.f * u::m, bed (-32.f * u::m) + 2.7f * u::m, -29.f * u::m);
+      } else if (t < 9.5f) {
+        eye = displacement ((3.f - (t - 6.5f)) * u::m,
+                            bed (-32.f * u::m) + 4.f * u::m,
+                            -38.f * u::m);
+        look = displacement (
+          -7.f * u::m, bed (-32.f * u::m) + .6f * u::m, -33.f * u::m);
+      } else if (t < 12.75f) {
+        eye = displacement ({ 5.7f, 1.6f, 6.f - (t - 9.5f) });
+        lens = 42.f * u::deg;
+      } else if (t < 15.25f) {
+        eye = displacement (-19.f * u::m, top + 5.5f * u::m, -58.f * u::m);
+        look = displacement (-11.f * u::m, top + 1.f * u::m, -67.f * u::m);
+        lens = 56.f * u::deg;
+      } else if (t < 18.25f) {
+        eye = displacement (
+          (-7.f - (t - 15.25f)) * u::m, top + 1.65f * u::m, -61.8f * u::m);
+        look = displacement (-9.f * u::m, top + 1.1f * u::m, -65.8f * u::m);
+        lens = 65.f * u::deg;
+      } else if (t < 20.6f) {
+        eye = sled () + displacement ({ -.9f, 1.95f, -3.65f });
+        look += displacement ({ 0, -.45f, 2.5f });
+        lens = 70.f * u::deg;
+      } else if (t < 24.1f) {
+        eye = displacement ({ 8.5f, 1.23f, 7.f + (t - 20.6f) * 1.2f });
+        lens = 38.f * u::deg;
+      } else {
+        const auto pull = t - 24.1f;
+        eye = displacement (
+          { -6.f - 3 * pull, 3.f + 3.5f * pull, 18.f + 3 * pull });
+        look = displacement ({ 0, 1.6f, 9.f - 2 * pull });
+      }
+    }
     camera.position = site.world (eye);
     const auto floor =
       mov::ground_under (input.surface, camera.position) + .65f * u::m;
@@ -51,7 +98,7 @@ namespace moppe::game {
     camera.view = Mat4::look_at (
                     Vec3 (), direction_value (camera.forward), Vec3 (0, 1, 0)) *
                   Mat4::translation (-position_value (camera.position));
-    camera.field_of_view = 62.f * u::deg;
+    camera.field_of_view = lens;
     input.capture_field_of_view = camera.field_of_view;
     input.hide_player = true;
     input.reveal_player = false;
@@ -100,9 +147,17 @@ namespace moppe::game {
       d.pop ();
     };
     const auto seconds = seconds_value (clock);
+    const auto since = seconds_value (age);
+    // Damped heave from the impact velocity, shared by raft and sled.
+    const auto heave = phase == Phase::landed
+                         ? vertical.numerical_value_in (u::m / u::s) * .034f *
+                             std::exp (-3.4f * since) * std::sin (12.f * since)
+                         : .035f * std::sin (seconds * 2.2f);
     const auto person = [&] (int id, displacement_t p, bool seated, bool ice) {
       d.push ();
       d.translate (p);
+      if (!seated)
+        d.rotate (.056f * std::sin (seconds * 3.7f + id) * u::rad, 0, 0, 1);
       const auto coat = jackets[id % 6];
       constexpr C skin (.95f, .68f, .46f);
       const bool flying =
@@ -124,8 +179,8 @@ namespace moppe::game {
         d.translate (.24f * side, 1.03f, 0);
         d.rotate ((afraid   ? -2.6f
                    : flying ? 2.42f
-                   : ice    ? 1.65f
-                   : seated ? 1.3f
+                   : ice    ? -1.65f
+                   : seated ? -1.3f
                             : .2f) *
                     u::rad,
                   1,
@@ -323,7 +378,13 @@ namespace moppe::game {
     }
     if (open || bus > -36.f * u::m || view == View::bus) {
       d.push ();
-      d.translate (meters_value (bus) - 9, h, -70);
+      d.translate (meters_value (bus) - 11, h, -70.5f);
+      const auto settle = seconds_value (stop);
+      d.rotate (-.055f * std::exp (-3.f * settle) * std::sin (10.f * settle) *
+                  u::rad,
+                0,
+                0,
+                1);
       box (
         sun, displacement ({ 0, 1.45f, 0 }), displacement ({ 8, 2.15f, 2.4f }));
       box (cream,
@@ -350,11 +411,16 @@ namespace moppe::game {
         auto t = seconds_value (stop) - i;
         if (t < 0 || t >= (buying ? 7 : 4))
           continue;
-        auto a = std::min (1.f, t / 3), b = std::max (0.f, (t - 3) / 4);
+        // Walk around the awning before turning toward the counter.
+        const auto a = std::min (1.f, t / 2);
+        const auto counter = std::clamp (t - 2, 0.f, 1.f);
+        const auto b = std::max (0.f, (t - 3) / 4);
         person (7 + (batch * 4 + i) % 6,
-                displacement ({ buying ? -7 + a - 6 * b : -7 - 1.25f * t,
-                                h + .05f * std::abs (std::sin (t * 9)),
-                                -69 + 4 * a - 2 * b }),
+                displacement (
+                  { buying ? -9 + 3 * counter - 6 * b : -9 - .75f * t,
+                    h + .05f * std::abs (std::sin (t * 9)),
+                    buying ? -69 + 4.4f * a - 1.5f * std::max (0.f, 2 * b - 1)
+                           : -69 + t }),
                 false,
                 buying && t > 3);
       }
@@ -364,14 +430,14 @@ namespace moppe::game {
       person (id,
               displacement ({ -12.f + (works.queue ? 0.f : float (n % 3) - 1),
                               h,
-                              -64.85f - .55f * n }),
+                              -65.15f - .68f * n }),
               false,
               ice);
       ++n;
     }
     if (works.raft) {
       d.push ();
-      d.translate (0, 0, meters_value (landing ()));
+      d.translate (0, heave, meters_value (landing ()));
       for (int i = 0; i < 24; ++i)
         box (i % 3 ? pine : oak,
              displacement ({ 0, .32f, i * .25f - 2.875f }),
@@ -434,8 +500,33 @@ namespace moppe::game {
         0,
         0);
     }
-    if (phase == Phase::berries)
-      d.rotate (1.05f * u::rad, 0, 0, 1);
+    if (phase == Phase::flying)
+      d.rotate (-.8f *
+                  std::atan2 (vertical.numerical_value_in (u::m / u::s),
+                              speed.numerical_value_in (u::m / u::s)) *
+                  u::rad,
+                1,
+                0,
+                0);
+    if (phase == Phase::landed) {
+      d.translate (0, heave, 0);
+      d.rotate (.33f * std::exp (-5.f * since) * std::cos (17.f * since) *
+                  u::rad,
+                1,
+                0,
+                0);
+    }
+    if (phase == Phase::berries) {
+      d.translate (0,
+                   .52f * std::exp (-2.f * since) *
+                     std::abs (std::sin (10.f * since)),
+                   0);
+      d.rotate ((1.05f - std::exp (-4.f * since) * std::cos (12.f * since)) *
+                  u::rad,
+                0,
+                0,
+                1);
+    }
     if (phase == Phase::splash)
       d.translate (0, -.33f, 0);
     box (
@@ -455,6 +546,12 @@ namespace moppe::game {
               displacement ({ i * .52f, .18f, j * .53f }),
               displacement ({ .035f, .09f, .09f }));
       }
+    if (phase == Phase::running) {
+      const auto chatter = .031f * std::sin (meters_value (z) * 3.14f);
+      d.translate (0, chatter, 0);
+      d.rotate (-.38f * tilt (z), 0, 0, 1);
+      d.rotate ((.14f + chatter) * u::rad, 1, 0, 0);
+    }
     if (phase != Phase::hauling)
       person (phase == Phase::ready ? player : rider,
               displacement ({ 0, -.08f, -.29f }),

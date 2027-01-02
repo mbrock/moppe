@@ -465,10 +465,13 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
     for (bool run : { true, false })
       for (bool lake : { true, false }) {
         for (bool ferry : { true, false }) {
-          wheel.vehicles (
-            game::Machine::bike,
-            { .ferry = ferry, .lake = lake, .ski_run = run, .sauna = hut });
-          int saunas = 0;
+          wheel.vehicles (game::Machine::bike,
+                          { .ferry = ferry,
+                            .lake = lake,
+                            .ski_run = run,
+                            .toboggan = !lake,
+                            .sauna = hut });
+          int saunas = 0, toboggans = 0, cable_cars = 0;
           int machines = 0, stations = 0, ferries = 0, lakes = 0, runs = 0;
           for (int page = 0; page < game::ActionWheel::page_count; ++page) {
             const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
@@ -487,6 +490,8 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
               ferries += kind == game::WheelAction::ferry;
               lakes += kind == game::WheelAction::lake;
               runs += kind == game::WheelAction::ski_run;
+              toboggans += kind == game::WheelAction::toboggan;
+              cable_cars += kind == game::WheelAction::cable_car;
             }
             const int next =
               (wheel.page () + 1) % game::ActionWheel::page_count;
@@ -499,6 +504,8 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
           MOPPE_CHECK (stations == 1 && ferries == (ferry ? 1 : 0));
           MOPPE_CHECK (lakes == (lake ? 1 : 0));
           MOPPE_CHECK (runs == (run ? 1 : 0));
+          MOPPE_CHECK (toboggans == int (!lake));
+          MOPPE_CHECK (cable_cars == int (run));
         }
       }
 }

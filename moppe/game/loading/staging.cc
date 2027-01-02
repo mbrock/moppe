@@ -113,6 +113,11 @@ namespace moppe {
         std::cerr << "moppe: summer run " << position_value (m_run->site.at)
                   << " rise " << meters_value (m_run->rise) << '\n';
         const bool public_day = std::string_view (run) == "public";
+        if (std::string_view (run) == "trailer") {
+          dismiss_wheel ();
+          m_run->trailer.emplace ();
+          m_run->act (Toboggan::ride);
+        }
         if (std::string_view (run) == "film" || public_day) {
           dismiss_wheel ();
           for (auto a : { Toboggan::bank,

@@ -48,6 +48,8 @@ namespace moppe::game {
     meters_t z = start, height {}, offset {}, splash {};
     speed_t speed {}, vertical {};
     seconds_t age {}, clock {};
+    std::optional<seconds_t> trailer;
+    void direct (seconds_t dt);
     bool open = false, manual = false, reserved = false;
     int rider = 0, player = 0, batch = 0;
     meters_t bus = -36.f * u::m, boat = 6.f * u::m;

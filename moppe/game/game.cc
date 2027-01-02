@@ -875,6 +875,23 @@ namespace moppe {
       m_first_play = false;
       session ().walker ().spawn (destination_ground (p).on_ground (p),
                                   m_run->site.forward);
+      // The forestry road predates the trees. Clear only its footprint,
+      // including trees in tiles the camera has not streamed in yet.
+      const auto& site = m_run->site;
+      const auto middle = site.world (displacement ({ -7, 0, -36 }));
+      for (const auto& tree : m_forest.gather_trunks (middle, 46.f * u::m)) {
+        const auto local = site.local (tree.root, places_period ());
+        const auto z = z_of (local), x = x_of (local);
+        const bool station = z < -55.f * u::m && z > -74.f * u::m &&
+                             x > -22.f * u::m && x < 2.f * u::m;
+        if (!station && (z < Toboggan::start || z > 1.f * u::m ||
+                         abs (x - Toboggan::line (z)) > 4.f * u::m))
+          continue;
+        m_forest.mark_felled (tree.tree_index);
+        m_trunk_field.remove_tree (tree.tree_index);
+        if (m_renderer)
+          m_renderer->remove_forest_tree (tree.tree_index);
+      }
       session ().settle_camera (surface ());
       m_run->view = Toboggan::View::gate;
       run_menu (Toboggan::ride);

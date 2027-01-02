@@ -1185,6 +1185,9 @@ build, test, and change the code; read this when working on a feature.
   in this world session. `MOPPE_OPENING=none MOPPE_TOBOGGAN=1` starts on
   the wheel. `MOPPE_TOBOGGAN=public` starts on the first busload with the
   gate held. Record a built run with `tools/record outing.mp4 toboggan`.
+  For the three runs and the first bus, use `tools/record hill.mp4
+  toboggan-trailer --size 1920x1080`. The 27-second take uses the same
+  simulation, skipping the waits between runs and slowing the last jump.
 - Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
   Work, Air & sea and Places. Use `W` and `S` or the arrow keys to pick a silhouette.
