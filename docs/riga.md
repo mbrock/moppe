@@ -37,6 +37,10 @@ In the command above, use `MOPPE_WALK=kalna-yard` to start at the blue
 freight container. Use `MOPPE_WALK=kalna-sand` for the sandbox close-up.
 You can also reach both from the garden gate.
 
+- Friends in the same world share both tomato beds. Press **E** to water
+  a dry bed, or spray the soil with the hose. Rain counts too. One player
+  can nap in the hammock while the other watches the tomatoes ripen.
+  Press **E** to pick and eat a ripe tomato. The next crop needs water.
 - Click the sand in front of the red playhouse. Grab the orange spoon
   by its bowl or handle and drag it through the sand. Keep the left
   button down. The spoon lifts when full or after a short pause.

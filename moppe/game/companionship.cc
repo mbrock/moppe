@@ -299,6 +299,16 @@ namespace moppe::game {
       static_cast<float> (seconds_into_play (state.m_total_time)) * u::s;
     CompanionSnapshot mine;
     mine.play_time = state.m_total_time;
+    const auto& beds = state.m_riga.beds;
+    if (!std::ranges::equal (
+          beds, RigaPlay::initial_beds, [] (const auto& a, const auto& b) {
+            return a.harvests == b.harvests && a.moisture == b.moisture &&
+                   a.ripe == b.ripe;
+          })) {
+      auto& garden = mine.garden.emplace ();
+      for (std::size_t i = 0; i < beds.size (); ++i)
+        garden[i] = { beds[i].harvests, beds[i].ripe, beds[i].moisture };
+    }
     mine.country = state.m_sand.country;
     mine.world = world.tag;
     mine.world_info = world;
@@ -1010,6 +1020,23 @@ namespace moppe::game {
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
+      // A harvest starts a new crop. Within it, water and growth only
+      // advance. Never replay a peer's meal or reach on the local walker.
+      if (theirs.garden) {
+        auto& beds = session.logic ().m_riga.beds;
+        for (std::size_t i = 0; i < beds.size (); ++i) {
+          auto& bed = beds[i];
+          const auto& other = (*theirs.garden)[i];
+          if (other.harvests > bed.harvests) {
+            bed.harvests = other.harvests;
+            bed.ripe = other.ripe;
+            bed.moisture = other.moisture;
+          } else if (other.harvests == bed.harvests) {
+            bed.ripe = std::max (bed.ripe, other.ripe);
+            bed.moisture = std::max (bed.moisture, other.moisture);
+          }
+        }
+      }
       const auto time = session.logic ().m_total_time;
       const bool warm =
         theirs.hearth_laid && theirs.fire_burn > proportion_t {};

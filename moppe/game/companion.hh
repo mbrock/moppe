@@ -120,6 +120,13 @@ namespace moppe::game {
     std::array<std::uint8_t, 3> notes {};
   };
 
+  struct GardenBedSignal {
+    std::uint32_t harvests = 0;
+    proportion_t ripe {};
+    cubic_meters_t moisture {};
+  };
+  using GardenSignal = std::array<GardenBedSignal, 2>;
+
   // How one player looks at one moment, as told to the others.
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
@@ -206,6 +213,7 @@ namespace moppe::game {
     PitchSignal pitch;
     std::optional<EchoLap> echo;
     std::optional<RunSignal> run;
+    std::optional<GardenSignal> garden;
 
     // Their frying pan, if it is on a fire: where, its handle's way,
     // how done (camp.hh's pan_cooked), and what fries in it.

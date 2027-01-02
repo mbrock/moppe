@@ -1,5 +1,6 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/companion_codec.hh>
+#include <moppe/shared/gardening.hh>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@ namespace moppe::game {
       constexpr std::uint8_t pitch_version = 44;
       constexpr std::uint8_t run_version = 45;
       constexpr std::uint8_t echo_version = 46;
+      constexpr std::uint8_t garden_version = 50;
       constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
       // All current base versions are in 32..63. Clear their high bit
       // for invitations, leaving ordinary snapshots byte-for-byte intact.
@@ -32,7 +34,8 @@ namespace moppe::game {
       constexpr bool supported (std::uint8_t version) {
         const auto base = base_version (version);
         return base == wire_version || base == pitch_version ||
-               base == run_version || base == echo_version;
+               base == run_version || base == echo_version ||
+               base == garden_version;
       }
 
       constexpr std::uint32_t has_glider = 1u << 0;
@@ -902,6 +905,7 @@ namespace moppe::game {
         std::uint8_t version = (s.run             ? run_version
                                 : s.echo          ? echo_version
                                 : s.pitch.partner ? pitch_version
+                                : s.garden        ? garden_version
                                                   : wire_version) |
                                (s.cable.outing ? cable_tail : 0) |
                                (s.country.active ? country_tail : 0);
@@ -1156,6 +1160,16 @@ namespace moppe::game {
               io.check (note <= 5);
             }
         }
+        io.optional_if (
+          base == garden_version, s.garden, [] (auto& sub, auto& beds) {
+            for (auto& bed : beds) {
+              sub.fields (bed.harvests, bed.ripe, bed.moisture);
+              sub.check (bed.ripe >= proportion_t {} &&
+                         bed.ripe <= 1.f * proportion[one] &&
+                         bed.moisture >= cubic_meters_t {} &&
+                         bed.moisture <= garden::CropBed::dose);
+            }
+          });
       };
     }
   }

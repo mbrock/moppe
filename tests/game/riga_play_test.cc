@@ -1,5 +1,6 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/companionship.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hola_play.hh>
 #include <moppe/game/interaction.hh>
@@ -473,6 +474,82 @@ namespace moppe::test {
     v.press ();
     MOPPE_CHECK (v.camp.resting &&
                  v.camp.place_rest.kind == PlaceRest::Kind::bench);
+  }
+
+  MOPPE_TEST (kalna_friends_tend_the_same_tomatoes) {
+    RoadFixture flat ([] (float, float) { return 10.f * u::m; },
+                      256.f * u::m,
+                      17,
+                      1.f * u::m,
+                      20.f * u::m);
+    const WorldSummary world { .tag = world_tag ("kalna") };
+    MemoryHub hub ({ .latency = .05 * si::second,
+                     .jitter = .03 * si::second,
+                     .loss = .15f * proportion[one] });
+    MushroomPatch mushrooms;
+    std::array<RigaVisit, 2> visits;
+    std::array<Companionship, 2> friends;
+    for (int i = 0; i < 2; ++i) {
+      friends[i].link = CompanionLink::attach (
+        hub.join (std::to_string (i)), [&] { return hub.now (); }, 100 + i);
+      friends[i].link->set_world (world);
+    }
+    const auto exchange = [&] {
+      for (int tick = 0; tick < 90; ++tick) {
+        hub.advance (1. / 60 * si::second);
+        for (int i = 0; i < 2; ++i) {
+          friends[i].hear (mushrooms, world);
+          friends[i].follow (
+            visits[i].session, world, flat.ground (), false, 1.f / 60 * u::s);
+        }
+      }
+    };
+    auto& [a, b] = visits;
+    const auto& k = *a.sites.kalna;
+    a.stand (k.beds);
+    b.stand (k.second_bed);
+    const auto snapshot = [&] {
+      return Companionship::snapshot_of (a.session, world, false);
+    };
+    MOPPE_CHECK (!snapshot ().garden);
+    // Work different beds before the first exchange.
+    a.press ();
+    b.press ();
+    auto packet = encode (snapshot ());
+    const auto sent = decode (packet);
+    MOPPE_CHECK (sent && sent->garden);
+    packet.pop_back ();
+    MOPPE_CHECK (!decode (packet));
+    exchange ();
+    MOPPE_CHECK (b.play.beds[0].care () == garden::Care::growing);
+    MOPPE_CHECK (a.play.beds[1].care () == garden::Care::water);
+    MOPPE_CHECK (a.play.beds[1].picked < play_time (0.));
+
+    // Only one clock advances. The other player picks the ripe tomato.
+    a.tick (90);
+    exchange ();
+    MOPPE_CHECK (a.play.beds[0].ripe > .32f * proportion[one] &&
+                 b.play.beds[0].ripe == a.play.beds[0].ripe);
+    a.stand (k.hammock);
+    a.press ();
+    a.tick (270);
+    exchange ();
+    b.stand (k.beds);
+    MOPPE_CHECK (b.offered () && b.offered ()->activity == RigaAction::harvest);
+    b.press ();
+    exchange ();
+    MOPPE_CHECK (a.play.beds[0].care () == garden::Care::water &&
+                 b.play.beds[0].care () == garden::Care::water);
+    a.play.beds[0].wet (garden::CropBed::dose / 3);
+    exchange ();
+    MOPPE_CHECK (b.play.beds[0].moisture == garden::CropBed::dose / 3);
+    b.press ();
+    exchange ();
+    MOPPE_CHECK (a.play.beds[0].care () == garden::Care::growing);
+    a.logic.m_weather.rain = 1.f * scale_factor[one];
+    a.tick (1);
+    exchange ();
+    MOPPE_CHECK (b.play.beds[1].care () == garden::Care::growing);
   }
 
   MOPPE_TEST (riga_pointer_targets_are_reachable_in_the_walkers_image) {

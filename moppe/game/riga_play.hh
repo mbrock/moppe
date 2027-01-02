@@ -123,12 +123,13 @@ namespace moppe::game {
     Beacon pit;
     bool playing = false;
     play_time_t downbeat {};
-    std::array<garden::CropBed, 2> beds { {
+    static constexpr std::array<garden::CropBed, 2> initial_beds { {
       { .crop = garden::Crop::tomatoes, .ripe = .32f * proportion[one] },
       { .crop = garden::Crop::tomatoes,
         .ripe = 1.f * proportion[one],
         .moisture = garden::CropBed::dose },
     } };
+    std::array<garden::CropBed, 2> beds = initial_beds;
   };
 
   namespace riga {

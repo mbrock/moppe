@@ -157,6 +157,7 @@ namespace moppe::game {
       FleetPoses last_fleet {};
       FleetEquip last_equip {};
       std::optional<PlayerCustomization> last_customization;
+      std::optional<GardenSignal> last_garden;
       std::uint32_t seen_fleet_mask = 0;
       std::uint32_t parking_marks = 0;
       std::optional<position_t> on_foot;
@@ -363,6 +364,11 @@ namespace moppe::game {
     const bool send_full = !active || should_call || !state.introduced.empty ();
     const std::uint32_t chosen_mask =
       state.choose_fleet_mask (snapshot, send_full);
+
+    // Rain can wet Kalna even while everyone is away. Keep discovery and
+    // full fleet packets ordinary, and repeat the beds on lighter deltas.
+    if (chosen_mask == all_machines_mask || state.sequence % 4 != 1)
+      snapshot.garden.reset ();
 
     // Send customization on full syncs, on change, or at a ~1 Hz heartbeat so
     // steady-state pose deltas stay compact.
@@ -758,6 +764,10 @@ namespace moppe::game {
         peer->last_customization = snapshot->customization;
       else
         snapshot->customization = peer->last_customization;
+      if (snapshot->garden)
+        peer->last_garden = snapshot->garden;
+      else
+        snapshot->garden = peer->last_garden;
       // A missed datagram must not change the mark before the new pose.
       peer->parking_marks = (peer->parking_marks & ~snapshot->fleet_mask) |
                             (snapshot->parking_marks & snapshot->fleet_mask);

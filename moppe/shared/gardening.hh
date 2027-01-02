@@ -3,6 +3,7 @@
 #include <moppe/shared/game_clock.hh>
 
 #include <algorithm>
+#include <cstdint>
 
 namespace moppe::garden {
   enum class Crop { soil, greens, carrots, tomatoes, berries, sisters };
@@ -16,6 +17,7 @@ namespace moppe::garden {
     meters_t mulch {};
     proportion_t ripe = .12f * proportion[one];
     cubic_meters_t moisture {};
+    std::uint32_t harvests = 0;
     game::play_time_t watering = game::play_time (-100.);
     game::play_time_t picked = game::play_time (-100.);
 
@@ -43,6 +45,7 @@ namespace moppe::garden {
         wet (dose);
         watering = now;
       } else {
+        ++harvests;
         ripe = .12f * proportion[one];
         moisture = dose * std::min (.8f, scalar_value (mulch / (.1f * u::m)));
         picked = now;
