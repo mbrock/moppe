@@ -1,8 +1,7 @@
 #include "temporal.hh"
 
 Screen resolve_vertex (unsigned index) {
-  float2 corner = fullscreen_corner (index);
-  return { { corner.x, -corner.y, 0.0f, 1.0f }, corner };
+  return ndc_screen (index);
 }
 
 float3 ycocg_to_rgb (const float3& c) {
