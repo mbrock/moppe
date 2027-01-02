@@ -145,14 +145,14 @@ for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html
 
 # Release downloads are attachments. Serve the films as video/mp4 from Pages.
 if '--with-films' in sys.argv:
-    journal = out / 'docs/outings/index.html'
-    html = journal.read_text()
     release = f'{repo}/releases/download/website-media/'
-    for name in sorted(set(re.findall(re.escape(release) + r'([\w.-]+\.mp4)', html))):
-        subprocess.run(['curl', '-fsSL', '--retry', '3', '-o',
-                        journal.parent / name, release + name], check=True)
-        html = html.replace(release + name, name)
-    journal.write_text(html)
+    for journal in (out / 'docs/outings/index.html', out / 'docs/direction/index.html'):
+        html = journal.read_text()
+        for name in sorted(set(re.findall(re.escape(release) + r'([\w.-]+\.mp4)', html))):
+            subprocess.run(['curl', '-fsSL', '--retry', '3', '-o',
+                            journal.parent / name, release + name], check=True)
+            html = html.replace(release + name, name)
+        journal.write_text(html)
 
 for name in ('site.css', 'site.js', 'demo.js', 'share.jpg'):
     shutil.copy(source / name, out)
