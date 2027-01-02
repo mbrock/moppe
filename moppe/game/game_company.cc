@@ -127,7 +127,8 @@ namespace moppe {
         const auto phase = m_run->phase;
         m_run->meet (m_company.link ? m_company.link->player () : 0,
                      m_company.snapshots ());
-        if (m_run->active () && m_heads_up.wheel.sheet () &&
+        if (m_run->active () && !m_heads_up.wheel.outings () &&
+            m_heads_up.wheel.sheet () &&
             (shared != (m_run->me != 0) || seat != m_run->seat ||
              phase != m_run->phase))
           run_menu (Toboggan::ride);

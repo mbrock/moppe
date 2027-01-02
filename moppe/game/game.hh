@@ -414,6 +414,17 @@ namespace moppe {
       void sandbox_visit (WheelAction action, bool swap);
       void wheel_key (platform::Key key, bool pad);
       void open_main_menu (bool pad);
+      bool available (OutingId) const;
+      bool outing_access () const;
+      void open_outings ();
+      void start_outing (OutingId, bool together);
+      void update_outing ();
+      void draw_outings (render::Renderer&);
+      OutingId m_outing {};
+      OutingInvite m_invitation;
+      std::uint64_t m_inviter = 0, m_joined = 0;
+      std::uint32_t m_invite_serial = 0, m_joined_serial = 0;
+      render::ScreenBounds m_trip_button, m_play_button, m_invite_button;
       void finish_wheel (std::optional<WheelAction> action = {});
       bool m_release_stick = false;
 

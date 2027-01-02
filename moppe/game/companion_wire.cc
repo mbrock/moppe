@@ -23,8 +23,14 @@ namespace moppe::game {
       constexpr std::uint8_t run_version = 45;
       constexpr std::uint8_t echo_version = 46;
       constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
+      // All current base versions are in 32..63. Clear their high bit
+      // for invitations, leaving ordinary snapshots byte-for-byte intact.
+      constexpr std::uint8_t no_invite = 0x20;
+      constexpr auto base_version (std::uint8_t version) {
+        return (version & ~(cable_tail | country_tail)) | no_invite;
+      }
       constexpr bool supported (std::uint8_t version) {
-        const auto base = version & ~(cable_tail | country_tail);
+        const auto base = base_version (version);
         return base == wire_version || base == pitch_version ||
                base == run_version || base == echo_version;
       }
@@ -897,6 +903,8 @@ namespace moppe::game {
                                                   : wire_version) |
                                (s.cable.outing ? cable_tail : 0) |
                                (s.country.active ? country_tail : 0);
+        if (s.invite.outing != OutingId::none)
+          version ^= no_invite;
         io.fields (magic, version);
         if constexpr (io.is_reader) {
           if (!io.good () || magic != wire_magic || !supported (version)) {
@@ -1068,7 +1076,8 @@ namespace moppe::game {
         }
         // Keep ordinary packets byte-identical. Only outing participants
         // use the extended version, so a truncated suffix fails decoding.
-        if ((version & ~(cable_tail | country_tail)) == pitch_version) {
+        const auto base = base_version (version);
+        if (base == pitch_version) {
           auto& f = s.pitch;
           io.fields (f.partner, f.kicks, f.goals, f.x, f.z, f.goal, f.leaves);
           io.check (f.partner && f.goals <= 0x7fffffff &&
@@ -1128,17 +1137,23 @@ namespace moppe::game {
                       abs (b.tilt) <= 1.6f * u::rad);
           }
         }
-        io.optional_if ((version & ~(country_tail | cable_tail)) == run_version,
-                        s.run,
-                        visit_run);
-        io.optional_if ((version & ~(country_tail | cable_tail)) ==
-                          echo_version,
-                        s.echo,
-                        [] (auto& sub, auto& lap) {
-                          auto& [a, b, finish] = lap.marks;
-                          sub.fields (lap.course, a, b, finish);
-                          sub.check (lap.valid ());
-                        });
+        io.optional_if (base == run_version, s.run, visit_run);
+        io.optional_if (
+          base == echo_version, s.echo, [] (auto& sub, auto& lap) {
+            auto& [a, b, finish] = lap.marks;
+            sub.fields (lap.course, a, b, finish);
+            sub.check (lap.valid ());
+          });
+        if (!(version & no_invite)) {
+          io.enum_byte (s.invite.outing, int (OutingId::echoes) + 1);
+          io.field (s.invite.serial);
+          io.check (s.invite.outing != OutingId::none && s.invite.serial != 0);
+          if (s.invite.outing == OutingId::sun)
+            for (auto& note : s.invite.notes) {
+              io.field (note);
+              io.check (note <= 5);
+            }
+        }
       };
     }
   }

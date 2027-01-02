@@ -122,6 +122,21 @@ MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
   MOPPE_CHECK_NEAR (seconds_value (clock.best[0]), 10.4f, .001f);
   MOPPE_CHECK (clock.echo == Clock::Echo::Off);
 
+  // A world with only a rally circuit can still host the outing.
+  run.rally = true;
+  clock = {};
+  for (int i = 6; i <= 211; ++i)
+    clock.step (runs,
+                period,
+                run.points[i % 100],
+                .125f * u::s,
+                false,
+                false,
+                false,
+                true);
+  MOPPE_CHECK (clock.echo == Clock::Echo::Matched);
+  run.rally = false;
+
   // Equal totals, different rhythms. A delay at the first blue posts
   // can't be bought back with a fast straight on the return leg.
   run.jumps = { { 14, 20 }, { 65, 70 } };

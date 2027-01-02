@@ -20,7 +20,11 @@ namespace moppe::game::sand {
     bool exit (points_t x, points_t y) const;
     std::optional<SandLever> lever (points_t x, points_t y) const;
     int country_button (points_t x, points_t y) const;
-    points_t country_x (int i) const;
+    struct Button {
+      points_t x, y, slot;
+    };
+    Button country_pad (int i) const;
+    Button country_goal () const;
   };
   constexpr std::array country_keys {
     platform::Key::Left,  platform::Key::Right, platform::Key::Up,
@@ -28,6 +32,15 @@ namespace moppe::game::sand {
     platform::Key::Down,  platform::Key::H,     platform::Key::Tab,
     platform::Key::Enter, platform::Key::C,     platform::Key::R,
     platform::Key::Escape
+  };
+  // GamepadMapper's edges, in country::Control order. A also emits
+  // Restart; only its E edge belongs to the jump.
+  constexpr std::array country_pad_keys {
+    platform::Key::Left,  platform::Key::Right, platform::Key::E,
+    platform::Key::R,     platform::Key::T,     platform::Key::Space,
+    platform::Key::Down,  platform::Key::B,     platform::Key::Tab,
+    platform::Key::Cheat, platform::Key::Up,    platform::Key::Shift,
+    platform::Key::Mount
   };
   std::optional<SandLever> lever_key (platform::Key);
   void change_tool (SandPlay&);

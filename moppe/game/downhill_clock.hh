@@ -47,7 +47,8 @@ namespace moppe::game {
                seconds_t dt,
                bool landed_clean,
                bool autumn_ride = false,
-               bool coasting = false);
+               bool coasting = false,
+               bool outing = false);
     std::string reading (const terrain::DownhillRun& run) const;
 
   private:

@@ -658,6 +658,7 @@ namespace moppe::game {
     const bool on_moon = w.session.logic ().m_on_moon;
     const auto& car = w.session.logic ().m_cable;
     if (!on_moon && car.line.outing && car.cue ()) {
+      state.cable = &car;
       state.notice = car.cue ();
       state.notice_age = 1.f * u::s;
     }
@@ -3231,7 +3232,7 @@ namespace moppe::game {
       }
       return;
     }
-    if (gallery.active) {
+    if (gallery.active && !wheel.outings ()) {
       gallery.width = width;
       gallery.height = height;
       gallery.shields.clear ();
@@ -3414,7 +3415,8 @@ namespace moppe::game {
       if (!wheel.reading () && wheel.page () != ActionWheel::guide) {
         // Activity wheels have no veil. Their illustrations go above
         // the dial, alongside the lettering.
-        if (!dl.empty () && wheel.page () != ActionWheel::interact) {
+        if (!dl.empty () &&
+            (wheel.outings () || wheel.page () != ActionWheel::interact)) {
           r.draw_hud (dl);
           dl.clear ();
         }

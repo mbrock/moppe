@@ -392,6 +392,62 @@ MOPPE_TEST (a_damaged_companion_snapshot_is_refused) {
   MOPPE_CHECK (!decode (encode (broken)));
 }
 
+MOPPE_TEST (outing_invites_share_the_wire_with_existing_outings) {
+  auto sent = companion_test_walker (1.f, 1.0);
+  const auto plain = encode (sent);
+  sent.invite.serial = 0xfedcba98u;
+  MOPPE_CHECK (encode (sent) == plain);
+  for (auto outing : { OutingId::country,
+                       OutingId::cable,
+                       OutingId::summer,
+                       OutingId::leaves,
+                       OutingId::sun,
+                       OutingId::echoes }) {
+    sent.invite.outing = outing;
+    const auto bytes = encode (sent);
+    MOPPE_CHECK (bytes.size () ==
+                 plain.size () + (outing == OutingId::sun ? 8 : 5));
+    MOPPE_CHECK (!foreign_wire_version (bytes));
+    const auto got = decode (bytes);
+    MOPPE_CHECK (got && got->invite.outing == outing &&
+                 got->invite.serial == sent.invite.serial);
+  }
+  auto bytes = encode (sent);
+  bytes[plain.size ()] = 0;
+  MOPPE_CHECK (!decode (bytes));
+  bytes[plain.size ()] = 7;
+  MOPPE_CHECK (!decode (bytes));
+  sent.invite.serial = 0;
+  MOPPE_CHECK (!decode (encode (sent)));
+
+  sent.invite = { OutingId::sun, 1, { 1, 5, 0 } };
+  const auto sun = decode (encode (sent));
+  MOPPE_CHECK (sun && sun->invite.notes == sent.invite.notes);
+  sent.invite.notes.back () = 6;
+  MOPPE_CHECK (!decode (encode (sent)));
+
+  sent.invite = { OutingId::country, 1 };
+  sent.country.active = sent.country.driving = true;
+  sent.cable.outing = 8;
+  sent.pitch.partner = 9;
+  const auto pitch = decode (encode (sent));
+  MOPPE_CHECK (pitch && pitch->pitch.partner == 9 && pitch->country.active &&
+               pitch->cable.outing == 8 && pitch->invite.serial == 1);
+  sent.pitch = {};
+  sent.run.emplace ();
+  const auto hill = decode (encode (sent));
+  MOPPE_CHECK (hill && hill->run && hill->invite.serial == 1);
+  sent.run.reset ();
+  sent.echo = EchoLap { 3, { 5.f * u::s, 17.f * u::s, 30.f * u::s } };
+  const auto lap = decode (encode (sent));
+  MOPPE_CHECK (lap && lap->echo && lap->invite.serial == 1);
+  bytes = encode (sent);
+  for (int i = 0; i < 5; ++i) {
+    bytes.pop_back ();
+    MOPPE_CHECK (!decode (bytes));
+  }
+}
+
 MOPPE_TEST (every_pick_is_told_in_the_end) {
   const std::size_t picked = 300;
   std::vector<bool> told (picked, false);
@@ -1818,6 +1874,7 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   chunk_c.picks.clear ();
   std::swap (chunk_a.felled, chunk_c.felled);
   for (auto* chunk : { &chunk_a, &chunk_b, &chunk_c }) {
+    chunk->invite = { OutingId::sun, 17, { 1, 3, 5 } };
     auto& hill = chunk->run.emplace ();
     hill.host = true;
     hill.undo = hill.works;

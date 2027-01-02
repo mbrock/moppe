@@ -438,12 +438,21 @@ MOPPE_TEST (range_plays_the_five_hits_once_and_harmonises_an_echo) {
   for (bool echo : { true, false }) {
     g.reset ();
     const auto& song = g.bells;
+    if (echo) {
+      g.bells.waiting = true;
+      g.tick (5.f * u::s);
+      MOPPE_CHECK (!g.fire () && !song.cursor);
+      g.bells.waiting = false;
+      g.bells.friend_call = { 5, 1, 4 };
+    }
     std::vector<int> order;
     for (int i = 0; i < 3; ++i) {
       g.tick (song.beat);
       order.push_back (
         int (std::ranges::min_element (song.since) - song.since.begin ()));
     }
+    if (echo)
+      MOPPE_CHECK (order == std::vector<int> ({ 4, 0, 3 }));
     for (int i = 4; i >= 0; --i)
       if (std::ranges::find (order, i) == order.end ())
         order.push_back (i);

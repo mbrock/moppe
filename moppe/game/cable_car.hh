@@ -55,6 +55,9 @@ namespace moppe::game {
     seconds_t waiting {}, swing {}, supper {}, idle {}, meeting {};
     int seat = 0;
     bool pressed = false;
+    // Local guidance only. The stations remain open to any player.
+    bool team = false, wound = false, rider = false;
+    char countdown[56] {};
     enum Action {
       none,
       meet,
@@ -79,6 +82,9 @@ namespace moppe::game {
     Mat4 cabin_axes () const;
     radians_t tilt () const;
     static constexpr auto centre = .18f * u::rad;
+    bool in_green () const {
+      return abs (tilt ()) < centre;
+    }
     void compose (struct FrameViewInput&) const;
     bool mounted () const {
       return line.cradle || line.boarded;

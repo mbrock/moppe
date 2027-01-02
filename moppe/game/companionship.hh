@@ -280,6 +280,7 @@ namespace moppe::game {
     std::vector<RemotePeer> peers;
     std::vector<CompanionSnapshot> arrived;
     std::vector<CompanionSnapshot> active;
+    OutingInvite invite;
     PitchSignal pitch;
     std::optional<EchoLap> echo;
     bool timing_echo = false;

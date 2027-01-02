@@ -177,6 +177,7 @@ namespace moppe::game {
       leave_pad ();
     if (m_point.pad)
       aim_pad (interval);
+    update_outing ();
     keep_company (interval);
     auto& gallery = m_heads_up.gallery;
     if (!m_capture.video_planned ())
@@ -219,7 +220,7 @@ namespace moppe::game {
     auto& wheel = m_heads_up.wheel;
     if (!wheel.open ())
       return;
-    if (wheel.sheet () && !(m_run && m_run->active ()) &&
+    if (wheel.sheet () && !wheel.outings () && !(m_run && m_run->active ()) &&
         !keep_sheet (Interaction::Presence { interaction_present () }))
       return;
     if (wheel.page () == ActionWheel::gear &&
@@ -780,7 +781,8 @@ namespace moppe::game {
       logic ().m_landed_clean && logic ().m_landed_age <= dt,
       riding && play_season () == Season::Autumn,
       abs (input.drive) < .05f * control_signal[one] &&
-        input.boost == proportion_t {});
+        input.boost == proportion_t {},
+      riding && m_outing == OutingId::echoes);
     if (!playing_sand && logic ().m_sand.active)
       focus_sand (true);
     if (const auto& plot = m_places.riga.kalna) {

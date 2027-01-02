@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -66,10 +67,16 @@ namespace moppe::game {
       std::array<seconds_t, 5> since { beat, beat, beat, beat, beat };
       int count = 0, cursor = 0;
       seconds_t wait = beat;
+      std::optional<std::array<std::uint8_t, 3>> friend_call;
+      bool waiting = false;
+
+      int note (int i) const {
+        return friend_call ? (*friend_call)[i] - 1 : calls[int (season)][i];
+      }
 
       bool echo () const {
-        const auto& call = calls[int (season)];
-        return count >= 3 && std::equal (call, call + 3, answer.begin ());
+        return count >= 3 && answer[0] == note (0) && answer[1] == note (1) &&
+               answer[2] == note (2);
       }
 
       bool finished () const {
@@ -77,6 +84,8 @@ namespace moppe::game {
       }
 
       void tick (seconds_t dt) {
+        if (waiting)
+          return;
         if (!count && !cursor)
           season = play_season ();
         for (auto& t : since)
@@ -85,7 +94,7 @@ namespace moppe::game {
           wait -= dt;
           while (wait <= seconds_t {}) {
             if (count == 0) {
-              since[calls[int (season)][cursor++]] = {};
+              since[note (cursor++)] = {};
               if (cursor == 3)
                 break;
             } else if (cursor < 5) {
@@ -235,8 +244,9 @@ namespace moppe::game {
     }
 
     bool fire () {
-      if (!active || protected_at (aim) || width <= points_t {} ||
-          height <= points_t {} || age < (fired_rocket ? .85f : .18f) * u::s)
+      if (!active || bells.waiting || protected_at (aim) ||
+          width <= points_t {} || height <= points_t {} ||
+          age < (fired_rocket ? .85f : .18f) * u::s)
         return false;
       scored_tag = false;
       aim_at_props ();

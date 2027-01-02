@@ -64,9 +64,7 @@ namespace moppe::game {
       const auto& b = g.bells;
       for (int i = 0; i < 5; ++i) {
         const bool played = i < b.count;
-        const int note = played  ? b.answer[i]
-                         : i < 3 ? b.calls[int (b.season)][i]
-                                 : 2;
+        const int note = played ? b.answer[i] : i < 3 ? b.note (i) : 2;
         const auto x = mid + (i - 2) * small * 1.2f;
         const auto y = top + (3.f - .24f * (note - 2)) * small;
         dl.color (.83f, .92f, .94f, .38f);
@@ -81,6 +79,20 @@ namespace moppe::game {
                 .11f * small);
         }
       }
+    }
+    if (g.near && !g.bells.waiting && g.bells.count < 3) {
+      const int i = g.bells.note (g.bells.count);
+      const auto d = displacement_value (g.visible[i] - g.eye);
+      const auto z = dot (d, direction_value (g.ahead));
+      if (g.clear[i] && z > .1f)
+        stroke_circle (
+          dl,
+          g.principal.x + g.focal * (dot (d, direction_value (g.right)) / z),
+          g.principal.y - g.focal * (dot (d, direction_value (g.up)) / z),
+          g.focal * (meters_value (g.board) / z) + 4.f * u::pt,
+          DisplayColor (1.f, .78f, .24f),
+          1.f * opacity[one],
+          3.f * u::pt);
     }
     const auto age =
       seconds_value (g.age - (g.fired_rocket ? g.flight : seconds_t {}));

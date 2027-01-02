@@ -735,9 +735,10 @@ namespace moppe {
                           1.f);
         }
         r.draw_hud_curves (glass);
-      } else if (logic ().m_sand.active) {
+      } else if (logic ().m_sand.active && !m_heads_up.wheel.outings ()) {
         m_scan.clear_tags ();
         draw_sand_hud (r);
+        draw_outings (r);
       } else if (!m_point.sauna_camera) {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_scan.clear_tags ();
@@ -794,10 +795,13 @@ namespace moppe {
               (!m_heads_up.hud.hidden () || m_heads_up.wheel.open ()))
             draw_pointer (r, frame.camera, top + hud.caption_top);
         }
+        if (frame.visibility.game_hud || m_heads_up.wheel.open () ||
+            m_heads_up.multiplayer_open)
+          draw_outings (r);
         // Last in the native drawable. The hotspot includes the safe
         // insets already, even with a reduced scene render scale.
-        if (!m_heads_up.gallery.active && tip && !m_point.orbiting &&
-            draws_cursor () &&
+        if ((!m_heads_up.gallery.active || m_heads_up.wheel.outings ()) &&
+            tip && !m_point.orbiting && draws_cursor () &&
             (overlay_open () ||
              (frame.visibility.game_hud && !m_heads_up.hud.hidden ()))) {
           // A modal dial owns the pointer even above an actionable landmark.

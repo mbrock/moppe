@@ -102,6 +102,10 @@ namespace moppe::game {
       return "Ski run";
     case cable_car:
       return "Cable car";
+    case football:
+      return "Football";
+    case target:
+      return "Bells";
     case toboggan:
       return "Summer toboggan";
     case bank:
@@ -245,6 +249,17 @@ namespace moppe::game {
   }
 
   ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
+    if (outings ()) {
+      auto dial = shared::ActionWheel::layout (w, h, Style::centred);
+      if (h > w) {
+        dial.y = .25f * h;
+        dial.radius = std::min (dial.radius, .22f * h);
+      } else {
+        dial.x = .245f * w;
+        dial.radius = std::min (dial.radius, .218f * w);
+      }
+      return dial;
+    }
     auto style = Style::centred;
     if (m_page == interact && m_sheet->form != ActionSheet::Form::kit)
       style = Style::nearby;
@@ -511,7 +526,7 @@ namespace moppe::game {
     using enum Arrow;
     if (!open ())
       return;
-    if (reading () || m_page == guide || fleet ())
+    if (reading () || m_page == guide || fleet () || outings ())
       advance (direction == left || direction == up ? -1 : 1);
     else if (m_page == world && direction == down && m_index == 0)
       focus (2); // Keep Down from Weather as the New world shortcut.

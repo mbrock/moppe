@@ -104,6 +104,22 @@ namespace moppe::game {
     seconds_t goal {}, leaves {};
   };
 
+  enum class OutingId : std::uint8_t {
+    none,
+    country,
+    cable,
+    summer,
+    leaves,
+    sun,
+    echoes
+  };
+
+  struct OutingInvite {
+    OutingId outing {};
+    std::uint32_t serial {};
+    std::array<std::uint8_t, 3> notes {};
+  };
+
   // How one player looks at one moment, as told to the others.
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
@@ -185,6 +201,7 @@ namespace moppe::game {
     // Which of the world's sanctuaries' beacons they keep burning, one
     // bit each, the first in the lowest (game/places.hh).
     std::uint32_t beacons = 0;
+    OutingInvite invite;
     CableSignal cable;
     PitchSignal pitch;
     std::optional<EchoLap> echo;

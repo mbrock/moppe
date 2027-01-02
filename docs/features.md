@@ -4,6 +4,15 @@ The tour of what the game does, with the switches that stage each feature
 for captures and recordings. AGENTS.md carries only what an agent needs to
 build, test, and change the code; read this when working on a feature.
 
+- **Outings.** Choose Outings on the welcome screen (`4`, or `Y` on a
+  controller). In play, press `4` or use Menu then Outings. Pick a picture
+  with the pointer, arrows or left stick. Play (`Enter` or `A`) takes you
+  to the start. For two devices, use the same world and Wi-Fi. One player
+  chooses Invite (`J` or `Y`); the other chooses Find friends (`Tab` or
+  `X`), then Join on the highlighted outing. An existing room works too.
+  Both games need the invitation extension. In Sun Clocks the first three
+  bells the inviter rings become the other player's tune. On worlds with
+  only a rally loop, Two Echoes uses two roadside gates and the finish.
 - In the SDL game, the listener stays with the traveller as the camera
   pulls back. Turn the view to place a river or a passing bus in stereo.
   Walk downwind of a barn (`MOPPE_WALK=barn`) or into the conifers
@@ -2382,7 +2391,7 @@ build, test, and change the code; read this when working on a feature.
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
   Keep the room open across outings. The Little Country, The Last Cable Car,
-  The Summer Toboggan Run, Last Leaves and Two Echoes use this same link.
+  The Summer Toboggan Run, Last Leaves, Sun Clocks and Two Echoes use this same link.
   New outings should publish their state through `CompanionSnapshot` in
   `Companionship::follow`, consume compatible peers from `snapshots()` and
   leave connection, room selection and disconnect to the game-wide menu.

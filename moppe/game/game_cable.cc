@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 
 namespace moppe::game {
@@ -11,6 +12,8 @@ namespace moppe::game {
     constexpr auto clearance = 5.f * u::m;
     constexpr auto hanger = 3.4f * u::m;
     constexpr auto reach = 10.f * u::m;
+    constexpr auto relief = 15.f * u::s;
+    constexpr auto departure = 4.f * u::s;
     constexpr auto slack = .048f;
     constexpr auto payload = .018f;
 
@@ -111,47 +114,65 @@ namespace moppe::game {
   }
 
   const char* CableCar::label () const {
-    constexpr const char* names[] = {
-      nullptr,    "Meet Oskars", "Wind",  "Start motor", "Tension", "Tow up",
-      "Climb in", "Brake",       "Board", "Step out",    "Supper",  "Stand up"
-    };
+    constexpr const char* names[] = { nullptr,    "Meet Oskars", "Wind",
+                                      "Start",    "Tighten",     "Tow up",
+                                      "Climb in", "Brake",       "Board",
+                                      "Step out", "Supper",      "Stand up" };
     return names[action];
   }
 
   const char* CableCar::cue () const {
-    if (supper > seconds_t {})
-      return supper < 6.f * u::s ? "Oskars: I kept a bowl for each of you."
-                                 : nullptr;
+    if (line.arrived ())
+      return !line.boarded           ? nullptr
+             : supper > seconds_t {} ? "Home with Oskars"
+                                     : "Arrived  /  Supper";
+    if (*countdown)
+      return countdown;
     if (line.boarded)
-      return line.crossing == seconds_t {} && waiting == seconds_t {}
-               ? "Waiting for the others at the upper station"
-               : nullptr;
+      return line.crossing == seconds_t {} ? "Waiting for friends" : nullptr;
     if (line.repaired ())
-      return "Three green lamps. All aboard!";
-    if (meeting > seconds_t {})
-      return "Oskars: The last car broke down. Can you get me home?";
+      return "3 / 3   All aboard!";
     if (!(line.latched & CableSignal::met))
-      return "The Last Cable Car   /   Red flags to the hut";
-    if (action == steady)
-      return "Brake as the cradle swings through green";
-    if (action == tighten)
-      return "Catch the needle in the green";
+      return action == climb  ? "Tow to hut"
+             : action == meet ? "Last cable car"
+                              : "Red flags to hut";
     if (line.cradle) {
+      if (action == steady)
+        return in_green () ? "Rider  /  Brake now!"
+                           : "Rider  /  Wait for green";
       if (line.pulls <= line.catches)
-        return "Call up to the hut for another turn";
+        return "Rider  /  Waiting for drum";
       if (line.trims <= line.catches)
-        return "Ask the lower station for tension";
-      return nullptr;
+        return "Rider  /  Waiting for generator";
+      constexpr const char* stops[] = { "Rider  /  Stop 1 of 3",
+                                        "Rider  /  Stop 2 of 3",
+                                        "Rider  /  Stop 3 of 3" };
+      return stops[line.catches];
     }
-    if (!(line.latched & CableSignal::drive))
-      return "Wind the drum at the hut";
-    if (!line.running ())
-      return "Red flags to the motor. Yellow to the cradle.";
     if (action == wind)
-      return "The brake caught. Wind another turn.";
-    if (line.travel > seconds_t {})
-      return "Watch the lamps for the next pull";
-    return "One rider to the cradle by the yellow flags";
+      return !team          ? "Solo  /  Wind then ski red"
+             : line.catches ? "Hut  /  Wind again"
+                            : "One winds  /  One skis red";
+    if (action == prime)
+      return "Generator  /  Start motor";
+    if (action == tighten)
+      return in_green () ? "Generator  /  Tighten now!"
+                         : "Generator  /  Wait for green";
+    if (action == climb)
+      return !line.running () ? "Tow to hut"
+             : rider          ? "Generator  /  Stay here"
+                              : "Rider  /  Tow to cradle";
+    if (action == clip)
+      return "Rider  /  Cradle";
+    if (!(line.latched & CableSignal::drive))
+      return team ? "One winds  /  One skis red" : "Solo  /  Wind at hut";
+    if (team && wound)
+      return rider ? "Hut  /  Wait for brake" : "Hut  /  Stay by drum";
+    if (rider)
+      return "Generator  /  Wait for brake";
+    if (!line.running ())
+      return team ? "Rider  /  Red to generator" : "Solo  /  Red to generator";
+    return "Rider  /  Yellow to cradle";
   }
 
   position_t CableCar::cable (proportion_t at, bool service) const {
@@ -432,9 +453,11 @@ namespace moppe::game {
     const S* route = &s;
     bool at_drum = false, at_motor = false;
     car.seat = 0;
+    car.team = false;
     for (const auto& peer : m_company.peers) {
       if (!peer.snapshot || peer.snapshot->cable.outing != s.outing)
         continue;
+      car.team = true;
       const auto& other = peer.snapshot->cable;
       if (peer.player < keeper) {
         keeper = peer.player;
@@ -492,13 +515,14 @@ namespace moppe::game {
     }
     car.meeting = std::max (seconds_t {}, car.meeting - dt);
     car.swing += dt;
+    car.rider = occupied;
     const auto stop = (s.catches + 1) * S::pull;
     if (s.running () && !s.repaired () && (s.cradle || occupied)) {
       // The upper drum and lower brake release one section at a time.
       // Oskars takes over an unattended ratchet after a short wait.
       if (s.pulls <= s.catches || s.trims <= s.catches) {
         car.idle += dt;
-        if (car.idle >= 15.f * u::s && s.cradle) {
+        if (car.idle >= cable::relief && s.cradle) {
           if (!at_drum)
             s.pulls = s.catches + 1;
           if (!at_motor)
@@ -519,7 +543,8 @@ namespace moppe::game {
       car.waiting += dt;
     else
       car.waiting = {};
-    if (s.boarded && (car.waiting >= 4.f * u::s || s.crossing > seconds_t {}))
+    if (s.boarded &&
+        (car.waiting >= cable::departure || s.crossing > seconds_t {}))
       s.crossing = std::min (s.duration, s.crossing + dt);
     const auto action = [&] {
       if (s.arrived ())
@@ -564,6 +589,7 @@ namespace moppe::game {
       case C::wind:
         s.latched |= S::drive;
         s.pulls = s.catches + 1;
+        car.wound = true;
         if (car.meeting > seconds_t {}) {
           car.meeting = {};
           m_teleport_cut = true;
@@ -579,7 +605,7 @@ namespace moppe::game {
         car.swing = {};
         break;
       case C::tighten:
-        if (abs (car.tilt ()) < C::centre) {
+        if (car.in_green ()) {
           s.latched |= S::tension;
           s.trims = s.catches + 1;
         }
@@ -594,7 +620,7 @@ namespace moppe::game {
         m_teleport_cut = true;
         break;
       case C::steady:
-        if (abs (car.tilt ()) < C::centre) {
+        if (car.in_green ()) {
           ++s.catches;
           car.idle = {};
         }
@@ -627,6 +653,26 @@ namespace moppe::game {
       }
     }
     car.pressed = false;
+    // Only the rider advances unattended ratchets. Show that clock, not
+    // an estimate based on when a peer last received a snapshot.
+    car.countdown[0] = '\0';
+    const auto count = [&] (const char* what, seconds_t left) {
+      std::snprintf (car.countdown,
+                     sizeof car.countdown,
+                     "%s  /  %d s",
+                     what,
+                     int (std::ceil (seconds_value (left))));
+    };
+    if (s.cradle && !s.repaired () && car.idle < cable::relief) {
+      const bool drum = !at_drum && s.pulls <= s.catches;
+      const bool motor = !at_motor && s.trims <= s.catches;
+      if (drum || motor)
+        count (drum && motor ? "Oskars  /  Wind + tighten"
+               : drum        ? "Oskars  /  Wind"
+                             : "Oskars  /  Tighten",
+               cable::relief - car.idle);
+    } else if (s.boarded && ready && s.crossing == seconds_t {})
+      count ("Stay aboard", cable::departure - car.waiting);
     if (!car.mounted ())
       return false;
     if (car.supper > seconds_t {})

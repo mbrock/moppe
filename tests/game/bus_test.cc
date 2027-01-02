@@ -156,7 +156,7 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       for (int i = 0; i < 60; ++i)
         city.step (
           1.f * u::s / 60, country.ground (), feet, 12.f * u::h, {}, true);
-      MOPPE_CHECK (city.goals () == 1 && city.scored () &&
+      MOPPE_CHECK (city.goals () == 1 && city.scored () && city.autumn () &&
                    !city.in_reach (feet));
       city.step (1.5f * u::s, country.ground (), feet, 12.f * u::h, {}, true);
       MOPPE_CHECK (city.goals () == 1 && city.in_reach (feet));
@@ -172,7 +172,8 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
         city.step (
           1.f * u::s / 60, country.ground (), sideline, 12.f * u::h, {}, true);
       MOPPE_CHECK (city.goals () == 1 && city.conceded () == 1);
-      MOPPE_CHECK (city.scored () && !city.goal_for_player ());
+      MOPPE_CHECK (city.scored () && !city.goal_for_player () &&
+                   !city.autumn ());
       using platform::Key;
       const auto play = [&] (int frames) {
         for (int i = 0; i < frames; ++i)

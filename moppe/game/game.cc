@@ -188,7 +188,7 @@ namespace moppe {
         return TouchMode::direct;
       if (m_customizer.open ())
         return TouchMode::editor;
-      if (dialog_open () || logic ().m_sand.active)
+      if (dialog_open () || logic ().m_sand.active || m_heads_up.gallery.active)
         return TouchMode::dialog;
       if (m_heads_up.map.open () || m_heads_up.map.expanded ())
         return TouchMode::chart;
@@ -222,6 +222,10 @@ namespace moppe {
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       if (m_capture.editing_note ())
         return;
+      if (m_ready && m_heads_up.wheel.outings ()) {
+        m_heads_up.wheel.point (wheel_hit (x, y), false);
+        return;
+      }
       if (m_ready && m_heads_up.gallery.active) {
         const auto inset = platform::safe_insets ();
         auto& gallery = m_heads_up.gallery;
@@ -416,10 +420,34 @@ namespace moppe {
         m_company.watching = 0;
         return;
       }
+      if (m_ready && m_heads_up.wheel.outings ()) {
+        if (!down)
+          return;
+        auto& wheel = m_heads_up.wheel;
+        const auto hit = wheel_hit (x, y);
+        if (button == platform::PointerButton::Secondary)
+          finish_wheel ();
+        else if (!m_company.link && m_trip_button.contains (x, y))
+          connect_multiplayer ("");
+        else if (m_play_button.contains (x, y) ||
+                 m_invite_button.contains (x, y))
+          start_outing (OutingId (wheel.index () + 1),
+                        m_invite_button.contains (x, y));
+        else if (hit.kind == ActionWheel::Hit::option)
+          wheel.point (hit, false);
+        else if (hit.kind == ActionWheel::Hit::outside)
+          finish_wheel ();
+        return;
+      }
+      if (m_ready && down && button == platform::PointerButton::Primary &&
+          m_trip_button.contains (x, y) && outing_access ()) {
+        open_outings ();
+        return;
+      }
       if (m_ready && m_heads_up.gallery.active) {
         if (down && button == platform::PointerButton::Primary) {
           const auto inset = platform::safe_insets ();
-          if (!m_heads_up.gallery.keyboard_aim)
+          if (!m_heads_up.gallery.keyboard_aim || platform::touch_controls ())
             m_heads_up.gallery.aim = { x - inset.left, y - inset.top };
           m_heads_up.gallery.fire ();
         }
@@ -1259,6 +1287,15 @@ namespace moppe {
     }
 
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
+      if (m_heads_up.wheel.outings ()) {
+        if (action)
+          start_outing (OutingId (m_heads_up.wheel.index () + 1), false);
+        else {
+          dismiss_wheel ();
+          sync_pointer_capture ();
+        }
+        return;
+      }
       if (m_run && m_run->active () && m_heads_up.wheel.sheet ()) {
         const int i = m_heads_up.wheel.index ();
         dismiss_wheel ();
@@ -1422,6 +1459,8 @@ namespace moppe {
       case WheelAction::downhill_start:
         return sandbox_visit (*action, false);
       case WheelAction::mushroom:
+      case WheelAction::football:
+      case WheelAction::target:
       case WheelAction::toboggan:
       case WheelAction::bank:
       case WheelAction::jump_ramp:
@@ -1659,7 +1698,7 @@ namespace moppe {
     }
 
     bool MoppeGame::pad_aiming () const {
-      return m_point.pad && !dialog_open () &&
+      return m_outing == OutingId::none && m_point.pad && !dialog_open () &&
              (pointing () || m_heads_up.map.open ());
     }
 
@@ -1777,7 +1816,7 @@ namespace moppe {
           state.drive != control_signal_t {} ||
           state.look_x != control_signal_t {} ||
           state.look_y != control_signal_t {})
-        m_heads_up.using_gamepad = true;
+        m_heads_up.using_gamepad = !platform::touch_controls ();
       if (m_heads_up.multiplayer_open) {
         if (!m_release_stick && !state.dpad &&
             !m_heads_up.multiplayer_editing &&
@@ -1851,6 +1890,27 @@ namespace moppe {
         return;
       }
 
+      auto& dial = m_heads_up.wheel;
+      if (dial.outings () && k != Key::Screenshot && k != Key::Record) {
+        if (down && (k == Key::J || (pad && k == Key::Space)))
+          start_outing (OutingId (dial.index () + 1), true);
+        else if (down && k == Key::Tab && !m_company.link)
+          connect_multiplayer ("");
+        else if (down)
+          wheel_key (k, pad);
+        return;
+      }
+      if (down &&
+          (k == Key::Four ||
+           (pad && k == Key::Space &&
+            (dial.menu_open () ||
+             (m_heads_up.multiplayer_open && m_inviter))) ||
+           (pad && k == Key::Escape &&
+            (m_outing != OutingId::none || m_inviter))) &&
+          outing_access ()) {
+        open_outings ();
+        return;
+      }
       if (k == Key::CycleCamera) {
         if (down && play_plan ().in_field () && !overlay_open ()) {
           const bool starting = !m_company.watching;
@@ -1925,10 +1985,12 @@ namespace moppe {
         }
         if (down && k == Key::R)
           gallery.reset ();
-        if (down && k == Key::Space)
+        if (down && (k == Key::Space || (pad && k == Key::E)))
           gallery.fire ();
-        if (down && k == Key::Escape) {
+        if (down && (k == Key::Escape || (pad && k == Key::Mount))) {
           gallery.active = false;
+          if (m_outing == OutingId::sun)
+            logic ().m_cam_mode = CAM_CHASE;
           m_live_input.clear ();
           sync_pointer_capture ();
         }
@@ -1938,11 +2000,11 @@ namespace moppe {
       if (logic ().m_sand.active && k != Key::Screenshot && k != Key::Record) {
         auto& play = logic ().m_sand;
         if (play.country.active) {
-          if (k == Key::Escape && down)
+          if ((k == Key::Escape || (pad && k == Key::Mount)) && down)
             focus_sand (false);
           else
             for (int i = 0; i < country::leave; ++i)
-              if (sand::country_keys[i] == k)
+              if ((pad ? sand::country_pad_keys : sand::country_keys)[i] == k)
                 country::action (play.country, i, down);
           return;
         }

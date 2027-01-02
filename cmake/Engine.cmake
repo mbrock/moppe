@@ -325,6 +325,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/game_draw.cc
   moppe/game/game_render.cc
   moppe/game/game_step.cc
+  moppe/game/game_outings.cc
   moppe/game/game_yard.cc
   moppe/game/game_world.cc
   moppe/game/loading/arrival.cc
@@ -428,6 +429,7 @@ set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   moppe/game/waterfowl.cc
   moppe/game/eagle.cc moppe/game/eagle_render.cc
   moppe/game/game.cc moppe/game/game_step.cc moppe/game/point/point_play.cc
+  moppe/game/game_outings.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/shared/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc moppe/game/world_loading.cc

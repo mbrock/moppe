@@ -1172,6 +1172,7 @@ namespace moppe::game {
     if (!link->due ())
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
+    mine.invite = invite;
     mine.pitch = pitch;
     mine.echo = echo;
     mine.run = run;

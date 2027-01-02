@@ -40,7 +40,8 @@ namespace moppe::game {
                             seconds_t dt,
                             bool landed_clean,
                             bool autumn_ride,
-                            bool coasting) {
+                            bool coasting,
+                            bool outing) {
     if (!rider || runs.empty ()) {
       phase = Phase::Idle;
       echo = Echo::Off;
@@ -67,7 +68,8 @@ namespace moppe::game {
         laps = 0;
         last = {};
         clean = m_next_jump = 0;
-        if (autumn_ride && !run.rally && run.jumps.size () >= 2) {
+        if (((autumn_ride || outing) && !run.rally && run.jumps.size () >= 2) ||
+            (outing && run.rally && run.points.size () > 63)) {
           echo = Echo::Listening;
           m_friend.reset ();
           passed = 0;
@@ -149,8 +151,13 @@ namespace moppe::game {
         ++passed;
       };
       if ((echo == Echo::Listening || echo == Echo::Answering) && passed < 2) {
-        const auto& jump = passed ? run.jumps.back () : run.jumps.front ();
-        if (const auto split = crossing (jump.landing))
+        // Some worlds only have a rally loop. Time two of its roadside
+        // gates (station 21, then every ten samples) near the thirds.
+        const auto gate =
+          run.rally ? 21 + ((passed + 1) * line.size () / 3 - 21) / 10 * 10
+          : passed  ? run.jumps.back ().landing
+                    : run.jumps.front ().landing;
+        if (const auto split = crossing (gate))
           mark (elapsed + *split);
       }
       if ((echo == Echo::Matched || echo == Echo::Missed) &&
@@ -226,7 +233,9 @@ namespace moppe::game {
                      seconds_value (abs (m_gap)),
                      m_gap < seconds_t {} ? "early" : "late");
     } else if (echo == Echo::Answering) {
-      const char* posts[] = { "First blue", "Last blue", "Finish" };
+      const char* posts[] = { run.rally ? "Gate 1" : "First blue",
+                              run.rally ? "Gate 2" : "Last blue",
+                              "Finish" };
       std::snprintf (
         text,
         sizeof text,
@@ -240,7 +249,8 @@ namespace moppe::game {
       std::snprintf (text,
                      sizeof text,
                      "%s   ·   %.1f s",
-                     passed == 1 ? "First blue" : "Last blue",
+                     run.rally ? (passed == 1 ? "Gate 1" : "Gate 2")
+                               : (passed == 1 ? "First blue" : "Last blue"),
                      seconds_value (m_split));
     } else if (run.rally && phase == Phase::Ready) {
       std::snprintf (text,

@@ -1407,9 +1407,10 @@ namespace moppe::game {
     rival.speed = {};
     if (where != Room::pitch)
       m_pair = {};
+    if (!m_pair.guest && dt > seconds_t {})
+      m_pair.leaves = std::max (seconds_t {}, m_pair.leaves - dt);
     if (paired () && !m_pair.guest && dt > seconds_t {}) {
       auto& pair = m_pair;
-      pair.leaves = std::max (seconds_t {}, pair.leaves - dt);
       const auto x = pair.right - pair.left, z = pair.down - pair.up;
       if (x || z) {
         const auto stride =
@@ -1554,7 +1555,7 @@ namespace moppe::game {
       advance (m_ball_z, m_roll_z, 3.55f * u::m);
       if (advance (m_ball_x, m_roll_x, 5.5f * u::m) &&
           abs (m_ball_z) < .98f * u::m && (!paired () || m_pair.shot)) {
-        if (paired () && m_ball_x > meters_t {})
+        if (m_ball_x > meters_t {})
           m_pair.leaves = leaf_time;
         if (m_ball_x > meters_t {})
           ++m_goals;

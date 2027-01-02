@@ -234,6 +234,24 @@ namespace moppe {
           outlines.push_back (pen.close ());
         };
         switch (kind) {
+        case WheelAction::target:
+          outlines = { circle (11, false),
+                       circle (8.5f, true),
+                       circle (6, false),
+                       circle (4, true),
+                       circle (2, false) };
+          break;
+        case WheelAction::football:
+          outlines = { circle (11, false), circle (9.5f, true) };
+          add ({ { 0, 5 }, { 5, 1 }, { 3, -4 }, { -3, -4 }, { -5, 1 } });
+          for (int i = 0; i < 5; ++i) {
+            const auto a = full_turn * i / 5;
+            const auto x = libm::sin (a), y = libm::cos (a);
+            add ({ { 10 * x - 3 * y, 10 * y + 3 * x },
+                   { 10 * x + 3 * y, 10 * y - 3 * x },
+                   { 7 * x, 7 * y } });
+          }
+          break;
         case WheelAction::toboggan:
           add ({ { -11, 6 },
                  { 8, 0 },
@@ -2433,17 +2451,26 @@ namespace moppe {
       }
       // The race clock and news of the other player share the top
       // line. On a descent the sky can be white behind the digits.
+      const auto guide = st.cable ? st.cable->cue () : nullptr;
+      const auto notice = guide ? guide : st.notice;
       const opacity_t told =
-        said (st.notice_age, 0.4f * u::s, 4.0f * u::s, 1.2f * u::s);
-      if (told > unseen && st.notice && m_font) {
+        guide ? opaque
+              : said (st.notice_age, 0.4f * u::s, 4.0f * u::s, 1.2f * u::s);
+      if (told > unseen && notice && m_font) {
         TextStyle news;
         news.size = 15.0f;
         tint (news, ink);
         news.alpha = opacity_value (0.9f * ease (told));
         news.tracking = 0.04f;
         news.tabular_figures = true;
-        const auto bar = std::max (
-          218.f * u::pt, (m_font->measure (st.notice, news) + 32.f) * u::pt);
+        const bool flags = guide && !st.cable->mounted () &&
+                           !st.cable->label () && !st.cable->line.repaired () &&
+                           !(st.cable->team && st.cable->wound) &&
+                           !st.cable->rider;
+        const auto inset = flags ? 24.f * u::pt : points_t {};
+        const auto bar =
+          std::max (218.f * u::pt,
+                    (m_font->measure (notice, news) + 32.f) * u::pt + inset);
         const auto scale = std::min (1.f, scalar_value (.94f * width / bar));
         news.size *= scale;
         if (m_shape)
@@ -2456,10 +2483,20 @@ namespace moppe {
                        {},
                        DisplayColor (.038f, .086f, .078f),
                        .76f * ease (told));
+        if (flags && m_shape)
+          place_shape (text,
+                       m_shape->actions[WheelAction::rally_start],
+                       .5f * width - (.5f * bar - inset) * scale,
+                       49.f * u::pt,
+                       scale * u::pt,
+                       {},
+                       st.cable->line.running () ? DisplayColor (1, .79f, .21f)
+                                                 : DisplayColor (1, .31f, .18f),
+                       opaque);
         draw_shaded (text,
-                     0.5f * width,
+                     0.5f * (width + inset * scale),
                      54.0f * u::pt,
-                     st.notice,
+                     notice,
                      news,
                      TextAlign::Center);
       }
@@ -3540,7 +3577,8 @@ namespace moppe {
       }
       // The prompt's action leads the offers, then what needs no prompt.
       const bool tap_prompt = st.adventure && st.prompt_act && !st.dismount;
-      if (!tap_prompt && !(st.cable && st.adventure))
+      const bool cable_action = st.cable && st.cable->label ();
+      if (!tap_prompt && !(cable_action && st.adventure))
         offer (key, action);
       // Offers remain keyboard actions on touch hosts. Match the hint
       // itself to the last input, especially B (mount) versus LS (gear).
@@ -3565,36 +3603,49 @@ namespace moppe {
       };
       if (st.prompt_key)
         key = hint (*st.prompt_key);
-      if (st.cable && m_font && m_shape && !m_hidden) {
+      if (cable_action && m_font && m_shape && !m_hidden) {
         using C = CableCar;
         const auto& car = *st.cable;
+        const bool timed = car.action == C::steady || car.action == C::tighten;
+        const bool now = timed && car.in_green ();
         const auto x = width * .5f;
         const auto y = height - 50.f * u::pt;
         constexpr DisplayColor cream (1, .94f, .79f), gold (1, .72f, .25f);
+        constexpr DisplayColor pine (.05f, .11f, .15f),
+          green (.14f, .83f, .49f);
+        m_prompt_alpha = transparent;
         place_shape (text,
                      m_shape->clock_face,
                      x,
                      y,
                      26.f * u::pt,
                      {},
-                     DisplayColor (.05f, .11f, .15f),
+                     now ? DisplayColor (.03f, .41f, .23f) : pine,
                      opaque);
         const auto icon = car.action == C::serve ? WheelAction::ladle
-                          : car.action == C::meet || car.action == C::leave
+                          : car.action == C::meet || car.action == C::leave ||
+                              car.action == C::step_out
                             ? WheelAction::approach
-                          : car.action == C::prime ? WheelAction::flame
-                          : car.action == C::climb ? WheelAction::ladder
-                                                   : WheelAction::cable_car;
+                          : car.action == C::wind || car.action == C::tighten
+                            ? WheelAction::haul
+                          : car.action == C::steady ? WheelAction::pause
+                          : car.action == C::prime  ? WheelAction::flame
+                          : car.action == C::climb  ? WheelAction::ladder
+                                                    : WheelAction::cable_car;
         place_shape (text,
                      m_shape->actions[icon],
                      x - 57.f * u::pt,
                      y,
                      1.17f * u::pt,
                      {},
-                     gold,
+                     now ? cream : gold,
                      opaque);
-        const std::string cap = m_host_offers ? "" : key;
+        const std::string cap =
+          m_host_offers || platform::touch_controls () ? ""
+          : st.using_gamepad || st.pad_pointer         ? "A"
+                                                       : deploy_key;
         auto words = prompt_words (opaque);
+        words.size = 18.f;
         const auto extent = keyed_width (cap, action, words);
         if (extent > 113.f * u::pt)
           words.size *= scalar_value (113.f * u::pt / extent);
@@ -3605,32 +3656,27 @@ namespace moppe {
                     action,
                     words,
                     opaque);
-        if (car.action == C::steady || car.action == C::tighten) {
+        if (timed) {
           const auto h = y - 56.f * u::pt;
-          const auto dx = radians_value (car.tilt ()) * 135.f * u::pt;
+          constexpr auto dial = 135.f * u::pt / u::rad;
+          const auto dx = car.tilt () * dial;
+          place_shape (
+            text, m_shape->clock_face, x, h, 22.f * u::pt, {}, pine, opaque);
           place_shape (text,
                        m_shape->clock_face,
                        x,
                        h,
-                       22.f * u::pt,
+                       C::centre * dial / 3.24f,
                        {},
-                       DisplayColor (.05f, .11f, .15f),
+                       green,
                        opaque);
           place_shape (text,
-                       m_shape->clock_face,
-                       x,
-                       h,
-                       radians_value (C::centre) * (270.f / 6.48f) * u::pt,
-                       {},
-                       DisplayColor (.18f, .72f, .53f),
-                       opaque);
-          place_shape (text,
-                       m_shape->actions[WheelAction::cable_car],
+                       m_shape->arrow,
                        x + dx,
                        h,
-                       .85f * u::pt,
-                       car.tilt (),
-                       cream,
+                       8.f * u::pt,
+                       {},
+                       now ? pine : cream,
                        opaque);
         }
         m_prompt_hit = PromptHit { .box = { x - 84.f * u::pt,
@@ -4437,7 +4483,7 @@ namespace moppe {
                                  points_t height,
                                  const ActionWheel& wheel,
                                  bool online) const {
-      if (wheel.page () != ActionWheel::interact &&
+      if ((wheel.outings () || wheel.page () != ActionWheel::interact) &&
           wheel.page () != ActionWheel::gear) {
         const render::ui::Overlay overlay (dl);
         dl.color (.012f, .036f, .041f, wheel.menu_open () ? .352f : .179f);
@@ -4688,6 +4734,9 @@ namespace moppe {
           menu_label (
             text, cx, y + .065f * r, sheet.detail, em, .88f * span, sun);
         }
+      } else if (wheel.outings ()) {
+        face.centre ("Outings", .146f * r, .74f * r);
+        return;
       } else if (menu) {
         place_shape (text,
                      m_shape->skyline,

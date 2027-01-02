@@ -102,6 +102,8 @@ namespace moppe::game {
       mail,
       sell,
       basket,
+      football,
+      target,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -113,7 +115,7 @@ namespace moppe::game {
   // Owned by the question that is waiting for a choice. Keeping the
   // snapshot with the focused index also identifies the offer a tap saw.
   struct ActionSheet {
-    enum class Form { dial, kit, notes, pack };
+    enum class Form { dial, kit, notes, pack, outings };
     struct Option {
       WheelAction icon;
       std::string label;
@@ -158,6 +160,9 @@ namespace moppe::game {
     void offer (Sheet sheet, bool pad = false);
     const Sheet& sheet () const {
       return m_sheet;
+    }
+    bool outings () const {
+      return m_sheet && m_sheet->form == ActionSheet::Form::outings;
     }
     bool reading () const {
       return m_sheet && (m_sheet->form == ActionSheet::Form::notes ||
@@ -208,7 +213,7 @@ namespace moppe::game {
       return open () &&
              (m_page == shortcuts || m_page == menu || m_page == guide ||
               m_page == confirm || m_page == world || m_page == landscape ||
-              m_page == sites);
+              m_page == sites || outings ());
     }
     bool fleet () const {
       return m_page == road || m_page == work || m_page == travel ||
