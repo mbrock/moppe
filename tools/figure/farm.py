@@ -51,12 +51,13 @@ PALETTE = {
     "stone_dark": (0.36, 0.35, 0.33),
     "grey_timber": (0.47, 0.43, 0.38),
     "dark_timber": (0.27, 0.23, 0.19),
-    "falu": (0.55, 0.14, 0.10),
-    "falu_old": (0.42, 0.17, 0.12),
-    "white": (0.88, 0.86, 0.80),
-    "glass": (0.10, 0.13, 0.15),
-    "shingle": (0.24, 0.21, 0.19),
-    "slate": (0.20, 0.21, 0.23),
+    "falu": (0.63, 0.205, 0.135),
+    "falu_old": (0.495, 0.19, 0.135),
+    "white": (0.91, 0.865, 0.755),
+    "glass": (0.16, 0.235, 0.265),
+    "lamplit": (.95, .615, .31),
+    "shingle": (0.33, 0.265, 0.215),
+    "slate": (0.365, 0.255, 0.215),
     "boards": (0.34, 0.30, 0.26),
     "iron": (0.20, 0.20, 0.21),
     "hay": (0.72, 0.62, 0.36),
@@ -89,8 +90,9 @@ FINISH = {
     "dark_timber": dict(roughness=0.85),
     "falu": dict(roughness=0.92),
     "falu_old": dict(roughness=0.95),
-    "white": dict(roughness=0.6),
-    "glass": dict(roughness=0.05, coat=0.8),
+    "white": dict(roughness=0.68, coat=0.12),
+    "glass": dict(roughness=0.16, coat=0.65),
+    "lamplit": dict(emit=True),
     "shingle": dict(roughness=0.9),
     "slate": dict(roughness=0.7),
     "boards": dict(roughness=0.92),
@@ -226,7 +228,7 @@ def gable(asm, name, half_width, half_length, eave, ridge, mat,
          smooth=False)
 
 
-def window(asm, name, centre, normal, size, m, tier):
+def window(asm, name, centre, normal, size, m, tier, lit=False):
     """A white-framed window of four panes, set in a wall facing `normal`:
     the glass stands 5 cm out of the wall, its glazing bars 2 cm before
     it, and the frame round them 2 cm further, its inside overlapping the
@@ -235,13 +237,15 @@ def window(asm, name, centre, normal, size, m, tier):
     side = UP.cross(normal).normalized()
     w, h = size
     border, bar = 0.07, 0.06
-    if tier >= MID:
+    pane = "lamplit" if lit else "glass"
+    if tier == FAR:
         ring = (w + 2 * border) * (h + 2 * border) - w * h
         bars = bar * (w + h) - bar * bar
-        key = f"window_{w:g}x{h:g}"
+        key = f"window_{pane}_{w:g}x{h:g}"
         if key not in m:
             m[key] = blend(key, (("white", ring + bars),
-                                 ("glass", w * h - bars)))
+                                 (pane, w * h - bars)))
+            m[key]["moppe_unlit"] = lit
         part(asm, name, placed(slab(V((0, 0, 0.025)),
                                     (w / 2 + border, h / 2 + border,
                                      0.035)),
@@ -250,20 +254,27 @@ def window(asm, name, centre, normal, size, m, tier):
         return
     part(asm, name + "_glass",
          placed(slab(V((0, 0, 0.02)), (w / 2 + 0.02, h / 2 + 0.02, 0.03)),
-                centre, side, UP, normal), m["glass"], levels=0,
+                centre, side, UP, normal), m[pane], levels=0,
          smooth=False)
-    part(asm, name + "_bars",
-         placed(glazing((w / 2 + 0.01, h / 2 + 0.01), bar, 0.0, 0.07),
-                centre, side, UP, normal), m["white"], levels=0,
-         smooth=False)
+    if tier == NEAR:
+        part(asm, name + "_bars",
+             placed(glazing((w / 2 + 0.01, h / 2 + 0.01), bar, 0.0, 0.07),
+                    centre, side, UP, normal), m["white"], levels=0,
+             smooth=False)
+    # The porch has deeper sills of its own under the shutters.
+    if not lit or tier == MID:
+        part(asm, name + "_drips", merge(*[
+            slab(centre + UP * (s * (h / 2 + border)) + normal * .085,
+                 (w / 2 + .145, .045, .095), axes=(side, UP, normal))
+            for s in (-1, 1)]), m["white"], levels=0, smooth=False)
     part(asm, name + "_frame",
          placed(frame_ring((w / 2 + border, h / 2 + border), (w / 2, h / 2),
                            -0.01, 0.09),
                 centre, side, UP, normal), m["white"], levels=0,
-         bevel=0.012, smooth=False)
+         bevel=0.012 if tier == NEAR else 0., smooth=False)
 
 
-def boards(asm, name, centre, normal, half, mat, gap=None):
+def boards(asm, name, centre, normal, half, mat, gap=None, worn=None):
     """Vertical battens over a wall face, for the board-and-batten
     look; none across `gap`, a (low, high) span along the face's side."""
     side = UP.cross(normal).normalized()
@@ -271,15 +282,26 @@ def boards(asm, name, centre, normal, half, mat, gap=None):
     # on the very same joints that survive in the filtered coarse mesh.
     pitch = 0.30
     limit = math.floor((half[0] - 0.04) / pitch)
-    battens = []
+    battens, feet = [], []
     for i in range(-limit, limit + 1):
         offset = i * pitch
         if gap and gap[0] - 0.05 < offset < gap[1] + 0.05:
             continue
-        battens.append(slab(centre + normal * 0.02 + side * offset,
-                            (0.03, half[1], 0.02),
+        # Splashback dulls the paint between the cover strips. Let the
+        # waterline climb a different distance up each board.
+        if worn and i < limit and not (gap and gap[0] < offset + pitch
+                                       and offset < gap[1]):
+            h = .21 + .075 * math.sin(i * 2.3) + .055 * math.cos(i * .75)
+            feet.append(slab(centre + side * (offset + pitch / 2)
+                             + UP * (h / 2 - half[1] + .005),
+                             (pitch / 2 - .015, h / 2, .021),
+                             axes=(side, UP, normal)))
+        battens.append(slab(centre + normal * 0.015 + side * offset,
+                            (0.03, half[1], 0.025),
                             axes=(side, UP, normal)))
     part(asm, name, merge(*battens), mat, levels=0, smooth=False)
+    if feet:
+        part(asm, name + "_feet", merge(*feet), worn, levels=0, smooth=False)
 
 
 def stones(centre, half, rows, seed):
@@ -350,7 +372,11 @@ def mill(coll, m, suffix, tier):
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, 2.3, 0)) + face * reach, face, half,
                    m["dark_timber"])
-    gable(b, "gable", 2.0, 2.3, 3.6, 5.3, m["grey_timber"])
+    # Close the daylight under the roof and carry its overhang on two
+    # projecting purlins. The red hatch distinguishes the grain loft.
+    gable(b, "gable", 2.0, 2.3, 3.81, 5.45, m["grey_timber"])
+    part(b, "plate", slab(V((0, 3.71, 0)), (2.055, .135, 2.36)),
+         m["dark_timber"], levels=0, smooth=False)
     roof(b, "roof", 2.5, 2.75, 3.4, 5.45, 0.09, m["shingle"])
     # The ridge board stands 6 cm over the roof's apex, its foot sunk in
     # the shingles.
@@ -364,7 +390,27 @@ def mill(coll, m, suffix, tier):
                            slab(V((0.6, 0.3, 3.15)), (0.75, 0.3, 0.25))),
          m["stone_dark"], levels=0, bevel=0.03, smooth=False)
     part(b, "hatch", slab(V((0, 4.3, 2.33)), (0.45, 0.4, 0.04)),
-         m["dark_timber"], levels=0, smooth=False)
+         m["falu_old"], levels=0, smooth=False)
+    if tier <= MID:
+        part(b, "purlins", merge(*[
+            slab(V((s * 1.24, 4.32, 0)), (.11, .13, 2.68))
+            for s in (-1, 1)]), m["dark_timber"], levels=0, smooth=False)
+        part(b, "casings", merge(
+            placed(frame_ring((.56, .49), (.44, .39), -.01, .12),
+                   V((0, 4.3, 2.3)), RIGHT, UP, FORWARD),
+            placed(frame_ring((.61, 1.04), (.49, .94), -.01, .12),
+                   V((.6, 2., 2.3)), RIGHT, UP, FORWARD)),
+             m["white"], levels=0, smooth=False)
+        part(b, "ledges", merge(*[
+            slab(V((.6, y, 2.39)), (.46, .065, .04)) for y in (1.3, 2.69)]),
+             m["old_boards"], levels=0, smooth=False)
+        part(b, "brace", prism([(.17, 1.36), (.32, 1.36), (1.03, 2.63),
+                                (.88, 2.63)], 2.35, 2.415),
+             m["old_boards"], levels=0, smooth=False)
+        if tier == NEAR:
+            part(b, "hatch_straps", merge(*[
+                slab(V((-.17, y, 2.397)), (.33, .034, .035))
+                for y in (4.09, 4.51)]), m["iron"], levels=0, smooth=False)
     window(b, "window", V((2.0, 2.6, -0.8)), RIGHT, (0.6, 0.5), m, tier)
     # The axle's bearing through the wall on the wheel's side.
     part(b, "bearing", slab(V((-2.25, 1.2, 0)), (0.3, 0.2, 0.2)),
@@ -378,28 +424,31 @@ def mill(coll, m, suffix, tier):
                  point="mill_axle" if tier == NEAR else None)
     radius, half = 1.75, 0.3
     if tier <= MID:
-        rims = [torus(RIGHT * s * half, RIGHT, UP, radius, (0.07, 0.05), 32,
-                      4) for s in (-1, 1)]
+        rims = [torus(RIGHT * s * half, RIGHT, UP, radius, (0.07, 0.05),
+                      32 if tier == NEAR else 20, 4) for s in (-1, 1)]
         part(w, "rims", merge(*rims), m["dark_timber"], levels=0,
              smooth=False)
-    if tier == NEAR:
-        spokes = []
-        for i in range(8):
-            a = 2 * math.pi * i / 8
-            out = UP * math.cos(a) + FORWARD * math.sin(a)
-            for s in (-1, 1):
-                spokes.append(slab(RIGHT * s * half + out * (radius / 2),
-                                   (0.04, radius / 2, 0.05),
-                                   axes=(RIGHT, out, RIGHT.cross(out))))
-        part(w, "spokes", merge(*spokes), m["grey_timber"], levels=0,
-             smooth=False)
+    else:
+        part(w, "rim", torus(V((0, 0, 0)), RIGHT, UP, radius, (.09, .08),
+                             16, 4), m["dark_timber"], levels=0, smooth=False)
+    # At distance collapse the two spiders into one, never a floating hub.
+    spokes = []
+    for i in range(8):
+        a = math.tau * i / 8
+        out = UP * math.cos(a) + FORWARD * math.sin(a)
+        for s in ((-1, 1) if tier <= MID else (0,)):
+            spokes.append(slab(RIGHT * s * half + out * (radius / 2),
+                               (0.04, radius / 2, 0.05),
+                               axes=(RIGHT, out, RIGHT.cross(out))))
+    part(w, "spokes", merge(*spokes), m["grey_timber"], levels=0,
+         smooth=False)
     paddles = []
     for i in range(16):
         a = 2 * math.pi * (i + 0.5) / 16
         out = UP * math.cos(a) + FORWARD * math.sin(a)
         paddles.append(slab(out * (radius - 0.12), (half + 0.04, 0.26, 0.025),
                             axes=(RIGHT, out, RIGHT.cross(out))))
-    part(w, "paddles", merge(*paddles), m["grey_timber"], levels=0,
+    part(w, "paddles", merge(*paddles), m["old_boards"], levels=0,
          smooth=False)
     part(w, "hub", tube([RIGHT * (half + 0.1), RIGHT * -(half + 0.1)], 0.16,
                         sides=10), m["dark_timber"], levels=0)
@@ -418,7 +467,7 @@ def chalet(coll, b, m, suffix, tier):
     honey = material("oak", (.66, .455, .265))
     chalk = material("ivory", (.93, .853, .68))
     lamp = material("amber", (1, .725, .345), emit=True)
-    panes = material("lamplit", (.95, .615, .31), emit=True)
+    panes = m["lamplit"]
     powder = material("powder", (.935, .963, .995), roughness=.93)
     ice = material("frost", (.66, .822, .923), coat=.55)
     for wood in (pine, cedar, honey):
@@ -448,14 +497,16 @@ def chalet(coll, b, m, suffix, tier):
         add(name, [skin(0, 0, .145, back, front)], m["slate"], .018)
         add(name + "_snow", [skin(.065, .134, .20, back - .065,
                                     front + .065)], powder, .074, snow)
-        if tier == FAR:
-            return
         ends = [(front - .05, front + .03)]
         if lateral:
             ends.append((back - .03, back + .05))
+        if tier == FAR:
+            add(name + "_edge", [skin(.015, -.08, .19, a, z)
+                                 for a, z in ends], chalk)
+            return
         add(name + "_rake", [skin(.01, -.14, .26, a, z)
                             for a, z in ends], cedar, .014)
-        add(name + "_edge", [skin(.015, -.025, .09, a - .019, z + .019)
+        add(name + "_edge", [skin(.015, -.079, .17, a - .019, z + .019)
                             for a, z in ends], chalk, .01)
         if tier == NEAR:
             ribs = []
@@ -470,7 +521,12 @@ def chalet(coll, b, m, suffix, tier):
     slopes("cross", ax, 1.53, 2.98, 5.12, .11, 3.96)
     add("upper_bay", [prism([(ax - 1.19, 2.90), (ax + 1.19, 2.90),
                               (ax + 1.19, 3.41), (ax, 5.08),
-                              (ax - 1.19, 3.41)], .24, 3.32)], cedar)
+                              (ax - 1.19, 3.41)], .24, 3.32)], m["falu"])
+    if tier <= MID:
+        add("end_shutters", [box(s * 3.58, 2., z, .092, 1.02, .33)
+                             for s in (-1, 1) for z in (-.66, .66)], pine, .012)
+        add("end_belt", [box(s * 3.54, 3.12, 0, .105, .16, 5.12)
+                         for s in (-1, 1)], chalk, .014)
     # Thick stone plinths, landing treads and door clearance agree with
     # farmhouse_floor. Balusters stand outside the walker capsule.
     add("piers", [box(ax + s * .94, .12, 3.12, .44, .74, .66)
@@ -578,9 +634,8 @@ def chalet(coll, b, m, suffix, tier):
 
     # Broad weathered shutters and linen curtains on the lit side of
     # the house. Leave the existing glazing bars and frame in relief.
-    shutters, straps, sills, glass, drapes = [], [], [], [], []
+    shutters, straps, sills, drapes = [], [], [], []
     for x in (-2.5, .6, 2.3):
-        glass.append(box(x, 2., 2.553, .808, .961, .008))
         sills.extend([box(x, 1.425, 2.571, 1.11, .101, .26),
                       box(x, 2.562, 2.566, 1.10, .096, .18)])
         for s in (-1, 1):
@@ -594,8 +649,9 @@ def chalet(coll, b, m, suffix, tier):
     add("shutters", shutters, pine, .013)
     add("straps", straps, cedar, .008)
     add("sills", sills, chalk, .012)
-    add("lit_glass", glass, panes)
-    add("curtains", drapes, m["leather"])
+    linen = material("curtain", (.52, .275, .15), roughness=.92, sheen=.3)
+    linen["moppe_surface"] = "linen"
+    add("curtains", drapes, linen)
     # Alternating bark and pale cut ends under the dry eaves.
     logs, ends, cores = [], [], []
     for row in range(4):
@@ -797,7 +853,8 @@ def house(coll, m, suffix, tier):
                                          (-RIGHT, (2.5, 1.25), 3.5)):
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, 1.85, 0)) + face * reach, face, half, m["falu"],
-                   gap=(-1.35, -0.45) if face == FORWARD else None)
+                   gap=(-1.35, -0.45) if face == FORWARD else None,
+                   worn=m["falu_old"])
     if tier <= MID:
         # White corner boards 8 cm out of each wall, and the fascia under
         # the eaves 3 cm before the battens.
@@ -838,7 +895,7 @@ def house(coll, m, suffix, tier):
          m["stone_dark"], levels=0, bevel=0.03, smooth=False)
     for i, x in enumerate((-2.5, 0.6, 2.3)):
         window(b, f"front{i}", V((x, 2.0, 2.5)), FORWARD, (0.8, 0.95), m,
-               tier)
+               tier, lit=True)
         window(b, f"back{i}", V((x, 2.0, -2.5)), -FORWARD, (0.8, 0.95), m,
                tier)
     for s in (-1, 1):
@@ -1322,7 +1379,7 @@ def barn(coll, m, suffix, tier):
              slab(V((0, (door_top + eave) / 2, hz - t / 2)),
                   (door, (eave - door_top) / 2, t / 2))]
     part(b, "walls", merge(*walls), m["falu"], levels=0, smooth=False)
-    gable(b, "gable", hz, hx, eave, ridge, m["falu"], along_x=True)
+    gable(b, "gable", hz, hx, eave, ridge, m["falu_old"], along_x=True)
     # Over the gable by 2 cm, its eaves out past the long walls.
     slope = (ridge - eave) / hz
     over = 0.5
@@ -1330,6 +1387,35 @@ def barn(coll, m, suffix, tier):
          ridge + 0.02, 0.1, m["shingle"], along_x=True)
     part(b, "ridge", slab(V((0, ridge + 0.17, 0)), (hx + 0.45, 0.09, 0.13)),
          m["dark_timber"], levels=0, smooth=False)
+    # A louvred hayloft vent astride the ridge. Keep its hood and red
+    # curb even on the skyline, dropping the individual blades first.
+    part(b, "curb", slab(V((0, ridge, 0)), (.59, .42, .51)),
+         m["falu_old"], levels=0, smooth=False)
+    part(b, "vent", slab(V((0, ridge + .68, 0)), (.51, .29, .44)),
+         m["dark_timber"], levels=0, smooth=False)
+    gable(b, "hood_end", .46, .54, ridge + .96, ridge + 1.29,
+          m["white"], along_x=True)
+    roof(b, "hood", .69, .74, ridge + .80, ridge + 1.29, .085,
+         m["shingle"], along_x=True)
+    if tier <= MID:
+        part(b, "vent_posts", merge(*[
+            slab(V((sx * .5, ridge + .675, sz * .43)), (.065, .3, .065))
+            for sx in (-1, 1) for sz in (-1, 1)]),
+             m["white"], levels=0, smooth=False)
+        if tier == NEAR:
+            blades = []
+            for face, width, reach in ((FORWARD, .45, .44), (RIGHT, .38, .51)):
+                for s in (-1, 1):
+                    out = face * s
+                    up = (UP - out * .55).normalized()
+                    side = UP.cross(out)
+                    for i in range(3):
+                        blades.append(slab(UP * (ridge + .51 + i * .153)
+                                           + out * (reach + .026),
+                                           (width, .067, .025),
+                                           axes=(side, up, side.cross(up))))
+            part(b, "louvres", merge(*blades), m["grey_timber"],
+                 levels=0, smooth=False)
     # The floor of boards, and the threshold over the doorway.
     ix, iz = hx - t, hz - t
     if tier == NEAR:
@@ -1374,8 +1460,23 @@ def barn(coll, m, suffix, tier):
                 (-RIGHT, (hz, wh), hx, None)):
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, wy, 0)) + face * reach, face, half, m["falu"],
-                   gap=gap)
+                   gap=gap, worn=m["falu_old"])
     if tier <= MID:
+        # Carry the shingle overhang on exposed rafter tails. A projecting
+        # lintel shelters the hinges without lowering the clear opening.
+        part(b, "head", slab(V((0, door_top + .215, hz + .14)),
+                             (door + .36, .085, .19)),
+             m["old_boards"], levels=0, smooth=False)
+        if tier == NEAR:
+            tails = []
+            for s in (-1, 1):
+                out = (FORWARD * s - UP * slope).normalized()
+                for i in range(-7, 8):
+                    tails.append(slab(V((i * .8, eave - .225, s * (hz + .20))),
+                                      (.065, .10, .335),
+                                      axes=(RIGHT, out.cross(RIGHT), out)))
+            part(b, "tails", merge(*tails), m["old_boards"], levels=0,
+                 smooth=False)
         # White corner boards, the fascia under the eaves, barge boards up
         # the gables, and a white frame round the doorway.
         trim = []
@@ -1539,9 +1640,18 @@ def build():
     scene.collection.children.link(coll)
     m = {name: material(name, c, **FINISH[name])
          for name, c in PALETTE.items()}
-    for name in ("falu", "grey_timber", "old_boards", "slate",
-                 "shingle", "stone", "stone_dark"):
+    for name in ("falu", "falu_old", "grey_timber", "old_boards", "slate",
+                 "shingle", "stone", "stone_dark", "floor_a", "floor_b"):
         m[name]["moppe_named_paint"] = True
+    # The moving wheel records without building tiles. Give its timbers
+    # the same fine grain as the untiled joinery and painted trim.
+    for name in ("grey_timber", "old_boards", "dark_timber", "white",
+                 "boards", "ash_wood"):
+        m[name]["moppe_surface"] = "wood"
+    for name in ("iron", "brass", "tin"):
+        m[name]["moppe_surface"] = "metal"
+    m["sacking"]["moppe_surface"] = "canvas"
+    m["leather"]["moppe_surface"] = "leather"
     assembly("house_bed", coll, V((-2.25, 1.31, -1.5)), point="house_bed")
     assembly("house_pendant", coll, V((-2.51, 2.22, 1.21)), point="house_pendant")
     assembly("house_second_lamp", coll, V((-1.84, 1.93, 3.45)),

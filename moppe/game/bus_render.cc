@@ -21,6 +21,27 @@ namespace moppe::game {
 
       using spatial::left_of;
 
+      struct DistanceModels {
+        CarMeshes mid;
+        render::MeshPtr far;
+      };
+
+      const DistanceModels& distance_models (render::Renderer& renderer,
+                                             const CarMeshes& near) {
+        static constexpr int key = 0;
+        return renderer.cached_resource<DistanceModels> (
+          &key, [&] (render::Renderer& r) {
+            namespace m = bus_model;
+            DistanceModels out;
+            out.mid.body = { { model_mesh::bake (r, m::body_mid) } };
+            out.mid.wheel = model_mesh::bake (r, m::wheel_mid);
+            out.mid.steering_wheel = near.steering_wheel;
+            out.mid.glass = near.glass;
+            out.far = model_mesh::bake (r, m::body_far);
+            return out;
+          });
+      }
+
       // A box of `size` (whole extents) about `centre`, in the frame
       // the list stands in.
       void box (render::DrawList& dl,
@@ -428,6 +449,8 @@ namespace moppe::game {
     }
     m_doors = { model_mesh::bake (renderer, m::door_fore),
                 model_mesh::bake (renderer, m::door_aft) };
+    // Upload both tiers here, before the first shadow pass.
+    distance_models (renderer, m_bus);
   }
 
   position_t BusView::near_copy (const position_t& at,
@@ -461,28 +484,37 @@ namespace moppe::game {
       renderer.draw_world_text (*m_stop_text);
     if (!m_bus.wheel)
       return;
+    const auto& models = distance_models (renderer, m_bus);
+    // Keep the handrails while their width spans a pixel, and the
+    // articulated coach until a seated torso covers fewer than three.
+    const magnitude_t focal = renderer.scene_focal_pixels () * one;
+    constexpr meters_t rail_width = 0.042f * u::m;
+    // The chase camera sits 15 m behind the front seat even on a phone.
+    const meters_t detail_reach = std::max (16.0f * u::m, rail_width * focal);
+    const meters_t rider_reach =
+      std::max (detail_reach, 1.0f * u::m * focal / 3.0f);
     line.where (now, m_buses);
     for (std::size_t k = 0; k < m_buses.size (); ++k) {
       const BusPose& pose = m_buses[k];
       id += 16;
       const position_t at = near_copy (pose.position, camera);
-      if (dot (at - camera, at - camera) > bus_reach * bus_reach ||
+      const auto distance2 = dot (at - camera, at - camera);
+      if (distance2 > bus_reach * bus_reach ||
           !renderer.in_scene (at, 12.0f * u::m))
         continue;
+      if (focal > 0.0f * one && distance2 > rider_reach * rider_reach) {
+        renderer.draw_mesh (*models.far,
+                            model_mesh::body_frame (at, pose.forward, pose.up),
+                            id + 1);
+        continue;
+      }
+      const bool detailed =
+        focal <= 0.0f * one || distance2 <= detail_reach * detail_reach;
       const CarPose car { .position = at,
                           .forward = pose.forward,
                           .up = pose.up,
                           .steer = pose.steer,
                           .wheel_spin = pose.wheel_spin };
-      // A seated torso spans about one metre. Once it covers fewer than
-      // three scene pixels behind the glass, omit the skinned occupants.
-      const scale_factor_t focal =
-        renderer.scene_focal_pixels () * scale_factor[one];
-      const meters_t rider_reach =
-        (focal.numerical_value_in (one) / 3.0f) * u::m;
-      const bool show_riders =
-        focal <= 0.0f * scale_factor[one] ||
-        dot (at - camera, at - camera) <= rider_reach * rider_reach;
       // Its riders, by seat (front eight seats).
       std::array<const BusRider*, 8> seated {};
       for (const BusRider& rider : riders)
@@ -499,29 +531,26 @@ namespace moppe::game {
       m_occupants.clear ();
       {
         const figure::ScopedStream driver (renderer, slot, clock);
-        render_car (
-          renderer,
-          m_occupants,
-          car,
-          { .driver = show_riders, .driver_outfit = Outfit::green_jacket },
-          id,
-          bus_car (),
-          m_bus);
+        render_car (renderer,
+                    m_occupants,
+                    car,
+                    { .driver = true, .driver_outfit = Outfit::green_jacket },
+                    id,
+                    bus_car (),
+                    detailed ? m_bus : models.mid);
       }
-      if (show_riders)
-        for (std::uint32_t s = 0; s < seated.size (); ++s)
-          if (const auto* rider = seated[s]) {
-            const figure::ScopedStream passenger (
-              renderer, slot + 1 + s, clock);
-            seat_car_passenger (m_occupants,
-                                car,
-                                bus_car (s),
-                                rider->outfit,
-                                rider->avatar,
-                                rider->headless,
-                                {},
-                                rider->body);
-          }
+      for (std::uint32_t s = 0; s < seated.size (); ++s)
+        if (const auto* rider = seated[s]) {
+          const figure::ScopedStream passenger (renderer, slot + 1 + s, clock);
+          seat_car_passenger (m_occupants,
+                              car,
+                              bus_car (s),
+                              rider->outfit,
+                              rider->avatar,
+                              rider->headless,
+                              {},
+                              rider->body);
+        }
       // Renderers without indexed deformation still get a complete list.
       if (!m_occupants.empty ())
         renderer.draw_list (m_occupants, id);
@@ -562,11 +591,12 @@ namespace moppe::game {
     }
     if (m_bus.body.empty ())
       return;
+    const auto& shadow = distance_models (renderer, m_bus).mid.body.front ();
     line.where (now, m_buses);
     for (const BusPose& pose : m_buses) {
       const position_t at = near_copy (pose.position, camera);
       if (dot (at - camera, at - camera) < shadow_reach * shadow_reach)
-        renderer.draw_mesh (*m_bus.body.front ().mesh,
+        renderer.draw_mesh (*shadow.mesh,
                             model_mesh::body_frame (at, pose.forward, pose.up));
     }
   }

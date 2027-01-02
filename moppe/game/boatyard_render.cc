@@ -73,6 +73,19 @@ namespace moppe::game {
                    meters_t d,
                    DisplayColor c,
                    meters_t bevel = .004f * m) const {
+        // Local Y carries the fibres on all four long faces.
+        dl.push ();
+        if (w > d && w > h) {
+          dl.mult (Mat4::basis ({ 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 }));
+          std::swap (w, h);
+          std::swap (x, y);
+          x = -x;
+        } else if (d > h) {
+          dl.mult (Mat4::basis ({ 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 }));
+          std::swap (d, h);
+          std::swap (z, y);
+          z = -z;
+        }
         building_box (dl,
                       x - w / 2,
                       y - h / 2,
@@ -82,7 +95,9 @@ namespace moppe::game {
                       z + d / 2,
                       c,
                       mat.timber,
-                      bevel);
+                      bevel,
+                      h > 1.f * m ? .55f * m : meters_t {});
+        dl.pop ();
       }
 
       void sloping (meters_t x,
@@ -141,9 +156,12 @@ namespace moppe::game {
           contacts.push_back ({ Foot::Kind::stone,
                                 origin.world (displacement (x, g, z)),
                                 .224f * m });
+          const auto shoe = foot + .15f * m;
           timber (
-            x, (foot + tie) / 2, z, .166f * m, tie - foot, .166f * m, pine);
+            x, (shoe + tie) / 2, z, .166f * m, tie - shoe, .166f * m, pine);
+          dl.material (0, .53f, .05f);
           timber (x, foot + .075f * m, z, .17f * m, .15f * m, .17f * m, tar);
+          dl.material (0, .86f, 0);
           solid (x, (g + tie) / 2, z, .18f * m, tie - g + .09f * m, .18f * m);
           solid (x, g, z, .394f * m, WorkBay::ledge * 2, .394f * m);
           sloping (x,
@@ -164,6 +182,31 @@ namespace moppe::game {
                    pine);
           for (int k : { -1, 1 }) {
             const auto face = z + k * .082f * m;
+            // A forged strap bridges the shoulder. Its upper bolt
+            // shares the existing tie peg's bore.
+            dl.material (.52f, .61f, 0);
+            const auto strap = z + k * .085f * m;
+            building_box (dl,
+                          x - .042f * m,
+                          tie - .183f * m,
+                          strap - .009f * m,
+                          x + .042f * m,
+                          tie + .153f * m,
+                          strap + .009f * m,
+                          iron,
+                          nullptr,
+                          .003f * m);
+            emit_cyl_z (dl,
+                        x,
+                        tie - .131f * m,
+                        face - .022f * m,
+                        face + .022f * m,
+                        .021f * m,
+                        .021f * m,
+                        6,
+                        iron,
+                        iron);
+            dl.material (0, .86f, 0);
             for (const auto& [dx, dy] : { std::pair { .0f * m, .103f * m },
                                           std::pair { .636f * m, -.061f * m },
                                           std::pair { .0f * m, -.592f * m } }) {

@@ -553,6 +553,7 @@ namespace moppe::game {
       // Local +Z faces the seated operator.
       void emit_computer_workstation (render::DrawList& dl,
                                       StationInstruments& instruments,
+                                      const render::Texture* boards,
                                       meters_t x,
                                       meters_t floor_y,
                                       meters_t z,
@@ -597,9 +598,9 @@ namespace moppe::game {
                       desk_y,
                       desk_hd,
                       oak_top,
-                      nullptr,
+                      boards,
                       .009f * u::m,
-                      .055f * u::m);
+                      .060f * u::m);
         emit_box (dl,
                   -.81f * u::m,
                   .53f * u::m,
@@ -1173,12 +1174,23 @@ namespace moppe::game {
           { -1, 1 },
         } };
         dl.material (0.68f, 0.36f, 0.14f);
-        for (const auto& [sx, sz] : signs)
+        for (const auto& [sx, sz] : signs) {
+          const meters_t x = cx + sx * base_half;
+          const meters_t z = cz + sz * base_half;
+          emit_box (dl,
+                    x - .14f * u::m,
+                    y0,
+                    z - .14f * u::m,
+                    x + .14f * u::m,
+                    y0 + .07f * u::m,
+                    z + .14f * u::m,
+                    hub_dark);
           emit_beam (dl,
                      corner (y0, base_half, sx, sz),
                      corner (y1, top_half, sx, sz),
-                     0.055f * u::m,
+                     0.075f * u::m,
                      galv);
+        }
 
         // Horizontal collars + X-bracing on 2 stacked lattice bays.
         constexpr int bays = 2;
@@ -1201,17 +1213,17 @@ namespace moppe::game {
             emit_beam (dl,
                        corner (by1, h1, sx0, sz0),
                        corner (by1, h1, sx1, sz1),
-                       0.036f * u::m,
-                       galv);
+                       0.055f * u::m,
+                       b == 0 ? stripe_orange : galv);
             emit_beam (dl,
                        corner (by0, h0, sx0, sz0),
                        corner (by1, h1, sx1, sz1),
-                       0.028f * u::m,
+                       0.038f * u::m,
                        galv);
             emit_beam (dl,
                        corner (by0, h0, sx1, sz1),
                        corner (by1, h1, sx0, sz0),
-                       0.028f * u::m,
+                       0.038f * u::m,
                        galv);
           }
         }
@@ -1229,18 +1241,18 @@ namespace moppe::game {
                     cx,
                     cz,
                     y1 + 0.14f * u::m,
-                    y1 + 0.44f * u::m,
-                    top_half * 0.68f,
-                    top_half * 0.62f,
+                    y1 + 0.34f * u::m,
+                    top_half * 0.92f,
+                    top_half * 0.78f,
                     12,
-                    hub_dark);
+                    galv);
         emit_cyl_y (dl,
                     cx,
                     cz,
-                    y1 + 0.36f * u::m,
+                    y1 + 0.34f * u::m,
                     y1 + 0.44f * u::m,
-                    top_half * 0.65f,
-                    top_half * 0.64f,
+                    top_half * 0.88f,
+                    top_half * 0.88f,
                     12,
                     stripe_orange);
       }
@@ -1811,15 +1823,75 @@ namespace moppe::game {
                          box_colliders);
         }
 
-        // 7d. Programming House walls: dark Nordic blue-slate timber cladding
-        // outside, modern studio charcoal inside, huge panoramic front windows
-        // (-10.2..+6.4 m, y = p_fl + 0.44 .. p_roof - 0.24 m), wide open
-        // balcony doorway (+7.0..+9.2 m), and side/rear picture windows!
+        // 7d. The same timber-lined steel sash turns both corners. Work
+        // from the outside face of the siding, looking out along local +Z.
+        const DisplayColor birch (.92f, .70f, .44f);
         const meters_t win_sill = p_fl + 0.44f * u::m;
         const meters_t win_head = p_roof - 0.24f * u::m;
         const meters_t door_x0 = 7.00f * u::m;
         const meters_t door_x1 = 9.20f * u::m;
         const meters_t door_head = p_fl + 2.34f * u::m;
+        const meters_t pane = -.10f * u::m;
+        const auto sash = [&] (meters_t bay, int count) {
+          const meters_t half = bay * count / 2;
+          const auto rail = [&] (meters_t y, meters_t depth) {
+            emit_box (dl,
+                      -half,
+                      y - .04f * u::m,
+                      -wt - .012f * u::m,
+                      half,
+                      y + .04f * u::m,
+                      depth,
+                      dark_steel);
+          };
+          dl.material (.46f, .41f, .12f);
+          rail (win_sill, .06f * u::m);
+          rail (win_head, .06f * u::m);
+          rail (win_head - .46f * u::m, pane + .04f * u::m);
+          for (int i = 0; i <= count; ++i) {
+            const meters_t x = i * bay - half;
+            emit_box (dl,
+                      x - .045f * u::m,
+                      win_sill,
+                      -wt,
+                      x + .045f * u::m,
+                      win_head,
+                      .015f * u::m,
+                      dark_steel);
+            // Wider pressure strip against the recessed pane.
+            emit_box (dl,
+                      x - .068f * u::m,
+                      win_sill,
+                      pane - .024f * u::m,
+                      x + .068f * u::m,
+                      win_head,
+                      pane + .024f * u::m,
+                      DisplayColor (.10f, .13f, .14f));
+          }
+          dl.material (0.f, .62f, .06f);
+          building_box (dl,
+                        -half,
+                        win_sill,
+                        -wt - .16f * u::m,
+                        half,
+                        win_sill + .065f * u::m,
+                        pane + .015f * u::m,
+                        birch,
+                        materials.boards.get (),
+                        .009f * u::m);
+          for (int i = 0; i <= count; ++i) {
+            const meters_t x = i * bay - half;
+            building_box (dl,
+                          x - .056f * u::m,
+                          win_sill + .065f * u::m,
+                          -wt - .045f * u::m,
+                          x + .056f * u::m,
+                          win_head,
+                          -wt,
+                          birch,
+                          materials.boards.get ());
+          }
+        };
 
         // Back wall (-p_hw .. +p_hw at z = -p_hd).
         dl.material (0.0f, 0.72f, 0.04f);
@@ -1842,9 +1914,25 @@ namespace moppe::game {
                       p_roof - 0.06f * u::m,
                       -p_hd + wt + 0.04f * u::m,
                       loft_wall_in,
-                      nullptr,
+                      materials.boards.get (),
                       m0,
                       0.6f * u::m);
+
+        // Cover the broad siding joints, leaving individual board seams
+        // to the mipmapped grain. Return the battens down the end piers.
+        const DisplayColor batten (.32f, .39f, .44f);
+        const meters_t pitch = model_mesh::material_repeat / 4;
+        for (int i = -17; i <= 17; ++i) {
+          const meters_t x = i * pitch;
+          emit_box (dl,
+                    x - .042f * u::m,
+                    p_fl,
+                    -p_hd - .045f * u::m,
+                    x + .042f * u::m,
+                    p_roof,
+                    -p_hd,
+                    batten);
+        }
 
         // Skirting, service trunking and the operators' logbook shelves.
         const meters_t lining = -p_hd + wt + .04f * u::m;
@@ -1920,11 +2008,22 @@ namespace moppe::game {
         for (const int side : { -1, 1 }) {
           const meters_t x0 = side < 0 ? -p_hw : p_hw - wt;
           const meters_t x1 = side < 0 ? -p_hw + wt : p_hw;
+          for (int i : { -7, -6, -5, -4, 5, 6, 7 }) {
+            const meters_t z = i * pitch;
+            emit_box (dl,
+                      x0 - .045f * u::m,
+                      p_fl,
+                      z - .042f * u::m,
+                      x1 + .045f * u::m,
+                      p_roof,
+                      z + .042f * u::m,
+                      batten);
+          }
           // Knee wall + header + front/rear piers around z = -2.2 .. +2.8 m.
           building_box (dl,
                         x0,
                         p_fl,
-                        -p_hd,
+                        -p_hd + wt,
                         x1,
                         p_roof,
                         -2.20f * u::m,
@@ -1938,7 +2037,7 @@ namespace moppe::game {
                         2.80f * u::m,
                         x1,
                         p_roof,
-                        p_hd,
+                        p_hd - wt,
                         loft_cladding,
                         materials.boards.get (),
                         m0,
@@ -1989,18 +2088,11 @@ namespace moppe::game {
                       win_head,
                       z + .024f * u::m,
                       dark_steel);
-          // Crisp dark-steel window mullions on the side window.
-          dl.material (0.55f, 0.36f, 0.14f);
-          for (const meters_t mz :
-               { -2.20f * u::m, 0.30f * u::m, 2.80f * u::m })
-            emit_box (dl,
-                      x0 - 0.02f * u::m,
-                      win_sill,
-                      mz - 0.04f * u::m,
-                      x1 + 0.02f * u::m,
-                      win_head,
-                      mz + 0.04f * u::m,
-                      dark_steel);
+          dl.push ();
+          dl.translate (displacement (side * p_hw, m0, .30f * u::m));
+          dl.rotate (side * 90.f * u::deg, Vec3 (0, 1, 0));
+          sash (2.50f * u::m, 2);
+          dl.pop ();
           dl.material (0.0f, 0.72f, 0.04f);
         }
 
@@ -2022,7 +2114,7 @@ namespace moppe::game {
                       -10.10f * u::m,
                       p_fl,
                       p_hd - wt,
-                      door_x0,
+                      6.40f * u::m,
                       win_sill,
                       p_hd,
                       loft_cladding,
@@ -2033,7 +2125,7 @@ namespace moppe::game {
                       -10.10f * u::m,
                       win_head,
                       p_hd - wt,
-                      p_hw,
+                      6.40f * u::m,
                       p_roof,
                       p_hd,
                       loft_cladding,
@@ -2115,36 +2207,10 @@ namespace moppe::game {
                   door_head + 0.06f * u::m,
                   p_hd + 0.03f * u::m,
                   trim_white);
-        for (const meters_t mx : { -10.10f * u::m,
-                                   -6.80f * u::m,
-                                   -3.50f * u::m,
-                                   -0.20f * u::m,
-                                   3.10f * u::m,
-                                   6.40f * u::m })
-          emit_box (dl,
-                    mx - 0.045f * u::m,
-                    win_sill,
-                    p_hd - wt + 0.02f * u::m,
-                    mx + 0.045f * u::m,
-                    win_head,
-                    p_hd + 0.02f * u::m,
-                    dark_steel);
-        emit_box (dl,
-                  -10.12f * u::m,
-                  win_sill - 0.03f * u::m,
-                  p_hd - wt,
-                  6.42f * u::m,
-                  win_sill + 0.04f * u::m,
-                  p_hd + 0.05f * u::m,
-                  dark_steel);
-        emit_box (dl,
-                  -10.12f * u::m,
-                  win_head - 0.04f * u::m,
-                  p_hd - wt,
-                  6.42f * u::m,
-                  win_head + 0.03f * u::m,
-                  p_hd + 0.05f * u::m,
-                  dark_steel);
+        dl.push ();
+        dl.translate (displacement (-1.85f * u::m, m0, p_hd));
+        sash (3.30f * u::m, 5);
+        dl.pop ();
 
         // 7e. Warm timber interior ceiling + overhanging flat slate roof deck +
         // dark-steel parapet rim + rooftop cable trays connecting all 3 radars!
@@ -2162,7 +2228,6 @@ namespace moppe::game {
                       0.7f * u::m);
         // Exposed glulam ribs carry the roof across the window bays. The
         // same rafters continue outside over the gallery.
-        const DisplayColor birch (.92f, .70f, .44f);
         for (int i = 0; i <= 6; ++i) {
           const meters_t x = (-10.10f + 3.30f * i) * u::m;
           building_box (dl,
@@ -2175,14 +2240,25 @@ namespace moppe::game {
                         birch,
                         materials.boards.get (),
                         .009f * u::m);
+          building_box (dl,
+                        x - .08f * u::m,
+                        p_fl + .18f * u::m,
+                        p_hd + .02f * u::m,
+                        x + .08f * u::m,
+                        p_roof - .25f * u::m,
+                        p_hd + .17f * u::m,
+                        birch,
+                        materials.boards.get (),
+                        .009f * u::m);
+          // Keep the end grain off the wet balcony in a steel shoe.
           emit_box (dl,
-                    x - .08f * u::m,
+                    x - .095f * u::m,
                     p_fl,
-                    p_hd + .02f * u::m,
-                    x + .08f * u::m,
-                    p_roof - .25f * u::m,
-                    p_hd + .17f * u::m,
-                    birch);
+                    p_hd + .01f * u::m,
+                    x + .095f * u::m,
+                    p_fl + .18f * u::m,
+                    p_hd + .18f * u::m,
+                    dark_steel);
           emit_beam (dl,
                      displacement (x, p_roof - .92f * u::m, p_hd + .1f * u::m),
                      displacement (x, p_roof - .2f * u::m, bal_z - .18f * u::m),
@@ -2200,33 +2276,20 @@ namespace moppe::game {
                       birch);
           }
         }
-        // Transoms, deep wood sills and a slatted rain screen by the door.
-        emit_box (dl,
-                  -10.10f * u::m,
-                  win_head - .49f * u::m,
-                  p_hd - wt,
-                  6.40f * u::m,
-                  win_head - .43f * u::m,
-                  p_hd + .02f * u::m,
-                  dark_steel);
-        emit_box (dl,
-                  -10.10f * u::m,
-                  win_sill,
-                  p_hd - wt - .16f * u::m,
-                  6.40f * u::m,
-                  win_sill + .055f * u::m,
-                  p_hd + .10f * u::m,
-                  birch);
+        // Slatted rain screen by the door.
         for (int i = 0; i < 10; ++i) {
+          if (i == 2 || i == 3)
+            continue; // The last gallery post occupies these two slots.
           const meters_t x = door_x1 + (.11f + i * .14f) * u::m;
-          emit_box (dl,
-                    x,
-                    p_fl,
-                    p_hd,
-                    x + .065f * u::m,
-                    p_roof - .25f * u::m,
-                    p_hd + .105f * u::m,
-                    birch);
+          building_box (dl,
+                        x,
+                        p_fl,
+                        p_hd,
+                        x + .065f * u::m,
+                        p_roof - .25f * u::m,
+                        p_hd + .105f * u::m,
+                        birch,
+                        materials.boards.get ());
         }
         const DisplayColor diffuser (1.f, .89f, .68f);
         for (int i = 0; i < 6; ++i) {
@@ -2339,8 +2402,30 @@ namespace moppe::game {
                       bal_z + 0.05f * u::m,
                       roof_slate,
                       materials.folded_sheet.get (),
-                      0.02f * u::m);
-        // Crisp white architectural fascia band along the roof eaves.
+                      0.02f * u::m,
+                      .75f * u::m);
+        // A board soffit behind the fascia, with a recessed shadow line
+        // above the exposed rafter ends and a projecting zinc drip.
+        dl.material (0.f, .70f, .04f);
+        building_box (dl,
+                      -hw,
+                      p_roof - .07f * u::m,
+                      p_hd,
+                      hw,
+                      p_roof,
+                      bal_z,
+                      loft_ceiling,
+                      materials.boards.get (),
+                      m0,
+                      .60f * u::m);
+        emit_box (dl,
+                  -hw,
+                  p_roof - .16f * u::m,
+                  bal_z - .12f * u::m,
+                  hw,
+                  p_roof,
+                  bal_z + .02f * u::m,
+                  dark_steel);
         dl.material (0.0f, 0.74f, 0.04f);
         building_box (dl,
                       -hw - 0.08f * u::m,
@@ -2355,6 +2440,43 @@ namespace moppe::game {
         // Rooftop steel parapet curbs + power/data cable trays between radars!
         dl.material (0.52f, 0.42f, 0.10f);
         const meters_t par_top = p_deck + 0.34f * u::m;
+        const DisplayColor zinc (.57f, .64f, .67f);
+        emit_box (dl,
+                  -hw - .11f * u::m,
+                  p_deck + .04f * u::m,
+                  bal_z - .08f * u::m,
+                  hw + .11f * u::m,
+                  p_deck + .10f * u::m,
+                  bal_z + .14f * u::m,
+                  zinc);
+        for (int side : { -1, 1 }) {
+          const meters_t x = side * (hw - .08f * u::m);
+          emit_box (dl,
+                    x - .135f * u::m,
+                    par_top,
+                    -hd - .24f * u::m,
+                    x + .135f * u::m,
+                    par_top + .06f * u::m,
+                    bal_z,
+                    zinc);
+          const meters_t edge = side * (hw + .055f * u::m);
+          emit_box (dl,
+                    edge - .035f * u::m,
+                    p_roof - .02f * u::m,
+                    -hd - .25f * u::m,
+                    edge + .035f * u::m,
+                    p_deck,
+                    bal_z + .03f * u::m,
+                    trim_white);
+        }
+        emit_box (dl,
+                  -hw + .215f * u::m,
+                  par_top,
+                  -hd - .24f * u::m,
+                  hw - .215f * u::m,
+                  par_top + .06f * u::m,
+                  -hd,
+                  zinc);
         emit_box (dl,
                   -hw,
                   p_deck,
@@ -2423,6 +2545,7 @@ namespace moppe::game {
         // dual-monitor + laptop desks.
         emit_computer_workstation (dl,
                                    instruments,
+                                   materials.boards.get (),
                                    -8.95f * u::m,
                                    p_fl,
                                    2.80f * u::m,
@@ -2440,6 +2563,7 @@ namespace moppe::game {
         for (std::size_t i = 0; i < front_xs.size (); ++i)
           emit_computer_workstation (dl,
                                      instruments,
+                                     materials.boards.get (),
                                      front_xs[i],
                                      p_fl,
                                      3.48f * u::m,
@@ -2450,6 +2574,7 @@ namespace moppe::game {
                                      static_cast<int> (i + 1));
         emit_computer_workstation (dl,
                                    instruments,
+                                   materials.boards.get (),
                                    5.25f * u::m,
                                    p_fl,
                                    3.05f * u::m,
@@ -2470,6 +2595,7 @@ namespace moppe::game {
         for (std::size_t i = 0; i < island_xs.size (); ++i) {
           emit_computer_workstation (dl,
                                      instruments,
+                                     materials.boards.get (),
                                      island_xs[i],
                                      p_fl,
                                      0.95f * u::m,
@@ -2480,6 +2606,7 @@ namespace moppe::game {
                                      static_cast<int> (6 + i));
           emit_computer_workstation (dl,
                                      instruments,
+                                     materials.boards.get (),
                                      island_xs[i],
                                      p_fl,
                                      0.05f * u::m,
@@ -2501,6 +2628,7 @@ namespace moppe::game {
         for (std::size_t i = 0; i < back_xs.size (); ++i)
           emit_computer_workstation (dl,
                                      instruments,
+                                     materials.boards.get (),
                                      back_xs[i],
                                      p_fl,
                                      -3.05f * u::m,
@@ -2559,15 +2687,14 @@ namespace moppe::game {
         // 8f. Panoramic glass panes (front + both sides), drawn after interior
         // desks and batched to the glass pass so glowing computers show crisply
         // from outside!
-        window_glass (
-          dl,
-          { displacement (-10.10f * u::m, win_sill, p_hd - 0.06f * u::m),
-            displacement (6.40f * u::m, win_sill, p_hd - 0.06f * u::m),
-            displacement (6.40f * u::m, win_head, p_hd - 0.06f * u::m),
-            displacement (-10.10f * u::m, win_head, p_hd - 0.06f * u::m) },
-          axis_z);
+        window_glass (dl,
+                      { displacement (-10.10f * u::m, win_sill, p_hd + pane),
+                        displacement (6.40f * u::m, win_sill, p_hd + pane),
+                        displacement (6.40f * u::m, win_head, p_hd + pane),
+                        displacement (-10.10f * u::m, win_head, p_hd + pane) },
+                      axis_z);
         for (const int side : { -1, 1 }) {
-          const meters_t gx = static_cast<float> (side) * (p_hw - 0.06f * u::m);
+          const meters_t gx = side * (p_hw + pane);
           window_glass (dl,
                         { displacement (gx, win_sill, -2.20f * u::m),
                           displacement (gx, win_sill, 2.80f * u::m),
@@ -5025,8 +5152,11 @@ namespace moppe::game {
               dish_r * (static_cast<float> (rg) / static_cast<float> (rings));
             const meters_t r1 = dish_r * (static_cast<float> (rg + 1) /
                                           static_cast<float> (rings));
-            dl.color (aero_white);
             for (int s = 0; s < segs; ++s) {
+              // Broad pressed sectors read without subpixel seam geometry.
+              dl.color (rg == rings - 1 ? nasa_orange
+                        : (s / 4) % 2   ? DisplayColor (.84f, .87f, .88f)
+                                        : aero_white);
               const radians_t a0 = tau * (static_cast<float> (s) / segs);
               const radians_t a1 = tau * (static_cast<float> (s + 1) / segs);
               const auto panel_vertex = [&] (meters_t r, radians_t a) {

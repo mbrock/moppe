@@ -46,6 +46,9 @@ namespace moppe::game {
     using namespace farm_model;
     const model_mesh::ReliefPaint surfaces[] {
       { paint_falu, boards.get () },
+      { paint_falu_old, boards.get () },
+      { paint_floor_a, boards.get (), mesh_primitives::axis_x },
+      { paint_floor_b, boards.get (), mesh_primitives::axis_x },
       { paint_grey_timber, boards.get () },
       { paint_old_boards, boards.get () },
       { paint_stone, aggregate.get () },

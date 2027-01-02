@@ -4,7 +4,7 @@
 #include <moppe/game/target_range.hh>
 #include <moppe/game/target_range_model.hh>
 #include <moppe/render/draw.hh>
-#include <moppe/render/surface_detail.hh>
+#include <moppe/render/renderer.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -137,7 +137,7 @@ namespace moppe::game {
                                 const TargetRange& range,
                                 position_t eye,
                                 plan_extent_t period,
-                                render::Renderer* renderer = nullptr) {
+                                render::Renderer& renderer) {
     const auto line = terrain::nearest_image (range.line, eye, period);
     if (length (plan (line) - plan (eye)) > 180.f * u::m)
       return;
@@ -154,9 +154,14 @@ namespace moppe::game {
       dl.pop ();
     };
     namespace art = target_range_model;
-    const auto* atlas = renderer ? render::surface_detail (*renderer) : nullptr;
+    // Share the rigid parts across all five clocks and both passes. Only
+    // the short-lived splinters need space in the frame's vertex stream.
     const auto show = [&] (const model_mesh::Mesh& mesh) {
-      model_mesh::record (dl, mesh, false, nullptr, {}, atlas);
+      const auto& shape = renderer.cached_resource<render::MeshPtr> (
+        &mesh,
+        [&] (render::Renderer& r) { return model_mesh::bake (r, mesh); });
+      if (shape)
+        renderer.draw_mesh_at (*shape, { dl.matrix (), dl.origin () });
     };
     dl.push ();
     dl.translate (line);

@@ -21,6 +21,8 @@
 #include <moppe/parallel.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/tube.hh>
+#include <moppe/shared/building_render.hh>
 #include <moppe/shared/farm_model.hh>
 #include <moppe/shared/model_mesh.hh>
 #include <moppe/shared/tiled_texture.hh>
@@ -1726,6 +1728,7 @@ namespace moppe::game {
       void build_jetty (render::DrawList& dl,
                         const Jetty& jetty,
                         const PlaceGround& g,
+                        const render::Texture* wood,
                         std::uint32_t seed,
                         std::vector<render::GroundContact>& contacts,
                         std::vector<mov::Trunk>& colliders,
@@ -1734,6 +1737,23 @@ namespace moppe::game {
         const direction_t out = jetty.out;
         const direction_t side = left_of (out);
         const meters_t hw = jetty.half_width;
+        constexpr auto m = u::m;
+        dl.push ();
+        // Cut in metres before placement. One draw from the original
+        // timber stream per piece keeps the same gaps in ruined decks.
+        const auto stain = [&] (DisplayColor base) {
+          return scale_display (
+            base, random.between (.87f, 1.12f) * scale_factor[one]);
+        };
+        const auto frame =
+          [&] (position_t at, direction_t x, direction_t y, direction_t z) {
+            dl.push ();
+            dl.mult (Mat4::basis (direction_value (x),
+                                  direction_value (y),
+                                  direction_value (z),
+                                  position_value (at)));
+          };
+        dl.material (0, .78f, 0);
         // Posts in pairs every 2.4 m, sunk into the bed.
         for (meters_t d = 0.6f * u::m; d <= jetty.length; d += 2.4f * u::m)
           for (const direction_t& across : { -side, side }) {
@@ -1757,29 +1777,55 @@ namespace moppe::game {
                                   .08f * u::m,
                                   out,
                                   .08f * u::m });
-            timber (dl, random, 0.8f * proportion[one]);
-            box (dl,
-                 moved (top, axis, -(tall * 0.5f - 0.15f * u::m)),
-                 side,
-                 axis,
-                 across_of (side, axis),
-                 spatial_extent_in_metres (
-                   Vec3 (0.16f, meters_value (tall), 0.16f)));
+            frame (top, side, axis, across_of (side, axis));
+            const auto bottom = .15f * m - tall;
+            const auto water = g.water ? g.water (plan (top)) : g.sea_level;
+            const meters_t line =
+              quantity_cast<isq::height> (water - elevation_of (top)) +
+              .06f * m;
+            const auto cut = std::clamp (line, bottom, .15f * m);
+            const auto dry = stain ({ .36f, .29f, .21f });
+            if (bottom < cut) {
+              dl.material (0, .38f, .12f);
+              mesh_primitives::building_box (dl,
+                                             -.08f * m,
+                                             bottom,
+                                             -.08f * m,
+                                             .08f * m,
+                                             cut,
+                                             .08f * m,
+                                             { .17f, .15f, .09f },
+                                             wood);
+            }
+            dl.material (0, .78f, 0);
+            if (cut < .15f * m)
+              mesh_primitives::building_box (dl,
+                                             -.08f * m,
+                                             cut,
+                                             -.08f * m,
+                                             .08f * m,
+                                             .15f * m,
+                                             .08f * m,
+                                             dry,
+                                             wood,
+                                             .006f * m);
+            dl.pop ();
           }
         // The stringers.
         for (const direction_t& across : { -side, side }) {
-          timber (dl, random, 0.6f * proportion[one]);
-          box (dl,
-               moved (moved (moved (jetty.root, out, jetty.length * 0.5f),
-                             across,
-                             hw - 0.12f * u::m),
-                      up,
-                      -0.13f * u::m),
-               side,
-               up,
-               out,
-               spatial_extent_in_metres (
-                 Vec3 (0.1f, 0.16f, meters_value (jetty.length))));
+          frame (moved (jetty.root, across, hw - .12f * m), side, up, out);
+          mesh_primitives::building_box (dl,
+                                         -.05f * m,
+                                         -.21f * m,
+                                         {},
+                                         .05f * m,
+                                         -.05f * m,
+                                         jetty.length,
+                                         stain ({ .32f, .24f, .16f }),
+                                         wood,
+                                         .005f * m,
+                                         .6f * m);
+          dl.pop ();
         }
         // The planks.
         for (meters_t d = 0.1f * u::m; d < jetty.length; d += 0.21f * u::m) {
@@ -1791,19 +1837,25 @@ namespace moppe::game {
                         direction_value (up) *
                           (jetty.decay * random.between (-0.06f, 0.06f))
                             .numerical_value_in (one)));
-          timber (dl, random, 0.0f * proportion[one]);
-          box (dl,
-               moved (moved (moved (jetty.root, out, d), up, -0.025f * u::m),
-                      side,
-                      random.between (-0.03f * u::m, 0.03f * u::m)),
-               across,
-               across_of (out, across),
-               out,
-               spatial_extent_in_metres (
-                 Vec3 (meters_value (2.0f * hw + random.between (-0.04f * u::m,
-                                                                 0.06f * u::m)),
-                       0.05f,
-                       0.18f)));
+          const auto color = stain ({ .54f, .46f, .36f });
+          const auto offset = random.between (-.03f * m, .03f * m);
+          const auto half = hw + random.between (-.02f * m, .03f * m);
+          frame (moved (moved (jetty.root, up, -.025f * m), side, offset),
+                 -out,
+                 across_of (out, across),
+                 across);
+          mesh_primitives::building_box (dl,
+                                         -d - .09f * m,
+                                         -.025f * m,
+                                         -half,
+                                         -d + .09f * m,
+                                         .025f * m,
+                                         half,
+                                         color,
+                                         wood,
+                                         .005f * m,
+                                         .48f * m);
+          dl.pop ();
         }
         // Harbor mooring bollards, hemp rope coils, iron deck cleats, and a
         // warm dusk harbor lantern piling at the outer jetty head.
@@ -1826,6 +1878,7 @@ namespace moppe::game {
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.20f, 0.58f, 0.20f)));
+            dl.material (.62f, .53f, 0);
             dl.color (iron_col);
             box (dl,
                  moved (bol, up, 0.56f * u::m),
@@ -1833,13 +1886,16 @@ namespace moppe::game {
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.23f, 0.06f, 0.23f)));
+            frame (bol, side, up, out);
+            dl.material (0, .91f, 0);
             dl.color (hemp_rope);
-            box (dl,
-                 moved (bol, up, 0.08f * u::m),
-                 side,
-                 up,
-                 out,
-                 spatial_extent_in_metres (Vec3 (0.27f, 0.12f, 0.27f)));
+            render::cord (dl, { .016f * m, 6 }, 65, [&] (std::size_t i) {
+              const auto a = i * tau / 16;
+              const auto x = moppe::cos (a), z = moppe::sin (a);
+              const auto r = .116f * m / std::max (std::abs (x), std::abs (z));
+              return displacement (x * r, (.025f + .002f * i) * m, z * r);
+            });
+            dl.pop ();
             colliders.push_back (mov::Trunk {
               .root = bol, .height = 0.62f * u::m, .radius = 0.15f * u::m });
           }
@@ -1852,6 +1908,12 @@ namespace moppe::game {
                 plan (moved (
                   moved (jetty.root, out, d), across, hw - 0.14f * u::m)),
                 jetty.deck);
+              box (dl,
+                   cl,
+                   side,
+                   up,
+                   out,
+                   spatial_extent_in_metres (Vec3 (.095f, .04f, .235f)));
               box (dl,
                    moved (cl, up, 0.04f * u::m),
                    side,
@@ -1873,6 +1935,7 @@ namespace moppe::game {
               plan (moved (
                 moved (jetty.root, out, head_d), side, hw - 0.15f * u::m)),
               jetty.deck);
+            dl.material (0, .77f, 0);
             timber (dl, random, 0.78f * proportion[one]);
             box (dl,
                  moved (pile, up, 1.05f * u::m),
@@ -1880,6 +1943,7 @@ namespace moppe::game {
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.16f, 2.12f, 0.16f)));
+            dl.material (.58f, .52f, 0);
             dl.color (iron_col);
             box (dl,
                  moved (pile, up, 2.13f * u::m),
@@ -1899,6 +1963,7 @@ namespace moppe::game {
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.16f, 0.06f, 0.16f)));
+            dl.material (0, .29f, .24f);
             dl.color (glass_col);
             box (dl,
                  moved (pile, up, 2.27f * u::m),
@@ -1912,6 +1977,9 @@ namespace moppe::game {
               harbor_lanterns->push_back (moved (pile, up, 2.27f * u::m));
           }
         }
+        dl.pop ();
+        dl.batch_static_materials ();
+        dl.bake_ambient_occlusion (.53f * m);
         // The deck to stand on: capsules lying along it, their tops at the
         // planks'.
         constexpr meters_t radius = 0.3f * u::m;
@@ -2558,12 +2626,16 @@ namespace moppe::game {
         m_pieces.push_back (std::move (piece));
       };
     std::uint32_t seed = 0x51ac7u;
+    const bool markets = plan.market && !plan.market->halls.empty ();
+    if (markets || plan.landing || !plan.stages.empty ())
+      m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     if (plan.landing) {
       const Jetty& jetty = plan.landing->jetty;
       bake (jetty.root, 2500.0f * u::m, [&] (render::DrawList& dl) {
         build_jetty (dl,
                      jetty,
                      ground,
+                     m_timber.get (),
                      seed++,
                      m_contacts,
                      m_colliders,
@@ -2645,7 +2717,6 @@ namespace moppe::game {
             .walkable_floor = true });
       }
     }
-    const bool markets = plan.market && !plan.market->halls.empty ();
     if (!plan.farms.empty () || markets)
       m_materials.load (renderer,
                         markets || (plan.boatyard && plan.boatyard->workshop));
@@ -2653,8 +2724,6 @@ namespace moppe::game {
       markets || std::ranges::any_of (plan.stages, [] (const Jetty& pier) {
         return bool (pier.fitted);
       });
-    if (works)
-      m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     if (works || !plan.sanctuaries.empty ())
       m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
     m_market_boards.reset ();
@@ -2781,8 +2850,92 @@ namespace moppe::game {
         add (m_colliders, pier.colliders);
         add (m_harbor_lanterns, pier.lanterns);
         add (m_pendants, pier.pendants);
+        // Once a tread is about two pixels wide, keep the silhouette
+        // without drawing every nail, link and seam across the lake.
+        // The work bay shares the near mesh, so never substitute it.
+        render::MeshPtr far;
+        const auto& p = *stage.fitted;
+        if (!yard) {
+          using mesh_primitives::emit_box;
+          constexpr auto m = u::m;
+          render::DrawList distant;
+          distant.lit (true);
+          distant.fogged (true);
+          distant.material (0, .8f, 0);
+          const auto w = p.half_width;
+          const auto under = p.underside () - p.deck;
+          const auto deck =
+            mix_display ({ .56f, .54f, .50f },
+                         { .54f, .43f, .31f },
+                         p.care.numerical_value_in (one) * blend_weight[one]);
+          constexpr DisplayColor dark { .25f, .19f, .14f };
+          emit_box (distant,
+                    -w,
+                    -carpentry::Brygga::plank,
+                    {},
+                    w,
+                    {},
+                    p.floor_length (),
+                    deck);
+          for (int s : { -1, 1 }) {
+            const auto x = s * (w - carpentry::Brygga::inset);
+            emit_box (distant,
+                      x - .064f * m,
+                      under,
+                      {},
+                      x + .064f * m,
+                      -carpentry::Brygga::plank,
+                      p.length,
+                      dark);
+          }
+          for (const auto& foot : p.feet) {
+            const auto r = foot.kind == carpentry::Bearing::Kind::stone
+                             ? .18f * m
+                             : carpentry::Brygga::radius;
+            emit_box (distant,
+                      foot.offset - r,
+                      foot.bottom - p.deck,
+                      foot.station - r,
+                      foot.offset + r,
+                      under,
+                      foot.station + r,
+                      dark);
+          }
+          if (p.tended ()) {
+            const auto x = w - .16f * m, z = p.length - .50f * m;
+            emit_box (distant,
+                      -x - .12f * m,
+                      {},
+                      z - .12f * m,
+                      -x + .12f * m,
+                      .38f * m,
+                      z + .12f * m,
+                      dark);
+            emit_box (distant,
+                      x - .082f * m,
+                      {},
+                      z - .082f * m,
+                      x + .082f * m,
+                      1.51f * m,
+                      z + .082f * m,
+                      dark);
+            emit_box (distant,
+                      x - .14f * m,
+                      1.51f * m,
+                      z - .14f * m,
+                      x + .14f * m,
+                      1.91f * m,
+                      z + .14f * m,
+                      { .75f, .57f, .32f });
+          }
+          far = renderer.create_mesh (distant);
+        }
         m_pieces.push_back ({
           .mesh = renderer.create_mesh (dl),
+          .coarser = { far, far },
+          // Distance is measured at the root. Keep even an 80 m wharf
+          // detailed at its outer end on a small screen.
+          .detail = std::max (p.pitch () / 2, p.length / 180),
           .origin = stage.root,
           .reach = 1800.f * u::m,
           .frame = Mat4::basis (direction_value (left_of (stage.out)),
@@ -2798,6 +2951,7 @@ namespace moppe::game {
           build_jetty (dl,
                        stage,
                        ground,
+                       m_timber.get (),
                        seed++,
                        m_contacts,
                        m_colliders,

@@ -8,100 +8,112 @@
 
 namespace moppe::game::farm_model {
   inline constexpr render::SurfaceDetail surface_tags[] {
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Wood,  render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Wood,  render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,  render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Linen,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,
   };
   inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh barn {
-    "farm", 0u, 26476u, 0u, 27448u, false
-  };
-  inline constexpr model_mesh::Mesh barn_base { "farm", 26476u, 8094u,
-                                                27448u, 4990u,  false };
-  inline constexpr model_mesh::Mesh barn_base_far { "farm", 34570u, 82u,
-                                                    32438u, 68u,    false };
-  inline constexpr model_mesh::Mesh barn_far { "farm", 34652u, 875u,
-                                               32506u, 590u,   false };
-  inline constexpr model_mesh::Mesh barn_mid { "farm", 35527u, 5205u,
-                                               33096u, 3474u,  false };
+  inline constexpr model_mesh::Mesh barn { "farm", 0u,    32152u,  0u,
+                                           30880u, false, nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh barn_base { "farm", 32152u, 8094u,
+                                                30880u, 4990u,  false };
+  inline constexpr model_mesh::Mesh barn_base_far { "farm", 40246u, 82u,
+                                                    35870u, 68u,    false };
+  inline constexpr model_mesh::Mesh barn_far { "farm",  40328u,   1107u,
+                                               35938u,  712u,     false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh barn_mid { "farm",  41435u,   6405u,
+                                               36650u,  4192u,    false,
+                                               nullptr, &surfaces };
   inline constexpr model_mesh::Mesh house {
-    "farm", 40732u, 36229u, 36570u, 21316u, false, nullptr, &surfaces
+    "farm", 47840u, 39346u, 40842u, 23126u, false, nullptr, &surfaces
   };
-  inline constexpr model_mesh::Mesh house_base { "farm", 76961u, 3952u,
-                                                 57886u, 2522u,  false };
-  inline constexpr model_mesh::Mesh house_base_far { "farm", 80913u, 504u,
-                                                     60408u, 284u,   false };
-  inline constexpr model_mesh::Mesh house_far { "farm",  81417u,   1309u,
-                                                60692u,  740u,     false,
+  inline constexpr model_mesh::Mesh house_base { "farm", 87186u, 3952u,
+                                                 63968u, 2522u,  false };
+  inline constexpr model_mesh::Mesh house_base_far { "farm", 91138u, 504u,
+                                                     66490u, 284u,   false };
+  inline constexpr model_mesh::Mesh house_far { "farm",  91642u,   1417u,
+                                                66774u,  796u,     false,
                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh house_mid { "farm",  82726u,   6442u,
-                                                61432u,  3816u,    false,
+  inline constexpr model_mesh::Mesh house_mid { "farm",  93059u,   7577u,
+                                                67570u,  4470u,    false,
                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh house_snow { "farm",  89168u,   10463u,
-                                                 65248u,  5244u,    false,
+  inline constexpr model_mesh::Mesh house_snow { "farm",  100636u,  10463u,
+                                                 72040u,  5244u,    false,
                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh house_snow_far { "farm", 99631u, 134u,
-                                                     70492u, 112u,   false };
-  inline constexpr model_mesh::Mesh house_snow_mid { "farm", 99765u, 296u,
-                                                     70604u, 310u,   false };
-  inline constexpr model_mesh::Mesh mill { "farm", 100061u, 3964u,
-                                           70914u, 3112u,   false };
-  inline constexpr model_mesh::Mesh mill_base { "farm", 104025u, 3451u,
-                                                74026u, 2180u,   false };
-  inline constexpr model_mesh::Mesh mill_base_far { "farm", 107476u, 33u,
-                                                    76206u, 22u,     false };
-  inline constexpr model_mesh::Mesh mill_far { "farm", 107509u, 642u,
-                                               76228u, 350u,    false };
-  inline constexpr model_mesh::Mesh mill_mid { "farm", 108151u, 801u,
-                                               76578u, 570u,    false };
-  inline constexpr model_mesh::Mesh mill_wheel { "farm", 108952u, 1828u,
-                                                 77148u, 960u,    false };
-  inline constexpr model_mesh::Mesh mill_wheel_far { "farm", 110780u, 420u,
-                                                     78108u, 256u,    false };
-  inline constexpr model_mesh::Mesh mill_wheel_mid { "farm", 111200u, 1444u,
-                                                     78364u, 768u,    false };
-  inline constexpr model_mesh::Mesh barn_ruin { "farm", 112644u, 7867u,
-                                                79132u, 4650u,   false };
-  inline constexpr model_mesh::Mesh barn_ruin_far { "farm", 120511u, 56u,
-                                                    83782u, 32u,     false };
-  inline constexpr model_mesh::Mesh house_ruin { "farm", 120567u, 3892u,
-                                                 83814u, 2422u,   false };
-  inline constexpr model_mesh::Mesh house_ruin_far { "farm", 124459u, 506u,
-                                                     86236u, 284u,    false };
-  inline constexpr model_mesh::Mesh mill_ruin { "farm", 124965u, 3356u,
-                                                86520u, 2036u,   false };
-  inline constexpr model_mesh::Mesh mill_ruin_far { "farm", 128321u, 24u,
-                                                    88556u, 12u,     false };
+  inline constexpr model_mesh::Mesh house_snow_far { "farm", 111099u, 134u,
+                                                     77284u, 112u,    false };
+  inline constexpr model_mesh::Mesh house_snow_mid { "farm", 111233u, 296u,
+                                                     77396u, 310u,    false };
+  inline constexpr model_mesh::Mesh mill {
+    "farm", 111529u, 4689u, 77706u, 3736u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh mill_base { "farm", 116218u, 3451u,
+                                                81442u, 2180u,   false };
+  inline constexpr model_mesh::Mesh mill_base_far { "farm", 119669u, 33u,
+                                                    83622u, 22u,     false };
+  inline constexpr model_mesh::Mesh mill_far { "farm",  119702u,  676u,
+                                               83644u,  374u,     false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh mill_mid { "farm",  120378u,  1255u,
+                                               84018u,  904u,     false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh mill_wheel { "farm",  121633u,  1828u,
+                                                 84922u,  960u,     false,
+                                                 nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh mill_wheel_far { "farm",  123461u,  868u,
+                                                     85882u,  480u,     false,
+                                                     nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh mill_wheel_mid { "farm",  124329u,  1444u,
+                                                     86362u,  768u,     false,
+                                                     nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh barn_ruin { "farm", 125773u, 7867u,
+                                                87130u, 4650u,   false };
+  inline constexpr model_mesh::Mesh barn_ruin_far { "farm", 133640u, 56u,
+                                                    91780u, 32u,     false };
+  inline constexpr model_mesh::Mesh house_ruin { "farm", 133696u, 3892u,
+                                                 91812u, 2422u,   false };
+  inline constexpr model_mesh::Mesh house_ruin_far { "farm", 137588u, 506u,
+                                                     94234u, 284u,    false };
+  inline constexpr model_mesh::Mesh mill_ruin { "farm", 138094u, 3356u,
+                                                94518u, 2036u,   false };
+  inline constexpr model_mesh::Mesh mill_ruin_far { "farm", 141450u, 24u,
+                                                    96554u, 12u,     false };
   inline constexpr unsigned paint_grey_timber = 0;
   inline constexpr unsigned paint_falu = 4;
-  inline constexpr unsigned paint_old_boards = 6;
-  inline constexpr unsigned paint_shingle = 23;
-  inline constexpr unsigned paint_stone = 29;
-  inline constexpr unsigned paint_stone_dark = 30;
-  inline constexpr unsigned paint_slate = 37;
+  inline constexpr unsigned paint_falu_old = 5;
+  inline constexpr unsigned paint_old_boards = 7;
+  inline constexpr unsigned paint_shingle = 18;
+  inline constexpr unsigned paint_floor_a = 23;
+  inline constexpr unsigned paint_floor_b = 24;
+  inline constexpr unsigned paint_stone = 30;
+  inline constexpr unsigned paint_stone_dark = 31;
+  inline constexpr unsigned paint_slate = 38;
 
   // Points in model space.
   inline const Vec3 barn_doorway (0.0f, 0.34f, 4.0f);
