@@ -36,7 +36,8 @@ namespace moppe {
                          const map::SurfaceGeometry& surface,
                          const AvatarSkeleton& pose,
                          position_t origin = {},
-                         proportion_t snow = {});
+                         proportion_t snow = {},
+                         scale_factor_t size = 1.f * scale_factor[one]);
 
     private:
       void disc (render::DrawList& dl,

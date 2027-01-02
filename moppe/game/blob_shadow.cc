@@ -49,13 +49,15 @@ namespace moppe {
                                    const map::SurfaceGeometry& surface,
                                    const AvatarSkeleton& pose,
                                    position_t origin,
-                                   proportion_t snow) {
+                                   proportion_t snow,
+                                   scale_factor_t size) {
+      const auto scale = size.numerical_value_in (one);
       disc (dl,
             surface,
-            origin + pose.pelvis.delta_from_zero (),
-            .81f * u::m,
-            4.f * u::m,
-            .05f * u::m,
+            origin + pose.pelvis.delta_from_zero () * scale,
+            .81f * u::m * scale,
+            4.f * u::m * scale,
+            .05f * u::m * std::min (scale, 1.f),
             .48f * proportion[one],
             true,
             snow);
@@ -75,18 +77,19 @@ namespace moppe {
       for (int i = 0; i < 2; ++i) {
         // Fade separately as the boot rocks over the heel, lifts,
         // and finally leaves the ground at the toe.
-        const auto axis = pose.toe[i] - pose.heel[i];
+        const auto heel = origin + pose.heel[i].delta_from_zero () * scale;
+        const auto axis = (pose.toe[i] - pose.heel[i]) * scale;
         if (pose.skis) {
           const auto along_ski =
             unit_direction (normalized (displacement_value (axis)));
-          const auto centre = origin + pose.heel[i].delta_from_zero () +
-                              quantity_cast<isq::position_vector> (axis * .63f);
+          const auto centre =
+            heel + quantity_cast<isq::position_vector> (axis * .63f);
           disc (dl,
                 surface,
                 centre,
-                .117f * u::m,
-                .27f * u::m,
-                .014f * u::m,
+                .117f * u::m * scale,
+                .27f * u::m * scale,
+                .014f * u::m * std::min (scale, 1.f),
                 .78f * proportion[one],
                 true,
                 snow,
@@ -96,11 +99,10 @@ namespace moppe {
         for (const auto t : { .14f, .8f })
           disc (dl,
                 surface,
-                origin + pose.heel[i].delta_from_zero () +
-                  quantity_cast<isq::position_vector> (axis * t),
-                .182f * u::m,
-                .19f * u::m,
-                .018f * u::m,
+                heel + quantity_cast<isq::position_vector> (axis * t),
+                .182f * u::m * scale,
+                .19f * u::m * scale,
+                .018f * u::m * std::min (scale, 1.f),
                 .64f * proportion[one],
                 true,
                 snow);

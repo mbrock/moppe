@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.6,
       "files": 160,
-      "typed": 5659,
+      "typed": 5661,
       "raw_float": 271,
       "raw_vector": 115,
-      "escapes": 2699
+      "escapes": 2700
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -130,20 +130,20 @@
       "escapes": 919
     },
     "Tests": {
-      "share": 72.2,
+      "share": 72.3,
       "files": 200,
-      "typed": 3204,
-      "raw_float": 966,
+      "typed": 3216,
+      "raw_float": 967,
       "raw_vector": 265,
-      "escapes": 2827
+      "escapes": 2831
     },
     "Vehicles & on-foot body": {
       "share": 92.2,
       "files": 69,
-      "typed": 4576,
+      "typed": 4578,
       "raw_float": 87,
       "raw_vector": 302,
-      "escapes": 1698
+      "escapes": 1699
     }
   }
 }

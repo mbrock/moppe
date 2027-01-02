@@ -793,6 +793,7 @@ namespace moppe {
       else if (skating () || boarding ())
         wish = skate_velocity (dt);
       const velocity_t before = m_body.velocity ();
+      const auto remainder = m_body.state ().travel_remainder;
       m_body.step (dt,
                    { wish, move.jump, swimming (), skiing (), crouching },
                    ground,
@@ -805,7 +806,12 @@ namespace moppe {
 
       // The stride counts only ground the feet actually covered: pressed
       // against a trunk the legs stop rather than run on the spot.
-      const meters_t covered = length (plan (position () - feet));
+      // Recover sub-millimetre travel before measuring its length. At
+      // tiny scale a diagonal step can round to two alternating axis
+      // steps, counting the long way round every corner of the grid.
+      const auto travel =
+        position () - feet + (m_body.state ().travel_remainder - remainder);
+      const meters_t covered = length (plan (travel));
       // Keep pose and network gait speeds in ordinary hiker units.
       const speed_t step_speed = covered / dt / cycle;
 
@@ -1015,11 +1021,13 @@ namespace moppe {
     }
 
     position_t Walker::eye_position () const {
+      const auto size = m_size.numerical_value_in (one);
       if (swimming ())
         return moppe::position (
           position_value (position ()) +
-          direction_value (m_facing) * meters_value (foot_view::swim_forward) +
-          Vec3 (0, meters_value (foot_view::swim_height), 0));
+          direction_value (m_facing) *
+            meters_value (foot_view::swim_forward * size) +
+          Vec3 (0, meters_value (foot_view::swim_height * size), 0));
       const mov::Character::State body = m_body.state ();
       // A subtle grounded human figure-8 gait: cushioned vertical heel-strike
       // dip twice per cycle plus whisper-light lateral weight transfer between
@@ -1065,11 +1073,13 @@ namespace moppe {
       }
       const direction_t right = unit_direction (Vec3 (
         direction_value (m_heading)[2], 0.0f, -direction_value (m_heading)[0]));
+      // The step is already a world-space change in floor height.
       const meters_t lift =
-        body.step_offset + eye_height + bob - landing_dip () - body.crouch_drop;
+        body.step_offset +
+        (eye_height + bob - landing_dip () - body.crouch_drop) * size;
       return position () +
              quantity_cast<isq::position_vector> (
-               along (right, sway) +
+               along (right, sway * size) +
                displacement (Vec3 (0.0f, meters_value (lift), 0.0f)));
     }
   }

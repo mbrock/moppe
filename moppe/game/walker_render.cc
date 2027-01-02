@@ -722,8 +722,12 @@ namespace moppe::game {
       k.loose_pack = hanging;
     }
     if (footing.surface && shadow && !walker.swimming)
-      shadow->under_walker (
-        draw, *footing.surface, k, walker.position, footing.snow);
+      shadow->under_walker (draw,
+                            *footing.surface,
+                            k,
+                            walker.position,
+                            footing.snow,
+                            footing.scale);
     draw.push ();
     draw.translate (walker.position);
     draw.scale (figure::ScopedAvatar::wearer ().scale ());

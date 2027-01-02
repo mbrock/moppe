@@ -1546,10 +1546,14 @@ namespace moppe::game {
         walker.ground_normal = tilted (contact.normal, axis, -pitch * u::rad);
       }
       const auto follow = walker.grounded
-                            ? ease (.15f * u::m, .01f * u::m, gap)
-                            : ease (1.5f * u::m, .05f * u::m, gap);
-      const meters_t lift =
-        std::max (scaled (rise, follow), rise - std::max (gap, meters_t {}));
+                            ? ease (.15f * u::m, .01f * u::m, gap / scale)
+                            : ease (1.5f * u::m, .05f * u::m, gap / scale);
+      // During a pause a tile can rise before the next capsule step.
+      // Beyond step height neither boot could recover on its own.
+      const meters_t lift = gap < -mov::Character::step_height * scale
+                              ? rise - gap
+                              : std::max (scaled (rise, follow),
+                                          rise - std::max (gap, meters_t {}));
       walker.position = moved (walker.position, up, lift / scale);
     }
 
@@ -1960,6 +1964,24 @@ namespace moppe::game {
       k.ankle[i] = moved (base,
                           along (up, raise) + along (sole_way[i], rock) +
                             along (sole_up[i], clearance));
+      if (terrain && walker.grounded) {
+        // The boot can span several triangles. Its centre plane alone
+        // lets the toe cut into the next uphill face, especially at 10x.
+        // Keep the roll, but clear both ends before fitting the pelvis.
+        const auto sole = tilted (sole_way[i], sole_up[i], roll);
+        const auto instep = tilted (sole_up[i], sole_way[i], -roll);
+        const auto bottom = moved (k.ankle[i], instep, -size::ankle_height);
+        meters_t lift {};
+        for (const auto end : { -.07f * u::m, .19f * u::m }) {
+          const auto point = moved (bottom, sole, end);
+          const auto world = origin + point.delta_from_zero () * scale;
+          const auto h = terrain->contact (plan (world)).height;
+          const meters_t rise = (h - y_of (world)) / scale;
+          if (rise <= mov::Character::step_height)
+            lift = std::max (lift, rise);
+        }
+        k.ankle[i] = moved (k.ankle[i], up, lift);
+      }
     }
 
     // The pelvis turns forward on the side of the swinging leg, drops a
@@ -2654,13 +2676,16 @@ namespace moppe::game {
       const meters_t span = walker.lift         ? walker.lift->span
                             : walker.carry.peer ? .26f * u::m
                                                 : .14f * u::m;
-      const displacement_t centre =
-        walker.lift ? walker.lift->centre : walker.carry.centre;
+      // The loose load reports a world-space offset from the body,
+      // before the mesh correction. A scripted lift is already local.
+      const auto centre =
+        walker.lift ? moved (walker.position, walker.lift->centre)
+                    : moved (source.position, walker.carry.centre / scale);
       for (int i : { 0, 1 }) {
         const auto out = i ? right : -right;
         grasp (k,
                i,
-               moved (walker.position, centre + along (out, span)),
+               moved (centre, out, span),
                { walker.lift
                    ? tilted (forward, -up, scaled (1.11f * u::rad, stoop))
                    : forward,

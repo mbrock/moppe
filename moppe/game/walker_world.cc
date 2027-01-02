@@ -1,4 +1,5 @@
 #include <moppe/game/snow.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/walker.hh>
@@ -69,9 +70,20 @@ namespace moppe::game {
                              footing.scale);
     mov::WalkingGround ground (*footing.surface);
     const auto mantle = powder_layer (footing.snow);
-    const auto tunnel =
-      tunnel_at (mov::attached_roads (*footing.surface),
-                 footing.origin + source.position.delta_from_zero ());
+    const auto world =
+      footing.origin +
+      scaled_by (source.position.delta_from_zero (), footing.scale);
+    const auto* roads = mov::attached_roads (*footing.surface);
+    const auto tunnel = tunnel_at (roads, world);
+    // Measure the pose's clearance from the same floor as the mover.
+    // The heightfield above the bore is the roof, even during a jump.
+    if (roads && roads->has_tunnels ())
+      ground.height = [&] (plan_position_t at) {
+        if (const auto bore = tunnel (at))
+          return meters_t (bore->floor.delta_from_zero ());
+        return mov::ground_under (*footing.surface,
+                                  at_height (at, meters_t {}));
+      };
     ground.contact = [&] (plan_position_t at) {
       if (const auto bore = tunnel (at))
         return mov::GroundContact { meters_t (bore->floor.delta_from_zero ()),

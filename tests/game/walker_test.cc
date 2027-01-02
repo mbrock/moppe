@@ -1,6 +1,7 @@
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/effects_render.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -102,6 +103,57 @@ MOPPE_TEST (stride_covers_the_same_number_of_leg_lengths_at_every_size) {
   }
 }
 
+MOPPE_TEST (tiny_diagonal_strides_keep_their_pace_at_the_far_shore) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const mov::WalkingGround ground (surface);
+  for (bool run : { false, true }) {
+    game::Walker walker;
+    walker.set_scale (.125f * scale_factor[one]);
+    walker.spawn (position (Vec3 (73700, 0, 77100)), aim (.6f, 0, .8f));
+    walker.set_walk (sig (1));
+    walker.set_run (run);
+    for (int i = 0; i < 180; ++i)
+      walker.advance (seconds (walker_test_step), ground, {}, nullptr);
+    const speed_t speed =
+      run ? game::Walker::run_speed : game::Walker::walk_speed;
+    MOPPE_CHECK_NEAR (
+      speed_value (walker.state ().stride_speed), speed_value (speed), .01f);
+  }
+}
+
+MOPPE_TEST (eyes_and_held_loads_follow_the_scaled_body) {
+  game::Walker walker;
+  walker.spawn (position (Vec3 (10, 3, 7)), aim (1, 0, 0));
+  auto state = walker.state ();
+  state.stride_phase = .17f * proportion[one];
+  state.stride_speed = game::Walker::run_speed;
+  constexpr scale_factor_t sizes[] = { .125f * scale_factor[one],
+                                       10.f * scale_factor[one] };
+  for (bool swim : { false, true }) {
+    state.swim = swim ? game::Walker::Swim::surface : game::Walker::Swim::none;
+    walker.restore (state);
+    walker.set_scale (1.f * scale_factor[one]);
+    const displacement_t eye = walker.eye_position () - walker.position ();
+    for (auto size : sizes) {
+      walker.set_scale (size);
+      const displacement_t offset = walker.eye_position () - walker.position ();
+      MOPPE_CHECK ((offset - scaled_by (eye, size)).magnitude () <
+                   .0001f * u::m);
+    }
+  }
+  for (auto size : sizes) {
+    game::WalkerPose w;
+    w.carry.load = game::Load::pail;
+    w.carry.centre = scaled_by (displacement (Vec3 (.02f, 1.14f, .46f)), size);
+    const auto k = game::pose_avatar (w, {}, false, { .scale = size });
+    const displacement_t grip = (game::hand_grip (k, 0) - w.position +
+                                 (game::hand_grip (k, 1) - w.position)) *
+                                .5f;
+    MOPPE_CHECK ((scaled_by (grip, size) - w.carry.centre).magnitude () <
+                 .0001f * u::m);
+  }
+}
+
 MOPPE_TEST (a_raised_bank_lifts_the_walker_in_place) {
   const meters_t centre = 30.f * u::m;
   const grade_t incline = .19f * grade[one];
@@ -115,6 +167,21 @@ MOPPE_TEST (a_raised_bank_lifts_the_walker_in_place) {
   MOPPE_CHECK (body.grounded ());
   MOPPE_CHECK_NEAR (position_value (body.position ())[0], 30.f, .001f);
   MOPPE_CHECK_NEAR (position_value (body.position ())[1], 3.f, .001f);
+}
+
+MOPPE_TEST (a_paused_walker_clears_ground_that_rose_beyond_step_height) {
+  const auto surface = walker_test_ground ([] (float, float) { return 2.f; });
+  for (auto size : { .125f * scale_factor[one],
+                     1.f * scale_factor[one],
+                     10.f * scale_factor[one] }) {
+    const meters_t rise = scaled_by (.5f * u::m, size);
+    const auto origin =
+      at_height (plan_position (32.f, 32.f), 2.f * u::m - rise);
+    const auto k = game::pose_avatar (
+      {}, {}, false, { .surface = &surface, .origin = origin, .scale = size });
+    for (const auto& foot : k.ankle)
+      MOPPE_CHECK_NEAR (meters_value (y_of (foot)), .58f, .001f);
+  }
 }
 
 MOPPE_TEST (a_shallow_diagonal_walk_keeps_its_heading_at_the_far_shore) {
@@ -158,6 +225,15 @@ MOPPE_TEST (a_walker_can_cross_both_tunnel_mouths_below_a_hiker) {
     MOPPE_CHECK (walker.grounded ());
     MOPPE_CHECK_NEAR (meters_value (y_of (walker.position ())), 10.f, .04f);
     MOPPE_CHECK (abs (z_of (walker.position ()) - 64.f * u::m) < 8.f * u::m);
+    game::WalkerPose jump;
+    jump.grounded = false;
+    jump.airborne = .18f * u::s;
+    const auto origin = at_height (plan (walker.position ()), 10.7f * u::m);
+    const auto inside = game::pose_avatar (
+      jump, {}, false, { .surface = &surface, .origin = origin });
+    const auto outside = game::pose_avatar (jump, {});
+    MOPPE_CHECK (abs (y_of (inside.pelvis) - y_of (outside.pelvis)) <
+                 .001f * u::m);
     walk_for (walker, 5.f, surface, world);
     MOPPE_CHECK (walker.grounded ());
     MOPPE_CHECK (sign * (z_of (walker.position ()) - 64.f * u::m) >
@@ -1028,6 +1104,24 @@ MOPPE_TEST (avatar_follows_both_triangles_across_a_crest_and_hollow) {
   }
 }
 
+MOPPE_TEST (boots_clear_the_next_triangle_at_a_change_of_grade) {
+  const auto surface = walker_test_ground (
+    [] (float, float z) { return .55f * std::max (0.f, z - 32.f); });
+  for (auto size : { .125f * scale_factor[one],
+                     1.f * scale_factor[one],
+                     10.f * scale_factor[one] }) {
+    const position_t origin =
+      position (Vec3 (32, 0, 32 - .08f * size.numerical_value_in (one)));
+    const auto k = game::pose_avatar (
+      {}, {}, false, { .surface = &surface, .origin = origin, .scale = size });
+    for (const auto& toe : k.toe) {
+      const position_t p = origin + scaled_by (toe.delta_from_zero (), size);
+      const meters_t floor = mov::mesh_contact (surface, plan (p)).height;
+      MOPPE_CHECK (y_of (p) >= floor - .0001f * u::m);
+    }
+  }
+}
+
 MOPPE_TEST (avatar_support_resamples_streamed_tiles_at_mesh_vertices) {
   // The GPU vertices are half a fine texel out of phase with the
   // height field. A spike ensures all three surfaces differ here.
@@ -1115,6 +1209,20 @@ MOPPE_TEST (avatar_casts_contact_shadows_on_the_floor_under_each_boot) {
   for (const auto& v : draw.vertices ()) {
     MOPPE_CHECK (v.surface.a == 0);
     MOPPE_CHECK (v.py > 5.3f && v.py < 5.36f);
+  }
+
+  const auto local = game::pose_avatar ({}, {});
+  const auto origin = position (Vec3 (32, 5, 64));
+  for (auto size : { .125f * scale_factor[one], 10.f * scale_factor[one] }) {
+    draw.clear ();
+    shadow.under_walker (draw, surface, local, origin, {}, size);
+    MOPPE_CHECK (draw.vertices ().size () == 30);
+    const auto& v = draw.vertices ();
+    // Both sides of the first boot's shadow should stay on its side
+    // of the body at the same relative distance as the heel.
+    const meters_t centre = (.5f * (v[6].px + v[8].px) - 32.f) * u::m;
+    MOPPE_CHECK (abs (centre - scaled_by (x_of (local.heel[0]), size)) <
+                 scaled_by (.01f * u::m, size));
   }
 
   // The left foot lifts off. Only the body and the right heel and toe
