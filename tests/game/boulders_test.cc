@@ -464,10 +464,13 @@ MOPPE_TEST (boulder_landscape_uploads_rocks_and_solid_colliders) {
   landscape.draw (renderer);
   MOPPE_CHECK (renderer.boulder_instances.size () == plan.sites.size ());
   MOPPE_CHECK (renderer.boulder_draws == 1);
-  MOPPE_CHECK (!landscape.colliders ().empty ());
-  MOPPE_CHECK (landscape.colliders ().size () < plan.sites.size ());
+  MOPPE_CHECK (landscape.colliders ().size () == plan.sites.size ());
+  MOPPE_CHECK (
+    std::ranges::any_of (landscape.colliders (), [] (const auto& rock) {
+      return rock.radius < .4f * u::m;
+    }));
   for (const mov::Trunk& collider : landscape.colliders ()) {
-    MOPPE_CHECK (collider.radius >= 0.4f * u::m);
+    MOPPE_CHECK (collider.radius > meters_t {});
     MOPPE_CHECK (collider.height > collider.radius);
     // The capsule's crown stays near the top of the rock it stands for.
     const meters_t crown = position_value (collider.root)[1] * u::m +

@@ -29,8 +29,6 @@ namespace moppe::game {
     // decides everywhere else.
     constexpr meters_t boulder_cell_spacing = 6.0f * u::m;
     constexpr probability_t boulder_cell_odds = 0.70f * probability[one];
-    // Stones smaller than this are ridden over rather than into.
-    constexpr meters_t boulder_collider_radius = 0.5f * u::m;
     // The tread a rider follows; no part of a rock's footprint enters it.
     constexpr map::TrailInfluence boulder_trail_tread =
       0.75f * map::trail_influence[one];
@@ -797,8 +795,7 @@ namespace moppe::game {
         .seed = site.seed,
         .bed = site.bed,
       });
-      if (site.solid || site.radius >= boulder_collider_radius)
-        m_colliders.push_back (boulder_collider (site));
+      m_colliders.push_back (boulder_collider (site));
     }
     renderer.set_boulders ({ .period = plan.period }, instances);
     m_boulder_count = instances.size ();
@@ -1111,8 +1108,7 @@ namespace moppe::game {
         .seed = site.seed,
         .bed = site.bed,
       });
-      if (out_colliders &&
-          (site.solid || site.radius >= boulder_collider_radius))
+      if (out_colliders)
         out_colliders->push_back (boulder_collider (site));
       return true;
     };

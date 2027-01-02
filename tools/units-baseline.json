@@ -28,7 +28,7 @@
     "Forest & flora": {
       "share": 96.4,
       "files": 14,
-      "typed": 1183,
+      "typed": 1182,
       "raw_float": 33,
       "raw_vector": 11,
       "escapes": 437
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.9,
       "files": 368,
-      "typed": 11335,
+      "typed": 11344,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4828
+      "escapes": 4839
     },
     "Garden planner": {
       "share": 66.1,
@@ -103,7 +103,7 @@
       "typed": 5652,
       "raw_float": 271,
       "raw_vector": 113,
-      "escapes": 2686
+      "escapes": 2688
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 72.6,
       "files": 202,
-      "typed": 3274,
+      "typed": 3275,
       "raw_float": 969,
       "raw_vector": 267,
       "escapes": 2857

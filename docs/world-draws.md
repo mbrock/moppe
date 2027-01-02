@@ -7,7 +7,7 @@ that should not block, with the reason. A soil shadow or a picking target
 is not a solid. For moving ride bodies see `GameSession::sync_outing_parts`;
 the station and track entries below cover the fixed structures.
 
-Files are relative to `moppe/game/` except `shared/` under `moppe/`.
+Files are relative to `moppe/game/` except `shared/` and `render/` under `moppe/`.
 Owner paths are relative to `moppe/`. For `mesh`, `mesh_at` and `list`,
 copy the first argument without whitespace or a leading dereference. For
 `batch`, use the producer's name. `builder` tracks the bridge surface's
@@ -59,7 +59,7 @@ pass. No source line numbers belong in this file.
 | `lift_bridge.cc` | mesh | `m_far m_hull m_mast m_masthead m_glass` | `game/bus.cc:BusLine::body` Ferry hull follows the service, mast and glass share it. |
 | `lift_bridge.cc` | batch | `seat_car_passenger seat_car_passenger seat_car_passenger` | Exception: passengers seated aboard the ferry. |
 | `cable_render.cc` | mesh_at | `shape` | `game/outing_obstacles.hh:cable_obstacles` Station edges, tower, terrace and generator. Ropes, signals and passengers are not independent walls. |
-| `toboggan_render.cc` | mesh_at | `mesh panel` | `game/outing_obstacles.hh:toboggan_obstacles` Station, kiosk, queue, supports, banked deck and tow works; moving sleds use ride logic. |
+| `toboggan_render.cc` | mesh_at | `mesh panel` | `game/outing_obstacles.hh:toboggan_obstacles` Station, kiosk, queue, supports, banked deck and tow works. The moving sled shares its frame with the ride body. |
 
 ## Trailhead, stops and shelters
 
@@ -145,7 +145,7 @@ The body mapping is in `moppe/shared/machines.inc`.
 | `player_render.cc` | batch | `figure::draw figure::draw render_walker` | `mov/character.cc:Character::slide` Capsule rather than limbs. Seated poses follow the seat. |
 | `shared/figure.cc` | mesh_at | `sphere sphere` | Exception: fitted avatar details move with the figure. |
 | `player_render.cc` | batch | `render_glider` | `mov/glider.cc:Glider::update` Flight and landing. |
-| `glider_render.cc` | mesh | `meshes.glider meshes.tether` | `mov/glider.cc:Glider::update` Pilot and glider share motion; tether is flexible. |
+| `glider_render.cc` | mesh | `meshes.glider meshes.tether` | `mov/glider.cc:Glider::sweep` Sail, rigging and pilot move together; tether is flexible. |
 | `player_render.cc` | batch | `render_pogo` | `mov/pogo.cc:Pogo::update` Ground and obstacle response. |
 | `player_render.cc` | batch | `render_parachute` | `mov/parachute.cc:Parachute::update` Landing, not independent canopy contact. |
 | `player_render.cc` | batch | `render_sling draw_fire_hose` | Exception: flexible lines are not rigid obstacles. |
@@ -207,6 +207,17 @@ The body mapping is in `moppe/shared/machines.inc`.
 | `sprites.cc` | list | `dl` | Exception: billboard effects such as smoke and glows. |
 | `testbed.cc` | list | `m_list` | Exception: developer renderer test, no playable scene. |
 
+## Dedicated rendering passes
+
+| File | Kind | Sites | Contact owner or reason |
+|---|---|---|---|
+| `render/renderer.hh` | pass | `forest` | `game/forest.cc:trunk_of` Woody trunks and fallen logs, not soft understory. |
+| `render/renderer.hh` | pass | `boulders` | `game/boulders.cc:boulder_collider` Rounded stones and tilted ledges. |
+| `render/renderer.hh` | pass | `terrain` | `mov/ground_patch.cc:b3CreateHeightFieldShape` Heightfield and surface probes. |
+| `render/renderer.hh` | pass | `sky undergrowth falling_leaves` | Exception: atmosphere, soft vegetation and drifting leaves. |
+| `render/renderer.hh` | pass | `ocean waterfalls` | Exception: water uses swimming, buoyancy and flow instead of solid surfaces. |
+| `render/renderer.hh` | pass | `model_glass world_text world_labels` | Exception: transparent pass and lettering on shapes submitted above. |
+
 ## Scope of the check
 
 This is a source inventory, not a physics test. It checks direct calls to
@@ -221,6 +232,6 @@ The unit is a call site, not each instance, model, triangle or helper
 inside an existing mesh. The scanner is lexical: new aliases, macros,
 complex argument expressions and other submission APIs can escape it.
 When introducing a new dispatcher, extend the scan as well as this table.
-GPU terrain, forest and scatter passes, text, deformation and backend
-draws are not inventoried here. See the [world collision inventory](world-collision.md)
+Dedicated non-HUD `draw_` passes are checked at the renderer interface,
+not per instance or backend. See the [world collision inventory](world-collision.md)
 for Blender assets and the combined `make check-collision` check.

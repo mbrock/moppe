@@ -117,6 +117,13 @@ def sites(file, text):
 def main():
     actual = defaultdict(list)
     errors = []
+    # Catch new submission paths too, even if their first caller lives
+    # outside the game. The three general paths are checked per call below.
+    api = source(SOURCE / 'render/renderer.hh')
+    for m in re.finditer(r'\bvirtual\s+void\s+draw_(\w+)\s*\(', api):
+        if m[1] not in ('mesh', 'mesh_at', 'list') and not m[1].startswith('hud'):
+            actual['render/renderer.hh', 'pass:' + m[1]].append(
+                api.count('\n', 0, m.start()) + 1)
     for area in ('game', 'shared'):
         for path in sorted((SOURCE / area).rglob('*')):
             if path.suffix not in {'.cc', '.hh', '.cpp', '.hpp', '.h', '.inl', '.inc'}:
