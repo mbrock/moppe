@@ -4,6 +4,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/mov/live_rules.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/walker.hh>
@@ -340,6 +341,35 @@ MOPPE_TEST (walker_slides_around_a_trunk_instead_of_sticking) {
   MOPPE_CHECK (past[0] > 32.0f);
   MOPPE_CHECK (std::abs (past[2] - 64.0f) >
                0.4f + meters_value (mov::Character::radius) - 0.01f);
+}
+
+MOPPE_TEST (live_rules_change_a_running_walker_without_respawning) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const auto world = walker_test_world ();
+  game::Walker walker;
+  walker.spawn (position (Vec3 (10, 0, 10)), aim (1, 0, 0));
+  walker.set_walk (sig (1));
+  walk_for (walker, 1.f, surface, world);
+  const auto before = velocity_value (walker.velocity ())[0];
+  mov::live::evaluate = [] (int channel, int flags) {
+    if (!(flags & mov::live::grounded))
+      return 1.f;
+    return channel == mov::live::pace   ? 2.f
+           : channel == mov::live::jump ? 1.5f
+                                        : 1.f;
+  };
+  walk_for (walker, 1.f, surface, world);
+  const auto faster = velocity_value (walker.velocity ())[0];
+  walker.jump ();
+  walk_for (walker, walker_test_step, surface, world);
+  mov::live::evaluate = nullptr;
+  MOPPE_CHECK (before > 0.f);
+  MOPPE_CHECK_NEAR (faster, 2.f * before, .001f);
+  MOPPE_CHECK_NEAR (velocity_value (walker.velocity ())[1],
+                    1.5f * speed_value (mov::Character::jump_speed),
+                    .001f);
+  walk_for (walker, 3.f, surface, world);
+  MOPPE_CHECK_NEAR (velocity_value (walker.velocity ())[0], before, .001f);
 }
 
 MOPPE_TEST (walker_jump_arc_lands_and_coyote_time_forgives_a_late_press) {

@@ -21,12 +21,24 @@ namespace moppe::platform::sdl {
     using Clock = std::chrono::steady_clock;
     std::filesystem::path m_work, m_save;
     std::string m_source, m_current = "mapped", m_candidate, m_audio;
+    std::string m_rules = "[]";
+    std::unique_ptr<SDL_SharedObject, decltype (&SDL_UnloadObject)> m_host {
+      nullptr, SDL_UnloadObject
+    };
+    int (*m_swap) (unsigned long) = nullptr;
+    unsigned long m_native_revision = 0;
+    bool m_native = false, m_swapped = false, m_rendered = false,
+         m_restored = false;
     std::string m_context, m_thread, m_progress;
     std::mutex m_lock;
     std::stop_source m_stop;
     unsigned m_queries = 0;
     unsigned m_attempt = 0;
-    std::vector<std::string> m_undo;
+    struct Edit {
+      std::string value;
+      bool native;
+    };
+    std::vector<Edit> m_undo;
     std::future<std::string> m_job;
     std::future<std::string> m_speech;
     bool m_interrupted = false;
@@ -44,7 +56,7 @@ namespace moppe::platform::sdl {
     std::unique_ptr<game::VideoRecorder> m_movie;
     Clock::time_point m_next_frame {}, m_origin {};
     bool m_video = false, m_switch = false;
-    void submit (std::string expression, bool undo);
+    void submit (Edit edit, bool undo);
     void notice (Phase result);
     void speak (std::string line);
     void progress (std::string text);
@@ -55,6 +67,7 @@ namespace moppe::platform::sdl {
   public:
     VoiceEditor ();
     ~VoiceEditor ();
+    void rendered (unsigned long long turn);
     void update (SDL_Gamepad* pad, bool active, render::Renderer& renderer);
   };
 }

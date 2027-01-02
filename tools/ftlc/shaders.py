@@ -92,6 +92,57 @@ class Program:
         return {s: p.read_bytes() for s, p in self.outputs.items()}
 
 
+class Gameplay:
+    """FTLC --live session for the private kit's native rules, not SPIR-V."""
+    def __init__(self, native, work):
+        self.work = work
+        self.revision = 0
+        self.source = work / 'rules.cc'
+        self.source.write_text('float rule(int channel, int conditions) { return 1.0f; }\n')
+        self.linker = native.parent / 'bin/ld'
+        self.obj = work / 'gameplay.o'
+        self.session = sp.Popen([native / 'ftlc', '--live', '--native-object',
+            '-std=c++23', '-O0', f'-I{native}', f'-DFTLC_LIVE_DIR="{work}"',
+            native / 'gameplay.cc', self.source, '-o', self.obj],
+            stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+        try:
+            if self.session.stdout.readline() != 'ready\n' or not self.send('build'):
+                raise ValueError('native host build failed')
+            sp.run([self.linker, '-shared', '-Bsymbolic', self.obj,
+                    native / 'loader.o', '-o', work / 'gameplay.so'], check=True)
+        except Exception:
+            self.session.communicate()
+            raise
+
+    def send(self, command):
+        self.session.stdin.write(command + '\n')
+        self.session.stdin.flush()
+        return self.session.stdout.readline() == 'result 0\n'
+
+    def poll(self):
+        # The editor submits one atomic save at a time. Even refused builds
+        # consume a number, as in FTLC's examples/moppe/session.py.
+        request = self.work / f'rules-{self.revision + 1}.cc'
+        if not request.exists():
+            return
+        self.revision += 1
+        start = time.monotonic()
+        try:
+            request.replace(self.source)
+            if not self.send('update'):
+                raise ValueError('native update failed')
+            image = self.work / str(self.revision)
+            sp.run([self.linker, '-shared', '-z', 'defs', str(self.obj) + '.update',
+                    '-o', image], check=True)
+            link = self.work / 'next'
+            link.symlink_to(image.name)
+            link.replace(self.work / 'current')
+            print(f'Published revision {self.revision}: {1000*(time.monotonic()-start):.1f} ms', flush=True)
+        except (ValueError, OSError, sp.CalledProcessError) as err:
+            print(f'Keeping gameplay: {err}', file=sys.stderr, flush=True)
+            (self.work / f'refused-{self.revision}').touch()
+
+
 def publish(path, revision, programs, built):
     # See shader_edits.hh. Include the reference itself: never apply an
     # edit validated against a different binary or the other demo's ABI.
@@ -135,8 +186,16 @@ def run(args, work):
     seen, good, built = {}, {}, {}
     revision = 0
     child = None
+    gameplay = None
     try:
+        if args.scratch and (root / 'native/ftlc').is_file():
+            try:
+                gameplay = Gameplay(root / 'native', work)
+            except (ValueError, OSError, sp.CalledProcessError) as err:
+                print(f'Native edits unavailable: {err}', file=sys.stderr, flush=True)
         while child is None or child.poll() is None:
+            if gameplay:
+                gameplay.poll()
             try:
                 current = inputs()
             except FileNotFoundError:
@@ -194,6 +253,8 @@ def run(args, work):
             time.sleep(0.04)
         return child.returncode
     finally:
+        if gameplay:
+            gameplay.session.communicate()
         for p in programs:
             p.close()
         if child and child.poll() is None:

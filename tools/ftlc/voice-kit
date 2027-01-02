@@ -9,6 +9,11 @@ test ! -e "$out"
 cmake --build build --target moppe moppe-login
 bash tools/ftlc/bootstrap build --shaders --check --only present
 compiler=$(bash tools/ftlc/bootstrap build --shaders --compiler-path)
+native=$(bash tools/ftlc/bootstrap build --gameplay-compiler)
+mkdir -p "$out/native/live"
+cp "$native/build/ftlc" "$native/LICENSE" tools/ftlc/gameplay.cc "$out/native/"
+cp "$native/examples/live/host.hh" "$out/native/live/"
+cc -fPIC -O2 -include "$native/examples/live/host.c" -c tools/ftlc/gameplay.c -o "$out/native/loader.o"
 mkdir -p "$out"/{bin,lib,build/nhal-world,compiler/{build,examples/fragment},tools/ftlc,moppe/renderer/shaders/ftlc}
 cp -r fonts textures data "$out/"
 cp tools/ftlc/shaders.py "$out/tools/ftlc/"
@@ -32,7 +37,9 @@ whisper=$(command -v whisper-cli)
 ggml=$(ldd "$whisper" | awk '$1=="libggml.so.0" {print $3}')
 cpu=$(dirname "$ggml")/../bin/libggml-cpu-haswell.so
 cp -L "$cpu" "$out/lib/"
-for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" "$(command -v spirv-cross)" "$(command -v spirv-val)"; do
+linker=$(type -aP ld | while read -r path; do if patchelf --print-interpreter "$path" &>/dev/null; then echo "$path"; break; fi; done)
+test -n "$linker"
+for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" "$(command -v spirv-cross)" "$(command -v spirv-val)" "$linker"; do
   name=$(basename "$exe")
   strip -o "$out/lib/$name" "$exe"
   ldd "$exe" "$cpu" | awk '$2=="=>" && $3 ~ /^\// && $1 !~ /^\// {print $1, $3}' |

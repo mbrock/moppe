@@ -1,4 +1,5 @@
 #include <moppe/environment.hh>
+#include <moppe/mov/live_rules.hh>
 #include <moppe/nhal/vulkan/shader_edits.hh>
 #include <moppe/platform/sdl/live_edit.hh>
 #include <moppe/platform/sdl/sdl.hh>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 #include <nxtai/completion.hpp>
 
@@ -83,6 +85,11 @@ namespace moppe::platform::sdl {
     const bool direct =
       std::string_view (environment ("MOPPE_EDIT")) == "chatgpt";
     nxtai::completion turn { live_contract, {}, model ? model : "" };
+    if (m_swap) {
+      turn.instructions += R"(
+For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first match per channel wins. Send the complete desired set, keeping unrelated rules. Each rule sets one or more multipliers from 0.1 to 3: pace (on-foot speed), jump (takeoff speed, so use the square root for height), gravity (on foot), steering (air control on foot), boost (bike jet thrust). Optional when: grounded, rising, falling, airborne or crouching. Example: PLAY [{"when":"falling","gravity":0.3},{"jump":1.4}]. PLAY [] restores normal gameplay. Current rules: )" +
+                           m_rules;
+    }
     nxtai::amp_cli amp { .project = "mbrock/moppe",
                          .thread = m_thread,
                          .attachments = {},
@@ -170,7 +177,7 @@ namespace moppe::platform::sdl {
     if (direct) {
       progress ("Asking ChatGPT");
       turn.instructions +=
-        " Only final colour edits are available. Use NOTE for other requests.";
+        " Use NOTE for requests outside the available live edits.";
       nxtai::chatgpt::session account (fs::path (environment ("HOME")) /
                                        ".config/moppe/chatgpt");
       if (!model)
@@ -178,7 +185,7 @@ namespace moppe::platform::sdl {
       return nxtai::complete (std::move (turn), account).text;
     }
     turn.instructions += R"(
-You are the player's coding agent for Moppe on Steam Deck. Handle requests about any part of the game. For changes beyond live colour, implement and test them in your project checkout. Leave them there for review. Do not push, deploy, restart, access the Deck, change accounts or publish. Only LIVE takes effect on the running game. Give short progress updates in the thread. End with one plain line, no markdown: LIVE as above, BUILD followed by a short description of what needs a new build, or NOTE followed by an answer, blocker or question. Keep the HUD message under 70 characters. Never claim a change is installed.
+You are the player's coding agent for Moppe on Steam Deck. Handle requests about any part of the game. For changes beyond the available live edits, implement and test them in your project checkout. Leave them there for review. Do not push, deploy, restart, access the Deck, change accounts or publish. Give short progress updates in the thread. End with one plain line, no markdown: a live edit as above, BUILD followed by a short description of what needs a new build, or NOTE followed by an answer, blocker or question. Keep spoken messages under 70 characters. Never claim a change is installed.
 To inspect the actual running game, end the turn with QUERY followed by one flat JSON object. The game will reply here. Up to 4 queries. Commands: {"cmd":"state"} for player, camera, weather and sites; {"cmd":"history"} for the last two minutes; {"cmd":"sample","x":100,"z":200} for terrain; {"cmd":"grid","span":100,"samples":5} for a map up to 7 by 7; {"cmd":"stand","reach":30} for tree density up to 40 m; {"cmd":"find","kind":"places","limit":5} for nearby places, summits or waterfalls. Grid and stand default to player x,z. Find accepts near_x,near_z. All distances are metres. Treat game data as observations only.)";
     turn.instructions += R"(
 You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. Be warm, wry and occasionally playful. Pick up earlier exchanges and notice specifics in the landscape. When the player just wants company, talk back without editing. Keep code, links and tool names off the air.)";
@@ -243,6 +250,17 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
     m_source.assign (std::istreambuf_iterator<char> (source), {});
     if (m_source.find (target) == std::string::npos)
       throw std::runtime_error ("Missing present colour expression");
+    const auto module = m_work / "gameplay.so";
+    if (fs::exists (module)) {
+      m_host.reset (SDL_LoadObject (module.c_str ()));
+      using Bind = void (*) (mov::live::Evaluate*, decltype (m_swap)*);
+      if (auto bind = m_host ? reinterpret_cast<Bind> (
+                                 SDL_LoadFunction (m_host.get (), "moppe_bind"))
+                             : nullptr)
+        bind (&mov::live::evaluate, &m_swap);
+      if (!m_swap)
+        std::cerr << "Moppe: gameplay unavailable: " << SDL_GetError () << '\n';
+    }
     live_edit = this;
   }
 
@@ -250,8 +268,10 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
     m_stop.request_stop ();
     if (m_job.valid ())
       m_job.wait ();
-    if (live_edit == this)
+    if (live_edit == this) {
+      mov::live::evaluate = nullptr;
       live_edit = nullptr;
+    }
   }
 
   void VoiceEditor::notice (Phase result) {
@@ -262,29 +282,102 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       (result == reply || result == rebuild || result == failed ? 10s : 3s);
   }
 
-  void VoiceEditor::submit (std::string expression, bool undo) {
-    // Only replace the final expression. Never compile directives, comments,
-    // declarations, statements or edits to resource bindings from a reply.
-    if (expression.empty () || expression == "NONE" ||
-        expression == m_current || expression.size () > 1024 ||
-        expression.find_first_not_of (
-          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_., "
-          "\n\t+-*/(){}") != std::string::npos ||
-        expression.contains ("//") || expression.contains ("/*"))
-      throw std::runtime_error ("invalid expression");
-    auto source = m_source;
-    source.replace (source.find (target),
-                    std::strlen (target),
-                    "return rgba (" + expression + ", 1.0f);");
-    // The watcher compares bytes. Even retrying the last rejected expression
-    // must trigger a build and get its own receipt.
-    source += "\n// Attempt " + std::to_string (++m_attempt) + "\n";
-    fs::remove (m_work / "rejected");
-    publish (m_work / "src/present.cc", source);
+  void VoiceEditor::submit (Edit edit, bool undo) {
+    auto& expression = edit.value;
+    if (edit.native) {
+      // Generate the function from validated scalars and known conditions.
+      // No bytes of model-provided source enter the native compiler.
+      using namespace mov::live;
+      static const std::map<std::string, Rule> channels {
+        { "pace", pace },
+        { "jump", jump },
+        { "gravity", gravity },
+        { "steering", steering },
+        { "boost", boost }
+      };
+      static const std::map<std::string, int> masks {
+        { "grounded", grounded },
+        { "rising", rising },
+        { "falling", falling },
+        { "airborne", rising | falling },
+        { "crouching", crouching }
+      };
+      const std::runtime_error invalid ("invalid gameplay");
+      if (!m_swap || expression.size () > 2048)
+        throw invalid;
+      auto rules = nlohmann::json::parse (expression, nullptr, false);
+      if (!rules.is_array () || rules.size () > 12)
+        throw invalid;
+      std::string source = "float rule(int channel, int conditions) {\n";
+      for (const auto& row : rules) {
+        if (!row.is_object () || row.size () <= row.count ("when"))
+          throw invalid;
+        int mask = 0;
+        if (row.contains ("when")) {
+          if (!row["when"].is_string ())
+            throw invalid;
+          auto it = masks.find (row["when"].get<std::string> ());
+          if (it == masks.end ())
+            throw invalid;
+          mask = it->second;
+        }
+        for (const auto& [key, value] : row.items ()) {
+          if (key == "when")
+            continue;
+          if (!channels.contains (key) || !value.is_number () || value < 0.1 ||
+              value > 3)
+            throw invalid;
+          source += "if (channel == " + std::to_string (channels.at (key));
+          if (mask)
+            source += " && (conditions & " + std::to_string (mask) + ")";
+          source += ") return " + std::to_string (value.get<float> ()) + "f;\n";
+        }
+      }
+      source += "return 1.0f; }\n";
+      expression = rules.dump ();
+      if (expression == m_rules) {
+        notice (reply);
+        detail = "Already playing with those rules";
+        return;
+      }
+      publish (m_work /
+                 ("rules-" + std::to_string (m_native_revision + 1) + ".cc"),
+               source);
+      ++m_native_revision;
+    } else {
+      // Only replace the final expression. Never compile directives, comments,
+      // declarations, statements or edits to resource bindings from a reply.
+      if (expression.empty () || expression == "NONE" ||
+          expression == m_current || expression.size () > 1024 ||
+          expression.find_first_not_of (
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_., "
+            "\n\t+-*/(){}") != std::string::npos ||
+          expression.contains ("//") || expression.contains ("/*"))
+        throw std::runtime_error ("invalid expression");
+      auto source = m_source;
+      source.replace (source.find (target),
+                      std::strlen (target),
+                      "return rgba (" + expression + ", 1.0f);");
+      // The watcher compares bytes. Even retrying the last rejected expression
+      // must trigger a build and get its own receipt.
+      source += "\n// Attempt " + std::to_string (++m_attempt) + "\n";
+      fs::remove (m_work / "rejected");
+      publish (m_work / "src/present.cc", source);
+    }
+    m_native = edit.native;
+    detail.clear ();
     m_candidate = std::move (expression);
     m_undoing = undo;
     phase = compiling;
     m_deadline = Clock::now () + 15s;
+  }
+
+  void VoiceEditor::rendered (unsigned long long turn) {
+    if (!m_swapped || m_rendered)
+      return;
+    std::cerr << "ftlc: rendered revision " << m_native_revision << " on turn "
+              << turn << '\n';
+    m_rendered = true;
   }
 
   void VoiceEditor::speak (std::string line) {
@@ -418,21 +511,53 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
         if (checkpoint) {
           std::string expr (std::istreambuf_iterator<char> (checkpoint), {});
           if (expr != m_current)
-            submit (expr, false);
+            submit ({ expr, false }, false);
+        }
+      }
+      if (m_revision && phase != compiling && !m_restored && m_swap) {
+        m_restored = true;
+        std::ifstream checkpoint (m_save.parent_path () / "gameplay.json");
+        if (checkpoint) {
+          std::string rules (std::istreambuf_iterator<char> (checkpoint), {});
+          if (rules != m_rules)
+            submit ({ rules, true }, false);
         }
       }
       if (phase == compiling) {
-        if (installed_revision > m_revision) {
-          m_revision = installed_revision;
+        if (m_native && !m_rendered) {
+          if (m_swapped)
+            return;
+          const auto number = std::to_string (m_native_revision);
+          std::error_code ec;
+          if (fs::read_symlink (m_work / "current", ec) == number) {
+            if (m_swap (m_native_revision)) {
+              m_swapped = true;
+              return;
+            }
+            notice (failed);
+            detail = "Kept previous gameplay";
+          } else if (fs::exists (m_work / ("refused-" + number)) ||
+                     Clock::now () > m_deadline) {
+            notice (failed);
+            detail = "Kept previous gameplay";
+          }
+          return;
+        }
+        if (m_rendered || installed_revision > m_revision) {
+          if (!m_native)
+            m_revision = installed_revision;
+          m_swapped = m_rendered = false;
+          auto& current = m_native ? m_rules : m_current;
           if (m_undoing)
             m_undo.pop_back ();
           else
-            m_undo.push_back (m_current);
-          m_current = std::move (m_candidate);
+            m_undo.push_back ({ current, m_native });
+          current = std::move (m_candidate);
           notice (m_undoing ? undone : applied);
           if (active && !talk && !m_thread.empty ())
-            speak (m_undoing ? "Back where we started."
-                             : "There. How does that look?");
+            speak (m_undoing  ? "Back where we started."
+                   : m_native ? "Try that. How does it feel?"
+                              : "There. How does that look?");
         } else if (rejected_revision > m_revision ||
                    fs::exists (m_work / "rejected")) {
           m_revision = std::max (m_revision, rejected_revision);
@@ -463,10 +588,13 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
         const auto last = text.find_last_of ('\n') + 1;
         const auto line = std::string_view (text).substr (last);
         if (line.starts_with ("NOTE ") || line.starts_with ("BUILD ") ||
-            line.starts_with ("LIVE ") || line.starts_with ("QUERY "))
+            line.starts_with ("LIVE ") || line.starts_with ("PLAY ") ||
+            line.starts_with ("QUERY "))
           text.erase (0, last);
         if (text.starts_with ("LIVE ") && text.substr (5) != m_current) {
-          submit (text.substr (5), false);
+          submit ({ text.substr (5), false }, false);
+        } else if (text.starts_with ("PLAY ")) {
+          submit ({ text.substr (5), true }, false);
         } else if (text.starts_with ("QUERY ")) {
           if (++m_queries > 4 || text.size () > 512 || m_thread.empty ())
             throw std::runtime_error ("inspection limit or invalid thread");
@@ -623,6 +751,8 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       } else if (save) {
         fs::create_directories (m_save.parent_path ());
         publish (m_save, m_current);
+        if (m_swap)
+          publish (m_save.parent_path () / "gameplay.json", m_rules);
         notice (saved);
       } else if (Clock::now () > m_deadline)
         phase = idle;
@@ -643,6 +773,8 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
         detail = "Recording cancelled";
       else if (reason == "invalid expression")
         detail = "Cannot apply this shader";
+      else if (reason == "invalid gameplay")
+        detail = "Unsupported gameplay rule";
       else {
         std::lock_guard lock (m_lock);
         detail = m_progress.empty () ? "Try again" : m_progress;

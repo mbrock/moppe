@@ -1,6 +1,7 @@
 #include <moppe/mov/character.hh>
 
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/live_rules.hh>
 #include <moppe/spatial/finite.hh>
 
 #include <algorithm>
@@ -328,9 +329,14 @@ namespace moppe::mov {
     }
     // Similar jumps under the same gravity take sqrt(size) as long.
     const auto pace = std::sqrt (size);
+    const int conditions = (s.grounded                  ? live::grounded
+                            : velocity_value (v)[1] > 0 ? live::rising
+                                                        : live::falling) |
+                           (intent.crouching ? live::crouching : 0);
     velocity_t wish = horizontal (safe_wish);
     if (!intent.sliding)
-      wish *= pace;
+      wish *=
+        pace * live::scale (live::pace, conditions).numerical_value_in (one);
     if (intent.swimming) {
       // The water carries the body in all three axes. Keep the same
       // sweep and support probe below, including contact with the bed.
@@ -364,7 +370,11 @@ namespace moppe::mov {
       if (length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
           steering_speed_squared) {
         const velocity_t flat = horizontal (v);
-        const velocity_t steered = approach (flat, wish, air_acceleration * dt);
+        const velocity_t steered = approach (
+          flat,
+          wish,
+          air_acceleration * dt *
+            live::scale (live::steering, conditions).numerical_value_in (one));
         // Never brake a long jump just because the stick asks for less.
         const speed_t keep = std::max (flat.magnitude (), wish.magnitude ());
         const velocity_t limited =
@@ -378,7 +388,8 @@ namespace moppe::mov {
       const scale_factor_t g_scale =
         std::clamp (gravity_scale, min_gravity, max_gravity);
       velocity_value (v)[1] -=
-        speed_value (gravity * dt) * g_scale.numerical_value_in (one);
+        speed_value (gravity * dt) * g_scale.numerical_value_in (one) *
+        live::scale (live::gravity, conditions).numerical_value_in (one);
     }
 
     bool jumped = false;
@@ -395,7 +406,9 @@ namespace moppe::mov {
       const speed_t takeoff =
         intent.sliding ? slope_speed (v, s.ground_normal) : speed_t {};
       velocity_value (v)[1] = speed_value (
-        takeoff + jump_speed * pace * jump_scale.numerical_value_in (one));
+        takeoff +
+        jump_speed * pace * jump_scale.numerical_value_in (one) *
+          live::scale (live::jump, conditions).numerical_value_in (one));
       s.grounded = false;
       s.coyote = 0.0f * u::s;
       s.jump_buffer = 0.0f * u::s;

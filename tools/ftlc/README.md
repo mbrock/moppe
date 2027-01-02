@@ -26,8 +26,10 @@ bootstrap and builds the compiler and shaders. Allow a few minutes.
 ## Talk to Moppe on Linux
 
 Try “make the landscape black and white”, then “mix half the colour
-back in”. Or ask “what was the last place I passed?” The Deck applies
-only final colour changes (`present.cc`) live through the shader watcher.
+back in”. Or ask “what was the last place I passed?” The scratch watcher
+applies final colour changes (`present.cc`) live. The Deck voice kit also
+supports native gameplay changes. Try “double my walking speed” or “let
+me fall slowly, but keep the way I jump up”.
 Amp can work on other code in its own project checkout. A “New build
 needed” reply means review that thread. Nothing installs or restarts.
 
@@ -56,8 +58,9 @@ MOPPE_EDIT=chatgpt bash tools/ftlc/bootstrap build --shaders \
 ```
 
 Hold L4 to record, release to submit. R4 undoes one applied edit. R5
-saves the current expression in `~/.config/moppe/present.expr` for the
-next scratch session. Undo changes the preview; save again to keep it.
+saves the current expression in `~/.config/moppe/present.expr` and, in the
+kit, the rules in `gameplay.json` beside it. Undo changes the preview;
+save again to keep it.
 No paddle mapping is needed: hold View (two rectangles), then hold A to
 talk, press B to undo, X to change mode or Y to save. Tapping View alone
 still switches the camera. F6/F7/F8/F9 also work. Losing focus cancels
@@ -69,6 +72,17 @@ samples at 2 Hz, a terrain point or grid, roadside trees or nearby places,
 summits and waterfalls. No network listener is needed. Transcript mode
 runs Whisper locally and sends text only. A rejected shader leaves the
 last pipeline running.
+
+The kit keeps a separate FTLC `--live` session for a small native function
+inside the optimized game. Both agents can send `PLAY` with up to 12
+ordered rules, for example `PLAY [{"when":"falling","gravity":0.25}]`.
+The first match per channel wins. Multipliers from 0.1 to 3 affect foot
+speed, jump takeoff speed, gravity, air steering or bike jet acceleration.
+Conditions are grounded, rising, falling, airborne or crouching. `PLAY []`
+resets gameplay. The game generates C++ from validated values only. It
+swaps the matching revision before a tick and records undo after rendering.
+A failed update keeps the last working code. The world and player stay in
+memory. Other native changes still need a build.
 
 Video mode keeps up to two seconds of the focused game, including its HUD,
 in memory before the press. The microphone opens only during the hold.

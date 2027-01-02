@@ -28,7 +28,9 @@ if [[ ! -f "$build/build.ninja" ]]; then
   cmake -B "$build" "${configure[@]}"
 fi
 shaders=false
-if [[ ${1:-} == --shaders ]]; then
+if [[ ${1:-} == --gameplay-compiler && $target == x64-linux ]]; then
+  revision=97631e9bd4a805d9a1b0aa30180401d873e21961
+elif [[ ${1:-} == --shaders ]]; then
   shift
   if [[ $target != x64-linux ]]; then
     echo 'FTLC shader edits need x86-64 Linux and Vulkan' >&2
@@ -70,6 +72,10 @@ if [[ -z ${FTLC_ROOT:-} ]]; then
       build/bootstrap "${flags[@]}" -O3 src/unity.cpp -o build/ftlc
     )
   fi
+fi
+if [[ ${1:-} == --gameplay-compiler ]]; then
+  printf '%s\n' "$FTLC_ROOT"
+  exit 0
 fi
 if $shaders; then
   if [[ ${1:-} == --compiler-path ]]; then

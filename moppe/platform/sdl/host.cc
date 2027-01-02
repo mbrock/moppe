@@ -705,6 +705,9 @@ namespace moppe::platform {
                         rendered.bytes);
 #endif
         sdl::frame_rendered ();
+#ifdef MOPPE_VOICE_EDIT
+        m_editor.rendered (profile::turn);
+#endif
         const auto load = m_renderer->display_load ();
 #ifdef __APPLE__
         // Resize at most once per display. This rebuilds full-size
