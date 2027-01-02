@@ -492,8 +492,9 @@ namespace moppe {
       void visit_sauna (bool film = false);
       void step_sauna (InputFrame& input, seconds_t dt);
       void start_cable (std::string_view shot = {});
+      void clear_cable_sites ();
       bool step_cable (InputFrame&, seconds_t);
-      void draw_cable (render::DrawList&) const;
+      void draw_cable (render::Renderer&, position_t eye, bool shadows) const;
       void focus_sand (bool enter);
       void sand_pointer (points_t x, points_t y);
       void nozzle_pointer (seconds_t dt);

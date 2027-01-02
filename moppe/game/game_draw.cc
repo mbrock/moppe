@@ -22,6 +22,7 @@
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/showroom.hh>
 #include <moppe/game/special_vehicles_render.hh>
+#include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/target_range_world.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -349,7 +350,7 @@ namespace moppe {
       }
       m_caster_dl.clear (frame.camera.position);
       if (logic ().m_cable.line.outing)
-        draw_cable (m_caster_dl);
+        draw_cable (r, frame.camera.position, true);
       draw_range_props (m_caster_dl,
                         m_heads_up.gallery,
                         frame.camera.position,
@@ -664,9 +665,9 @@ namespace moppe {
         return;
       }
 
-      // Soft blob shadows under the movers.
       if (logic ().m_cable.line.outing)
-        draw_cable (m_world_dl.next ());
+        draw_cable (r, frame.camera.position, false);
+      // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl.next ());
       draw_range_props (m_world_dl.next (),
                         m_heads_up.gallery,
@@ -1545,6 +1546,28 @@ namespace moppe {
                    session ().dust (),
                    frame.environment,
                    places_period ());
+
+      if (const auto& car = logic ().m_cable; car.supper > seconds_t {}) {
+        const auto pot = car.bottom + as_move (along (car.forward, 6.f * u::m));
+        SpriteBatch steam (r, SpriteBatch::Kind::smoke, pot);
+        for (int i = 0; i < 16; ++i) {
+          const auto t =
+            std::fmod (.45f * seconds_value (car.supper) + i / 16.f, 1.f);
+          const auto curl =
+            car.supper * (2.f * u::rad / u::s) - t * 7.f * u::rad;
+          const auto drift =
+            along (car.right, (.04f + .11f * t) * u::m * libm::sin (curl));
+          mesh_primitives::emit_halo (
+            steam.list (),
+            frame.camera.position,
+            pot +
+              as_move (drift + displacement (Vec3 (0, 1.22f + .69f * t, 0))),
+            (.075f + .12f * t) * u::m,
+            { 1.f, .91f, .78f },
+            .18f * (1.f - t) * proportion[one]);
+        }
+        steam.draw ();
+      }
 
       // Additive glow after the solid list, water, and occlusion, so it
       // blends un-darkened over everything already drawn: exhaust and

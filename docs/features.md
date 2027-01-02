@@ -1484,8 +1484,17 @@ build, test, and change the code; read this when working on a feature.
     Board from any station. Step out to wait for a friend, or stay aboard
     together for four seconds to leave. The crossing lasts three minutes.
     Choose Supper at the far end, then Stand up to explore the village.
-  - The weight of the cabin bends only its current span. Watch the hanger
-    swing after departure and the rope rebound as the wheels pass the tower.
+  - Gusts push the cabin and pull its span sideways. The two axles kick
+    the suspension in succession at the tower. The game samples the damped
+    motion on the shared crossing clock so late riders see the same swing.
+  - Edit the near and `_far` assemblies together in `models/cable_*.blend`.
+    The cabin and cradle stand at floor level with their suspension pivots
+    3.4 m up. The tower repeats a 3 m bay below the head. Keep the wire
+    section one metre long along game +Z and the sheave axle along X.
+    Oskars and the pot use separate origins so he can set it down at supper.
+    To export one kit with its surface tags and baked occlusion, for example:
+    `nix run .#blender -- -b models/cable_cabin.blend -P tools/figure/export_model.py -- cable_cabin_model`,
+    then `clang-format -i moppe/game/cable_cabin_model.hh`.
   - `MOPPE_WALK=cable` starts on skis. For captures use `cablehut`,
     `cablemotor`, `cablehaul`, `cablepylon`, `cablegondola`, `cableride`,
     `cabletower` or `cablesupper` on seed 123 with `--world-size 10`.

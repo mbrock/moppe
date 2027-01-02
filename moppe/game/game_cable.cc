@@ -226,6 +226,34 @@ namespace moppe::game {
            as_move (displacement (hanger));
   }
 
+  void MoppeGame::clear_cable_sites () {
+    const auto& c = logic ().m_cable;
+    for (auto at : { c.top, c.bottom, c.generator }) {
+      const auto radius = at == c.top ? 16.f : at == c.bottom ? 37.f : 3.f;
+      for (const auto& tree : m_forest.gather_trunks (at, radius * u::m)) {
+        const auto d =
+          terrain::nearest_image (tree.root, at, places_period ()) - at;
+        const auto x = dot (d, c.right), z = dot (d, c.forward);
+        if (at == c.top) {
+          const bool hut = x > -13.f * u::m && x < -5.f * u::m &&
+                           z > -1.f * u::m && z < 7.f * u::m;
+          if (!hut &&
+              (abs (x) > 6.f * u::m || z < -7.f * u::m || z > 4.f * u::m))
+            continue;
+        } else if (at == c.bottom) {
+          if (z < -5.f * u::m || z > 33.f * u::m ||
+              abs (x) > (z < 10.f * u::m ? 6.f : 14.f) * u::m ||
+              (z > 26.f * u::m && x > 0.f * u::m))
+            continue;
+        }
+        m_forest.mark_felled (tree.tree_index);
+        m_trunk_field.remove_tree (tree.tree_index);
+        if (m_renderer)
+          m_renderer->remove_forest_tree (tree.tree_index);
+      }
+    }
+  }
+
   void MoppeGame::start_cable (std::string_view shot) {
     if (!m_heads_up.ski_run) {
       std::cerr << "moppe: no snowy cable route here\n";
@@ -318,11 +346,14 @@ namespace moppe::game {
         deck = std::max (
           deck,
           y_of (foot (hut + car.span + row * 1.f * u::m, side * 1.f * u::m)));
-    car.bottom = at_height (plan (car.bottom), deck + .12f * u::m);
+    // The terrace stands on short legs above snow and young spruce, which
+    // have no solid trunks to clear with the mature trees.
+    car.bottom = at_height (plan (car.bottom), deck + .85f * u::m);
     line.start = car.start;
     line.generator = car.generator;
     line.bottom = car.bottom;
     line.rise = car.rise;
+    clear_cable_sites ();
     auto& walker = session ().walker ();
     walker.spawn (run.start, run.downhill);
     walker.put_on_skis (active_surface (),
@@ -449,6 +480,7 @@ namespace moppe::game {
         car.path = ground.on_ground (plan (car.start) + piste * .62f +
                                      plan (along (car.right, 9.f * u::m)));
         car.tower = ground.on_ground (plan (car.cable (.5f * proportion[one])));
+        clear_cable_sites ();
         if (move && !car.mounted ()) {
           walker.spawn (car.start, car.forward);
           walker.put_on_skis (active_surface (),
