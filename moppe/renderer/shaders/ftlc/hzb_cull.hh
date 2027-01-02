@@ -51,12 +51,13 @@ inline bool in_frustum (const float4& clip, float radius, const float4& cull) {
 }
 
 // Only query the previous frame for spheres fully inside its viewport.
+template <unsigned Binding>
 inline bool hzb_occluded (const float3& centre,
                           float radius,
                           const float4x4& view,
                           const float4& eye,
                           const float4& cull,
-                          Storage<float, 6> hzb) {
+                          Storage<float, Binding> hzb) {
   float4 p = view * rgba (centre - rgb (eye), 1.0f);
   float near_w = p.w - radius * cull.w;
   float inv_near = 1.0f / gpu_max (near_w, 0.5f);

@@ -57,8 +57,9 @@ float2 apron_pair (unsigned word) {
 
 // Match road-search :deck. Track the closest deck independently, since a
 // triangle may overlap it even when the road at this vertex wins by rank.
-float4 search_deck (Storage<float4, 3> segments,
-                    Storage<unsigned, 4> index,
+template <unsigned Segments, unsigned Index>
+float4 search_deck (Storage<float4, Segments> segments,
+                    Storage<unsigned, Index> index,
                     const float2& p,
                     const float2& period,
                     const float4& roads,
@@ -126,8 +127,9 @@ float4 search_deck (Storage<float4, 3> segments,
 }
 
 // At a walking junction all graded arms contribute to the bench.
-float2 bench_sum (Storage<float4, 3> segments,
-                  Storage<unsigned, 4> index,
+template <unsigned Segments, unsigned Index>
+float2 bench_sum (Storage<float4, Segments> segments,
+                  Storage<unsigned, Index> index,
                   const float2& p,
                   const float2& period,
                   const float4& roads,
@@ -184,8 +186,9 @@ float apron_ramp (float p, float span) {
 
 // Height component of the shared graded apron. The lit gradient, flare
 // and polish are not used by the shadow pass.
-float apron_height (Storage<float4, 3> segments,
-                    Storage<unsigned, 4> index,
+template <unsigned Segments, unsigned Index>
+float apron_height (Storage<float4, Segments> segments,
+                    Storage<unsigned, Index> index,
                     const float2& point,
                     const float2& period,
                     unsigned data,
@@ -248,11 +251,12 @@ struct TerrainVertex {
 
 // The visible surface needs the formation's weight as well as its height:
 // suppress the snow cover over a road, but not under a bridge.
-inline float2 terrain_road_height (Storage<float4, 3> segments,
-                                   Storage<unsigned, 4> index,
+template <unsigned Segments, unsigned Index, unsigned Block>
+inline float2 terrain_road_height (Storage<float4, Segments> segments,
+                                   Storage<unsigned, Index> index,
                                    const float2& xz,
                                    const float2& eye,
-                                   const Uniform<Terrain, 1>& terrain,
+                                   const Uniform<Terrain, Block>& terrain,
                                    float stride,
                                    float field) {
   float4 scale = terrain.value.scale;

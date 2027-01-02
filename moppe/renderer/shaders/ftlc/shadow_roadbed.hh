@@ -21,8 +21,9 @@ inline float4 bed_word (unsigned word) {
          255.0f;
 }
 
+template <unsigned Index>
 inline float4
-bed_reading (Storage<unsigned, 4> index, unsigned start, float share) {
+bed_reading (Storage<unsigned, Index> index, unsigned start, float share) {
   return mix (bed_word (gpu_load (index, start)),
               bed_word (gpu_load (index, start + 2u)),
               share);
