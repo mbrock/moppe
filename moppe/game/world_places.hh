@@ -18,6 +18,7 @@
 #include <moppe/game/hens.hh>
 #include <moppe/game/lake_route.hh>
 #include <moppe/game/lift_bridge.hh>
+#include <moppe/game/orchard_coast.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
 #include <moppe/game/riga_landscape.hh>
@@ -164,6 +165,7 @@ namespace moppe::game {
     ConvivialPlacesLandscape convivial_landscape;
     RigaWalkways riga_walk;
     RigaLandscape riga_landscape;
+    OrchardCoast orchard;
     BusView bus_view;
     Railway railway;
     SaunaModel sauna_model;

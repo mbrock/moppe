@@ -5,6 +5,8 @@
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/texture_pixels.hh>
+#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 
 namespace moppe::game {
   namespace {
@@ -101,6 +103,12 @@ namespace moppe::game {
       const auto& source = *static_cast<const TerrainMaterialSource*> (opaque);
       const std::size_t stride = render::bytes_per_pixel (format);
       const std::size_t count = source.readings.domain ().size ();
+      constexpr bool bedrock = ((Lanes == map::bedrock_exposure) || ...);
+      static_assert (!bedrock || sizeof...(Lanes) == 2);
+      const bool study = bedrock && biome_study (source.readings.domain ());
+      std::optional<terrain::GlacierTongue> glacier;
+      if (study)
+        glacier.emplace (source.readings, source.geometry, source.water);
       parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t pixel = begin; pixel < end; ++pixel) {
           std::byte* at = destination + pixel * stride;
@@ -111,6 +119,20 @@ namespace moppe::game {
              render::detail::stored_scalar (
                spatial::get<Lanes> (source.readings)[pixel])),
            ...);
+          if (study) {
+            const auto [chalk, desert] = terrain::provinces (
+              source.readings, source.geometry, source.water, pixel);
+            // Chalk and sand never overlap. Their common part is ice.
+            const auto ice = (*glacier)[pixel];
+            render::detail::write_channel (
+              at + lane++,
+              format,
+              std::max (chalk, ice).numerical_value_in (one));
+            render::detail::write_channel (
+              at + lane++,
+              format,
+              std::max (desert, ice).numerical_value_in (one));
+          }
           for (; lane < stride; ++lane)
             at[lane] = std::byte { 0 };
         }

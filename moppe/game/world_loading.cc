@@ -16,9 +16,12 @@
 #include <moppe/runtime/process.hh>
 
 #include <moppe/map/surface.hh>
+#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/waterline.hh>
 
 #include <algorithm>
 #include <atomic>
@@ -349,8 +352,9 @@ namespace moppe::game {
         recipe.resolution (), recipe.resolution (), recipe.extent ());
       const auto& landscape = job.params.landscape;
       const auto& levels = landscape.levels;
+      const bool study = biome_study (domain);
       if (const std::string bundled = bundled_world_cache ();
-          !landscape.reshapes_land () && !bundled.empty () &&
+          !study && !landscape.reshapes_land () && !bundled.empty () &&
           terrain::uses_default_route_policy (domain)) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
@@ -377,6 +381,8 @@ namespace moppe::game {
                                 ? std::string {}
                                 : world_cache_name (recipe, state.cache_config);
       // Reuse the pristine land, never another landscape's finished roads.
+      if (study && !world_cache_file.empty ())
+        world_cache_file += ".biomes4-glacier";
       if (landscape.reshapes_land () && !world_cache_file.empty ()) {
         world_cache_file += ".shape1-";
         for (auto feature :
@@ -575,6 +581,64 @@ namespace moppe::game {
                                (lakes == Landscape::high ? -.75f : .65f));
         }
       }
+      if (study) {
+        const auto sea =
+          terrain::surface_elevation_point (recipe.water_datum ());
+        auto& heights = spatial::get<terrain::surface_elevation> (surface);
+        // Measure the *original* tidal boundary, excluding inland lakes.
+        // Leave a passage wherever concentrated drainage meets that wall.
+        const auto flood = terrain::analyze_standing_water (surface, sea);
+        const auto lakes = terrain::census_lakes (flood);
+        auto coast = terrain::extract_waterline (
+          surface, flood.surface, lakes.membership ());
+        std::erase_if (coast.contours, [&] (const auto& line) {
+          return line.body == terrain::no_water_body ||
+                 !lakes.water_body (line.body).ocean_connected;
+        });
+        const auto margin = terrain::waterline_proximity (coast, 320.f * u::m);
+        const auto& shore = spatial::get<terrain::waterline_distance> (margin);
+        const auto drainage = terrain::analyze_wet_drainage (flood, lakes);
+        const auto channel = terrain::visible_river_minimum_area ();
+        // A one-cell exemption leaves deep shafts between high neighbours.
+        // Roll the lip down on both banks of each pre-existing outlet.
+        const auto reach = 105.f * u::m;
+        const int radius = static_cast<int> (
+          std::ceil ((reach / domain.spacing_x ()).numerical_value_in (one)));
+        for (std::size_t i = 0; i < heights.size (); ++i) {
+          if (heights[i] <= sea || shore[i] >= 320.f * u::m ||
+              flood.water_level (i) > heights[i])
+            continue;
+          const auto chalk = climate (domain, i).chalk;
+          if (chalk == 0.f * proportion[one])
+            continue;
+          const auto cell = domain.index (i);
+          auto clearance = reach;
+          for (int dz = -radius; dz <= radius; ++dz)
+            for (int dx = -radius; dx <= radius; ++dx) {
+              const auto j = domain.offset (domain.shifted (cell, dx, dz));
+              if (flood.ocean[j] ||
+                  (flood.water_depth (j) <= 0.f * u::m &&
+                   drainage.contributing_area_at (j) < channel))
+                continue;
+              clearance = std::min (
+                clearance,
+                length (plan_displacement (float (dx) * domain.spacing_x (),
+                                           float (dz) * domain.spacing_z ())));
+            }
+          const auto [x, z] = domain.lap_position (cell);
+          const auto joints = periodic_noise (x, z, 640, recipe.seed ().value);
+          const auto setback =
+            (5.f + 20.f * joints.numerical_value_in (one)) * u::m;
+          const auto lip = band (setback, setback + 22.f * u::m, shore[i]);
+          const auto down = band (320.f * u::m, 65.f * u::m, shore[i]);
+          const auto gap = band (30.f * u::m, reach, clearance);
+          const auto bed = periodic_noise (x, z, 55, recipe.seed ().value);
+          const auto uplift =
+            (59.f + 68.f * bed.numerical_value_in (one)) * u::m;
+          heights[i] += quantity_cast<terrain::surface_elevation> (portion (
+            uplift, portion (portion (lip, down), portion (gap, chalk))));
+        }
+      }
       if (state.survey)
         state.publish (state.survey->surface (surface));
       state.report ("Calculating slopes",
@@ -587,7 +651,7 @@ namespace moppe::game {
                     "Following the ridges and dry ground");
       co_await turns.receive ();
       SurfaceBuildCache build_cache;
-      if (!landscape.reshapes_land () && found != land_paths.end () &&
+      if (!study && !landscape.reshapes_land () && found != land_paths.end () &&
           terrain::wants_convivial_route_graph (domain)) {
         // Embedded files are unpacked individually. Resolve the matching
         // companion through the same provider as the land that was read.
@@ -662,6 +726,33 @@ namespace moppe::game {
       co_await turns.receive ();
       disturb_surface (
         surface, recipe, water, roads, readings, &build_cache, &route_graph);
+      if (study) {
+        const terrain::GlacierTongue glacier (readings, surface, water);
+        for (std::size_t i = 0; i < domain.size (); ++i) {
+          const auto [chalk, desert] =
+            terrain::provinces (readings, surface, water, i);
+          const auto retain =
+            1.f * proportion[one] - std::max ({ chalk, desert, glacier[i] });
+          if (retain == 1.f * proportion[one])
+            continue;
+          const auto thin = [&] (auto& value) {
+            value = portion (value, retain);
+          };
+          thin (spatial::get<map::tree_habitat> (readings)[i]);
+          thin (spatial::get<map::forest_cover> (readings)[i]);
+          // Open pine, fell birch and standing snags recruit independently
+          // of closed canopy cover.
+          thin (spatial::get<map::pine_abundance> (readings)[i]);
+          thin (spatial::get<map::mountain_birch_abundance> (readings)[i]);
+          thin (spatial::get<map::spruce_abundance> (readings)[i]);
+          thin (spatial::get<map::birch_abundance> (readings)[i]);
+          thin (spatial::get<map::burn_recency> (readings)[i]);
+          auto& lime = spatial::get<map::limestone_cover> (readings)[i];
+          lime = lerp (lime, 1.f * map::limestone_cover[one], chalk);
+          auto& moisture = spatial::get<map::surface_moisture> (readings)[i];
+          moisture = portion (moisture, 1.f * proportion[one] - desert);
+        }
+      }
       log_memory_phase ("gen.disturb_surface");
 
       ForestPlan forest;

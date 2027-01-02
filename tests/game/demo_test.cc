@@ -33,6 +33,12 @@ namespace moppe::game {
       MOPPE_CHECK (!options.automatic_road && !options.road_mark);
     }
     MOPPE_CHECK (DemoOptions::parse ("1", "0", false).road_mark == meters_t {});
+    const auto shot = DemoOptions::parse ("1", "63400,35500,-80", false);
+    MOPPE_CHECK (shot.start && !shot.automatic_road && !shot.road_mark);
+    MOPPE_CHECK (shot.start->at == plan_position (63400.f, 35500.f));
+    MOPPE_CHECK (shot.start->heading == -80.f * u::deg);
+    for (auto bad : { "1,,2", "1,2,", "1,2,nan", "1,2,3x" })
+      MOPPE_CHECK (!DemoOptions::parse ("1", bad, false).start);
   }
 
   MOPPE_TEST (walk_and_drive_staging_choose_continuous_tread_across_the_seam) {

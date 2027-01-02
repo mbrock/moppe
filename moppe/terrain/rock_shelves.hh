@@ -2,6 +2,7 @@
 
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/tile_refinement.hh>
+#include <moppe/terrain/watercourse.hh>
 
 #include <cstdint>
 #include <span>
@@ -14,7 +15,10 @@ namespace moppe::terrain {
   class RockShelves {
   public:
     RockShelves () = default;
-    RockShelves (const map::SurfaceReadings& readings, std::uint32_t seed);
+    RockShelves (const map::SurfaceReadings& readings,
+                 const map::SurfaceGeometry& ground,
+                 const WaterSheets& water,
+                 std::uint32_t seed);
 
     void shape (const TerrainDomain& domain,
                 std::span<const SurfaceElevation> coarse,
@@ -25,5 +29,6 @@ namespace moppe::terrain {
   private:
     std::uint32_t m_seed = 0;
     std::vector<std::uint8_t> m_exposure;
+    std::vector<std::uint8_t> m_sand_and_ice;
   };
 }
