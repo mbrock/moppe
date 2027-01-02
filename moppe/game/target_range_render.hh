@@ -54,7 +54,10 @@ namespace moppe::game {
           u::pt +
         4.f * small);
     dl.color (.015f, .045f, .055f, .77f);
-    rounded (dl, { mid - half, top, mid + half, top + small * 2.15f }, small);
+    rounded (
+      dl,
+      { mid - half, top, mid + half, top + small * (g.near ? 4.2f : 2.15f) },
+      small);
     caption (top + small * 1.42f, small, label);
     // A tiny score: the three notes heard, then the two open beats.
     if (g.near) {
@@ -65,9 +68,9 @@ namespace moppe::game {
                          : i < 3 ? b.calls[int (b.season)][i]
                                  : 2;
         const auto x = mid + (i - 2) * small * 1.2f;
-        const auto y = top + (3.3f - .24f * (note - 2)) * small;
-        dl.color (.015f, .045f, .055f, .86f);
-        disc (dl, x, y, .43f * small);
+        const auto y = top + (3.f - .24f * (note - 2)) * small;
+        dl.color (.83f, .92f, .94f, .38f);
+        disc (dl, x, y, .22f * small);
         if (played || (i < 3 && (b.count || i < b.cursor))) {
           dl.color (1.f, played ? .68f : .97f, played ? .12f : .84f);
           disc (dl, x, y, .28f * small);
@@ -127,7 +130,14 @@ namespace moppe::game {
         dl.color (1.f, .43f, .04f, .68f - age * 1.7f);
         disc (dl, g.impact.x, g.impact.y, r * std::min (2.6f, age * 16.f));
       }
-      caption (top + small * 5.6f,
+      dl.color (.015f, .045f, .055f, .77f);
+      rounded (dl,
+               { mid - 3.f * small,
+                 top + 4.4f * small,
+                 mid + 3.f * small,
+                 top + 6.1f * small },
+               small * .8f);
+      caption (top + small * 5.65f,
                small * 1.2f,
                g.last ? std::string (g.scored_tag ? "Tag +" : "+") +
                           std::to_string (g.last)

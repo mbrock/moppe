@@ -317,6 +317,7 @@ case $scene in
   sun-clocks)
     stage MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_RANGE_FILM=1 \
       MOPPE_POINT=1 MOPPE_SEASON=autumn MOPPE_CLOCK=16 MOPPE_WEATHER=clear
+    set -- --world-size 10 "$@"
     if [[ -z $sound ]]; then audio=1; fi
     : "${seconds:=10}" ;;
   toboggan|toboggan-trailer)

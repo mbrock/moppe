@@ -795,7 +795,17 @@ namespace moppe {
                 abs (field.elevation (pt) - level) > .85f * u::m)
               return false;
           }
-        return field.open (p, 10.f * u::m, 2.1f * u::m);
+        if (!field.open (p, 10.f * u::m, 2.1f * u::m))
+          return false;
+        // The trailhead service row is open ground too. Keep the full
+        // lane (10 m to its corners) plus half a bus clear of parking.
+        for (int i = 0; i < machine_count; ++i) {
+          const auto at = session ().machine_body (Machine (i)).position;
+          if (length (terrain::torus_offset (p, plan (at), field.period ())) <
+              16.f * u::m)
+            return false;
+        }
+        return true;
       };
       const auto choose = [&] {
         for (int ring = 9; ring <= 85; ++ring)
