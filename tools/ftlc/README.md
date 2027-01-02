@@ -72,7 +72,7 @@ upload arena without starting a recording. We needed this on lavapipe.
 
 ### What changes on save
 
-The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/eec1512f803ac61ee7a62dc9f6d5128079da28d1/examples/fragment)
+The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/e8e2bad94d70d6f70f7955babf8c2c916cdeb7c3/examples/fragment)
 once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
 The game itself can still be built with Clang. Start it normally for Luv.
 
@@ -96,6 +96,29 @@ cannot prove a buffer index is in range or that every lane reaches a barrier.
 The live path is Vulkan only. Luv still supplies the host's typed layouts
 and all unported passes. Device C++ currently uses explicit GPU types and
 does not check physical units. The CPU edit session below runs separately.
+
+### Start a new port
+
+Use the built game's shader manifest to get the entry points, resources,
+uniform records and varyings for one program. For example:
+
+```sh
+python3 -B tools/ftlc/shaders.py --starter boulders > build/boulders.cc
+bash tools/ftlc/bootstrap build --shaders --check-interfaces
+```
+
+The first command prints a starting point, guarded by `#error`. Read
+the named Lisp source, fill in the bodies, remove the guard and move
+the file to `moppe/renderer/shaders/ftlc/`. Check it with `--check --only
+boulders`, then compare the same scene with and without the launcher.
+Varyings are numbered by location. Keep `Flat<T>` on both sides where
+the value must stay constant across a triangle.
+
+The second command probes every program in the build directory, even
+those without a C++ port. It compiles temporary empty or constant-output
+bodies and checks their SPIR-V against Luv, including stage inputs,
+outputs and flat interpolation. These probes never reach the renderer.
+They test whether FTLC can express the interface, not the calculations.
 
 ## What a save checks
 
