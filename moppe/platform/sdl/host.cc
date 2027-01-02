@@ -572,7 +572,10 @@ namespace moppe::platform {
       // game, and a frame.
       void turn () {
 #ifdef FTLC_LIVE_DIR
-        ftl::live::poll ();
+        // A loading turn may skip both tick and draw. Wait for play so
+        // the first frame of an edit is a useful measurement boundary.
+        const auto revision = m_game.loading () ? 0UL : ftl::live::prepare ();
+        const bool swapped = revision && ftl::live::commit (revision);
 #endif
         ++profile::turn;
         profile::SlowZone turn_zone ("host.turn");
@@ -674,6 +677,13 @@ namespace moppe::platform {
                         rendered.bytes);
 #endif
         sdl::frame_rendered ();
+#ifdef FTLC_LIVE_DIR
+        if (swapped)
+          std::fprintf (stderr,
+                        "ftlc: rendered revision %lu on turn %llu\n",
+                        revision,
+                        static_cast<unsigned long long> (profile::turn));
+#endif
         const auto load = m_renderer->display_load ();
 #ifdef __APPLE__
         // Resize at most once per display. This rebuilds full-size

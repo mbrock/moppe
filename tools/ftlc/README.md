@@ -1,8 +1,10 @@
 # Fast Moppe builds with FTLC
 
-On Apple Silicon and x86-64 Linux, `make ftlc` builds an optimized game
-with native units and FTLC's disk cache. For repeated edits, pick a C++
-file and keep a session open:
+On Apple Silicon and x86-64 Linux, use
+`make ftlc FTLC_LIVE=moppe/game/game_step.cc` to
+[tune a running game](../../docs/ftlc-live.md). Plain `make ftlc` builds
+an optimized game with native units and FTLC's disk cache. For repeated
+checks or fresh launches instead, keep an edit session open:
 
 ```sh
 make ftlc FTLC_EDIT=moppe/game/game_step.cc
@@ -47,11 +49,11 @@ it between frames. New wisps get the new lifetime. Existing wisps keep
 theirs. Try `8.f * u::m` to see a type error without stopping play, then
 undo the edit. Type `quit` in the first terminal when you're done.
 
-This experimental mode uses `-O0` and watches one C++ source. It keeps
-the startup executable, recompiles changed bodies and any helpers they
-newly reach, and links a small module. It doesn't restart the game or
-migrate objects. Stick to ordinary function bodies. Changes to headers,
-declarations, templates, local statics or exception handling can require
+This experimental mode uses `-O0` and watches one C++ source or included
+header. It keeps the startup executable, recompiles changed bodies, users
+of changed compile-time values and any helpers they newly reach, and links
+a small module. It doesn't restart the game or migrate objects. Changes
+to declarations, templates, local statics or exception handling can require
 restarting **both** processes. Old code stays mapped until the game exits.
 The [compiler example](https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live)
 explains the protocol and includes a standalone terminal demo.

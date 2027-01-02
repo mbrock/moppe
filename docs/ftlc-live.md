@@ -1,0 +1,80 @@
+# Tune the running game with FTLC
+
+Use **`FTLC_LIVE`** for the next tick of an existing game. **`FTLC_EDIT`**
+checks a save and relinks on `build`; it never changes a running process.
+Use that for startup code such as `SkyClock::begin`, then launch the new
+`moppe-ftlc` for each observation. Keep the same seed and staging inputs.
+
+## Start once, measure several edits
+
+From the checkout root in an x86-64 Linux orb or a private Chapel checkout,
+keep this command running in a terminal (a tmux window works):
+
+```sh
+nix develop -c make ftlc FTLC_LIVE=moppe/game/point/point_play.cc
+```
+
+After `Live host ready`, run the printed executable in a second terminal.
+This small scene keeps the player, camera and clock available to Studio:
+
+```sh
+nix develop -c env MOPPE_STUDIO="$PWD/build-ftlc/play.sock" \
+  MOPPE_OPENING=none MOPPE_POINT=1 MOPPE_CLOCK=13.42 MOPPE_DAY=0 \
+  MOPPE_WEATHER=clear SDL_AUDIO_DRIVER=dummy \
+  ./build-ftlc/ftlc-linux/moppe-live --windowed --window-size 640x360 \
+  --seed 123 --world-size 2.5 --terrain-resolution 128
+```
+
+On Chapel without a display, also set `SDL_VIDEO_DRIVER=offscreen`. Check
+the Vulkan device line: Radeon for GPU timing, llvmpipe for logic checks
+in an orb. A [GPU ticket](gpu.md) records a separate run and cannot drive
+this live host. On Apple Silicon omit `nix develop -c` and use
+`./build-ftlc/moppe-live`.
+
+In a third shell, record a baseline. Stage the same action after each edit.
+Compare motion or state, then capture a settled frame if you need pixels.
+
+```sh
+export MOPPE_STUDIO="$PWD/build-ftlc/play.sock"
+tools/moppe-studio ping                    # wait for ready: true
+tools/moppe-studio --compact state         # camera, player, speed, light
+tools/moppe-studio shot build-ftlc/before.png --settle 2
+```
+
+For example, change the full-throttle threshold inside `assist_road` and
+save. The watcher prints `Published revision N`. The game prints
+`ftlc: applied revision N` at the swap, then **`ftlc: rendered revision N
+on turn T`** after the first draw returns. Match the number before sampling
+again. This confirms frame submission, not GPU completion or that a
+particular branch ran. Trigger the behavior, take another `state` or
+`shot`, undo, and compare. For other scenes see [features](features.md).
+
+For automation, pipe stdin to the watcher and **keep the pipe open**. It
+builds once, then waits for `update\n` after each save. Flush each command.
+Drain both processes' output concurrently. Wait for the matching rendered
+revision before sending another update: publications can skip ahead, and
+failed attempts consume numbers. On `update failed`, a loader error or a
+timeout, do not attribute a sample to that edit. Finish with
+`tools/moppe-studio quit`, then `quit` on the watcher.
+
+## When to restart
+
+The live build uses `-O0`. It replaces code, not objects or past actions.
+Use [the optimized build](../tools/ftlc/README.md) for final timings and
+check the result with Clang and upstream mp-units.
+
+- Pick one C++ source or included header. For a cross-file example, start
+  with `FTLC_LIVE=moppe/game/basket.hh` and change `basket_holds_eggs`.
+  FTLC tracks folded values in the prompt and the egg collection action.
+  It can reparse a more complicated edit before deciding what to replace.
+- A syntax or units error leaves the last working revision active. Fix it
+  and save again. Undo also works after a refused edit.
+- For an incompatible edit, restart **both** processes to keep it. This
+  includes changes to other files, declarations, stored data, callback
+  identities or exception behavior. Templates, lambdas, local statics and
+  new instantiations can also need a restart. A fresh host frees old images.
+
+## Live shaders
+
+The native watcher above handles C++ game code. A shader publication has
+its own revision number; a native swap does not confirm a pipeline change.
