@@ -35,6 +35,7 @@ namespace moppe::nhal::world {
     std::array<Level, slots.size ()> m_levels {};
     std::vector<Rect> m_dirty;
     bool m_global_valid = false;
+    std::uint64_t m_bake_revision = 0;
     using StripRow = std::array<float, 4>;
     std::vector<StripRow> m_strips;
 
@@ -164,10 +165,14 @@ namespace moppe::nhal::world {
       std::span<const StripRow> strips;
       bool cold_fill;
     };
-    Update update (plan_position_t camera) {
+    Update update (plan_position_t camera, std::uint64_t bake_revision = 0) {
       const meters_t period_x = x_of (m_period), period_z = z_of (m_period);
       if (!isfinite (x_of (camera)) || !isfinite (z_of (camera)))
         return {};
+      if (bake_revision != m_bake_revision) {
+        invalidate ();
+        m_bake_revision = bake_revision;
+      }
       m_camera = camera;
       m_strips.clear ();
       const bool cold_fill = !m_global_valid;

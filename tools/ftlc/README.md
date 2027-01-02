@@ -106,6 +106,11 @@ rename. If you save twice in one frame, Vulkan can go straight to the
 latest set. It keeps unchanged programs in memory and builds all affected
 pipeline variants before installing any. Old pipelines retire after their
 last frame finishes. A rejected edit leaves the last working set running.
+Editing `terrain_bake` repaints the global material tile and every ring
+on the next terrain update, even with a stationary camera. The horizon
+and near-canopy bakes also refresh when their shaders change. An unrelated
+edit leaves those caches alone.
+
 The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
@@ -120,14 +125,14 @@ Use the built game's shader manifest to get the entry points, resources,
 uniform records and varyings for one program. For example:
 
 ```sh
-python3 -B tools/ftlc/shaders.py --starter boulders > build/boulders.cc
+python3 -B tools/ftlc/shaders.py --starter terrain > build/terrain.cc
 bash tools/ftlc/bootstrap build --shaders --check-interfaces
 ```
 
 The first command prints a starting point, guarded by `#error`. Read
 the named Lisp source, fill in the bodies, remove the guard and move
 the file to `moppe/renderer/shaders/ftlc/`. Check it with `--check --only
-boulders`, then compare the same scene with and without the launcher.
+terrain`, then compare the same scene with and without the launcher.
 Varyings are numbered by location. Keep `Flat<T>` on both sides where
 the value must stay constant across a triangle.
 
