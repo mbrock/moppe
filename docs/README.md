@@ -1,5 +1,7 @@
 # Documentation
 
+- [Outings](outings/index.html) is the illustrated design journal for three
+  small games that share the same country.
 - `engine-atlas.md` — current engine map: domains, world/session/frame
   boundaries, presentation, and target dependencies.
 - [Dārzs](garden.md) covers starting a garden, drawing the site, comparing

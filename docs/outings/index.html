@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outings · Moppe</title>
+<meta name="description" content="Three small games in one country. An illustrated design journal from Moppe.">
+<link rel="stylesheet" href="../../site.css">
+<style>
+  .wrap { max-width: 1220px }
+  header { border: none; padding-block: 16px }
+  .cover { position: relative; color: var(--paper); background: #103a39 }
+  @media (min-width: 781px) {
+    .cover::after { content: ''; position: absolute; inset: 0;
+      background: linear-gradient(65deg, #082b2aad 22%, transparent 49%) }
+    .title { z-index: 1 }
+  }
+  img { display: block; width: 100%; height: auto }
+  .title { position: absolute; left: 5%; bottom: 14% }
+  h1 { font-size: min(9vw, 126px); line-height: 1; letter-spacing: -.055em }
+  .label, time { font-weight: bold; font-size: 14px; letter-spacing: .13em;
+    text-transform: uppercase; color: #a44022 }
+  .title .label { color: #ffdb80 }
+  nav { display: flex; gap: 1em; flex-wrap: wrap; justify-content: space-between;
+    border-bottom: 1px solid var(--rule); padding: 18px 0; font-weight: bold }
+  nav span { color: #a44022; margin-right: .4em }
+  .spread { display: grid; grid-template-columns: 2fr 3fr; gap: 6%;
+    margin: clamp(36px,5vw,80px) 0 28px; align-items: start }
+  p { margin: 0 0 .8em; max-width: 62ch; text-wrap: pretty }
+  p:last-child { margin-bottom: 0 }
+  h2 { margin-top: 8px }
+  .lead { font: 1.3rem/1.4 Georgia, serif; text-wrap: pretty }
+  section { scroll-margin-top: 30px }
+  section + section { border-top: 1px solid var(--rule); margin-top: 60px }
+  .notes { padding-top: 36px }
+  .notes .spread { margin-top: 34px }
+  h3 { font-size: 1.6rem; margin: .4em 0 }
+  p a { display: inline-block; text-decoration: underline }
+  figure img { aspect-ratio: 16/9 }
+  figure { margin: 0; padding: 10px; background: #fffdf7;
+    box-shadow: 0 2px 8px #41341921; transform: rotate(-2deg) }
+  figcaption { font: italic 16px/1.4 Georgia, serif; margin: 10px 4px 3px }
+  @media (max-width: 780px) {
+    .wrap { width: 90% }
+    .spread { grid-template-columns: 1fr; gap: 18px }
+    .cover { margin-inline: -5vw }
+    .cover img { height: 72vw; object-fit: cover; object-position: 92% }
+    .title { inset: auto 0 0; padding: 16vw 5% 4vw;
+      background: linear-gradient(transparent, #072c2ce6) }
+    h1 { font-size: 16vw }
+    nav { display: grid; grid-template-columns: auto auto; gap: 10px; font-size: 16px }
+    .lead { font-size: 1.15rem }
+    section + section { margin-top: 38px }
+    figure { margin: 0 2% 10px }
+  }
+</style>
+<header class="wrap">
+  <a class="brand" href="../../">← Moppe</a>
+  <a href="#album">The album</a><a href="#journal">Field notes ↓</a>
+</header>
+<main class="wrap">
+  <div class="cover">
+    <img src="country.webp" width="2172" height="724" alt="Two friends beside a red moped watch a train round the lake below them.">
+    <div class="title"><div class="label">Utflykter &nbsp; / &nbsp; Design journal</div>
+      <h1>Outings</h1></div>
+  </div>
+  <nav aria-label="Outings">
+    <a href="#kalna"><span>01</span> Little Country</a>
+    <a href="#cable"><span>02</span> Cable Car</a>
+    <a href="#run"><span>03</span> Toboggan Run</a>
+    <a href="#idea">The idea ↓</a>
+  </nav>
+  <section class="spread" id="idea">
+    <div><div class="label">Three games in the making</div>
+      <h2>One country to come back to</h2></div>
+    <div><p class="lead">On Saturday you get the cable car running again. On Sunday you go back to the same mountain for a picnic.</p>
+      <p>In Swedish, an <i lang="sv">utflykt</i> is a trip out for the day.
+      We want to make little games that last about as long as the train ride home.
+      Each has an ending. The place where it happens stays in Moppe.</p>
+      <p>These are our first three designs, illustrated with concept art.</p></div>
+  </section>
+  <section id="kalna">
+    <div class="spread">
+      <div><div class="label">01 &nbsp; / &nbsp; Kalna garden</div><h2>The Little Country at K5</h2></div>
+      <div><p class="lead">You crawl through the playhouse and come out six centimetres tall. Your brother is still his usual size.</p>
+        <p>Follow the red pennants on a dirt bike. You can see how steep the far bank is. From the yellow digger he can see how much sand you need. As the bucket comes down he loses sight of you. Can he still see your flag?</p>
+        <p>Lay a bridge of sticks, duck through the wet castle walls, or ask for a lift in the scoop. Then somebody turns on the garden hose.</p></div>
+    </div>
+    <a href="kalna.webp"><img src="kalna.webp" width="1774" height="887" alt="Concept diptych: the digger towers over the tiny bike. A garden hose floods the stick bridge below the sandcastle."></a>
+  </section>
+  <section id="cable">
+    <div class="spread">
+      <div><div class="label">02 &nbsp; / &nbsp; Upper station</div><h2>The Last Cable Car</h2></div>
+      <div><p class="lead">The man in the mustard cap has a pot of soup to get home. The last car hangs still over the valley.</p>
+        <p>One of you skis down to the drive. Another watches the tension gauge. Neither has quite the same opinion about speed as the person swinging in the yellow cradle. Call the moment to pass the steel pylon.</p>
+        <p>Save three whole minutes for the ride across together. Below, the village lights come on. At dinner you recognise the blue pot.</p></div>
+    </div>
+    <a href="cable.webp"><img loading="lazy" src="cable.webp" width="1774" height="887" alt="Three concept scenes: a skier meets the soup carrier, a mechanic leans out of the cradle, the red car crosses at sunset."></a>
+  </section>
+  <section id="run">
+    <div class="spread">
+      <div><div class="label">03 &nbsp; / &nbsp; Old forestry road</div><h2>The Summer Toboggan Run</h2></div>
+      <div><p class="lead">We fixed the first bend. That’s how we found the lake.</p>
+        <p>The first run ends in the blueberries. Bank that corner in timber and stand inside the curve while a friend tries it. The turn works so well that the next one barely slows them down. Splash.</p>
+        <p>Make a jump of it. How fast do you have to go to reach the raft? How fast to miss it on the far side? On opening day the yellow bus pulls up and a queue forms for ice cream.</p></div>
+    </div>
+    <a href="run.webp"><img loading="lazy" src="run.webp" width="2172" height="724" alt="A wheeled toboggan on dirt, on the wooden bank, then airborne above the lake in three concept panels."></a>
+  </section>
+  <section id="album">
+    <div class="spread">
+      <div><div class="label">The album of adventures</div><h2>Which day shall we play?</h2></div>
+      <div><p>Stumble on the station while skiing. Or choose it in the atlas over breakfast and take the train there. Either way you arrive in the country as it is today.</p>
+        <p>There’s a third way in. Find yesterday’s photograph and step straight into the day the car broke down. Swap places, bring a friend, practise just the crossing. When you come home the lift still works.</p>
+        <p>And if you just want another go on the toboggan, get back in line.</p></div>
+    </div>
+  </section>
+  <section class="notes" id="journal">
+    <h2>Field notes</h2>
+    <article class="spread">
+      <figure><img loading="lazy" src="../light/ridge.jpg" alt="Pink light on a snowy ridge above the lake in Moppe."><figcaption>Evening in Moppe. Where would the other station go?</figcaption></figure>
+      <div><time datetime="2027-01-02">2 January 2027</time>
+        <h3>What the rider remembers</h3>
+        <p>“She could see the trolley from the hut. I could only hear it.” A line like that beside a photograph might tell you where to stand next time.</p>
+        <p>In <i>Pathologic 2</i>, a place on the map opens a thought and the thoughts around it. Alexandra Golubeva puts it simply: “Replace goals with ideas.” We’d like to try one album spread at dinner, while everyone can still argue about what happened.</p>
+        <p><a href="../../ideas/pathologic-mindmap.html">Read the mindmap notes and three sample captions →</a></p></div>
+    </article>
+    <article class="spread">
+      <figure><img loading="lazy" src="../../screenshots/train.jpg" alt="A traveller on the platform next to a red train in Moppe."><figcaption>Before anyone has agreed where to go.</figcaption></figure>
+      <div><time datetime="2027-01-02">2 January 2027</time>
+        <h3>Three first sketches</h3>
+        <p>We started with a question from <i>Big Walk</i>: when is your friend the most interesting thing to watch? In the garden it’s when the bucket moves. In the mountains it’s when the person at the lever waits.</p>
+        <p>The hill borrows a trick from <i>Townscaper</i>. Draw one curve and let the game figure out the timberwork. You still get to make a terrible bend. Soon you’re running a little amusement park for other people.</p>
+        <p>Let the ride to the hut take care of itself while you talk. Give every turn back to the skier on the descent. Leave time after the hard part for a sauna and dinner.</p></div>
+    </article>
+  </section>
+</main>
+<footer class="wrap"><a href="../../">Moppe</a><a href="../../library.html#ideas">Ideas</a><a href="#">Back to top ↑</a></footer>
+</html>

@@ -4,6 +4,8 @@ This directory holds design essays and speculative directions for Moppe.
 They are useful context, not descriptions of implemented behavior or a
 committed roadmap.
 
+- [What the rider remembers](pathologic-mindmap.md) takes a lesson from
+  Pathologic 2’s mindmap to the [outings album](../docs/outings/index.html).
 - [The second bowl](second-bowl/index.html) is an illustrated proposal.
   Spend an evening by the ferry and compare two ways to start a world.
 - `orientation.md` gives one interpretation of the project's character.
