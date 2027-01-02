@@ -27,14 +27,21 @@ build=$(cd "$build" && pwd)
 if [[ ! -f "$build/build.ninja" ]]; then
   cmake -B "$build" "${configure[@]}"
 fi
-if [[ -n ${FTLC_EDIT:-} ]]; then
+if [[ -n ${FTLC_LIVE:-} ]]; then
+  if [[ -n ${FTLC_EDIT:-} ]]; then
+    echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
+    exit 1
+  fi
+  export FTLC_NATIVE=1
+  set -- --live "$FTLC_LIVE" "$@"
+elif [[ -n ${FTLC_EDIT:-} ]]; then
   export FTLC_NATIVE=1
   set -- --edit "$FTLC_EDIT" "$@"
 elif [[ $FTLC_NATIVE == 1 ]]; then
   set -- --cache "$@"
 fi
 if [[ $FTLC_NATIVE == 1 ]]; then
-  revision=63adb648a6f2be9297f68cb47002514d6521c7e9
+  revision=3b7b5c1d3c05590dae7cbb82cb380b614ce35a8c
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
