@@ -95,6 +95,30 @@ MOPPE_TEST (downhill_outing_tiles_keep_the_lane_open_on_rebuild) {
   MOPPE_CHECK (!solid (at ({ -3.89f, 2, 181.6f })));
   MOPPE_CHECK (solid (at ({ -3.89f, 2, 185.2f })));
   MOPPE_CHECK (!solid (at ({ 0, 1, 184 })));
+  game::GameSession session (hill.params, hill.generated.surface ());
+  session.start_on_foot ();
+  session.walker ().spawn (run.site.at, run.site.forward);
+  auto& cable = session.logic ().m_cable;
+  cable = car;
+  const mov::MoverScene scene (nullptr, session.physics ().id ());
+  const auto below = [&] (position_t p) {
+    return scene
+      .cast_down (
+        p + as_move (displacement ({ 0, 3, 0 })), .05f * u::m, 3.5f * u::m)
+      .hit;
+  };
+  const auto dock = car.cabin ();
+  const auto gate = run.site.world (run.sled ());
+  session.sync_outing_parts (&run, hill.ground ().period (), {});
+  MOPPE_CHECK (below (dock) && below (gate));
+  cable.line.crossing = cable.line.duration / 2;
+  run.z += 10.f * u::m;
+  session.sync_outing_parts (&run, hill.ground ().period (), {});
+  MOPPE_CHECK (!below (dock) && !below (gate));
+  MOPPE_CHECK (below (cable.cabin ()) && below (run.site.world (run.sled ())));
+  cable.line.outing = 0;
+  session.sync_outing_parts (nullptr, hill.ground ().period (), {});
+  MOPPE_CHECK (!below (run.site.world (run.sled ())));
   car.line.outing = 0;
   game::cable_obstacles (field, 2, car, hill.ground ());
   MOPPE_CHECK (!solid (at ({ -2.3f, 1, 104 })));

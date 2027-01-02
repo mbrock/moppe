@@ -24,6 +24,7 @@ namespace moppe::game {
   };
 
   struct Surroundings;
+  struct Toboggan;
 
   // How the view follows whatever the player is doing, the same for every
   // way of getting about: the eyes and the way ahead they look along, and
@@ -93,6 +94,8 @@ namespace moppe::game {
     void settle_bike ();
     void sync_traffic (std::span<const MachineBody> traffic);
     void sync_work_equipment (seconds_t dt);
+    void
+    sync_outing_parts (const Toboggan* run, plan_extent_t period, seconds_t dt);
 
 #define MOPPE_MACHINE(name, body, ...)                                         \
   mov::body& name () noexcept {                                                \
@@ -299,6 +302,14 @@ namespace moppe::game {
       b3BodyId body = b3_nullBodyId;
       b3Vec3 half {};
     };
+    void sync_part (WorkPart& part,
+                    seconds_t dt,
+                    const Mat4& frame,
+                    b3Vec3 centre,
+                    b3Vec3 half,
+                    bool present,
+                    int group);
+    WorkPart m_cabin, m_cradle, m_sled, m_coach, m_raft, m_launch;
     std::vector<WorkPart> m_work_parts;
     Fleet m_fleet;
     mov::Glider m_glider;

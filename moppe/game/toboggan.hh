@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/action_wheel.hh>
+#include <moppe/gfx/mat4.hh>
 #include <moppe/shared/site_frame.hh>
 
 #include <array>
@@ -131,5 +132,6 @@ namespace moppe::game {
     void frame (FrameViewInput&) const;
     void draw (render::Renderer&, render::DrawList&, position_t eye) const;
     displacement_t sled () const;
+    Mat4 sled_frame () const;
   };
 }

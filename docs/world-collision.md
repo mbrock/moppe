@@ -41,14 +41,16 @@ site geometry in the table instead of adding overlapping static copies.
 | `riga k5_house k5_sand k5_wood k5_castle k5_digger k5_hose k5_bike k5_flags` | shared/riga_walk.cc:yard::obstacles | Site walls, fences, garden beds and movable yard props. Cloth, hose and sand use activity interactions rather than rigid walls. |
 | `wayside trail_entry` | game/convivial_places.cc:publish_colliders | Sites, seats, fences and trail entrances settle against local terrain. |
 | `platform` | game/railway.cc:m_platforms | Platform and stairs, clock and sign share supports. |
-| `fingerpost` | game/fingerposts.cc:RoadSigns::settle_shafts | Planted shaft shared by all arrows and clamps. |
+| `fingerpost` | game/fingerposts.cc:RoadSigns::settle_shafts | Planted shaft and measured boards. Clamps share the shaft. |
 | `bus ferry` | game/bus.cc:BusLine::body | Timetabled passenger transport follows the live service. |
 | `run_kiosk run_track run_station run_tow` | game/outing_obstacles.hh:toboggan_obstacles | Course, station and tow supports follow construction. |
-| `run_lake run_sled run_bus run_berries run_guests` | game/toboggan.cc:Toboggan::step | Sled, guests and catches follow the outing simulation. Water and berries are not static barriers. |
+| `run_lake run_sled run_bus` | game/game_step.cc:GameSession::sync_outing_parts | Boat hull, raft deck, sled and coach follow the ride. |
+| `run_berries run_guests` | game/toboggan.cc:Toboggan::step | Guests and catches follow the outing simulation. Water and berries are not static barriers. |
 | `cable_station cable_tower cable_motor` | game/outing_obstacles.hh:cable_obstacles | Static station, motor and tower supports. |
-| `cable_cabin cable_cradle` | game/game_cable.cc:CableCar::cable | Suspended vehicles follow the line, not static scenery. |
+| `cable_cabin cable_cradle` | game/game_step.cc:GameSession::sync_outing_parts | Cabin and service cradle follow the line. Hangers are not separate bodies. |
 | `cable_houses` | game/outing_obstacles.hh:cable_obstacles | Keeper's hut and village houses share rendered frames. |
 | `cable_oskars cable_supper` | pass-through | Scripted host and supper tableau. No independent free-roam bodies. |
 | `soccer` | game/alpine_city.cc:m_ball_x | Court ball uses game-specific kicks and boundaries. Leaf is an effect. |
 | `target_range` | game/range_obstacles.hh:range_obstacles | Deck, cases, dials and breakable chests stay solid outside aiming mode. |
-| `cow horse sheep pig hen chick rooster roe_deer reindeer moose` | pass-through | Wildlife and stock steer or flee under their own simulation. They currently do not block the player or machinery. |
+| `cow horse sheep pig roe_deer reindeer moose` | game/animals.cc:Animals::append_bodies | Moving torsos within 80 m. Tied stock use existing stall contacts. |
+| `hen chick rooster` | pass-through | Small birds yield to passing travellers. |

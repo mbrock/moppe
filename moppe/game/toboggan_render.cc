@@ -132,6 +132,42 @@ namespace moppe::game {
            Mat4::rotation (run.tilt (s), Vec3 (0, 0, 1));
   }
 
+  Mat4 Toboggan::sled_frame () const {
+    if (phase == Phase::running || phase == Phase::ready)
+      return section (*this, z);
+    auto pose = Mat4::translation (displacement_value (sled ()));
+    if (phase == Phase::hauling) {
+      const auto yaw = std::atan (meters_value (line (z + .5f * u::m) -
+                                                line (z - .5f * u::m))) *
+                       u::rad;
+      return pose * Mat4::rotation (yaw, { 0, 1, 0 });
+    }
+    if (phase == Phase::flying || phase == Phase::missed) {
+      const auto clearance = phase == Phase::missed ? height - ground_at (z)
+                             : works.raft ? height - freeboard - heave ()
+                                          : height;
+      // Level the runners before touchdown, not after the nose has cut
+      // through the boards. Leave the ramp at its full pitch.
+      const auto pitch =
+        libm::atan2 (-vertical, std::max (speed, 2.f * u::m / u::s));
+      return pose * Mat4::rotation (
+                      pitch * smoothstep (0.f, .7f, meters_value (clearance)),
+                      { 1, 0, 0 });
+    }
+    if (phase == Phase::berries) {
+      // Tip about the downhill wheel rather than burying it in the soil.
+      const auto since = seconds_value (age);
+      const auto roll =
+        1.05f * (1.f - std::exp (-5.f * since) * std::cos (10.f * since)) *
+        u::rad;
+      return pose *
+             Mat4::translation (Vec3 (
+               0, .42f * libm::sin (roll) + .18f * (1 - libm::cos (roll)), 0)) *
+             Mat4::rotation (roll, { 0, 0, 1 });
+    }
+    return pose;
+  }
+
   static render::MeshPtr bend_panel (render::Renderer& r,
                                      const Toboggan& run,
                                      const model_mesh::Mesh& source,
@@ -461,41 +497,12 @@ namespace moppe::game {
       d.pop ();
     }
     d.push ();
-    if (phase == Phase::running || phase == Phase::ready)
-      d.mult (section (*this, z));
-    else
-      d.translate (sled ());
+    d.mult (sled_frame ());
     if (phase == Phase::hauling) {
-      d.rotate (std::atan (meters_value (line (z + .5f * u::m) -
-                                         line (z - .5f * u::m))) *
-                  u::rad,
-                0,
-                1,
-                0);
       d.push ();
       d.translate (0, .54f, 0);
       part (run_tow_model::hanger, run_tow_model::hanger_far);
       d.pop ();
-    }
-    if (phase == Phase::flying || phase == Phase::missed) {
-      const auto clearance = phase == Phase::missed ? height - ground_at (z)
-                             : works.raft ? height - freeboard - heave ()
-                                          : height;
-      // Level the runners before touchdown, not after the nose has cut
-      // through the boards. Leave the ramp at its full pitch.
-      const auto pitch =
-        libm::atan2 (-vertical, std::max (speed, 2.f * u::m / u::s));
-      d.rotate (
-        pitch * smoothstep (0.f, .7f, meters_value (clearance)), 1, 0, 0);
-    }
-    if (phase == Phase::berries) {
-      // Tip about the downhill wheel rather than burying it in the soil.
-      const auto roll =
-        1.05f * (1.f - std::exp (-5.f * since) * std::cos (10.f * since)) *
-        u::rad;
-      d.translate (
-        0, .42f * libm::sin (roll) + .18f * (1 - libm::cos (roll)), 0);
-      d.rotate (roll, 0, 0, 1);
     }
     part (run_sled_model::body, run_sled_model::body_far);
     for (int axle : { -1, 1 })

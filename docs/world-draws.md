@@ -3,10 +3,9 @@
 Run `tools/check-world-draws` from the checkout. These tables are its
 input. For a new object, add contact in the same placement frame as the
 art, test it, and point to its owner below. Use **Exception:** for something
-that should not block, with the reason. **Gap:** is existing unresolved
-work, not evidence of collision or permission to waive new solid objects.
-Search for `Gap:` for the follow-up list. A soil shadow or a picking target
-is not a solid.
+that should not block, with the reason. A soil shadow or a picking target
+is not a solid. For moving ride bodies see `GameSession::sync_outing_parts`;
+the station and track entries below cover the fixed structures.
 
 Files are relative to `moppe/game/` except `shared/` under `moppe/`.
 Owner paths are relative to `moppe/`. For `mesh`, `mesh_at` and `list`,
@@ -196,7 +195,7 @@ The body mapping is in `moppe/shared/machines.inc`.
 | `flock_render.cc` | batch | `swallow eagle::draw wagtail_body sandpiper::draw oystercatcher::body mallard body wings` | Exception: flock animation, not stationary obstacles. |
 | `flock_render.cc` | batch | `barn_wire twig twig dl.sphere` | Exception: thin perches and mostly buried shore pebbles. |
 | `hens.cc` | mesh | `mesh` | Exception: small mobile birds, not terrain blockers. |
-| `animal_render.cc` | mesh | `parts[part]` | Gap: verify large animal interaction with riders; animation alone does not stop a vehicle. |
+| `animal_render.cc` | mesh | `parts[part]` | `game/animals.cc:Animals::append_bodies` Mammals use moving torso shapes. Tied stock use stall contacts. |
 | `mushrooms.cc` | mesh | `tile.mesh` | Exception: pickable soft growth underfoot. |
 | `star_render.cc` | mesh | `meshes.body meshes.halo` | Exception: collectible and glow, intended to pass through the player. |
 | `game_draw.cc` | batch | `m_blob.draw firefighting.wildfire.draw_char_and_embers draw_ice_trail draw_skate_shadow draw_dust sky::draw_wakes draw_fishing_rings` | Exception: shadows, scorch marks, particles and water or ice traces. |

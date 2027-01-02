@@ -86,6 +86,58 @@ namespace moppe::game {
              std::clamp (tree.radius, 0.14f * u::m, 0.30f * u::m) };
   }
 
+  void GameSession::sync_part (WorkPart& part,
+                               seconds_t dt,
+                               const Mat4& frame,
+                               b3Vec3 centre,
+                               b3Vec3 h,
+                               bool present,
+                               int group) {
+    auto& body = part.body;
+    if (B3_IS_NON_NULL (body) && (!present || h.x != part.half.x ||
+                                  h.y != part.half.y || h.z != part.half.z)) {
+      b3DestroyBody (body);
+      body = b3_nullBodyId;
+    }
+    if (!present)
+      return;
+    const auto p =
+      b3ToPos (mov::to_b3 (frame.transform_point (mov::from_b3 (centre))));
+    const auto axis = [&] (int column) {
+      return b3Normalize (
+        { frame.at (column, 0), frame.at (column, 1), frame.at (column, 2) });
+    };
+    const b3Matrix3 axes { axis (0), axis (1), axis (2) };
+    const auto q = b3MakeQuatFromMatrix (&axes);
+    if (B3_IS_NULL (body)) {
+      auto def = b3DefaultBodyDef ();
+      def.type = b3_kinematicBody;
+      def.position = p;
+      def.rotation = q;
+      body = b3CreateBody (m_physics.id (), &def);
+      auto shape = b3DefaultShapeDef ();
+      shape.filter.categoryBits = 8;
+      shape.filter.maskBits = 4 | 8 | mov::loose_bit;
+      shape.filter.groupIndex = group;
+      const auto hull = b3MakeBoxHull (h.x, h.y, h.z);
+      b3CreateHullShape (body, &shape, &hull.base);
+      part.half = h;
+      return;
+    }
+    // Drive the solver over all the fleet's substeps. A wrap or a
+    // teleport must not plough through everything between the two poses.
+    constexpr speed_t max_sweep = 90.f * u::m / u::s;
+    const auto travel =
+      b3Length (b3SubPos (p, b3Body_GetPosition (body))) * u::m;
+    if (dt > seconds_t {} && travel <= max_sweep * dt)
+      b3Body_SetTargetTransform (body, { p, q }, seconds_value (dt), true);
+    else {
+      b3Body_SetTransform (body, p, q);
+      b3Body_SetLinearVelocity (body, {});
+      b3Body_SetAngularVelocity (body, {});
+    }
+  }
+
   void GameSession::sync_work_equipment (seconds_t dt) {
     // Each call site owns a stable slot, even with its load absent. Never
     // sweep one accessory from a different accessory's last position.
@@ -97,55 +149,17 @@ namespace moppe::game {
                           bool present = true) {
       if (next == m_work_parts.size ())
         m_work_parts.emplace_back ();
-      auto& part = m_work_parts[next++];
       const auto size =
         owner == Machine::helicopter
           ? 1.f * scale_factor[one]
           : m_logic.m_customization.avatar.vehicle_scale (owner);
-      const b3Vec3 h = b3MulSV (size.numerical_value_in (one), half);
-      auto& body = part.body;
-      if (B3_IS_NON_NULL (body) && (!present || h.x != part.half.x ||
-                                    h.y != part.half.y || h.z != part.half.z)) {
-        b3DestroyBody (body);
-        body = b3_nullBodyId;
-      }
-      if (!present)
-        return;
-      const auto p =
-        b3ToPos (mov::to_b3 (frame.transform_point (mov::from_b3 (centre))));
-      const auto axis = [&] (int column) {
-        return b3Normalize (
-          { frame.at (column, 0), frame.at (column, 1), frame.at (column, 2) });
-      };
-      const b3Matrix3 axes { axis (0), axis (1), axis (2) };
-      const auto q = b3MakeQuatFromMatrix (&axes);
-      if (B3_IS_NULL (body)) {
-        auto def = b3DefaultBodyDef ();
-        def.type = b3_kinematicBody;
-        def.position = p;
-        def.rotation = q;
-        body = b3CreateBody (m_physics.id (), &def);
-        auto shape = b3DefaultShapeDef ();
-        shape.filter.categoryBits = 8;
-        shape.filter.maskBits = 4 | 8 | mov::loose_bit;
-        shape.filter.groupIndex = -1 - static_cast<int> (owner);
-        const auto hull = b3MakeBoxHull (h.x, h.y, h.z);
-        b3CreateHullShape (body, &shape, &hull.base);
-        part.half = h;
-        return;
-      }
-      // Drive the solver over all the fleet's substeps. A wrap or a
-      // teleport must not plough through everything between the two poses.
-      constexpr speed_t max_sweep = 90.f * u::m / u::s;
-      const auto travel =
-        b3Length (b3SubPos (p, b3Body_GetPosition (body))) * u::m;
-      if (dt > seconds_t {} && travel <= max_sweep * dt)
-        b3Body_SetTargetTransform (body, { p, q }, seconds_value (dt), true);
-      else {
-        b3Body_SetTransform (body, p, q);
-        b3Body_SetLinearVelocity (body, {});
-        b3Body_SetAngularVelocity (body, {});
-      }
+      sync_part (m_work_parts[next++],
+                 dt,
+                 frame,
+                 centre,
+                 b3MulSV (size.numerical_value_in (one), half),
+                 present,
+                 -1 - static_cast<int> (owner));
     };
     const auto frame = [&] (Machine owner, const mov::Car& truck) {
       const auto size = m_logic.m_customization.avatar.vehicle_scale (owner);

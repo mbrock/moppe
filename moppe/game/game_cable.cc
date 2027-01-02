@@ -470,6 +470,14 @@ namespace moppe::game {
     if (!s.outing)
       return false;
     auto& walker = session ().walker ();
+    // The docked cabin hangs below head height. Put the traveller on
+    // the approach, clear of both the cabin and the station uprights.
+    const auto platform = [&] (position_t dock, direction_t away) {
+      const auto gap = 2.f * u::m + mov::Character::radius *
+                                      walker.scale ().numerical_value_in (one);
+      return world_ground ().on_ground (
+        plan (dock + as_move (along (away, gap))));
+    };
     const auto near = [&] (position_t p) {
       return length (plan (p) - plan (walker.position ())) < cable::reach;
     };
@@ -624,8 +632,7 @@ namespace moppe::game {
       case C::meet:
         s.latched |= S::met;
         car.meeting = 5.f * u::s;
-        walker.spawn (car.top - as_move (along (car.forward, 2.f * u::m)),
-                      car.forward);
+        walker.spawn (platform (car.top, -car.forward), car.forward);
         m_point.cancel_route ();
         m_teleport_cut = true;
         m_phone.remember ("Oskars and the last cable car");
@@ -655,7 +662,9 @@ namespace moppe::game {
         }
         break;
       case C::climb:
-        walker.spawn (s.running () ? car.path : car.top, car.forward);
+        walker.spawn (s.running () ? car.path
+                                   : platform (car.top, -car.forward),
+                      car.forward);
         session ().settle_camera (surface ());
         m_teleport_cut = true;
         break;
@@ -675,7 +684,7 @@ namespace moppe::game {
         break;
       case C::step_out:
         s.boarded = false;
-        walker.spawn (car.top, car.forward);
+        walker.spawn (platform (car.top, -car.forward), car.forward);
         session ().settle_camera (surface ());
         m_teleport_cut = true;
         break;
@@ -685,8 +694,7 @@ namespace moppe::game {
         m_teleport_cut = true;
         break;
       case C::leave:
-        walker.spawn (world_ground ().on_ground (plan (car.bottom)),
-                      car.forward);
+        walker.spawn (platform (car.bottom, car.forward), car.forward);
         session ().settle_camera (surface ());
         s.boarded = false;
         car.pressed = false;

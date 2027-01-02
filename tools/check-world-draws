@@ -142,7 +142,7 @@ def main():
             if not path.is_file() or not re.search(
                     r'\b' + re.escape(owner[2]) + r'\b', source(path)):
                 errors.append(f'{where}: missing contact owner {owner[1]}:{owner[2]}')
-        elif not re.fullmatch(r'(Exception|Gap): \S.+', policy):
+        elif not re.fullmatch(r'Exception: \S.+', policy):
             errors.append(f'{where}: give a contact owner or an explicit reason')
         for name in keys.strip('`').split():
             key = kind + ':' + name

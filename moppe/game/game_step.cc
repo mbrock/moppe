@@ -32,6 +32,90 @@ namespace moppe::game {
     }
   }
 
+  void GameSession::sync_outing_parts (const Toboggan* run,
+                                       plan_extent_t period,
+                                       seconds_t dt) {
+    const auto here = subject_position ();
+    const auto frame = [&] (position_t at, const Mat4& axes) {
+      return Mat4::translation (
+               position_value (terrain::nearest_image (at, here, period))) *
+             axes;
+    };
+    const auto remove = [&] (WorkPart& part) {
+      sync_part (part, dt, {}, {}, {}, false, 0);
+    };
+    const auto& car = logic ().m_cable;
+    if (car.line.outing) {
+      const auto axes = Mat4::basis (direction_value (car.right),
+                                     { 0, 1, 0 },
+                                     direction_value (car.forward));
+      sync_part (m_cabin,
+                 dt,
+                 frame (car.cabin (), car.cabin_axes ()),
+                 { 0, 1.1f, 0 },
+                 { 1.51f, 1.33f, 1.55f },
+                 true,
+                 0);
+      sync_part (
+        m_cradle,
+        dt,
+        frame (car.trolley (),
+               axes * Mat4::rotation (car.cradle_tilt (), { 0, 0, 1 })),
+        { 0, .43f, 0 },
+        { .83f, .73f, 1.02f },
+        true,
+        0);
+    } else {
+      remove (m_cabin);
+      remove (m_cradle);
+    }
+    if (!run) {
+      remove (m_sled);
+      remove (m_coach);
+      remove (m_raft);
+      remove (m_launch);
+      return;
+    }
+    const auto axes = Mat4::basis (direction_value (run->site.across ()),
+                                   { 0, 1, 0 },
+                                   direction_value (run->site.forward));
+    const auto site = frame (run->site.at, axes);
+    sync_part (m_sled,
+               dt,
+               site * run->sled_frame (),
+               { 0, .34f, 0 },
+               { .48f, .34f, .84f },
+               true,
+               0);
+    sync_part (m_coach,
+               dt,
+               site,
+               { meters_value (run->bus) - 11,
+                 meters_value (run->bed (run->start)) + 1.77f,
+                 -70.5f },
+               { 4, 1.7f, 1.48f },
+               run->open || run->bus > -36.f * u::m ||
+                 run->view == RunState::View::bus,
+               0);
+    sync_part (m_raft,
+               dt,
+               site,
+               { 0,
+                 meters_value (run->heave ()) - .13f,
+                 meters_value (run->landing ()) },
+               { 3.1f, .33f, 3.6f },
+               run->works.raft != 0,
+               0);
+    sync_part (m_launch,
+               dt,
+               site,
+               { -4, .21f, meters_value (run->boat) },
+               { .94f, .45f, 1.91f },
+               run->open || run->view == RunState::View::boat ||
+                 run->splash > meters_t {},
+               0);
+  }
+
   TrafficBuffers::Farm::loan TrafficBuffers::borrow (std::size_t buses) {
     auto slot = m_free.try_borrow ();
     if (!slot)
@@ -725,6 +809,8 @@ namespace moppe::game {
         session ().fire_hose_reel (), 0.0f * u::m, FireHose::max_length);
     const auto meals = logic ().m_hospitality.meals;
     m_places.lift.sync (session (), floor.period (), dt);
+    session ().sync_outing_parts (
+      m_run ? &*m_run : nullptr, floor.period (), dt);
     const GameSessionAdvanceResult advance =
       advance_game_session (world (),
                             surface (),
