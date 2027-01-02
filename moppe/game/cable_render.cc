@@ -280,8 +280,8 @@ namespace moppe::game {
     }
     {
       Object cabin (dl);
-      place (c.cabin ());
-      dl.rotate (c.roll (), 0, 0, 1);
+      dl.translate (c.cabin ());
+      dl.mult (c.cabin_axes ());
       box (dark, metres (0, 2.94f, 0), metres (.29f, 1, .36f));
       box (steel, metres (0, 3.4f, 0), metres (.43f, .34f, 1.42f));
       for (auto s : { -1.f, 1.f }) {

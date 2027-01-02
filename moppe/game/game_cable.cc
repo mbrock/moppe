@@ -1,6 +1,7 @@
 #include <moppe/game/game.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 
@@ -28,6 +29,84 @@ namespace moppe::game {
       const auto t =
         seconds_value (line.crossing) / seconds_value (line.duration);
       return t * t * (3.f - 2.f * t);
+    }
+
+    struct Suspension {
+      meters_t rope {}, body {};
+    };
+
+    // Solve once on the common crossing clock. A late passenger can sample
+    // the same gust halfway through without sending velocities on the wire.
+    Suspension suspension (seconds_t time) {
+      static constexpr int hz = 60;
+      constexpr int end =
+        hz * int (CableSignal::duration.numerical_value_in (u::s));
+      static const auto ride = [] {
+        std::array<Suspension, end + 1> track {};
+        constexpr auto dt = 1.f * u::s / hz;
+        constexpr auto gravity = 9.81f * u::m / u::s / u::s;
+        speed_t rope {}, body = .78f * u::m / u::s;
+        // Gaps between the trees, open water and the lee of the tower.
+        // Signed peaks are lateral accelerations, with a soft attack and tail.
+        struct Gust {
+          seconds_t start, width;
+          metres_per_second_squared_t peak;
+        };
+        constexpr auto gust = [] (auto start, auto width, auto peak) {
+          return Gust { start * u::s, width * u::s, peak * u::m / u::s / u::s };
+        };
+        constexpr Gust wind[] = {
+          gust (4.f, 2.8f, .58f),     gust (13.f, 1.7f, -.88f),
+          gust (17.f, 4.2f, -.47f),   gust (26.f, 2.f, 1.1f),
+          gust (32.f, 3.7f, -.62f),   gust (41.f, 2.5f, .69f),
+          gust (46.9f, 3.3f, -1.08f), gust (49.6f, 1.3f, .52f),
+          gust (58.f, 2.1f, .95f),    gust (66.f, 4.6f, .58f),
+          gust (73.f, 2.4f, -.76f),   gust (76.f, 3.1f, 1.24f),
+          gust (83.f, 1.5f, -.51f),   gust (86.4f, 2.5f, 1.04f),
+          gust (94.f, 3.5f, -.75f),   gust (104.f, 2.f, .81f),
+          gust (109.f, 1.3f, -.65f),  gust (117.f, 3.8f, -.97f),
+          gust (126.f, 1.9f, .84f),   gust (132.f, 4.5f, -.5f),
+          gust (143.f, 3.f, .85f),    gust (147.f, 1.75f, .64f),
+          gust (156.f, 2.6f, -.83f),  gust (167.f, 3.f, .75f),
+          gust (175.f, 1.3f, -.42f),
+        };
+        for (int i = 1; i <= end; ++i) {
+          const auto t = i * dt;
+          metres_per_second_squared_t push {};
+          for (const auto& g : wind) {
+            if (g.start > t)
+              break;
+            if (t < g.start + g.width) {
+              const auto x =
+                seconds_value (t - g.start) / seconds_value (g.width);
+              push += g.peak * (16.f * x * x * (1.f - x) * (1.f - x));
+            }
+          }
+          // The shoe kicks twice, as the front and rear axles come off
+          // the guide. The returning rope tugs back on the hanging mass.
+          if (i == end / 2)
+            body -= 1.12f * u::m / u::s;
+          if (i == end / 2 + 9)
+            rope += .64f * u::m / u::s;
+          const auto [x, y] = track[i - 1];
+          const auto pull =
+            gravity * ((y - x) / hanger) + .38f * (body - rope) / u::s;
+          body += (push - pull) * dt;
+          rope += (1.6f * pull + .28f * push - 17.f * x / u::s / u::s -
+                   1.55f * rope / u::s) *
+                  dt;
+          track[i] = { x + rope * dt, y + body * dt };
+        }
+        return track;
+      }();
+      const auto step =
+        std::clamp (seconds_value (time) * hz, 0.f, float (end));
+      const auto i = std::min (int (step), end - 1);
+      const auto& a = ride[i];
+      const auto& b = ride[i + 1];
+      const auto dock = std::min (1.f, (end - step) / (3.f * hz));
+      return { (a.rope + (b.rope - a.rope) * (step - i)) * dock,
+               (a.body + (b.body - a.body) * (step - i)) * dock };
     }
   }
 
@@ -95,21 +174,33 @@ namespace moppe::game {
                              : line.crossing - .5f * line.duration;
     const auto bounce = cable::rebound (age, 5.7f * u::rad / u::s) * .46f *
                         u::m * std::min (1.f, influence * 56.f);
+    const auto sway =
+      service ? meters_t {}
+              : cable::suspension (line.crossing).rope * (4.f * influence);
     return top + (bottom - top) * t +
            as_move (
+             along (right, sway) +
              along (cable::up, cable::clearance + rise * tent - sag + bounce));
   }
 
   radians_t CableCar::roll () const {
+    const auto state = cable::suspension (line.crossing);
+    return libm::atan2 (meters_value (state.body - state.rope),
+                        meters_value (cable::hanger));
+  }
+
+  Mat4 CableCar::cabin_axes () const {
+    constexpr auto rate = 2.05f * u::rad / u::s;
     const auto t = line.crossing;
-    const auto exposed = std::clamp (
-      seconds_value (std::min (t, line.duration - t)) / 6.f, 0.f, 1.f);
-    constexpr auto rate = 1.7f * u::rad / u::s;
-    const auto wind = .112f * libm::sin (t * rate) +
-                      .052f * libm::sin (t * (.73f * u::rad / u::s));
-    return (exposed * wind + .17f * cable::rebound (t, rate) -
-            .26f * cable::rebound (t - line.duration * .5f, rate)) *
-           u::rad;
+    const auto pitch =
+      (.066f * cable::rebound (t, rate) -
+       .093f * cable::rebound (t - .5f * line.duration, rate)) *
+      u::rad;
+    return Mat4::basis (direction_value (right),
+                        Vec3 (0, 1, 0),
+                        direction_value (forward)) *
+           Mat4::rotation (roll (), Vec3 (0, 0, 1)) *
+           Mat4::rotation (pitch, Vec3 (1, 0, 0));
   }
 
   radians_t CableCar::tilt () const {
@@ -129,9 +220,10 @@ namespace moppe::game {
   }
 
   position_t CableCar::cabin () const {
-    return cable (cable::carriage (line, false) * proportion[one]) +
-           as_move (along (right, cable::hanger * libm::sin (roll ())) -
-                    along (cable::up, cable::hanger * libm::cos (roll ())));
+    const auto hanger = cabin_axes ().transform_vector (
+      Vec3 (0, meters_value (cable::hanger), 0));
+    return cable (cable::carriage (line, false) * proportion[one]) -
+           as_move (displacement (hanger));
   }
 
   void MoppeGame::start_cable (std::string_view shot) {
@@ -516,9 +608,8 @@ namespace moppe::game {
       : s.cradle
         ? car.trolley ()
         : car.cabin () +
-            as_move (along (car.right, side * .54f * libm::cos (car.roll ())) +
-                     along (cable::up, side * .54f * libm::sin (car.roll ())) +
-                     along (car.forward, row * .48f));
+            as_move (displacement (car.cabin_axes ().transform_vector (Vec3 (
+              .54f * meters_value (side), 0, .48f * meters_value (row)))));
     walker.spawn (feet,
                   car.supper > seconds_t {}
                     ? unit_direction (direction_value (car.right) *

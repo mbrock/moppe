@@ -49,6 +49,7 @@ MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
   car.span = 1000.f * u::m;
   car.rise = 35.f * u::m;
   car.right = unit_direction (Vec3 (1, 0, 0));
+  car.forward = unit_direction (Vec3 (0, 0, 1));
   const auto quarter = .25f * proportion[one];
   const auto midpoint = .5f * proportion[one];
   const auto first = car.cable (quarter);
@@ -56,8 +57,18 @@ MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
   const auto support = car.cable (midpoint);
   car.line.crossing = 60.f * u::s;
   MOPPE_CHECK (y_of (car.cable (quarter)) < y_of (first));
+  MOPPE_CHECK (abs (x_of (car.cable (quarter))) > .001f * u::m);
   MOPPE_CHECK (car.cable (3.f * quarter) == second);
   MOPPE_CHECK (car.cable (midpoint) == support);
+  // Both roll and pitch move the floor, but never pull the grip off the wire.
+  car.line.crossing = 90.75f * u::s;
+  const auto grip =
+    car.cabin () + as_move (displacement (
+                     car.cabin_axes ().transform_vector (Vec3 (0, 3.4f, 0))));
+  const auto on_wire =
+    car.cable ((meters_value (z_of (grip)) / 1000.f) * proportion[one]);
+  MOPPE_CHECK ((grip - on_wire).magnitude () < .001f * u::m);
+  MOPPE_CHECK (abs (z_of (grip) - z_of (car.cabin ())) > .05f * u::m);
   car.line.crossing = 120.f * u::s;
   MOPPE_CHECK (car.cable (quarter) == first);
   MOPPE_CHECK (y_of (car.cable (3.f * quarter)) < y_of (second));

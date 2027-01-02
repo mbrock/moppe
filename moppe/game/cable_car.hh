@@ -1,6 +1,6 @@
 #pragma once
 
-#include <moppe/gfx/math.hh>
+#include <moppe/gfx/mat4.hh>
 
 #include <algorithm>
 #include <cstdint>
@@ -76,6 +76,7 @@ namespace moppe::game {
     position_t trolley () const;
     position_t cabin () const;
     radians_t roll () const;
+    Mat4 cabin_axes () const;
     radians_t tilt () const;
     static constexpr auto centre = .18f * u::rad;
     void compose (struct FrameViewInput&) const;
