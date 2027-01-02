@@ -20,6 +20,7 @@ Chapel views. The last column records what the next pass must check.
 | [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
 | [Cable stations](../../moppe/game/cable_station_model.hh) | Staggered masonry, curved larch and brass trim at both stops. | Inspect the change of detail on arrival. |
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
+| [Fingerposts](../../moppe/game/fingerposts.cc) | Shod pine, bolted irons and bevelled arrows. Both sides of the six-way fork keep their names and distances. | Check bolt shimmer and GPU cost on Chapel. |
 | [Trail entry](../../tools/figure/trail_entry.py) | Timber braces, shingles, steel straps and looped cycle stands. Gateways follow connected paths. | Check post bases through grass and the approach on Chapel. |
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Chapel confirms a distinct round tail lamp and visible rack rails. Distant wheels stay centred on the axles. | Check lens detail, metal reflections, enamel and tread in daylight without boost. |
@@ -35,6 +36,12 @@ In the [earlier survey](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1
 (cache 60014), none of eight fixed offsets crossed a trail. The same fit
 found Lugnspåret and Fagerleden there. The other six sites lacked a
 connected footpath or clearance from the road.
+
+The [fingerpost probe](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07)
+kept 392 sites, 1,816 boards and 48,672 glyphs. The warm all-map bake in
+the test renderer rose from about 13 to 56 ms. The extra 23.1 MiB counts
+unindexed geometry across all sites. The game builds signs by square and
+indexes vertices before upload. Neither number measures frame time.
 
 ## Structure teams
 

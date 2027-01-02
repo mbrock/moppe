@@ -1,9 +1,9 @@
 # Blender and texture register
 
-2 January 2027, including the roadside bus shelter.
-The [inventory](README.md#where-to-find-an-item) found **82** Blender
-sources, **4,700,939** stored triangles and **692 of 2,119** paint slots
-with detail tags across **42** palettes. All 82 bundles have vertex normals
+2 January 2027, including the fingerpost and its fittings.
+The [inventory](README.md#where-to-find-an-item) found **83** Blender
+sources, **4,701,147** stored triangles and **692 of 2,124** paint slots
+with detail tags across **42** palettes. All 83 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
 defects. A is everyday exposure, B local or recurring, C occasional.
@@ -58,6 +58,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | A | `farm` | 16/54 | M | Coated panes, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Four flat panes preserve the cottage crossbars at distance (+24 triangles per house). Check snow, ruins and glazing at dusk. |
 | B | `wayside` | 0/29 | – | Directional timber and stone on benches, fences, shelter and kiosk. Export includes lashed split rails and stacked firewood. Test slat gaps. |
 | A | [`bus_shelter`](../../tools/figure/bus_shelter.py) | 8/12 | F | Timber boards, pine bench and folded metal roof. Near 6,336 triangles, far and shadow 396. Check battens at the switch and shaded stop names. |
+| A | [`fingerpost`](../../tools/figure/fingerpost.py) | 0/5 | – | Pine post with directional timber at draw time, stepped cap and iron shoe (156 triangles). Bolted clamp per arrow (52). Variable boards remain procedural. Check highlights on the bolts in motion. |
 | B | [`trail_entry`](../../tools/figure/trail_entry.py) | 0/10 | – | Shingled arch (2,780 triangles) and cycle rack (2,556). Seven directional timber bindings at draw time, blackened iron straps and galvanised loops. Check loop shimmer and post alignment with the path. |
 | B | [`platform`](../../tools/figure/railway_platform.py) | 0/13 | – | Granite deck (2,772 triangles) and suspended sign with coated enamel, brass and luminous dial (4,728). Vertex AO and normals, no relief maps. Deck detail drops out with sleepers. Check paving seams and thin clock marks. |
 | B | `city` | 13/51 | F | [Near facades](../../moppe/game/alpine_city.cc) use 20 relief bindings and an atlas. Recessed windows and shop glass, stone courses, awning trim and supports. Check the transition to untextured distant walls. |
