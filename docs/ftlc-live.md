@@ -115,6 +115,10 @@ check the result with Clang and upstream mp-units.
   a number on the new line. To narrow the selection, set `FTLC_LIVE` to
   one source, an included header or a directory.
 - The watcher follows the sources and headers FTLC actually compiled.
+  On each update the compiler also checks failed include searches and
+  file identities. A new header earlier in the search path or a split
+  hard link to a `#pragma once` header can change the declarations even
+  if none of the watched text changed.
   Restart for new files, build flags, generated code, C inputs or files
   copied by the compiler's [compatibility patch](https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/moppe/moppe.patch).
 - A syntax or units error leaves the last working revision active. Fix it
