@@ -149,16 +149,19 @@ inline Result stone_section (const float3& p, float lime) {
   T seam = stone_facet (cell, square, hex, u, v, w);
   T broken = stone_opening (fold + 0.37f * t1 + 0.15f * t3, 0.33f, 0.67f);
   T joint = stone_joint (seam, broken, 0.009f, 33.0f);
-  T bed = stone_fold (v + 0.31f * fold);
+  // Skew about each split: a long worn sill below a short, sharp lip.
+  // Fold again so the skew closes across the back of each bed.
+  T dip = v + 0.31f * fold;
+  T bed = stone_fold (dip + 0.46f * stone_fold (dip));
   T split = stone_joint (bed, stone_opening (t0, 0.08f, 0.45f), 0.007f, 16.0f);
   // Blend after folding so the wider limestone beds still close at 16 m.
   T beds = split;
   if (lime > 0.001f) {
     T rise =
       stone_fold (stone_plane<T> (p, float3 { 0.125f, 1.125f, -0.0625f }));
-    T shelf =
-      stone_fold (stone_plane<T> (p, float3 { 0.0625f, 2.375f, -0.0625f }) +
-                  0.67f * rise + 0.34f * warp + 0.066f * t1 + 0.035f * t2);
+    T course = stone_plane<T> (p, float3 { 0.0625f, 2.375f, -0.0625f }) +
+               0.67f * rise + 0.34f * warp + 0.066f * t1 + 0.035f * t2;
+    T shelf = stone_fold (course + 0.57f * stone_fold (course));
     T washed = stone_opening (fold + 0.4f * t1 + 0.24f * t0, 0.085f, 0.37f);
     T ledge = stone_joint (shelf, washed, 0.021f, 13.0f);
     beds = mix (split, ledge, lime);
@@ -206,8 +209,13 @@ stone_intersection (const float3& p, const float3& ray, float lime) {
 
 inline float stone_blocker (
   const float3& p, const float3& sun, float depth, float step, float lime) {
-  float over = depth - stone_depth (p + sun * step, lime);
-  return gpu_smoothstep (0.001f, 0.007f, over);
+  // Once the ray clears the mesh no part of the inset can block it.
+  float blocked = 0.0f;
+  if (depth > 0.0006f) {
+    float over = depth - stone_depth (p + sun * step, lime);
+    blocked = gpu_smoothstep (0.0006f, 0.002f + 0.065f * step, over);
+  }
+  return blocked;
 }
 
 inline float4 stone_fabric (const float3& p, float frequency, unsigned mask) {
@@ -318,7 +326,11 @@ inline StoneHit read_stone (const float3& surface,
       float3 site = at + grain.w * float3 { 0.002f, 0.001f, -0.003f };
       crystal = mix (0.5f, stone_crystal (128.0f * site), pin);
     }
-    float3 g = resolved * rgb (face.profile) +
+    // The implicit surface normal is n + grad(depth). Express it as
+    // a tangent tilt before adding the independent mineral grain.
+    float3 relief = rgb (face.profile);
+    float scale = gpu_max (0.28f, 1.0f + dot (n, relief));
+    float3 g = (resolved / scale) * relief +
                0.017f * (fleck.x * a + fleck.y * b + fleck.z * c) +
                fine * mix (0.29f, 0.215f, lime) * rgb (grain);
     float3 slope = g - n * dot (g, n);

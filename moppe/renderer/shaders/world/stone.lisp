@@ -120,7 +120,9 @@
             ;; Some cross joints have healed. Beds run through them.
             (broken ,(opens '(+ fold (* 0.37 t1) (* 0.15 t3)) 0.33 0.67))
             (joint ,(joint 'seam 'broken 0.009 33.0))
-            (bed ,(fold '(+ v (* 0.31 fold))))
+            ;; A long worn sill below a short lip. Refold across the back.
+            (dip (+ v (* 0.31 fold)))
+            (bed ,(fold `(+ dip (* 0.46 ,(fold 'dip)))))
             (split ,(joint 'bed (opens 't0 0.08 0.45) 0.007 16.0))
             ;; A limestone sheet opens into flatter, wider beds.
             ;; Vary the thickness along the dip. Blend the openings
@@ -128,9 +130,10 @@
             (beds
               (only-where (> ,lime 0.001) split
                 (let* ((rise ,(fold (plane 0.125 1.125 -0.0625)))
-                       (shelf ,(fold `(+ ,(plane 0.0625 2.375 -0.0625)
-                                         (* 0.67 rise) (* 0.34 warp)
-                                         (* 0.066 t1) (* 0.035 t2))))
+                       (course (+ ,(plane 0.0625 2.375 -0.0625)
+                                  (* 0.67 rise) (* 0.34 warp)
+                                  (* 0.066 t1) (* 0.035 t2)))
+                       (shelf ,(fold `(+ course (* 0.57 ,(fold 'course)))))
                        (washed ,(opens '(+ fold (* 0.4 t1) (* 0.24 t0))
                                        0.085 0.37))
                        (ledge ,(joint 'shelf 'washed 0.021 13.0)))
@@ -191,8 +194,10 @@
     (mix (swizzle left :x) (swizzle right :x) (/ (swizzle left :y) total))))
 
 (define-shader-function stone-blocker (p sun depth step-m lime)
-  (let* ((over (- depth (stone-depth (+ p (* sun step-m)) lime))))
-    (smoothstep 0.001 0.007 over)))
+  ;; Nothing can block the ray above the mesh. Soften distant shadows.
+  (only-where (> depth 0.0006) 0.0
+    (let* ((over (- depth (stone-depth (+ p (* sun step-m)) lime))))
+      (smoothstep 0.0006 (+ 0.002 (* 0.065 step-m)) over))))
 
 ;;; A stretched grain, cut obliquely to all three world axes. Integer
 ;;; rows keep even the inclined section continuous across the repeat.
@@ -292,7 +297,9 @@
                         (* 128.0 (+ at (* (swizzle grain :w)
                                           (vec3 0.002 0.001 -0.003)))))
                   pin)))
-         (g (+ (* resolved relief)
+         ;; Convert n + grad(depth) to a tilt before adding grain.
+         (scale (max 0.28 (+ 1.0 (dot n relief))))
+         (g (+ (* (/ resolved scale) relief)
                (* 0.017 (+ (* (swizzle fleck :x) (vec3 2.0 -1.0 2.0))
                            (* (swizzle fleck :y) (vec3 2.0 2.0 -1.0))
                            (* (swizzle fleck :z) (vec3 -1.0 2.0 2.0))))
