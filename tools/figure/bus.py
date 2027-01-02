@@ -36,8 +36,7 @@ and grips, the steering wheel's hub and a point down its column, the
 passengers' seats from the front backward and from the right to the
 left (seat_01 to seat_42), the ground beside the door, the step inside
 it and the aisle above that, the lamps, and the middle of the
-destination sign, which is blank for the game to letter (0.92 m by
-0.15 m).
+destination sign. The roller blind reads 1 RINGLINJEN.
 
 Rebuilding discards hand edits to the .blend.
 """
@@ -49,6 +48,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
+from bodywork import text  # noqa
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blender,  # noqa
                     blob, finest, loft, material, merge, part, slab, torus,
                     tube)
@@ -116,6 +116,10 @@ PALETTE = {
     "mirror": (0.78, 0.80, 0.82),
     "lining": (0.76, 0.79, 0.70),
     "floor": (0.33, 0.25, 0.19),
+    "oak": (0.64, 0.41, 0.22),
+    "moquette": (0.19, 0.35, 0.39),
+    "brass": (0.91, 0.65, 0.32),
+    "reflection": (0.19, 0.27, 0.32),
     "seat": (0.47, 0.15, 0.12),
     "dash": (0.11, 0.11, 0.115),
     "leather": (0.50, 0.30, 0.15),
@@ -147,6 +151,10 @@ FINISH = {
     "mirror": dict(metallic=1.0, roughness=0.02),
     "lining": dict(roughness=0.8),
     "floor": dict(roughness=0.6, coat=0.2),
+    "oak": dict(roughness=0.42, coat=0.35),
+    "moquette": dict(roughness=0.86, sheen=0.5),
+    "brass": dict(metallic=0.92, roughness=0.32),
+    "reflection": dict(roughness=0.24, coat=0.5),
     "seat": dict(roughness=0.5, sheen=0.25),
     "dash": dict(roughness=0.6),
     "leather": dict(roughness=0.55, sheen=0.2),
@@ -543,6 +551,12 @@ def build():
     scene.collection.children.link(coll)
     m = {name: material(name, c, emit=name in LAMPS, **FINISH[name])
          for name, c in PALETTE.items()}
+    for tag, paints in {"metal": ("steel", "brass"),
+                        "leather": ("leather", "seat", "dash"),
+                        "linen": ("lining",), "twill": ("moquette",),
+                        "canvas": ("canvas",), "wood": ("oak",)}.items():
+        for paint in paints:
+            m[paint]["moppe_surface"] = tag
 
     b = assembly("body", coll, O, mesh="body")
     g = assembly("glass", coll, O, mesh="glass")
@@ -550,6 +564,8 @@ def build():
     shell(skin)
     windows(skin, panes)
     floor(skin)
+    entry(b, m)
+    insignia(b, m)
     housings(skin)
     line(skin, bright(STRIPE), "chrome")
     line(skin, bright(BELT - 0.035), "chrome")
@@ -567,6 +583,7 @@ def build():
     doors(coll, m)
     wheels(coll, m)
     steering(coll, m)
+    distance_models(scene, b, m)
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)
@@ -677,13 +694,25 @@ def outline(h, lift):
 def floor(skin):
     """The floor, the step well inside the door, and the plate under
     it all."""
-    xr = x_low(FLOOR) - T
-    loop = outline(FLOOR, -T)
-    loop += [V((-xr, FLOOR, DOOR[0])), V((-WELL, FLOOR, DOOR[0])),
-             V((-WELL, FLOOR, DOOR[1])), V((-xr, FLOOR, DOOR[1]))]
-    skin.face(loop, "floor", UP)
-    skin.face(outline(SKIRT + 0.03, -0.01), "under", -UP)
+    # Cut both plates back to the wheel wells. An uninterrupted deck
+    # slices through the tyres, visible from the kerb.
+    for h, t, mat, normal in ((FLOOR, T, "floor", UP),
+                              (SKIRT + 0.03, 0.01, "under", -UP)):
+        x = x_low(h) - t
+        radius = math.sqrt(ARCH ** 2 - max(0, h - R) ** 2)
+        loop = []
+        for s in (1, -1):
+            loop += [on_skin(p, h, -t) for p in cap_run(s)[::s]]
+            cuts = [(z - radius, z + radius, HOUSE) for z in AXLES]
+            if s < 0 and h == FLOOR:
+                cuts.append((*DOOR, WELL))
+            for z0, z1, inner in sorted(cuts, reverse=s > 0):
+                a, b = (z1, z0) if s > 0 else (z0, z1)
+                loop.extend([V((s * x, h, a)), V((s * inner, h, a)),
+                             V((s * inner, h, b)), V((s * x, h, b))])
+        skin.face(loop, mat, normal)
 
+    xr = x_low(FLOOR) - T
     corner = [V((-xr, 0, DOOR[0])), V((-WELL, 0, DOOR[0])),
               V((-WELL, 0, DOOR[1])), V((-xr, 0, DOOR[1]))]
     middle = V((-(xr + WELL) / 2, STEP, (DOOR[0] + DOOR[1]) / 2))
@@ -730,6 +759,85 @@ def housings(skin):
                     q = [outer[k], outer[k + 1], inner[k + 1], inner[k]]
                     skin.face(q, mat, (hub - mean(q)) * way, group)
                 skin.face(inner, mat, V((s * way, 0, 0)))
+
+
+def entry(b, m):
+    # A fluted mat between two metal nosings. Keep the lip inside the
+    # closed leaves and the grab rails on the fixed side of the jambs.
+    z = sum(DOOR) / 2
+    for x, h in ((-1.165, STEP), (-WELL + 0.023, FLOOR)):
+        part(b, "sill", slab(V((x, h, z)), (0.023, 0.009, 0.51)),
+             m["steel"], levels=0, bevel=0.004)
+        part(b, "safety_edge", slab(V((x, h + 0.01, z)),
+                                    (0.012, 0.002, 0.50)), m["paint"],
+             levels=0, smooth=False)
+    part(b, "mat", slab(V((-0.955, STEP + 0.004, z)), (0.18, 0.005, 0.49)),
+         m["rubber"], levels=0, bevel=0.003)
+    ribs = [slab(V((-1.12 + k * 0.03, STEP + 0.009, z)),
+                 (0.009, 0.004, 0.48)) for k in range(12)]
+    part(b, "grip", merge(*ribs), m["black"], levels=0, bevel=0.003)
+    for end in DOOR:
+        path = [V((-WELL, 0.97, end)), V((-1.06, 1.14, end)),
+                V((-1.09, 1.19, end)), V((-1.09, 1.66, end)),
+                V((-1.06, 1.71, end)), V((-WELL, 1.88, end))]
+        part(b, "handrail", tube(path, 0.021, sides=10), m["brass"], levels=0)
+        part(b, "grip_wrap", tube([path[2] + UP * 0.05, path[3] - UP * 0.05],
+                                  0.025, sides=10), m["leather"], levels=0)
+
+
+def insignia(b, m):
+    skin = Skin(m)
+    # Flat signwriting in the same face as the stop. Fit the visible
+    # outlines, not the font's line box, to each panel.
+    def letters(label, centre, along, height, mat):
+        font = os.path.join(ROOT, "fonts/Geomini-SemiBold.ttf")
+        verts, faces = text(label, 1, 0, resolution=3, font=font)
+        lo, hi = (V((fn(v.x for v in verts), fn(v.y for v in verts), 0))
+                  for fn in (min, max))
+        scale = height / (hi.y - lo.y)
+        mid = (lo + hi) / 2
+        points = [centre + (along * (v.x - mid.x) + UP * (v.y - mid.y)) * scale
+                  for v in verts]
+        for face in faces:
+            skin.face([points[i] for i in face], mat, along.cross(UP))
+
+    letters("1  RINGLINJEN", V((0, 2.56, ZB + DF - 0.141)), RIGHT, 0.09, "navy")
+    for end, h in ((1, 0.645), (-1, 0.86)):
+        letters("AC  521", on_skin(face_post(end, 0), h, 0.018),
+                RIGHT * end, 0.075, "black")
+
+    # The winged wheel repeats at the stop-side window and on the tail.
+    tail = face_post(-1, 0.51)
+    for n, at in ((RIGHT, V((W, 1.045, 1.62))),
+                  (-RIGHT, V((-W, 1.045, 1.62))),
+                  (outward(tail, 1.04), on_skin(tail, 1.04))):
+        along = UP.cross(n)
+        for i, width in enumerate(() if n.z else (0.44, 0.37, 0.30)):
+            centre = at + UP * (0.075 - i * 0.075) + n * 0.005
+            skin.face([centre + along * x + UP * y for x, y in
+                       ((-width, 0.025), (width, 0.025),
+                        (width - 0.05, -0.025), (-width + 0.05, -0.025))],
+                      "navy", n)
+        for r, offset, mat in ((0.164, 0.01, "brass"), (0.145, 0.017, "navy")):
+            centre = at + n * offset
+            part(b, "roundel", loft([(centre - n * 0.012, r, r),
+                                     (centre, r, r)], UP, sides=24),
+                 m[mat], levels=0, smooth=False)
+        letters("1", at + n * 0.02, along, 0.20, "cream")
+    skin.build(b, "signwriting")
+
+    # Pressed cooling louvres aft of the rear axle. Each hood casts a
+    # narrow shadow on the throat below it.
+    vents = Skin(m)
+    for s in (-1, 1):
+        for z in (-4.46, -3.85):
+            posts = [post(0, s, z + d) for d in (-0.26, 0.26)]
+            for i in range(5):
+                h = 0.81 + 0.096 * i
+                ribbon(vents, posts, [(h, 0.005), (h + 0.045, 0.005)], "under")
+                ribbon(vents, posts, [(h + 0.025, 0.028), (h + 0.05, 0.025),
+                                      (h + 0.069, 0.0)], "paint")
+    vents.build(b, "louvres")
 
 
 def arches(b, m):
@@ -947,6 +1055,14 @@ def roof_fittings(b, m):
     part(b, "suitcase_small", slab(V((0.22, deck + 0.08, z1 - 1.8)),
                                    (0.20, 0.08, 0.30)), m["seat"],
          levels=0, bevel=0.02)
+    for x in (-0.41, 0.05):
+        straps = [slab(V((x, deck + 0.221, z1 - 0.95)), (0.02, 0.004, 0.24))]
+        for z in (z1 - 1.19, z1 - 0.71):
+            straps.append(slab(V((x, deck + 0.11, z)), (0.02, 0.11, 0.004)))
+        part(b, "strap", merge(*straps), m["seat"], levels=0, bevel=0.002)
+        part(b, "buckle", slab(V((x, deck + 0.14, z1 - 1.2)),
+                               (0.03, 0.025, 0.009)), m["brass"],
+             levels=0, bevel=0.004)
     part(b, "kitbag", loft([(V((-0.45, deck + 0.13, z0 + 0.9)), 0.06, 0.06),
                             (V((-0.36, deck + 0.14, z0 + 0.9)), 0.14, 0.14),
                             (V((0.30, deck + 0.14, z0 + 0.9)), 0.15, 0.15),
@@ -1004,6 +1120,18 @@ def cabin(coll, b, m):
     part(b, "seat_backs", merge(*backs), m["seat"], bevel=0.025)
     part(b, "seat_legs", merge(*legs), m["black"], levels=0)
     part(b, "seat_rails", merge(*rails), m["chrome"], levels=0)
+    # Woven centres inside the rolled leatherette borders.
+    inserts = [slab(V((s * 0.70, CUSHION + 0.28, z - 0.197)),
+                    (0.37, 0.215, 0.012), axes=(RIGHT, back, RIGHT.cross(back)))
+               for s, z in rows]
+    part(b, "woven_inserts", merge(*inserts), m["moquette"],
+         levels=0, bevel=0.01)
+    for s in (-1, 1):
+        for z0, z1 in side_spans(s, BELT):
+            part(b, "window_ledge", slab(V((s * 1.18, BELT - 0.022,
+                                            (z0 + z1) / 2)),
+                                         (0.04, 0.02, (z1 - z0) / 2)),
+                 m["oak"], levels=0, bevel=0.008)
 
     places.sort(key=lambda p: (-p.z, p.x))
     for k, p in enumerate(places):
@@ -1110,11 +1238,27 @@ def leaf(coll, m, name, z0, z1, hinge):
     cage.faces = [[0, 1, 2, 3]]
     cage.orient(lambda p: p + RIGHT)
     part(asm, f"{name}_kick", cage, m["steel"], levels=0, smooth=False)
+    # The raised moulding and its handle swing with the leaf.
+    for h in (0.77, 1.22):
+        a, b = [on_skin(post(0, -1, z), h, 0.008) - origin
+                for z in zs[1:3]]
+        part(asm, "pressing", tube([a, b], 0.014, sides=8), m["paint"],
+             levels=0)
+    z = zs[1] + 0.03 if hinge == z1 else zs[2] - 0.03
+    handle = [on_skin(post(0, -1, z), h, d) - origin for h, d in
+              ((0.86, 0), (0.89, 0.06), (1.11, 0.06), (1.14, 0))]
+    part(asm, "pull", tube(handle, 0.016, sides=8), m["brass"], levels=0)
 
 
 def tyre(asm, m, name, x):
-    part(asm, name, torus(V((x, 0, 0)), RIGHT, UP, R - 0.11, (0.11, TYRE),
-                          32, 10), m["tire"])
+    # Broad, flat tread with two rain grooves and a moulded sidewall bead.
+    half = [(0.273, TYRE - 0.021), (0.32, TYRE), (0.345, TYRE),
+            (0.35, TYRE + 0.004), (0.355, TYRE), (0.41, TYRE - 0.006),
+            (0.47, 0.095), (R, 0.075), (R, 0.034), (R - 0.012, 0.031),
+            (R - 0.012, 0.023), (R, 0.02)]
+    profile = [(r, x + d) for r, d in half] + [(r, x - d)
+                                               for r, d in reversed(half)]
+    part(asm, name, lathe(profile, 40), m["tire"], levels=0)
 
 
 def nuts(asm, m, radius, x, count=8):
@@ -1201,6 +1345,56 @@ def steering(coll, m):
     assembly("steering_column", coll, hub + COLUMN, point="steering_column")
     assembly("grip_left", coll, hub + RIGHT * radius, point="grip_left")
     assembly("grip_right", coll, hub - RIGHT * radius, point="grip_right")
+
+
+def distance_models(scene, body, m):
+    # Keep the glazing, doors and axle frames live at roadside distances.
+    # The bare seat cages still break up the view through the windows.
+    coll = bpy.data.collections.new("distance models")
+    scene.collection.children.link(coll)
+    mid = assembly("body_mid", coll, V((4, 0, 0)), mesh="body_mid")
+    for obj in body.children:
+        if obj.name.startswith(("shell", "seat_backs", "mirror", "bumper",
+                                "louvres", "rack",
+                                "headlight", "tail_light", "destination",
+                                "suitcase", "kitbag", "roundel", "mudflap")):
+            copy = obj.copy()
+            coll.objects.link(copy)
+            copy.parent = mid
+            copy.modifiers.clear()
+    wheel = assembly("wheel_mid", coll, V((4 - TRACK_F, R, AXLE_F)),
+                     mesh="wheel_mid")
+    part(wheel, "rubber_mid", lathe([(0, TYRE), (0.44, TYRE), (R, 0.08),
+                                     (R, -0.08), (0.44, -TYRE), (0, -TYRE)],
+                                    16), m["tire"], levels=0)
+    part(wheel, "rim_mid", lathe([(0.29, -TYRE), (0.28, -0.13),
+                                  (0.12, -0.13), (0, -0.17)], 16),
+         m["cream"], levels=0)
+
+    # Once a passenger is only a few pixels, close the windows and doors,
+    # sampling the same loft at the paint breaks and three roof angles.
+    far = assembly("body_far", coll, V((8, 0, 0)), mesh="body_far")
+    skin = Skin(m)
+    group = skin.group()
+    cols = [0, J_STRIPE, J_BAND, J_BAND + 1, J_BAND + 4, HALF - 1]
+    cols += [2 * (HALF - 1) - j for j in reversed(cols[:-1])]
+    rows = [section(st) for st in STATIONS]
+    for i, (a, b) in enumerate(zip(rows, rows[1:])):
+        inner = section(STATIONS[i], T)
+        for j, k in zip(cols, cols[1:]):
+            band = min(cell(j)[1], cell(k - 1)[1])
+            mat = "paint" if band < J_STRIPE else "navy" if band == J_STRIPE \
+                else "reflection" if band == J_BAND and hole(i, j) else "cream"
+            q = [a[j], b[j], b[k], a[k]]
+            skin.face(q, mat, a[j] - inner[j], group)
+    skin.face(outline(SKIRT + 0.03, -0.01), "under", -UP)
+    skin.build(far, "coach")
+    for s in (-1, 1):
+        for z in AXLES:
+            part(far, "wheel_far", loft([(V((s * x, R, z)), R, R)
+                                          for x in (0.8, 1.19)], UP, sides=10),
+                 m["tire"], levels=0, smooth=False)
+    coll.hide_render = True
 
 
 if __name__ == "__main__":

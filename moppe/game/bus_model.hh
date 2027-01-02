@@ -7,22 +7,47 @@
 #include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::bus_model {
-  // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body {
-    "bus", 0u, 20647u, 0u, 31010u, false
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Twill,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
   };
-  inline constexpr model_mesh::Mesh door_aft { "bus",  20647u, 224u,
-                                               31010u, 202u,   false };
-  inline constexpr model_mesh::Mesh door_fore { "bus",  20871u, 224u,
-                                                31212u, 202u,   false };
-  inline constexpr model_mesh::Mesh glass { "bus",  21095u, 364u,
-                                            31414u, 330u,   false };
-  inline constexpr model_mesh::Mesh steering_wheel { "bus",  21459u, 1096u,
-                                                     31744u, 2176u,  false };
-  inline constexpr model_mesh::Mesh wheel { "bus",  22555u, 1644u,
-                                            33920u, 3248u,  false };
-  inline constexpr model_mesh::Mesh wheel_rear { "bus",  24199u, 2900u,
-                                                 37168u, 5760u,  false };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
+  // Assemblies, each in its own frame.
+  inline constexpr model_mesh::Mesh body { "bus",  0u,    24981u,  0u,
+                                           34676u, false, nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh body_far { "bus",  24981u, 1112u,
+                                               34676u, 1688u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "bus",   26093u,   13463u,
+                                               36364u,  15654u,   false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh door_aft {
+    "bus", 39556u, 288u, 52018u, 318u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh door_fore { "bus",   39844u,   288u,
+                                                52336u,  318u,     false,
+                                                nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh glass { "bus",  40132u, 364u,
+                                            52654u, 330u,   false };
+  inline constexpr model_mesh::Mesh steering_wheel { "bus",  40496u, 1096u,
+                                                     52984u, 2176u,  false };
+  inline constexpr model_mesh::Mesh wheel { "bus", 41592u, 1324u,   55160u,
+                                            2528u, false,  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh wheel_mid { "bus",  42916u, 115u,
+                                                57688u, 208u,   false };
+  inline constexpr model_mesh::Mesh wheel_rear { "bus",   43031u,   2260u,
+                                                 57896u,  4320u,    false,
+                                                 nullptr, &surfaces };
 
   // Points in model space.
   inline const Vec3 aisle (-0.3f, 0.82f, 2.925f);
