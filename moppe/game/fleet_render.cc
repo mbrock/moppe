@@ -359,10 +359,10 @@ namespace moppe::game {
     });
   }
 
-  static void tow_rig (const FleetScene& s,
-                       const Mat4& frame,
-                       bool bike,
-                       std::uint64_t id) {
+  static void
+  tow_rig (const FleetScene& s, const CarPose& pickup, std::uint64_t id) {
+    const auto frame =
+      model_mesh::body_frame (pickup.position, pickup.forward, pickup.up);
     const auto rack = s.equip ? s.equip->water_cargo : WaterCargo {};
     auto& dl = s.dl;
     {
@@ -382,29 +382,13 @@ namespace moppe::game {
                                      c);
         };
       constexpr DisplayColor metal { .37f, .48f, .57f },
-        rubber { .03f, .04f, .05f }, blue { .03f, .33f, .71f },
-        gold { 1, .54f, .05f };
-      int z = bike ? -2040 : -5100, y = bike ? -35 : 320, w = bike ? 450 : 860,
-          r = bike ? 235 : 320, len = bike ? 1000 : 2960;
-      int hitch = bike ? -1010 : -2500;
-      if (bike) {
-        // The bike model's origin is midway between the two axles.
-        box (0, 55, -1030, 368, 86, 86, metal);
-        for (int s : { -1, 1 })
-          box (s * 152, 55, -754, 62, 86, 590, metal);
-        box (0, 55, -482, 368, 86, 68, metal);
-      }
+        rubber { .03f, .04f, .05f };
+      constexpr int z = -5100, y = 320, w = 860, r = 320, len = 2960;
+      constexpr int hitch = -2500;
       box (0, y + 90, (hitch + z) / 2, 86, 86, hitch - z, metal);
       box (0, y + 100, z, w * 2, 88, len, metal);
-      if (bike && !(rack.ski && rack.bike)) {
-        box (0, y + 188, z, 830, 354, 942, blue);
-        box (0, y + 542, z, 880, 58, 980, rubber);
-        box (0, y + 600, z, 670, 178, 560, gold);
-      }
       for (int a : { -1, 1 }) {
         box (a * (w - 70), y + 196, z, 64, 76, len, rubber);
-        if (bike && !(rack.ski && rack.bike))
-          box (a * 218, y + 184, z, 52, 606, 988, metal);
         box (a * (w + 85), y + r + 28, z, 208, 42, r * 3, metal);
         dl.push ();
         dl.rotate (90.f * u::deg, 0, 1, 0);
@@ -441,17 +425,12 @@ namespace moppe::game {
         small.apply (dl);
         draw (s, m, p, Riders {}, id + (m == Machine::boat ? 0 : 32));
       };
-    if (!bike && rack.boat)
+    if (rack.boat)
       cargo (BoatPose {},
              Machine::boat,
              .37f * scale_factor[one],
              displacement ({}, .96f * u::m, -1.52f * u::m));
-    if (bike && rack.bike && rack.ski)
-      cargo (JetSkiPose {},
-             Machine::jet_ski,
-             .44f * scale_factor[one],
-             displacement ({}, .24f * u::m, -2.04f * u::m));
-    if (!bike && !rack.bike && rack.ski)
+    if (rack.ski)
       cargo (JetSkiPose {},
              Machine::jet_ski,
              .8f * scale_factor[one],
@@ -509,21 +488,8 @@ namespace moppe::game {
       const model_mesh::ScopedVehicleStyle vehicle_guard (
         scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);
       const auto motion = motion_base_for (owner_slot, i);
-      if constexpr (requires { pose.render_orientation; }) {
-        if (m == Machine::bike &&
-            (pose.scale == 1.f * scale_factor[one] ||
-             (scene.equip && scene.equip->water_cargo.bike)))
-          tow_rig (scene,
-                   model_mesh::body_frame (pose.position,
-                                           pose.render_orientation,
-                                           pose.render_normal),
-                   true,
-                   motion);
-      } else if (m == Machine::pickup)
-        tow_rig (scene,
-                 model_mesh::body_frame (pose.position, pose.forward, pose.up),
-                 false,
-                 motion + 128);
+      if (m == Machine::pickup)
+        tow_rig (scene, fleet.pickup, motion + 128);
       const auto& who = riders[i];
       if (who.boarding && who.driver) {
         // A single, continuous driver, including the frame when

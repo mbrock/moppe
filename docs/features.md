@@ -1184,9 +1184,7 @@ build, test, and change the code; read this when working on a feature.
   U for the boat in the bed or Z for the jet ski on the trailer.
   Launch both if you like, then pick one on the vehicle wheel to ride.
   To recover it, return to the pickup within 30 m and press the same key.
-  The motocross trailer takes the jet ski too. Stop the bike within
-  9 m of the loaded pickup and press Z to transfer it. Press Z again
-  near water to launch. A failed launch leaves the cargo secured.
+  A failed launch leaves the cargo secured.
 - **School.** A spare barn becomes a school with a bus stop where
   available. Stage the entrance with MOPPE_WALK=school.
 - **Moon patrol.** Step off the NASA shuttle on the Moon. Face the

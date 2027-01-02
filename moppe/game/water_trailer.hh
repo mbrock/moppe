@@ -10,7 +10,7 @@ namespace moppe::game::water_trailer {
     l.m_trailer_notice = std::move (text);
     l.m_trailer_until = l.m_total_time + 3. * si::second;
   }
-  inline void stow (GameSession& s, Machine craft, bool bike) {
+  inline void stow (GameSession& s, Machine craft) {
     auto& l = s.logic ();
     auto& rack = l.m_equip.water_cargo;
     if (craft == Machine::boat) {
@@ -22,7 +22,6 @@ namespace moppe::game::water_trailer {
       s.jet_ski ().set_parked (true);
       s.jet_ski ().set_enabled (false);
       rack.ski = true;
-      rack.bike = bike;
       l.m_ski_dispatched = true;
     }
     l.m_trouble[static_cast<std::size_t> (craft)] = {};
@@ -36,10 +35,10 @@ namespace moppe::game::water_trailer {
     auto& l = s.logic ();
     if (!l.m_boat_dispatched && !l.m_jeep_in_pickup &&
         !busy (l, Machine::boat) && s.unlocked (Machine::boat))
-      stow (s, Machine::boat, false);
+      stow (s, Machine::boat);
     if (!l.m_ski_dispatched && !busy (l, Machine::jet_ski) &&
         s.unlocked (Machine::jet_ski))
-      stow (s, Machine::jet_ski, false);
+      stow (s, Machine::jet_ski);
   }
   struct Berth {
     position_t at;
@@ -100,10 +99,9 @@ namespace moppe::game::water_trailer {
   inline bool toggle (GameSession& s, const WorldGround& g, Machine craft) {
     auto& l = s.logic ();
     const auto driving = driven_machine (l.m_doing);
-    const bool bike = driving == Machine::bike;
     const bool boat = craft == Machine::boat;
-    if ((!boat && craft != Machine::jet_ski) ||
-        (!bike && driving != Machine::pickup) || (bike && boat) || l.m_on_moon)
+    if ((!boat && craft != Machine::jet_ski) || driving != Machine::pickup ||
+        l.m_on_moon)
       return false;
     auto& rack = l.m_equip.water_cargo;
     const auto carrier = s.machine_body (*driving);
@@ -119,27 +117,14 @@ namespace moppe::game::water_trailer {
       return refuse ("Release the tow line first");
     if (boat && l.m_jeep_in_pickup)
       return refuse ("Unload the Jeep first");
-    const auto near = [&] (Machine m, meters_t reach) {
-      return (terrain::nearest_image (
-                s.machine_body (m).position, carrier.position, g.period ()) -
-              carrier.position)
-               .magnitude () <= reach;
-    };
-    if (!boat && rack.ski && rack.bike != bike) {
-      const auto from = bike ? Machine::pickup : Machine::bike;
-      if (!near (from, 9.f * u::m))
-        return refuse (bike
-                         ? "Park beside the pickup to transfer the jet ski"
-                         : "Park beside the motocross to transfer the jet ski");
-      rack.bike = bike;
-      notice (s, "Jet ski transferred");
-      return true;
-    }
     if (!rack.carries (craft)) {
-      if ((boat ? l.m_boat_dispatched : l.m_ski_dispatched) &&
-          !near (craft, 30.f * u::m))
-        return refuse ("Move within 30 m of your watercraft");
-      stow (s, craft, bike);
+      if (boat ? l.m_boat_dispatched : l.m_ski_dispatched) {
+        const position_t at = terrain::nearest_image (
+          s.machine_body (craft).position, carrier.position, g.period ());
+        if ((at - carrier.position).magnitude () > 30.f * u::m)
+          return refuse ("Move within 30 m of your watercraft");
+      }
+      stow (s, craft);
       notice (s,
               boat ? "Boat secured in pickup" : "Jet ski strapped to trailer");
       return true;
@@ -154,7 +139,7 @@ namespace moppe::game::water_trailer {
     } else {
       s.jet_ski ().set_enabled (true);
       s.jet_ski ().place (berth->at, berth->facing, y_of (berth->at));
-      rack.ski = rack.bike = false;
+      rack.ski = false;
     }
     notice (s,
             boat ? "Boat launched! Select Boat to drive"

@@ -594,8 +594,7 @@ namespace moppe::game {
         if (mask & (1u << static_cast<unsigned> (Machine::school_bus)))
           io.bit_flags (equip.school_bus_lights,
                         equip.water_cargo.boat,
-                        equip.water_cargo.ski,
-                        equip.water_cargo.bike);
+                        equip.water_cargo.ski);
         if (mask & (1u << static_cast<unsigned> (Machine::crane_truck))) {
           auto& crane = equip.crane_truck;
           bool loaded = crane.load.has_value ();

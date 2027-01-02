@@ -1392,11 +1392,8 @@ namespace moppe {
       if (action->kind == WheelAction::vehicle &&
           logic ().m_equip.water_cargo.carries (action->machine)) {
         const bool boat = action->machine == Machine::boat;
-        const auto host = (!boat && logic ().m_equip.water_cargo.bike)
-                            ? Machine::bike
-                            : Machine::pickup;
-        if (logic ().m_doing != Doing::driving (host))
-          take_over (session (), host);
+        if (logic ().m_doing != Doing::driving (Machine::pickup))
+          take_over (session (), Machine::pickup);
         water_trailer::notice (session (),
                                platform::touch_controls ()
                                  ? (boat ? "Boat aboard" : "Jet ski aboard")
@@ -2287,15 +2284,12 @@ namespace moppe {
         return;
       }
 
-      if (down && !overlay_open () && (k == Key::U || k == Key::Z)) {
-        auto m = driven_machine (logic ().m_doing);
-        if (m == Machine::pickup || (m == Machine::bike && k == Key::Z)) {
-          water_trailer::toggle (session (),
-                                 world_ground (),
-                                 k == Key::U ? Machine::boat
-                                             : Machine::jet_ski);
-          return;
-        }
+      if (down && !overlay_open () && (k == Key::U || k == Key::Z) &&
+          driven_machine (logic ().m_doing) == Machine::pickup) {
+        water_trailer::toggle (session (),
+                               world_ground (),
+                               k == Key::U ? Machine::boat : Machine::jet_ski);
+        return;
       }
       if (k == Key::X && down && m_live_input.shift_held () &&
           !m_heads_up.multiplayer_open && !m_heads_up.map.open ()) {

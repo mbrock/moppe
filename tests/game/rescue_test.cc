@@ -742,7 +742,7 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
                y_of (initial.load.position));
 }
 
-MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
+MOPPE_TEST (only_the_pickup_can_launch_and_recover_watercraft) {
   using namespace moppe::game;
   test::RoadFixture fix (
     [] (auto x, auto) {
@@ -768,7 +768,7 @@ MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
   s.pickup ().place (inland, west);
   s.set_mode (Doing::driving (Machine::pickup));
   auto& rack = s.logic ().m_equip.water_cargo;
-  MOPPE_CHECK (rack.boat && rack.ski && !rack.bike);
+  MOPPE_CHECK (rack.boat && rack.ski);
   MOPPE_CHECK (!launch (Machine::boat) && rack.boat);
   s.set_mode (Doing::driving (Machine::boat));
   MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::pickup));
@@ -794,10 +794,10 @@ MOPPE_TEST (water_trailers_launch_recover_transfer_and_restore) {
   s.bike ().reset (Vec3 (167, 51.4f, 206));
   s.set_mode (Doing::driving (Machine::bike));
   MOPPE_CHECK (!launch (Machine::boat));
-  MOPPE_CHECK (launch (Machine::jet_ski) && rack.bike);
-  MOPPE_CHECK (launch (Machine::jet_ski) && !rack.ski);
+  MOPPE_CHECK (!launch (Machine::jet_ski));
+  MOPPE_CHECK (rack.boat && rack.ski);
   s.restore (loaded);
-  MOPPE_CHECK (rack.boat && rack.ski && !rack.bike);
+  MOPPE_CHECK (rack.boat && rack.ski);
   // Step the shared physics world with the hulls disabled, then
   // verify each restored hull actually responds to the throttle.
   for (auto craft : { Machine::boat, Machine::jet_ski }) {

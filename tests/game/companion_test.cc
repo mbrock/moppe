@@ -2039,7 +2039,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     .line = 6.5f * u::m,
     .load = Machine::jeep,
   };
-  src.equip.water_cargo = { true, true, true };
+  src.equip.water_cargo = { true, true };
   src.equip.garbage_truck = {
     .lights_on = false,
     .compacting = true,

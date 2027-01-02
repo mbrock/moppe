@@ -231,7 +231,7 @@ namespace moppe::game {
 
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct WaterCargo {
-    bool boat = false, ski = false, bike = false;
+    bool boat = false, ski = false;
     bool carries (Machine m) const {
       return (m == Machine::boat && boat) || (m == Machine::jet_ski && ski);
     }

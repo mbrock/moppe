@@ -689,18 +689,12 @@ namespace moppe::game {
       state.shore_cast.reset ();
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!platform::touch_controls () &&
-               (tow == Machine::pickup || tow == Machine::bike) &&
+    } else if (!platform::touch_controls () && tow == Machine::pickup &&
                w.session.unlocked (Machine::jet_ski) &&
                w.session.machine_body (*tow).velocity.magnitude () <
                  .8f * u::m / u::s) {
-      const bool bike = tow == Machine::bike;
-      std::string hint = bike        ? ""
-                         : rack.boat ? "U Launch boat  ·  "
-                                     : "U Load boat  ·  ";
-      hint += !rack.ski           ? "Z Load jet ski"
-              : rack.bike == bike ? "Z Launch jet ski"
-                                  : "Z Transfer jet ski";
+      std::string hint = rack.boat ? "U Launch boat  ·  " : "U Load boat  ·  ";
+      hint += rack.ski ? "Z Launch jet ski" : "Z Load jet ski";
       if (state.prompt_keyed)
         m_prompts.keyed += "  ·  " + hint;
       else
