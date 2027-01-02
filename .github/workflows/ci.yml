@@ -38,7 +38,8 @@ jobs:
           nix develop --command bash -euc '
             cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
               -DMOPPE_BUILD_DEVELOPER_TOOLS=ON
-            cmake --build build --target moppe-tests world-fingerprint
+            cmake --build build --target moppe-tests world-fingerprint moppe_nhal_world_spirv
+            bash tools/ftlc/bootstrap build --shaders --check
             ctest --test-dir build --output-on-failure
             tools/format --check
             MOPPE_THREADS=1 ./build/world-fingerprint 257 play 123 > /tmp/world-one

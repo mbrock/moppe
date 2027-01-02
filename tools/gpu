@@ -20,7 +20,8 @@ def recording_base(ref, inventory):
     if not ref and inventory.exists():
         warm = json.loads(inventory.read_text()).get("base", "")
         # The worker evaluates the public base, never a patched flake.
-        inputs = ["flake.nix", "flake.lock", "moppe/platform/sdl/shell.nix"]
+        inputs = ["flake.nix", "flake.lock", "moppe/platform/sdl/shell.nix",
+                  "tools/ftlc/shaderc.nix"]
         if (
             re.fullmatch("[a-f0-9]{40}", warm)
             and not subprocess.call(

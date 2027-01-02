@@ -28,7 +28,7 @@ set(MOPPE_NHAL_RENDERER_SOURCES
 # Luv compiles the standalone survey separately. FTLC reflects its two
 # programs once, alongside the world that embeds them.
 set(MOPPE_SITE_SHADERS ${CMAKE_CURRENT_BINARY_DIR}/site-shaders)
-if(MOPPE_FTLC_WORLD)
+if(MOPPE_WORLD_COMPILER STREQUAL "ftlc")
   set(MOPPE_SITE_SHADERS ${MOPPE_NHAL_WORLD})
 endif()
 set(MOPPE_SITE_SHADER_SOURCE
@@ -41,8 +41,8 @@ function(moppe_genesis language extension)
   target_include_directories(moppe-genesis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${MOPPE_SITE_SHADERS})
   target_link_libraries(moppe-genesis PUBLIC mp-units::mp-units)
-  if(MOPPE_FTLC_WORLD)
-    add_custom_target(moppe_site_shaders DEPENDS moppe_nhal_world_spirv)
+  if(MOPPE_WORLD_COMPILER STREQUAL "ftlc")
+    add_custom_target(moppe_site_shaders DEPENDS moppe_nhal_world_${language})
     add_dependencies(moppe-genesis moppe_site_shaders)
     return()
   endif()

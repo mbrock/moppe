@@ -1,5 +1,5 @@
 {
-  description = "moppe builds that need Nix: NHAL on Xbox and Linux, and Luv's shader compiler";
+  description = "moppe builds that need Nix: NHAL on Xbox and Linux, and the Luv and FTLC shader compilers";
 
   inputs.nixbox.url = "github:mbrock/nixbox";
   inputs.luv.url = "github:mbrock/luv";
@@ -54,11 +54,16 @@
           # The fframes film project in film/ (film/README.md).
           film = import ./film/shell.nix { pkgs = nixpkgs.legacyPackages.${system}; };
         }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux" || system == "aarch64-darwin") {
+          ftlc-shaderc = import ./tools/ftlc/shaderc.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+          };
+        }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
           # A portable tarball using the host's Vulkan driver; no Nix at runtime.
           moppe-steamdeck = import ./moppe/platform/sdl/steamdeck.nix {
             pkgs = nixpkgs.legacyPackages.${system};
-            luv-shaderc = self.packages.${system}.luv-shaderc;
+            inherit (self.packages.${system}) luv-shaderc ftlc-shaderc;
           };
           # The game for Windows, cross-built: a zip of moppe.exe and assets.
           moppe-windows = import ./moppe/platform/sdl/windows.nix {
@@ -68,7 +73,7 @@
           # The Nix-native package carries its own Vulkan driver.
           moppe = import ./moppe/platform/sdl/linux.nix {
             pkgs = nixpkgs.legacyPackages.${system};
-            luv-shaderc = self.packages.${system}.luv-shaderc;
+            inherit (self.packages.${system}) luv-shaderc ftlc-shaderc;
           };
           # The fframes film project in film/ (film/README.md).
           film = import ./film/shell.nix { pkgs = nixpkgs.legacyPackages.${system}; };
@@ -105,6 +110,7 @@
           default = import ./moppe/platform/sdl/shell.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             luv-shaderc = self.packages.${system}.luv-shaderc;
+            ftlc-shaderc = self.packages.${system}.ftlc-shaderc or null;
           };
           # The fframes film project in film/ (film/README.md).
           film = import ./film/shell.nix { pkgs = nixpkgs.legacyPackages.${system}; };

@@ -1,5 +1,5 @@
 // Local developer builds only. tools/ftlc/shaders.py checks the interface
-// against the Luv modules, then renames a complete snapshot into place.
+// against the embedded modules, then renames a complete snapshot into place.
 #ifndef MOPPE_NHAL_SHADER_EDITS_HH
 #define MOPPE_NHAL_SHADER_EDITS_HH
 

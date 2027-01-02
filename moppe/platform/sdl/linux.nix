@@ -6,10 +6,17 @@
 # loader at this nixpkgs' Mesa (RADV for AMD, ANV for Intel), so the game
 # needs nothing from the host but its kernel's GPU driver and a display.
 # docs/steam-deck.md runs it on a Steam Deck.
-{ pkgs, luv-shaderc }:
+{
+  pkgs,
+  luv-shaderc,
+  ftlc-shaderc,
+}:
 let
   inherit (pkgs) lib;
-  sources = import ./sources.nix { inherit pkgs; };
+  sources = import ./sources.nix {
+    inherit pkgs;
+    withFtlc = true;
+  };
   # Published land for the default world, so the first launch skips the
   # minutes of geology (moppe/game/land.hh).
   lands = import ../../game/lands.nix { inherit pkgs; };
@@ -31,7 +38,9 @@ pkgs.llvmPackages_21.stdenv.mkDerivation {
     pkgs.makeWrapper
     pkgs.glslang
     luv-shaderc
+    ftlc-shaderc
   ];
+  FTLC_SHADER_ROOT = ftlc-shaderc;
   buildInputs = [
     pkgs.boost
     pkgs.jwt-cpp

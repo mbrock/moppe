@@ -1,5 +1,6 @@
 """Reflect stage interfaces and build C++ entry signatures."""
 import json
+import re
 import subprocess as sp
 
 
@@ -20,6 +21,23 @@ def shader_command(compiler, source, entries, work):
     output = work / source.stem if len(entries) > 1 else next(iter(outputs.values()))
     stages = [f'--{s}={entry}' for s, entry in entries.items()]
     return [*flags, *stages, source, '-o', output], outputs, [*flags, '-MM', '-MT', 'deps', source]
+
+
+def metal_source(path, stage, resources):
+    # SPIRV-Cross can drop unused arguments. Preserve sparse Vulkan slots
+    # and map each surviving argument to the host's Metal declaration.
+    flags = ['--flip-vert-y'] if stage == 'vertex' else []
+    source = sp.check_output(['spirv-cross', path, '--msl', '--msl-version',
+                              '30000', '--msl-decoration-binding', *flags], text=True)
+    slots = {(r['family'], r['spirv'].split()[-1]): r['msl']
+             for r in resources if stage in r['stages']}
+
+    def binding(match):
+        if match.groups() not in slots:
+            raise ValueError(f'{path.name}: unexpected Metal argument {match[0]}')
+        return slots[match.groups()]
+
+    return re.sub(r'\[\[(buffer|texture|sampler)\((\d+)\)\]\]', binding, source).encode()
 
 
 def reflect(path):
@@ -52,7 +70,7 @@ def reflect(path):
     return info
 
 
-def interface(path):
+def interface(path, resources=None):
     """Keep layout, uniform field names and access, not private types or IDs."""
     info = reflect(path)
     types = info.pop('types', {})
@@ -66,6 +84,14 @@ def interface(path):
                 item['members'] = [{k: v for k, v in m.items() if k != 'name' or group == 'ubos'}
                                    for m in members]
         items.sort(key=lambda i: (i.get('set'), i.get('binding'), i.get('location')))
+    if resources is not None:
+        # Luv strips debug names. Recover them so swapping two float4
+        # fields fails the same check as a change in their offsets.
+        uniforms = {r['binding']: r['members'] for r in resources
+                    if r['kind'] == 'uniform_block'}
+        for block in info.get('ubos', []):
+            for field, host in zip(block['members'], uniforms[block['binding']]):
+                field['name'] = host['name']
     return info
 
 

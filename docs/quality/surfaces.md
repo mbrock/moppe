@@ -234,13 +234,15 @@ proof that a quality preset executes them. The separate terrain-generation
 
 ## Keep both shader paths in step
 
-Luv defines the default renderer and host layouts. The [FTLC C++ port](../../moppe/renderer/shaders/ftlc)
-covers [132 programs and 236 stages](../../tools/ftlc/README.md#live-shaders-on-vulkan-and-metal).
-Mirror changes to surface math in both, including shared headers and guided
-and live variants. The linear upload above is common to both paths.
+For native x86-64 Linux and Apple Silicon macOS, edit the [FTLC C++
+shaders](../../moppe/renderer/shaders/ftlc) first. They supply the desktop
+game's [132 programs and 236 stages](../../tools/ftlc/README.md#live-shaders-on-vulkan-and-metal)
+and host layouts. Mirror surface math in Luv for other targets in the same
+change, including guided and live variants. Both paths share the linear upload.
 
 After building `moppe`, `bash tools/ftlc/bootstrap build --shaders --check`
-checks the interface, not the picture. Compare the same warmed view directly
-and through the [shader launcher](../ftlc-live.md#live-shaders). For roads,
-repeat with `MOPPE_TERRAIN_CACHE=0`. Check a known texture too: both paths
-can agree on the same bad input.
+checks the interfaces. The desktop game and watcher both use FTLC, so use
+[paired captures](../../tools/ftlc/README.md#keep-coverage-as-the-renderer-changes)
+to compare FTLC and Luv at the same simulation frame. For roads, repeat
+with `MOPPE_TERRAIN_CACHE=0`. Check a known texture too: both paths can
+agree on the same bad input.

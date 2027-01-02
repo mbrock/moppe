@@ -34,13 +34,13 @@ set(MOPPE_NHAL_WORLD ${CMAKE_CURRENT_BINARY_DIR}/nhal-world)
 set(MOPPE_NHAL_WORLD_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world.lisp)
 
-option(MOPPE_FTLC_WORLD "Build Vulkan world shaders and host layouts from C++" OFF)
-if(MOPPE_FTLC_WORLD)
-  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR
-      NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
-    message(FATAL_ERROR "MOPPE_FTLC_WORLD needs a native x86-64 Linux build")
-  endif()
-  set(MOPPE_FTLC_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/ftlc)
+# FTLC ships a host compiler for these two native desktop builds. Cross
+# targets still use Luv's backend and matching host interface together.
+set(MOPPE_WORLD_COMPILER luv)
+if(NOT CMAKE_CROSSCOMPILING AND
+   ((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64") OR
+    (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")))
+  set(MOPPE_WORLD_COMPILER ftlc)
 endif()
 
 # One owner per backend, even when Xcode builds several consumers. Only the
@@ -53,37 +53,44 @@ function(moppe_lower_shaders suite language extension)
   set(driver ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/manifest.lisp)
   set(embed ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Embed.cmake)
   set(parts programs.def reflection.hh stages_${language}.inc)
-  if(suite STREQUAL "world")
+  if(suite STREQUAL "world" OR suite STREQUAL "world_reference")
     set(out ${MOPPE_NHAL_WORLD})
-    # Native FTLC and the watcher both read nhal-world. Switching its
-    # producer must invalidate the old stamps in either direction.
+    if(suite STREQUAL "world_reference")
+      set(out ${out}-reference)
+      if(language STREQUAL "msl")
+        set(out ${out}-msl)
+      endif()
+      set(MOPPE_WORLD_COMPILER luv)
+    endif()
+    # The watcher reads this before selecting its reference modules.
     set(producer ${out}/compiler.txt)
-    if(MOPPE_FTLC_WORLD)
-      file(CONFIGURE OUTPUT ${producer} CONTENT "ftlc\n" @ONLY)
+    file(CONFIGURE OUTPUT ${producer} CONTENT "${MOPPE_WORLD_COMPILER}\n" @ONLY)
+    if(MOPPE_WORLD_COMPILER STREQUAL "ftlc")
       set(tools ${CMAKE_CURRENT_SOURCE_DIR}/tools/ftlc)
+      set(src ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/ftlc)
       file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
-        ${MOPPE_FTLC_SHADERS}/*.cc ${MOPPE_FTLC_SHADERS}/*.hh)
+        ${src}/*.cc ${src}/*.hh)
       add_custom_command(
         OUTPUT ${out}/world.stamp
         BYPRODUCTS ${out}/world_programs.def ${out}/world_guides.def
           ${out}/streamed_vertex.hh ${out}/tree_steps.hh
-          ${out}/world_reflection.hh ${out}/world_stages_spirv.inc ${out}/world.cmake
-        COMMAND bash ${tools}/bootstrap ${CMAKE_CURRENT_BINARY_DIR} --shaders --emit-world
-        COMMAND ${CMAKE_COMMAND} -Dout=${out} -Dbatch=world -Dlanguage=spirv
-          -Dextension=spv -P ${embed}
+          ${out}/world_reflection.hh ${out}/world_stages_${language}.inc ${out}/world.cmake
+        COMMAND bash ${tools}/bootstrap ${CMAKE_CURRENT_BINARY_DIR}
+          --shaders --emit-world ${language}
+        COMMAND ${CMAKE_COMMAND} -Dout=${out} -Dbatch=world -Dlanguage=${language}
+          -Dextension=${extension} -P ${embed}
         COMMAND ${CMAKE_COMMAND} -E touch ${out}/world.stamp
         DEPENDS ${producer} ${inputs} ${tools}/bootstrap ${tools}/shaders.py ${tools}/world.py
-          ${tools}/port.py ${tools}/packing.py ${embed}
+          ${tools}/port.py ${tools}/packing.py ${tools}/shaderc.nix ${embed}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMENT "Building world shaders and host reflection with FTLC"
         VERBATIM)
       add_custom_target(${target} DEPENDS ${out}/world.stamp)
       return()
     endif()
-    file(CONFIGURE OUTPUT ${producer} CONTENT "luv\n" @ONLY)
     # FTLC checks the SPIR-V interface before translating edits to Metal.
     # Keep its reference manifests separate from the embedded MSL.
-    if(APPLE AND language STREQUAL "spirv")
+    if(APPLE AND language STREQUAL "spirv" AND suite STREQUAL "world")
       set(out ${out}-spirv)
     endif()
     set(source ${MOPPE_NHAL_WORLD_SOURCE})
@@ -130,6 +137,13 @@ function(moppe_lower_shaders suite language extension)
   add_custom_target(${target} DEPENDS ${stamps})
 endfunction()
 
-if(APPLE AND NOT CMAKE_CROSSCOMPILING)
+if(MOPPE_WORLD_COMPILER STREQUAL "ftlc")
+  # Independent ABI checks, image comparisons and Luv source profiling.
+  # The desktop game and live editor don't depend on these targets.
+  moppe_lower_shaders(world_reference spirv spv)
+  if(APPLE)
+    moppe_lower_shaders(world_reference msl metal)
+  endif()
+elseif(APPLE AND NOT CMAKE_CROSSCOMPILING)
   moppe_lower_shaders(world spirv spv)
 endif()

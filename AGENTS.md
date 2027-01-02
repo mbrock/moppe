@@ -270,10 +270,13 @@ The opening storyboards are experiments, not requirements.
   MeshBuilder-baked meshes, the Renderer interface); no GPU API types.
   `moppe/renderer/` implements it over the pure GPU HAL in `moppe/nhal/`,
   layered into a reusable engine core (`moppe/renderer/core/`, `shaders/core/`)
-  and Moppe's world passes (`moppe/renderer/world/`, `shaders/world/`), with
-  its shaders authored in Luv's Lisp (`moppe/renderer/shaders/world.lisp`
-  loading the `core/` and `world/` modules) and lowered by luv-shaderc to MSL,
-  HLSL, SPIR-V, and WGSL.
+  and Moppe's world passes (`moppe/renderer/world/`, `shaders/world/`).
+- Native x86-64 Linux and Apple Silicon macOS builds use FTLC world shaders
+  (`moppe/renderer/shaders/ftlc/`). Other targets use Luv (`world.lisp`
+  loading `core/` and `world/`). Change both implementations together.
+  After building `moppe`, `bash tools/ftlc/bootstrap build --shaders --check`
+  compares interfaces. Use [paired captures](tools/ftlc/README.md#keep-coverage-as-the-renderer-changes)
+  to compare pixels. The live watcher and the desktop game both use FTLC.
 - `moppe/platform/` — the Game interface, input, assets, speech. `sdl/` is
   the desktop host (macOS and Linux) and the browser's: an SDL3 window, its
   input, and the NHAL device (`device_metal.mm`, `device_vulkan.cc`,
@@ -325,10 +328,9 @@ The opening storyboards are experiments, not requirements.
   kind (`proportion_t`, `grade_t`, `blend_weight_t`, ...). Raw floats stay
   only at storage boundaries (GPU layout, Box3D, noise internals).
   docs/typed-quantities.md has the conventions.
-- Shaders use Luv's semantic quantities (`moppe/renderer/shaders/core/quantities.lisp`,
-  `moppe/terrain/shaders/orogeny.lisp`); `luv-shaderc` generates typed
-  `pack_*` / `set_*` / `make` helpers on uniform and storage structs bridged
-  to mp-units by `moppe/nhal/shader_units.hh` (zero GPU overhead).
+- Luv generates typed host helpers from shader quantities. FTLC's SPIR-V
+  carries offsets but no units. Keep `tools/ftlc/packing.py` in sync with
+  Luv's uniform quantities. Both use `moppe/nhal/shader_units.hh`.
 - `tools/units-report` prints the typed share per area (`--files AREA`
   for the worst files); CI's `--check` fails when an area's share drops.
   A change that raises one runs `tools/units-report --update` and commits

@@ -33,10 +33,21 @@ if [[ -t 0 && $# == 0 && $FTLC_NATIVE == 1 && -z ${FTLC_EDIT:-} &&
       -z ${FTLC_LIVE+x} && -z ${FTLC_NOCACHE:-} ]]; then
   FTLC_LIVE=.
 fi
-shaders=false
 if [[ ${1:-} == --shaders ]]; then
   shift
-  shaders=true
+  # Offline builds supply the compiler before entering the sandbox. Use
+  # the same package on developer machines without a prepared shell.
+  compiler=${FTLC_SHADER_ROOT:-}
+  if [[ -z $compiler ]]; then
+    compiler=$(nix build --no-update-lock-file --print-out-paths \
+      --out-link "$build/ftlc-shaderc" .#ftlc-shaderc)
+  fi
+  if [[ ${1:-} == --compiler-path ]]; then
+    printf '%s\n' "$compiler"
+    exit 0
+  fi
+  export PATH="$compiler/bin:$PATH"
+  exec python3 -B tools/ftlc/shaders.py --compiler "$compiler" --build "$build" "$@"
 elif [[ -n ${FTLC_LIVE:-} && $FTLC_LIVE != 0 ]]; then
   if [[ -n ${FTLC_EDIT:-} ]]; then
     echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
@@ -52,14 +63,7 @@ elif [[ ${1:-} == --gameplay-compiler ]]; then
 elif [[ $FTLC_NATIVE == 1 ]]; then
   set -- --cache "$@"
 fi
-if $shaders; then
-  revision=1fbebf7091aa86828058063164adcd1a00b1d4d8
-  export FTLC_ROOT=${FTLC_SHADER_ROOT:-}
-  if [[ $target == a64-macos ]]; then
-    export SPIRV_HEADERS=${SPIRV_HEADERS:-/opt/homebrew/include}
-  fi
-  flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
-elif [[ $FTLC_NATIVE == 1 ]]; then
+if [[ $FTLC_NATIVE == 1 ]]; then
   revision=7c399f20cddddb550dfd07155016d9ce6868c6f1
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
@@ -90,13 +94,7 @@ if [[ ${1:-} == --gameplay-compiler ]]; then
   printf '%s\n' "$FTLC_ROOT"
   exit 0
 fi
-if $shaders; then
-  if [[ ${1:-} == --compiler-path ]]; then
-    printf '%s\n' "$FTLC_ROOT"
-    exit 0
-  fi
-  exec python3 -B tools/ftlc/shaders.py --compiler "$FTLC_ROOT" --build "$build" "$@"
-elif [[ $target == x64-linux ]]; then
+if [[ $target == x64-linux ]]; then
   exec python3 -B "$FTLC_ROOT/examples/moppe/dev.py" "$build" "$@"
 fi
 exec python3 -B tools/ftlc/build.py "$build" "$@"

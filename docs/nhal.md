@@ -8,13 +8,13 @@ Vulkan 1.3 on Linux, and WebGPU in the browser (docs/web.md). It lives in
 `moppe/nhal/`, and its renderer is the game's only one: the Metal and
 WebGPU renderers it grew beside are retired.
 
-Shaders are written in Luv's mathematical shader language and lowered ahead of
-time by `luv-shaderc` (a package of the Luv flake) into MSL, HLSL, SPIR-V
-(through Luv's own Vulkan lowering), and WGSL, plus the reflection NHAL builds
-its pipelines from. On Linux and Apple Silicon you can
+Native x86-64 Linux and Apple Silicon macOS builds compile the game's
+[C++ world shaders](../moppe/renderer/shaders/ftlc) with FTLC. Vulkan uses
+the SPIR-V directly. SPIRV-Cross translates it to Metal source on macOS.
+Other hosts, cross builds, the valley demo and terrain generation use Luv.
+Both compilers generate the layouts NHAL needs to build pipelines. You can
 [live-edit C++ shaders with FTLC](../tools/ftlc/README.md#live-shaders-on-vulkan-and-metal)
-in the valley demo and game. The executable
-keeps its original Luv shaders and layouts.
+in the valley demo and game on both native desktop hosts.
 
 ## The renderer
 
@@ -35,10 +35,11 @@ layered halves (`world/` → `core/` → `nhal/`):
   `BouldersPass`, `WaterPass`) composed by `WorldRenderer` to implement
   `render::Renderer`.
 
-Its shaders are authored in Luv's Lisp across `shaders/core/*.lisp` and
-`shaders/world/*.lisp`, assembled by the manifest `shaders/world.lisp`,
-which `luv-shaderc` lowers into `build/nhal-world/` (`cmake/Shaders.cmake`)
-and embeds in each backend's form (`world_shaders_metal.cc`,
+`cmake/Shaders.cmake` puts the active compiler's output in `build/nhal-world/`.
+FTLC compiles one program per `shaders/ftlc/*.cc`. The corresponding Luv
+implementations live in `shaders/core/*.lisp` and `shaders/world/*.lisp`.
+Keep the calculations in sync and [compare the same scene](../tools/ftlc/README.md#keep-coverage-as-the-renderer-changes).
+Each backend embeds its own form (`world_shaders_metal.cc`,
 `world_shaders_vulkan.cc`, `world_shaders_webgpu.cc`, by `#embed`;
 `world_shaders_d3d12.cc`, from DXC's headers).
 
@@ -52,11 +53,10 @@ its batch in `world.lisp`; no CMake edit is needed.
 The compiler's program registry supplies `WorldShaders` (`world_programs.def`),
 the material pairs, and a stage manifest. `cmake/Embed.cmake` uses that
 manifest at build time to collect the reflection headers (`world_reflection.hh`)
-and the code each backend embeds. Orogeny uses the same path. The
-layouts the C++ side must match are Lisp tables too: the streamed vertex's
-words (`*streamed-vertex*`, held to `render::Vertex` by `static_assert`s in
-`core/resources.cc`) and the forest classes' detail steps (`*tree-steps*`,
-which `ForestPass` reads), each emitted as a header into `build/nhal-world/`.
+and the code each backend embeds. Orogeny uses the same path. FTLC shares
+`shaders/ftlc/layouts/` with the host. Luv generates equivalent headers
+from `*streamed-vertex*` and `*tree-steps*`. `core/resources.cc` checks
+the word offsets against `render::Vertex`. `ForestPass` reads the detail steps.
 
 The jittered scene writes RGBA16F colour, RG16F motion and reversed-Z
 depth. Its resolution follows the display scale and frame budget. Each
@@ -957,12 +957,14 @@ CPU correlation; neither is required for the pass budget.
 
 ### Time a Luv expression on RADV
 
-Start with a pass budget, then choose a stage from `build/nhal-world/`
-and expression lines in its `.json` source file. For example:
+Start with a pass budget. On an FTLC build `--shader` measures the **Luv
+reference stage** in the desktop renderer. It checks the bindings and the
+adjacent stage's interface first. Ordinary pass timings still measure the
+embedded FTLC code. For example, to time `coarse-shore-level` in `water.lisp`:
 
 ```sh
 nix develop -c tools/vulkan-profile /tmp/shore ride --breakdown \
-  --shader water.vertex --lines 183 184 188 225
+  --shader water.vertex --lines 397
 ```
 
 `luv-shaderc --spirv-lines` maps SPIR-V results to Lisp forms. Generated

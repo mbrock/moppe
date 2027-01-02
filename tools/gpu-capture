@@ -114,7 +114,11 @@ else
     build=(--ro-bind "$repo/build/_deps/mp-units-src" /env/mp-units)
   fi
   steps='if [[ -s /env/changes.patch ]]; then
-  inputs=$(sha256sum flake.nix flake.lock moppe/platform/sdl/shell.nix)
+  shell_inputs=(flake.nix flake.lock moppe/platform/sdl/shell.nix)
+  if [[ -f tools/ftlc/shaderc.nix ]]; then
+    shell_inputs+=(tools/ftlc/shaderc.nix)
+  fi
+  inputs=$(sha256sum "${shell_inputs[@]}")
   "$GIT" apply --whitespace=nowarn /env/changes.patch
   sha256sum --check --quiet <<<"$inputs" || {
     echo "gpu-capture: use a master base with the requested Nix inputs" >&2

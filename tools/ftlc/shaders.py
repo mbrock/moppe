@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import shutil
 import subprocess as sp
@@ -13,28 +12,11 @@ import sys
 import tempfile
 import time
 
-from port import interface, shader_command, stage_io, starter
+from port import interface, metal_source, shader_command, stage_io, starter
 
 
-def metal_source(path, stage, resources):
-    # SPIRV-Cross can drop unused arguments. Preserve sparse Vulkan slots
-    # and map each surviving argument to the host's Metal declaration.
-    flags = ['--flip-vert-y'] if stage == 'vertex' else []
-    source = sp.check_output(['spirv-cross', path, '--msl', '--msl-version',
-                              '30000', '--msl-decoration-binding', *flags], text=True)
-    slots = {(r['family'], r['spirv'].split()[-1]): r['msl']
-             for r in resources if stage in r['stages']}
-
-    def binding(match):
-        if match.groups() not in slots:
-            raise ValueError(f'{path.name}: unexpected Metal argument {match[0]}')
-        return slots[match.groups()]
-
-    return re.sub(r'\[\[(buffer|texture|sampler)\((\d+)\)\]\]', binding, source).encode()
-
-
-def contract(paths):
-    info = {s: interface(p) for s, p in paths.items()}
+def contract(paths, resources=None):
+    info = {s: interface(p, resources) for s, p in paths.items()}
     if 'fragment' in info and 'vertex' in info:
         # Interpolants can change, provided both stages change together.
         # Some shared vertices export trailing values an overlay ignores.
@@ -42,6 +24,12 @@ def contract(paths):
         if info['vertex'].pop('outputs', [])[:len(inputs)] != inputs:
             raise ValueError('vertex and fragment disagree on varyings')
     return info
+
+
+def slots(resources):
+    # The SPIR-V contract alone cannot catch a wrong Metal remapping.
+    return {r['spirv']: (r['kind'], r['msl'], r['size'], sorted(r['stages']))
+            for r in resources}
 
 
 class Program:
@@ -54,15 +42,7 @@ class Program:
         self.metal = metal
         self.original = {s: (metal / p.with_suffix('.metal').name if metal else p).read_bytes()
                          for s, p in original.items()}
-        self.expected = contract(original)
-        # Luv strips debug names from the binary. Restore them from the
-        # host manifest so a swap of two float4 fields fails the ABI check.
-        uniforms = {r['binding']: r['members'] for r in self.resources
-                    if r['kind'] == 'uniform_block'}
-        for stage in self.expected.values():
-            for block in stage.get('ubos', []):
-                for field, host in zip(block['members'], uniforms[block['binding']]):
-                    field['name'] = host['name']
+        self.expected = contract(original, self.resources)
         entries = {s['stage']: s['entry'] for s in meta['stages']}
         self.command, self.outputs, self.scan = shader_command(compiler, source, entries, work)
         self.headers = set()
@@ -225,15 +205,18 @@ def run(args, work, preview=None):
             raise ValueError('use --scratch with --watch --only present')
         src = shutil.copytree(src, work / 'src')
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
+    producer = ref / 'compiler.txt'
+    embedded = producer.exists() and producer.read_text().strip() == 'ftlc'
     if args.emit_world:
         from world import build_world
-        if (ref / 'compiler.txt').read_text().strip() != 'ftlc':
-            raise ValueError('configure with -DMOPPE_FTLC_WORLD=ON before emitting shaders')
-        build_world(src, args.compiler, work, ref)
+        if not embedded:
+            raise ValueError('this build does not use FTLC for world shaders')
+        build_world(src, args.compiler, work, ref, args.emit_world)
         return 0
-    metal = None
-    if sys.platform == 'darwin':
-        metal = ref
+    # An embedded FTLC build keeps SPIR-V beside its MSL. Don't rebuild
+    # either from a pending edit: the original bytes identify the host.
+    metal = ref if sys.platform == 'darwin' else None
+    if metal and not embedded:
         ref = ref.with_name(ref.name + '-spirv')
         suite = 'demo' if args.demo else 'world'
         # Refresh both references together. Stale host MSL must fail the
@@ -241,6 +224,19 @@ def run(args, work, preview=None):
         msl = 'nhal-demo' if args.demo else 'moppe_nhal_world_msl'
         sp.run(['cmake', '--build', args.build, '--target', msl, f'moppe_nhal_{suite}_spirv'],
                check=True, stdout=sys.stderr)
+    # Whole-library checks also compare the independently built Luv
+    # renderer. A focused edit only needs the running host's ABI.
+    if args.compare and (not embedded or args.only):
+        raise ValueError('--compare needs the complete embedded FTLC world')
+    check_luv = embedded and not args.only and (args.check or args.check_targets or args.compare)
+    if embedded and (check_luv or args.starter or args.check_interfaces):
+        targets = ['moppe_nhal_world_reference_spirv']
+        if metal and args.compare:
+            targets.append('moppe_nhal_world_reference_msl')
+        sp.run(['cmake', '--build', args.build, '--target', *targets], check=True, stdout=sys.stderr)
+        luv = args.build / 'nhal-world-reference'
+        if not check_luv:
+            ref = luv
     if args.starter:
         print(starter(ref / (args.starter + '.json'), probe=False))
         return 0
@@ -266,7 +262,7 @@ def run(args, work, preview=None):
         if missing:
             raise ValueError(f'unknown programs: {sorted(missing)}')
         sources = {k: sources[k] for k in dict.fromkeys(args.only)}
-    elif args.check or args.check_targets:
+    elif not embedded and (args.check or args.check_targets):
         missing = {p.stem for p in ref.glob('*.json')} - sources.keys()
         if missing:
             raise ValueError(f'missing FTLC programs: {sorted(missing)}')
@@ -274,11 +270,57 @@ def run(args, work, preview=None):
     if not programs:
         raise ValueError('no shader sources')
     snapshot = work / 'shaders.bin'
+    game = 'moppe.app/Contents/MacOS/moppe' if metal else 'moppe'
+    exe = args.host or args.build / ('nhal-demo' if args.demo else game)
+    key = 'MOPPE_METAL_SHADERS' if metal else 'MOPPE_VULKAN_SHADERS'
+    if check_luv:
+        # Read the registry, not leftover JSON from removed programs.
+        for registry in (luv.glob('*_programs.def'), [ref / 'world_programs.def']):
+            names = {line.split('(')[1].split(')')[0] for path in registry
+                     for line in path.read_text().splitlines() if line.startswith('MOPPE_WORLD_')}
+            if names != sources.keys():
+                raise ValueError(f'world program lists differ: {sorted(names ^ sources.keys())}')
+        replacements = {}
+        for p in programs:
+            meta = json.loads((luv / f'{p.name}.json').read_text())
+            paths = {s['stage']: luv / s['spirv'] for s in meta['stages']}
+            if (slots(meta['resources']) != slots(p.resources)
+                    or contract(paths, meta['resources']) != p.expected):
+                raise ValueError(f'{p.name}: Luv and FTLC shader interfaces differ')
+            if args.compare:
+                if metal:
+                    paths = {s: args.build / 'nhal-world-reference-msl' / path.with_suffix('.metal').name
+                             for s, path in paths.items()}
+                replacements[p.name] = (1, {s: path.read_bytes() for s, path in paths.items()})
+        print(f'{len(programs)} embedded interfaces match Luv')
+        if args.compare:
+            # Use the same executable, assets and host bindings in both runs.
+            # A rejected snapshot must not masquerade as a perfect match.
+            publish(snapshot, 1, programs, {}, replacements)
+            args.compare.mkdir(parents=True)
+            env = os.environ.copy()
+            env.pop(key, None)
+            # A fixed sun still leaves water and foliage on wall time.
+            # Take the still during the recorder's 60 Hz pre-roll, before
+            # it opens the encoder. Both runs draw the same history.
+            env.update(MOPPE_VIDEO=str(work / 'preroll.mp4'), MOPPE_VIDEO_START='1',
+                       MOPPE_VIDEO_FPS='60', MOPPE_VIDEO_SPEED='1', MOPPE_SCREENSHOT_FRAMES='24')
+            env.pop('MOPPE_VIDEO_AUDIO', None)
+            for name in ('ftlc', 'luv'):
+                shot = args.compare / f'{name}.png'
+                result = sp.run([exe, *args.game, '--screenshot', shot], env=env,
+                                stderr=sp.PIPE, text=True)
+                sys.stderr.write(result.stderr)
+                result.check_returncode()
+                if name == 'luv' and 'with shader revision 1' not in result.stderr:
+                    raise ValueError('no frame submitted with the Luv reference')
+                if not shot.stat().st_size:
+                    raise ValueError(f'empty capture: {shot}')
+                env[key] = str(snapshot)
+            return 0
     # A stride change can still produce a valid storage-buffer binding.
     # Freeze shared CPU/GPU constants for the lifetime of the host. Only
     # the FTLC build uses these exact headers; Luv emits its own versions.
-    producer = ref / 'compiler.txt'
-    embedded = producer.exists() and producer.read_text().strip() == 'ftlc'
     layouts = {p: ((ref / p.name) if embedded else p).read_bytes()
                for p in (src / 'layouts').glob('*.hh')}
 
@@ -360,9 +402,6 @@ def run(args, work, preview=None):
                     print('Translated MSL, validated WGSL and compiled DXIL for every stage')
                 return 0
             if child is None:
-                game = 'moppe.app/Contents/MacOS/moppe' if metal else 'moppe'
-                exe = args.host or args.build / ('nhal-demo' if args.demo else game)
-                key = 'MOPPE_METAL_SHADERS' if metal else 'MOPPE_VULKAN_SHADERS'
                 env = {**os.environ, key: str(snapshot)}
                 if args.scratch:
                     env['MOPPE_SHADER_SCRATCH'] = str(work)
@@ -407,9 +446,10 @@ if __name__ == '__main__':
     parser.add_argument('--scratch', action='store_true', help='watch a private copy of present.cc')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--emit-world', action='store_true', help='build Vulkan modules and host headers for CMake')
+    mode.add_argument('--emit-world', choices=['spirv', 'msl'], help='build world shaders and host headers for CMake')
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
     mode.add_argument('--check', action='store_true', help='validate without launching')
+    mode.add_argument('--compare', type=Path, metavar='DIR', help='capture FTLC and Luv in a new directory')
     mode.add_argument('--check-targets', action='store_true',
                       help='also translate to MSL, validate WGSL and compile DXIL')
     mode.add_argument('--starter', metavar='PROGRAM', help='print a C++ skeleton from the built Luv program')

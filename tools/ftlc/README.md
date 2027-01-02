@@ -216,9 +216,8 @@ These timings exclude waiting for the game to draw the result.
 On x86-64 Linux and Apple Silicon you can change the C++ that draws a frame while the game
 is running. Start in the valley: every stage runs through FTLC, including
 the compute pass that animates and culls the trees. On Linux enter
-`nix develop` first. On macOS put `spirv-cross` and SPIRV-Tools on PATH
-and set `SPIRV_HEADERS` to the include directory containing `spirv/`
-(default `/opt/homebrew/include`). From the Moppe root:
+`nix develop` first. On macOS the build uses Nix to get FTLC,
+SPIRV-Cross and SPIRV-Tools. From the Moppe root:
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -234,8 +233,9 @@ the wind, raise `0.012f` in `forest_wind.cc`. For a headless check, replace
 (use `valley.png` on Metal).
 
 For the game, omit `--demo`. The [C++ world shaders](../../moppe/renderer/shaders/ftlc)
-cover all 132 programs (236 stages). Use `--only` to isolate one or more
-programs. Leave it out to run the entire world renderer through FTLC:
+cover all 132 programs (236 stages). The ordinary desktop game already
+uses them. Use `--only` to watch one or more programs, or leave it out
+to watch the entire renderer:
 
 ```sh
 cmake --build build --target moppe
@@ -264,8 +264,9 @@ upload arena without starting a recording. We needed this on lavapipe.
 
 ### What changes on save
 
-The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/1fbebf7091aa86828058063164adcd1a00b1d4d8/examples/fragment)
-once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
+The launcher uses the same [pinned compiler](shaderc.nix) as the build.
+To supply your own build set `FTLC_SHADER_ROOT` to its checkout, with
+`build/ftlc` and `examples/fragment/gpu.hh`, and put the SPIR-V tools on PATH.
 The game itself can still be built with Clang. Use `--host PATH` to run
 another executable from the same build, such as the native live
 host. Start the executable directly to use the embedded shaders.
@@ -278,8 +279,8 @@ layout against the build, including workgroup size, bindings, uniform
 field names and offsets. Swapping two `float4` fields fails this check.
 The device also checks the original bytes against the executable.
 
-On Metal the launcher builds a separate `-spirv` reference directory,
-then translates validated modules with SPIRV-Cross. It flips vertex Y and
+On Metal the game build keeps SPIR-V beside the MSL. The demo uses a
+separate `-spirv` directory. SPIRV-Cross flips vertex Y and
 maps Vulkan's texture and sampler bindings back to Metal argument slots.
 The game checks the original MSL bytes and compiles the replacements on
 the device. Only launches with `MOPPE_METAL_SHADERS` read snapshots.
@@ -316,25 +317,13 @@ The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
 
-### Embed the C++ world renderer on Linux
+### The desktop game embeds the C++ shaders
 
-The default build ships Luv shaders. Mirror changes to their calculations
-in the C++ shaders by hand. Check both against the same scene: matching
-bindings alone can't tell you whether the lighting agrees.
-
-On native x86-64 Linux, you can instead build the game directly from the
-C++ world shaders. In `nix develop`:
-
-```sh
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOPPE_FTLC_WORLD=ON
-cmake --build build --target moppe
-./build/moppe --windowed
-```
-
-No watcher is needed. To edit live, use `--watch` as above. In this build
-the watcher checks edits against the embedded FTLC modules. Reconfigure
-with `-DMOPPE_FTLC_WORLD=OFF` and rebuild to compare against Luv again.
-The separate terrain generator (`nhal-orogeny`) and demo still use Luv.
+Native x86-64 Linux and Apple Silicon macOS builds compile the world
+with FTLC. No watcher or build switch is needed. Windows, the browser,
+Xbox, mobile Apple platforms and other hosts still use Luv. So do the
+separate terrain generator (`nhal-orogeny`) and the standalone demo.
+Mirror changes to the world shaders in both languages by hand.
 
 [world.py](world.py) compiles each `.cc` as a vertex/fragment pair unless
 listed as compute or vertex-only. It reads the SPIR-V to generate the
@@ -347,19 +336,38 @@ types and does not check physical units.
 
 ### Keep coverage as the renderer changes
 
-An unfiltered `--check` also reports any built programs without a C++
-source. To inspect an interface, generate a skeleton in the build tree.
+An unfiltered `--check` builds Luv's world separately in
+`build/nhal-world-reference` and checks its program list and stage
+contracts against the embedded FTLC renderer. `--only` checks edits
+against just the host. Matching interfaces can't tell you whether the
+lighting agrees. After rebuilding `moppe`, capture the same scene twice:
+
+```sh
+MOPPE_OPENING=none MOPPE_CLOCK=14 MOPPE_DAY=0 MOPPE_WEATHER=clear \
+  bash tools/ftlc/bootstrap build --shaders --compare build/pair -- \
+  --windowed --window-size 768x432 --world-size 10 --seed 123
+```
+
+Use a new directory for each pair. `ftlc.png` uses the embedded shaders.
+`luv.png` runs the same executable with Luv's SPIR-V or MSL loaded through
+the live editor. The command fails if no frame submitted the replacement.
+`MOPPE_CLOCK` fixes the sun but leaves waves and foliage in motion. The
+command takes both stills on frame 24 of a 60 Hz recording pre-roll and
+exits before encoding video. Repeat the pair to measure how much the same
+renderer varies between runs.
+
+To inspect an interface, generate a skeleton in the build tree.
 For example, compare this one with the existing terrain implementation:
 
 ```sh
-python3 -B tools/ftlc/shaders.py --starter terrain > build/terrain.cc
+bash tools/ftlc/bootstrap build --shaders --starter terrain > build/terrain.cc
 bash tools/ftlc/bootstrap build --shaders --check-interfaces
 ```
 
 The first command prints a starting point, guarded by `#error`. Read
 the named Lisp source, fill in the bodies, remove the guard and move
 the file to `moppe/renderer/shaders/ftlc/`. Check it with `--check --only
-terrain`, then compare the same scene with and without the launcher.
+terrain`, then rebuild the game and use `--compare`.
 Varyings are numbered by location. Keep `Flat<T>` on both sides where
 the value must stay constant across a triangle.
 
