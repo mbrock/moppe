@@ -1,9 +1,9 @@
 # Blender and texture register
 
-Baseline: [2 January 2027](https://github.com/mbrock/moppe/commit/acd07a9928f96b35827800c9c61523b6171a5e92).
-The [inventory](README.md#where-to-find-an-item) found **77** Blender
-sources, **4,582,103** stored triangles and **631 of 2,041** paint slots
-with detail tags across **37** palettes. All 77 bundles have vertex normals
+Baseline: [2 January 2027](https://github.com/mbrock/moppe/commit/726ee19b6f9408be6a6d72e1da4c659ec2e57977).
+The [inventory](README.md#where-to-find-an-item) found **79** Blender
+sources, **4,595,023** stored triangles and **640 of 2,057** paint slots
+with detail tags across **39** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
 defects. A is everyday exposure, B local or recurring, C occasional.
@@ -63,6 +63,8 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | B | `cow`, `horse`, `pig`, `sheep` | 0/5, 0/6, 0/5, 0/4 | M | Scalar hide and fleece. Watch limb seams and popping wool profiles. |
 | B | `moose`, `reindeer`, `roe_deer` | 0/7, 0/6, 0/8 | M | Scalar coats. Check fine antlers, ears and legs against the forest. |
 | B | `hen`, `rooster`, `chick` | 0/7, 0/9, 0/5 | M | Scalar feathers. Watch comb, tail and feet disappear in grass. |
+| B | `soccer` | 2/6 | – | Leather ball panels and plain leaves. Watch panel trails during a fast pass and leaf edges against the floor. |
+| C | `target_range` | 7/10 | – | Wood and metal on deck, chest and clockwork. Check thin dial bands and the lantern swap. |
 
 ## Dedicated outings already have alternate geometry
 
