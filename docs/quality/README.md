@@ -45,8 +45,10 @@ views still show the old pavement transition.
 The [garage and depot](https://ampcode.com/threads/T-01a2d6e4-ae62-74fc-b7d0-5ae485b1d051)
 now have a glazed overhead door, a folded weather hood, rear windows
 and protected columns. Check the seals and glass from inside the truck.
-Work continues on [railway platforms](https://ampcode.com/threads/T-01a2d70d-c9e6-7402-8db2-7c2cc79c2bb8):
-check the boarding edge and clock hands from the stairs.
+The [railway platform](https://ampcode.com/threads/T-01a2d70d-c9e6-7402-8db2-7c2cc79c2bb8)
+has granite paving, tactile edging and a suspended enamel sign with a
+backlit clock. Local summer and winter views show the sign and boarding
+line. Check the slab joints in motion and clock hands from the stairs.
 
 ## Parallel ride and renderer work
 

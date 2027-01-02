@@ -2,6 +2,7 @@
 #include <moppe/game/city_model.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/platform_model.hh>
 #include <moppe/game/railway.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/tunnel_fittings.hh>
@@ -12,6 +13,8 @@
 #include <iostream>
 
 namespace moppe::game {
+  static constexpr meters_t board_offset = 9.f * u::m;
+
   void
   build_train_car (render::DrawList&, bool locomotive, bool distant, bool rear);
 
@@ -179,33 +182,11 @@ namespace moppe::game {
     m_panels[open_line] = track_panel (r, std::nullopt);
     const DisplayColor stone (.64f, .61f, .55f), steel (.23f, .26f, .28f),
       teal (.06f, .29f, .31f), yellow (1, .74f, .12f);
-    // A clock alongside each station name, facing both approaches. Keep
-    // the hands separate so changing the time never rebuilds the face.
-    dl.clear ();
+    // The sign and its clock share the canopy brackets. Only the hands
+    // move; both faces turn about the spindle exported with the case.
+    m_clock = model_mesh::bake (r, platform_model::sign);
+    m_deck = model_mesh::bake (r, platform_model::deck);
     const DisplayColor enamel (.98f, .95f, .81f), ink (.05f, .09f, .14f);
-    emit_cyl_z (
-      dl, m0, m0, -.105f * m, .105f * m, .46f * m, .46f * m, 48, teal, ink);
-    emit_cyl_z (
-      dl, m0, m0, -.12f * m, .12f * m, .413f * m, .413f * m, 48, steel, enamel);
-    emit_box (dl,
-              -.038f * m,
-              .44f * m,
-              -.038f * m,
-              .038f * m,
-              .88f * m,
-              .038f * m,
-              steel);
-    emit_box (
-      dl, -.08f * m, .8f * m, -.05f * m, 1.09f * m, .9f * m, .05f * m, steel);
-    for (int i = 0; i < 60; ++i) {
-      const meters_t width = (i % 5 == 0 ? .019f : .007f) * m;
-      const meters_t low = (i % 5 == 0 ? .294f : .365f) * m;
-      dl.push ();
-      dl.rotate (tau * (i / 60.f), axis_z);
-      emit_box (dl, -width, low, -.13f * m, width, .39f * m, .13f * m, ink);
-      dl.pop ();
-    }
-    m_clock = r.create_mesh (dl);
     dl.clear ();
     emit_box (dl,
               -.025f * m,
@@ -245,7 +226,7 @@ namespace moppe::game {
       // Double-sided enamel boards hang across the platform. The Slug
       // outlines are set in millimetres before placing them in the world.
       for (int end : { -1, 1 }) {
-        const meters_t z = end * 9.f * m;
+        const meters_t z = end * board_offset;
         for (int side : { -1, 1 }) {
           const meters_t x = side * 1.45f * m;
           emit_box (dl,
@@ -253,7 +234,7 @@ namespace moppe::game {
                     3.1f * m,
                     z - .03f * m,
                     x + .03f * m,
-                    4.6f * m,
+                    4.1f * m,
                     z + .03f * m,
                     steel);
         }
@@ -700,37 +681,29 @@ namespace moppe::game {
             s + stride / 2 - stop.along, line.length ());
           if (d < -37.0f * m || d > 25.0f * m)
             continue;
-          beam (5.3f * m, -1.5f * m, 7.0f * m, 2.5f * m, stone);
+          panels.back ().platform = true;
+          constexpr meters_t deck_centre = 5.3f * m;
+          constexpr meters_t deck_width = 7.f * m;
+          beam (deck_centre, -1.5f * m, deck_width, 2.5f * m, stone);
           const direction_t lateral = unit_direction (normalized (
             cross (direction_value (world_up), direction_value (forward))));
           const direction_t up = unit_direction (
             cross (direction_value (forward), direction_value (lateral)));
           m_platforms.push_back (
             { mid + quantity_cast<isq::position_vector> (
-                      along (lateral, 5.3f * m) - along (up, .25f * m)),
+                      along (lateral, deck_centre) - along (up, .25f * m)),
               lateral,
               up,
               forward,
-              spatial_extent_in_metres (
-                Vec3 (3.5f, 1.25f, meters_value (half) + .035f)),
+              spatial_extent_in_metres (Vec3 (meters_value (deck_width / 2),
+                                              1.25f,
+                                              meters_value (half) + .035f)),
               true });
-          beam (2.25f * m, 1.0f * m, .3f * m, .025f * m, yellow);
-          beam (1.92f * m, 1.f * m, .22f * m, .016f * m, enamel);
-          // Tactile paving, transverse joints and recessed strip lights.
-          for (int j = 0; j < 4; ++j)
-            beam ((2.51f + .06f * j) * m,
-                  1.f * m,
-                  .034f * m,
-                  .018f * m,
-                  DisplayColor (.76f, .73f, .67f));
-          emit_box (dl,
-                    2.8f * m,
-                    1.f * m,
-                    -.015f * m,
-                    8.6f * m,
-                    1.006f * m,
-                    .015f * m,
-                    steel);
+          // Keep the warning stripe and the lip under the detailed paving
+          // so the edge still reads across the valley.
+          beam (2.25f * m, 1.f * m, .28f * m, .005f * m, yellow);
+          beam (1.97f * m, .84f * m, .36f * m, .165f * m, enamel);
+          beam (1.82f * m, .75f * m, .06f * m, .09f * m, steel);
           for (int j : { -1, 1 }) {
             const meters_t z = half * (.5f * j);
             emit_box (dl,
@@ -944,12 +917,14 @@ namespace moppe::game {
         const auto eye = position_value (camera) - position_value (at);
         for (const auto& panel : section.panels)
           if ((!shadow || panel.aperture == open_line) &&
-              length (panel.model.transform_point (Vec3 ()) - eye) * m < detail)
+              length (panel.model.transform_point (Vec3 ()) - eye) * m <
+                detail) {
             r.draw_mesh (*m_panels[panel.aperture], model * panel.model);
+            if (panel.platform)
+              r.draw_mesh (*m_deck, model * panel.model);
+          }
       }
     }
-    if (m_names)
-      r.draw_world_text (*m_names);
     using namespace mesh_primitives;
     for (const auto& stop : line.stops ()) {
       const position_t door =
@@ -959,9 +934,11 @@ namespace moppe::game {
       const auto platform =
         model_mesh::body_frame (door, stop.forward, world_up);
       for (int end : { -1, 1 }) {
-        const auto dial =
-          platform * Mat4::translation (Vec3 (-2.5f, 2.92f, end * 9.f));
-        r.draw_mesh (*m_clock, dial);
+        const auto board =
+          platform *
+          Mat4::translation (Vec3 (0, 0, meters_value (end * board_offset)));
+        r.draw_mesh (*m_clock, board);
+        const auto dial = board * Mat4::translation (platform_model::spindle);
         const auto face =
           dial * Mat4::rotation (tau / 2, direction_value (world_up));
         const auto hours = clock.numerical_value_in (u::h);
@@ -975,6 +952,8 @@ namespace moppe::game {
         }
       }
     }
+    if (m_names)
+      r.draw_world_text (*m_names);
     lift.draw (r, line, now, camera);
     for (std::size_t k = 0; k < line.buses (); ++k) {
       const auto train = *line.bus_at (k, now);

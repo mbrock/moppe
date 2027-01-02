@@ -53,6 +53,7 @@ namespace moppe::game {
     struct Panel {
       Mat4 model;
       unsigned aperture;
+      bool platform = false;
     };
     struct Section {
       position_t origin;
@@ -75,7 +76,7 @@ namespace moppe::game {
     };
     Consist m_express, m_distant;
     std::array<render::MeshPtr, open_line + 1> m_panels;
-    render::MeshPtr m_clock, m_hour, m_minute;
+    render::MeshPtr m_deck, m_clock, m_hour, m_minute;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_names;
   };
