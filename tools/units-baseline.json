@@ -12,7 +12,7 @@
     "Companion / multiplayer": {
       "share": 98.5,
       "files": 12,
-      "typed": 318,
+      "typed": 322,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 127
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.9,
       "files": 360,
-      "typed": 11090,
+      "typed": 11092,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4729
+      "escapes": 4731
     },
     "Garden planner": {
       "share": 66.1,

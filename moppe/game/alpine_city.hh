@@ -10,12 +10,16 @@
 #include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace moppe::game {
   class BusLine;
+  struct CompanionSnapshot;
+  struct PitchSignal;
   struct FrameView;
   struct PlacesPlan;
   class SceneLights;
@@ -76,6 +80,12 @@ namespace moppe::game {
     bool paired () const {
       return m_pair.active;
     }
+    bool online () const {
+      return m_pair.partner != 0;
+    }
+    PitchSignal share_pitch (std::uint64_t me,
+                             position_t feet,
+                             std::span<const CompanionSnapshot> peers);
     bool autumn () const {
       return m_pair.leaves > seconds_t {};
     }
@@ -225,6 +235,9 @@ namespace moppe::game {
     } m_rival;
     struct Pair {
       bool active = false;
+      std::uint64_t partner = 0;
+      bool guest = false;
+      std::uint32_t kicks = 0;
       bool left = false, right = false, up = false, down = false;
       seconds_t first {}, second {}, leaves {};
       enum Boot { none, player, alex } passer = none;

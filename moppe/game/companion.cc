@@ -647,6 +647,11 @@ namespace moppe::game {
       t,      std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one])
     };
     const blend_weight_t within = w.within;
+    if (b.pitch.partner && a.pitch.partner == b.pitch.partner &&
+        (a.pitch.goal > seconds_t {}) == (b.pitch.goal > seconds_t {})) {
+      result.pitch.x = mix (a.pitch.x, b.pitch.x, within);
+      result.pitch.z = mix (a.pitch.z, b.pitch.z, within);
+    }
     if (a.country.active && b.country.active &&
         a.country.driving == b.country.driving &&
         a.country.course.round == b.country.course.round) {

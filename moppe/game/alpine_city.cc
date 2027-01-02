@@ -3,6 +3,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/city_model.hh>
+#include <moppe/game/companion.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/soccer_model.hh>
@@ -1224,8 +1225,74 @@ namespace moppe::game {
     constexpr auto leaf_time = 5.f * u::s;
   }
 
+  PitchSignal
+  AlpineCity::share_pitch (std::uint64_t me,
+                           position_t feet,
+                           std::span<const CompanionSnapshot> peers) {
+    // Both machines pick the same two boots regardless of arrival order.
+    const CompanionSnapshot* other = nullptr;
+    int ahead = 0;
+    if (m_pitch && room (feet) == Room::pitch)
+      for (const auto& peer : peers) {
+        if (!peer.walker || peer.mode != Doing::on_foot () ||
+            room (peer.walker->position) != Room::pitch)
+          continue;
+        ahead += peer.player < me;
+        if (!other || peer.player < other->player)
+          other = &peer;
+      }
+    if (ahead > 1)
+      other = nullptr;
+    const auto partner = other ? other->player : 0;
+    if (partner != m_pair.partner) {
+      m_pair = { .active = partner != 0,
+                 .partner = partner,
+                 .guest = partner && partner < me };
+      m_rival = {};
+      m_ball_x = m_ball_z = {};
+      m_roll_x = m_roll_z = {};
+      m_goal_time = {};
+      m_goals = m_conceded = 0;
+    }
+    if (!other)
+      return {};
+    const auto& signal = other->pitch;
+    if (m_pair.guest) {
+      if (signal.partner == me) {
+        m_ball_x = signal.x;
+        m_ball_z = signal.z;
+        m_goals = signal.goals;
+        m_goal_time = signal.goal;
+        m_pair.leaves = signal.leaves;
+      }
+      return { .partner = partner, .kicks = m_pair.kicks };
+    }
+    const auto& hall = m_plots[*m_pitch];
+    const auto left = unit_direction (
+      cross (direction_value (quarters::up), direction_value (hall.front)));
+    const auto delta =
+      terrain::nearest_image (other->walker->position, hall.at, m_period) -
+      hall.at;
+    m_rival.x = quantity_cast<isq::length> (dot (delta, left));
+    m_rival.z = quantity_cast<isq::length> (dot (delta, hall.front));
+    // Repeated packets carry the same kick until the next press.
+    if (signal.partner == me && signal.kicks != m_pair.kicks) {
+      m_pair.kicks = signal.kicks;
+      if (!scored ())
+        m_pair.second = pass_buffer;
+    }
+    return { .partner = partner,
+             .goals = std::uint32_t (m_goals),
+             .x = m_ball_x,
+             .z = m_ball_z,
+             .goal = m_goal_time,
+             .leaves = m_pair.leaves };
+  }
+
   bool AlpineCity::partner_key (platform::Key key, bool down) {
     using platform::Key;
+    if (online ())
+      return false;
     if (!paired ()) {
       if (!m_pitch || key != Key::Enter || !down)
         return false;
@@ -1261,7 +1328,10 @@ namespace moppe::game {
 
   bool AlpineCity::kick (position_t feet, direction_t heading) {
     if (paired () && !scored () && room (feet) == Room::pitch) {
-      m_pair.first = pass_buffer;
+      if (m_pair.guest)
+        ++m_pair.kicks;
+      else
+        m_pair.first = pass_buffer;
       return true;
     }
     if (!in_reach (feet))
@@ -1336,7 +1406,7 @@ namespace moppe::game {
     rival.speed = {};
     if (where != Room::pitch)
       m_pair = {};
-    if (paired () && dt > seconds_t {}) {
+    if (paired () && !m_pair.guest && dt > seconds_t {}) {
       auto& pair = m_pair;
       pair.leaves = std::max (seconds_t {}, pair.leaves - dt);
       const auto x = pair.right - pair.left, z = pair.down - pair.up;
@@ -1395,7 +1465,8 @@ namespace moppe::game {
       }
       pair.first = std::max (seconds_t {}, pair.first - dt);
       pair.second = std::max (seconds_t {}, pair.second - dt);
-    } else if (where == Room::pitch && !scored () && dt > seconds_t {}) {
+    } else if (!paired () && where == Room::pitch && !scored () &&
+               dt > seconds_t {}) {
       const auto& hall = m_plots[*m_pitch];
       const auto left = unit_direction (
         cross (direction_value (quarters::up), direction_value (hall.front)));
@@ -1458,8 +1529,8 @@ namespace moppe::game {
         rival.touch = .55f * u::s;
       }
     }
-    if (scored ()) {
-      m_goal_time -= dt;
+    if (scored () && !m_pair.guest) {
+      m_goal_time = std::max (seconds_t {}, m_goal_time - dt);
       if (!scored ()) {
         m_ball_x = m_ball_z = {};
         if (!paired ())
@@ -1806,7 +1877,8 @@ namespace moppe::game {
           std::fmod (meters_value (m_rival.travel) / 1.65f, 1.f) *
           proportion[one];
         const figure::ScopedStream striker (r, 0x89ff0000u, time);
-        render_walker (dl, opponent, time, {}, Outfit::ochre_jacket);
+        if (!online ())
+          render_walker (dl, opponent, time, {}, Outfit::ochre_jacket);
         dl.push ();
         dl.mult (model);
         const auto ball_height = paired () ? .25f * u::m : .19f * u::m;
