@@ -48,6 +48,8 @@ namespace moppe {
         render::MeshPtr helmet;
         render::MeshPtr front_wheel;
         render::MeshPtr rear_wheel;
+        render::MeshPtr front_wheel_far {};
+        render::MeshPtr rear_wheel_far {};
         render::MeshPtr chassis;  // rigid frame cluster in bike space
         render::MeshPtr steering; // clamp cluster about the steering head
         render::MeshPtr sliders;  // fork lowers about the front axle
@@ -69,6 +71,10 @@ namespace moppe {
               model_mesh::bake_wheel (r, bike_model::front_wheel, style);
             b.rear_wheel =
               model_mesh::bake_wheel (r, bike_model::rear_wheel, style);
+            b.front_wheel_far =
+              model_mesh::bake_wheel (r, bike_model::front_wheel_far, style);
+            b.rear_wheel_far =
+              model_mesh::bake_wheel (r, bike_model::rear_wheel_far, style);
             b.spring = model_mesh::bake (r, bike_model::spring);
             b.chassis = model_mesh::bake_body (r, bike_model::chassis, style);
             b.sliders =
@@ -78,8 +84,7 @@ namespace moppe {
             b.shock_shaft = model_mesh::bake (r, bike_model::shock_shaft);
             b.nozzle = model_mesh::bake (r, bike_model::nozzle);
 
-            // The running lights are part of the mask. Their glow follows
-            // the fork in draw_vehicle_lamps, after the solid geometry.
+            // The headlamp and its glow both follow the fork.
             b.steering = model_mesh::bake_body (r, bike_model::steering, style);
             return b;
           });
@@ -641,15 +646,24 @@ namespace moppe {
                                   const Mat4& transform) {
         r.draw_mesh_at (mesh, { transform, vehicle.position }, ++motion_part);
       };
+      // The world draw list is anchored at the eye. Merge the tread when
+      // a block's height falls below a scene pixel, including scaled bikes.
+      constexpr meters_t tread = .013f * u::m;
+      const auto reach = tread * vehicle.scale.numerical_value_in (one) *
+                         r.scene_focal_pixels ();
+      const bool far = variant == BikeVariant::Standard &&
+                       reach > meters_t {} &&
+                       (vehicle.position - dl.origin ()).magnitude () > reach;
       draw_part (*bm.swingarm, parts.swingarm);
-      draw_part (*bm.rear_wheel, parts.rear_wheel);
+      draw_part (*(far ? bm.rear_wheel_far : bm.rear_wheel), parts.rear_wheel);
       draw_part (*bm.shock_body, parts.shock_body);
       draw_part (*bm.shock_shaft, parts.shock_shaft);
       draw_part (*bm.spring, parts.spring);
       draw_part (*bm.chassis, frame);
       draw_part (*bm.steering, parts.steering);
       draw_part (*bm.sliders, parts.sliders);
-      draw_part (*bm.front_wheel, parts.front_wheel);
+      draw_part (*(far ? bm.front_wheel_far : bm.front_wheel),
+                 parts.front_wheel);
 
       // Gimballed jump-jet nozzles under the frame.
       for (const displacement_t& nozzle :

@@ -1,4 +1,4 @@
-"""The little orange motocross bike, split at its working joints.
+"""The vermilion trail bike, split at its working joints.
 
     blender -b --factory-startup --python tools/figure/bike.py
     blender -b models/bike.blend --python tools/figure/export_model.py \\
@@ -44,20 +44,19 @@ JET = V((.142, -.036, -.211))
 GRAB = V((.099, .574, -.69))
 YOKE = HEAD + FORK * .113 + RIGHT * .095
 
-# The orange skin and its shaded returns follow the garage colour. Keep
+# The enamel skin and its shaded returns follow the garage colour. Keep
 # the unpainted hardware neutral so that even a white repaint reads well.
 PAINT = {
     # display colour, metal, roughness, clear coat
-    "tangerine": ("ff5613", .06, .30, .65),
-    "undercut": ("be3411", .08, .37, .31),
+    "tangerine": ("e43c12", 0, .27, .78),
+    "undercut": ("bb2711", 0, .36, .49),
     "signal": ("ffb316", .08, .29, .45),
-    "porcelain": ("f6f3df", .08, .31, .49),
+    "porcelain": ("ffedd0", 0, .32, .50),
     "ink": ("102443", .22, .31, .47),
-    "blue": ("19c8df", .16, .29, .45),
-    "foam": ("182132", .01, .78, 0),
-    "grip": ("2c3545", .01, .68, 0),
-    "rubber": ("202328", 0, .81, 0),
-    "lug": ("282c30", 0, .75, .04),
+    "foam": ("412c26", 0, .56, .08),
+    "grip": ("352e2a", 0, .67, 0),
+    "rubber": ("252424", 0, .78, 0),
+    "lug": ("49433b", 0, .69, 0),
     "charcoal": ("13171c", .05, .72, 0),
     "resin": ("303540", .08, .42, .22),
     "visor": ("216480", .64, .13, 1.0),
@@ -70,7 +69,7 @@ PAINT = {
     "magnesium": ("857b69", .67, .42, .10),
     "brass": ("dba353", .80, .28, .25),
     "bronze": ("9a613e", .84, .40, .12),
-    "rim": ("414650", .82, .26, .37),
+    "rim": ("99958d", .82, .28, .18),
     "headlamp": ("fff4d2", .08, .18, .68),
     "stop": ("fc2915", .15, .20, .62),
     "readout": ("9decf8", .08, .16, .52),
@@ -82,7 +81,8 @@ def paints():
     return {
         name: material(name, tuple(ch / 255 for ch in bytes.fromhex(rgb)),
                        metallic=metal, roughness=rough, coat=coat,
-                       emit=name in lit, sheen=.28 if name == "foam" else 0)
+                       coat_roughness=.16 if coat > .3 else .24,
+                       emit=name in lit, sheen=.12 if name == "foam" else 0)
         for name, (rgb, metal, rough, coat) in PAINT.items()
     }
 
@@ -159,14 +159,35 @@ def drum(c, profile, segments=14):
                 sides=segments)
 
 
-def wheel(coll, mat, front):
+def wheel(coll, mat, front, far=False):
     """A slender front hoop and a deep rear balloon on crossed spokes."""
     at = FRONT if front else REAR
     end = "front" if front else "rear"
-    g = Group(coll, mat, end + "_wheel", at, end + "_axle")
+    g = Group(coll, mat, end + ("_wheel_far" if far else "_wheel"), at,
+              None if far else end + "_axle")
     rim = .207 if front else .186
     width = .042 if front else .052
     centre = (.272 + rim) / 2
+    if far:
+        # Merge the tread into the rolling envelope. Keep open spokes and
+        # the disc silhouette, but omit the nipples, slots and chain teeth.
+        g.add("Tyre", "rubber", ring(at, centre, .287 - centre, width, 32, 8))
+        g.add("Rim", "rim", ring(at, rim, .012, .66 * width, 32, 6))
+        g.add("Hub", "rim", drum(at, [(-.058, .037), (.058, .037)], 10))
+        g.add("Spokes", "steel", merge(*[
+            tube([at + RIGHT * (-.032 if i % 2 else .032),
+                  at + radial(i * math.tau / 16) * rim], .003, sides=3)
+            for i in range(16)]))
+        g.add("Disc", "steel", ring(at + RIGHT * (-.062 if front else .062),
+                                    .106 if front else .085, .012, .005, 20, 4))
+        if not front:
+            g.add("Sprocket", "titanium", ring(at - RIGHT * .078, .081,
+                                               .012, .005, 20, 4))
+        for obj in g.body.children:
+            # Keep axle transforms evaluated for the exporter.
+            obj.hide_render = True
+            obj.hide_set(True)
+        return
     g.add("Carcass", "rubber", ring(at, centre, .277 - centre, width, 48, 12))
     # Motocross blocks stand off the shoulders. Stagger the pairs and
     # alternate their rake, leaving a deep chevron channel for the mud.
@@ -198,7 +219,13 @@ def wheel(coll, mat, front):
                                               (-1, 1)]])
                 (shoulder if outer else centre_blocks).append(skin(rows))
     g.add("Shoulder knobs", "rubber", merge(*shoulder), smooth=False)
-    g.add("Drive blocks", "lug", merge(*centre_blocks), smooth=False)
+    blocks = g.add("Drive blocks", "rubber", merge(*centre_blocks),
+                   smooth=False)
+    # Only the contact faces collect pale road dust, not the tread grooves.
+    blocks.data.materials.append(mat["lug"])
+    for face in blocks.data.polygons:
+        if all(i % 12 >= 8 for i in face.vertices):
+            face.material_index = 1
     g.add("Anodised rim", "rim", ring(at, rim, .011, .66 * width, 48, 8))
     g.add("Bead lips", "alloy", merge(*[
         ring(at + RIGHT * s * width * .60, rim + .002, .0031, .0028, 40, 4)
@@ -291,8 +318,20 @@ def mirror(v, s):
 
 def panel(g, name, colour, s, x, outline, thickness=.008, edge=.002):
     """Flat side panel. Coordinates on the drawing are (forward, up)."""
-    g.add(name, colour, plate([V((s * x, y, z)) for z, y in outline],
-                              RIGHT * s, thickness), edge, smooth=bool(edge))
+    face = [V((s * x, y, z)) for z, y in outline]
+    obj = g.add(name, colour, plate(face, RIGHT * s, thickness), edge,
+                smooth=bool(edge))
+    if colour == "tangerine" and g.body["moppe_mesh"] == "chassis":
+        # Boot and knee scuffs run fore-aft. The exposed lower lip wears
+        # through to matte primer; keep the shoulders glossy.
+        mesh = obj.data
+        wear = mesh.attributes.new("wear", "FLOAT", "CORNER")
+        film = mesh.uv_layers.new(name="film")
+        bottom = min(y for z, y in outline)
+        for loop in mesh.loops:
+            z, y = outline[loop.vertex_index % len(outline)]
+            film.data[loop.index].uv = (z, y * s)
+            wear.data[loop.index].value = max(.04, .56 - (y - bottom) * 5)
 
 
 def number(g, origin, right, up, size):
@@ -519,19 +558,25 @@ def body(g):
     g.add("Tail underside", "resin", sections([
         (-.866, .587, .072, .020), (-.722, .549, .094, .024),
         (-.567, .502, .103, .021), (-.416, .464, .080, .027)]), .005)
-    g.box("Stop housing", "charcoal", (0, .584, -.852), (.145, .046, .048),
-          .012)
-    g.box("Stop light", "stop", (0, .585, -.876), (.109, .014, .011), .004)
+    # A domed ruby lens centred on the game's tail light.
+    lamp = V((0, .585, -.876))
+    g.bar("Stop housing", "charcoal", [lamp + FORWARD * .056, lamp], .051, 20)
+    g.add("Stop rim", "steel", torus(lamp, FORWARD, UP, .046, (.006, .008)))
+    g.add("Stop light", "stop", loft([(lamp - FORWARD * d, r, r)
+          for d, r in [(0, .043), (.014, .040), (.024, .024)]], UP, 20))
     g.add("Tail", "tangerine", sections([
-        (-.891, .616, .059, .006), (-.858, .612, .092, .017),
+        (-.863, .584, .083, .024), (-.810, .597, .098, .030),
         (-.712, .577, .106, .022), (-.586, .545, .119, .031),
         (-.458, .515, .103, .037), (-.310, .482, .101, .038)]), .005)
-    g.bar("Grab strap", "rubber", [
-        -RIGHT * .098 + UP * .552 - FORWARD * .690, mirror(GRAB, -1),
-        (-.077, .609, -.694), (0, .618, -.698), (.077, .609, -.694),
-        GRAB, (.098, .552, -.690)], .011, 8, FORWARD)
+    # The bent carrier doubles as a grab rail at the two lift points.
+    for z in (-.645, -.735, -.825, -.915):
+        g.bar("Carrier slat", "steel", [(-.118, .655, z), (.118, .655, z)],
+              .008)
     for s in (-1, 1):
         p = mirror(GRAB, s)
+        g.bar("Carrier rail", "steel", [p, (s * .118, .633, -.628),
+              (s * .118, .655, -.645), (s * .118, .655, -.915),
+              (s * .118, .634, -.906), (s * .085, .58, -.812)], .011, 8, RIGHT)
         g.bar("Strap mount", "steel", [p - RIGHT * s * .017,
               p + RIGHT * s * .014],
               .008, 6)
@@ -559,47 +604,32 @@ def body(g):
                 (-.96, .5), (-.82, .88), (-.58, .99), (.58, .99),
                 (.82, .88), (.96, .5)]], .005, 5, FORWARD)
     for s in (-1, 1):
+        g.bar("Piping", "porcelain", [(w * s, h + d * .36, z)
+              for z, h, w, d in saddle], .004, 6, RIGHT)
         panel(g, "Rear cowl", "tangerine", s, .125, [
             (-.696, .574), (-.461, .539), (-.211, .494), (-.120, .451),
             (-.226, .299), (-.372, .350), (-.612, .509)], .043, .008)
-        panel(g, "Number board", "porcelain", s, .127, [
-            (-.608, .533), (-.456, .513), (-.243, .481), (-.212, .456),
-            (-.252, .342), (-.374, .384)], .005, .002)
-        panel(g, "Sweep", "ink", s, .128, [
-            (-.600, .516), (-.383, .388), (-.250, .342), (-.193, .455),
-            (-.161, .447), (-.231, .318), (-.377, .362)], .003, 0)
-        panel(g, "Slip", "blue", s, .129, [
-            (-.379, .379), (-.239, .336), (-.207, .393),
-            (-.231, .329)], .002, 0)
-        number(g, V((s * .130, .433, -.339)), FORWARD * s, UP, .10)
-        # A broad shoulder and two blade-like scoops over a dark inset.
+        panel(g, "Number board", "porcelain", s, .129, [
+            (-.314 + .096 * math.cos(a), .431 + .064 * math.sin(a))
+            for a in (i * math.tau / 24 for i in range(24))], .006, .002)
+        number(g, V((s * .132, .431, -.314)), FORWARD * s, UP, .084)
         panel(g, "Shroud root", "undercut", s, .131, [
             (-.109, .487), (.066, .565), (.195, .553), (.269, .434),
             (.176, .316), (.038, .368)], .042, .008)
         panel(g, "Return", "ink", s, .146, [
             (-.041, .467), (.156, .520), (.316, .465), (.191, .316),
             (.128, .305), (-.006, .403)], .030, .004)
-        panel(g, "Lower scoop", "tangerine", s, .165, [
-            (.035, .395), (.355, .427), (.294, .341), (.125, .299),
-            (.204, .359)], .019, .005)
-        panel(g, "Louvre", "charcoal", s, .166, [
-            (.166, .400), (.315, .410), (.297, .391), (.201, .379)], .004, 0)
         panel(g, "Shroud", "tangerine", s, .168, [
-            (-.113, .478), (.010, .546), (.151, .578), (.250, .547),
-            (.369, .464), (.167, .429), (.028, .382)], .039, .008)
-        panel(g, "Speed flash", "porcelain", s, .170, [
-            (-.069, .477), (.126, .539), (.097, .499), (.319, .477),
-            (.115, .448), (.002, .412), (.036, .465)], .003, 0)
-        panel(g, "Bolt", "ink", s, .171, [
-            (-.081, .481), (.104, .528), (.067, .490), (.282, .476),
-            (.006, .443), (.047, .479)], .002, 0)
-        panel(g, "Kick", "blue", s, .172, [
-            (.033, .458), (.082, .475), (.210, .473)], .002, 0)
-        panel(g, "Sun", "signal", s, .170, [
-            (.127, .553), (.151, .564), (.237, .537), (.287, .503)], .002, 0)
-        for z, y in ((.060, .420), (.228, .508)):
-            g.bar("Dzus", "alloy", [(s * .167, y, z),
-                  (s * .173, y, z)], .006, 6)
+            (-.104, .463), (-.067, .512), (.062, .572), (.157, .59),
+            (.244, .572), (.312, .521), (.338, .453), (.317, .387),
+            (.27, .355), (.17, .346), (.02, .372), (-.078, .418)], .051, .015)
+        panel(g, "Tank inset", "porcelain", s, .171, [
+            (-.061, .462), (-.03, .493), (.076, .54), (.156, .553),
+            (.226, .539), (.28, .498), (.295, .45), (.278, .41),
+            (.235, .39), (.157, .386), (.038, .406), (-.036, .437)], .007, .003)
+        for z in (.081, .212):
+            g.bar("Dzus", "alloy", [(s * .167, .47, z),
+                  (s * .176, .47, z)], .007, 6)
 
 
 def steering(coll, m):
@@ -614,7 +644,7 @@ def steering(coll, m):
         for start, end, r, colour in [
                 (.246, .695, .031, "brass"), (.25, .275, .033, "titanium"),
                 (.492, .53, .035, "rim"), (.662, .691, .035, "rim"),
-                (.697, .712, .027, "alloy"), (.712, .723, .020, "blue")]:
+                (.697, .712, .027, "alloy"), (.712, .723, .020, "brass")]:
             g.bar("Stanchion", colour, [p + FORK * start, p + FORK * end], r,
                   12)
         low.bar("Slider", "steel", [p, p + FORK * .397], .023, 12)
@@ -642,64 +672,32 @@ def steering(coll, m):
     low.bar("Lower hose", "rubber", [
         (-.101, .062, .521), (-.134, .090, .53), (-.125, .19, .512),
         (-.119, .235, .518)], .005, 6)
-    # A ridged flying mudguard, raised enough to clear the wheel at bump.
-    g.add("Fender", "tangerine", sections([
-        (.295, .389, .072, .014), (.379, .444, .087, .018),
-        (.433, .458, .089, .025), (.538, .470, .094, .031),
-        (.692, .503, .105, .032), (.809, .514, .101, .027),
-        (.911, .493, .081, .017), (.967, .473, .048, .008)]), .005)
-    g.add("Crest", "tangerine", sections([
-        (.509, .496, .024, .008), (.692, .531, .036, .012),
-        (.809, .536, .031, .010), (.927, .499, .009, .004)]), .003)
-    g.add("Underside", "undercut", sections([
-        (.476, .452, .077, .011), (.692, .477, .094, .012),
-        (.834, .487, .089, .010), (.958, .470, .046, .006)]))
+    # The pressed guard travels with the sliders, concentric with the tyre.
+    arc = [radial(math.radians(a)) for a in range(-30, 61, 5)]
+    low.add("Fender", "tangerine", skin([
+        [FRONT + RIGHT * x + out * r for x, r in [
+            (-.056, .292), (-.05, .29), (-.043, .308), (0, .315),
+            (.043, .308), (.05, .29), (.056, .292), (.053, .316),
+            (.034, .325), (0, .328), (-.034, .325), (-.053, .316)]]
+        for out in arc]))
     for s in (-1, 1):
-        g.bar("Fender edge", "porcelain", [
-            (s * .092, .49, .617), (s * .105, .51, .697),
-            (s * .102, .519, .809), (s * .081, .495, .914)], .005, 5)
-    for s in (-1, 1):
-        for h in (.113, -.059):
-            a = HEAD + FORK * h + RIGHT * s * .089
-            g.bar("Plate stay", "resin", [a, a + front * .120], .013)
-    board(g)
+        low.bar("Rolled lip", "steel", [FRONT + RIGHT * s * .054 + out * .293
+                for out in arc], .004, 5, RIGHT)
+        low.bar("Fender stay", "alloy", [
+            FRONT + RIGHT * s * .083 + FORK * .19 + front * .047,
+            FRONT + RIGHT * s * .053 + FORK * .30 + front * .064], .009)
+        g.bar("Lamp ear", "frame", [HEAD + FORK * .06 + RIGHT * s * .095,
+              LIGHT - FORWARD * .055 + RIGHT * s * .082], .014)
+    g.add("Lamp shell", "tangerine", loft([
+        (LIGHT + FORWARD * z, r, r) for z, r in [
+            (-.132, .034), (-.109, .067), (-.073, .087),
+            (-.038, .094), (-.013, .093)]], UP, 28))
+    g.add("Bezel", "steel", torus(LIGHT - FORWARD * .012, FORWARD, UP,
+                                    .085, (.011, .015), 32, 8))
+    g.add("Daylight", "headlamp", loft([
+        (LIGHT + FORWARD * z, r, r) for z, r in [
+            (-.012, .079), (0, .072), (.008, .045)]], UP, 28))
     bars(g)
-
-
-def board(g):
-    # The number board and running light incline with the steering stem.
-    up = V((0, 1, -.38)).normalized()
-    out = RIGHT.cross(up)
-    centre = LIGHT + up * .108 - out * .021
-
-    def decal(name, colour, coord, z, thickness, edge=0):
-        points = [centre + RIGHT * x + up * y + out * z for x, y in coord]
-        g.add(name, colour, plate(points, out, thickness), edge, bool(edge))
-
-    decal("Cowl", "tangerine", [
-        (-.144, .070), (-.125, .102), (.125, .102), (.144, .070),
-        (.115, -.112), (.064, -.153), (-.064, -.153), (-.115, -.112)],
-        .0, .057, .009)
-    decal("Mask", "ink", [
-        (-.130, .062), (-.118, .084), (.118, .084), (.13, .062),
-        (.102, -.106), (.062, -.142), (-.062, -.142), (-.102, -.106)],
-        .004, .009, .004)
-    decal("Plate", "porcelain", [
-        (-.122, .057), (-.109, .078), (.109, .078), (.122, .057),
-        (.102, -.059), (.067, -.076), (-.067, -.076), (-.102, -.059)],
-        .008, .008, .003)
-    number(g, centre + out * .010, -RIGHT, up, .127)
-    g.box("Projector", "glass", LIGHT - out * .021, (.181, .052, .044),
-          .012, (RIGHT, up, out))
-    for s in (-1, 1):
-        g.box("Daylight", "headlamp", LIGHT + RIGHT * s * .039 + out * .001,
-              (.068, .020, .008), .003, (RIGHT, up, out))
-        for x, y in [(.109, .040), (.092, -.069)]:
-            p = centre + RIGHT * x * s + up * y
-            g.bar("Stud", "alloy", [p, p + out * .013], .006, 6)
-        decal("Accent", "blue", [(x * s, y) for x, y in [
-            (.117, .051), (.109, -.010), (.085, -.063),
-            (.092, -.003)]], .010, .003)
 
 
 def bars(g):
@@ -813,7 +811,7 @@ def helmet(coll, m):
     lens("Iridium", "visor", .113, .039, .132, 0)
     g.add("Goggle strap", "ink", bowl([
         (-.001, -.017, .127, .144), (.045, -.017, .127, .147)]))
-    g.add("Band", "blue", bowl([
+    g.add("Band", "porcelain", bowl([
         (.026, -.017, .129, .146), (.034, -.017, .129, .148)]))
     for s in (-1, 1):
         panel(g, "Cheek", "porcelain", s, .116, [
@@ -863,13 +861,16 @@ def build():
     for key in ("tangerine", "undercut"):
         m[key]["moppe_repaint"] = "body"
     m["rim"]["moppe_repaint"] = "rim"
-    # Grained vinyl on the padded saddle, brushed bare alloy on the
-    # engine and fork. Leave the polished steel and enamel smooth.
-    m["foam"]["moppe_surface"] = "leather"
-    m["alloy"]["moppe_surface"] = "metal"
-    m["titanium"]["moppe_surface"] = "metal"
-    wheel(coll, m, False)
-    wheel(coll, m, True)
+    # The grain tile supplies the pebbled relief of moulded rubber too.
+    # The BSDF distinguishes dry rubber, worn tread and sealed upholstery.
+    for key in ("foam", "grip", "rubber", "lug"):
+        m[key]["moppe_surface"] = "leather"
+    for key in ("alloy", "titanium", "magnesium", "cast", "frame", "rim",
+                "bronze", "brass", "steel"):
+        m[key]["moppe_surface"] = "metal"
+    for front in (False, True):
+        wheel(coll, m, front)
+        wheel(coll, m, front, far=True)
     swingarm(coll, m)
     shock(coll, m)
     g = Group(coll, m, "chassis")

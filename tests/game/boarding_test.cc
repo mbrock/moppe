@@ -751,6 +751,22 @@ MOPPE_TEST (the_caddy_has_separate_hinges_for_panel_and_glass_on_each_side) {
   }
 }
 
+MOPPE_TEST (bike_wheels_stay_on_the_axles_at_both_distances) {
+  using namespace game;
+  // A baked-in axle offset makes the tyre orbit the hub as it turns.
+  for (const auto& wheel : { bike_model::front_wheel,
+                             bike_model::rear_wheel,
+                             bike_model::front_wheel_far,
+                             bike_model::rear_wheel_far }) {
+    const auto mesh = model_mesh::prepare (wheel);
+    for (auto axis : { &render::Vertex::py, &render::Vertex::pz }) {
+      const auto [lo, hi] = std::ranges::minmax (mesh.vertices, {}, axis);
+      MOPPE_CHECK_NEAR (lo.*axis, -.29f, .005f);
+      MOPPE_CHECK_NEAR (hi.*axis, .29f, .005f);
+    }
+  }
+}
+
 MOPPE_TEST (motocross_cloth_obstacles_follow_suspension_lean_and_local_origin) {
   using namespace game;
   VehiclePose bike;
