@@ -1,9 +1,7 @@
 # Landscape surfaces and the renderer
 
-**Fix the colour space of the generated mesh detail sheets first.** The
-ground, foliage and cloud atlases already use linear data textures. The
-rider and structural swatches go through the ordinary colour-image upload
-instead. This changes even a perfectly flat normal before lighting. For
+**Packed detail now stays linear.** The rider, structure, sand and digger
+sheets use the same linear encoding as the ground, foliage and clouds. For
 motion quality, start with the roadside spruce cutout and the grazing road
 at reduced scene scale, not a blanket increase in texture resolution.
 
@@ -27,17 +25,13 @@ not individual imported meshes, disk images, props or HUD screens.
   and perturbs a derivative-built tangent frame. This is parallax, not
   silhouette displacement. Detail fades at a degenerate UV chart. Water
   beads, hair clumping and film wear are shader effects.
-* **Confirmed mismatch, not a measured image error.** Both sheets use
-  `Renderer::create_texture` with default RGBA8. [WorldRenderer](../../moppe/renderer/world/world_renderer.cc#L33-L35)
-  forwards to [resources.cc](../../moppe/renderer/core/resources.cc#L42-L98),
-  which always chooses `rgba8_unorm_srgb` for game images. A flat slope byte
-  128 is sampled as about 0.216 instead of 0.502. Subtracting 128/255 and
-  doubling gives **−0.572 instead of zero** on each axis before attenuation.
-  Height and tint shift too. Alpha stays linear, but the default
-  [mip builder](../../moppe/render/texture_mips.cc) weights RGB by alpha for
-  sRGB, so roughness and cavity inadvertently weight the other channels.
-  Give packed data an explicit linear format and independent-channel mips;
-  keep colour images sRGB. Test a flat and a sloped swatch at levels 0 and
+* **Corrected upload.** [Resources](../../moppe/renderer/core/resources.cc)
+  uses `rgba8_unorm` for explicit linear data. The old sRGB conversion took
+  flat slope byte 128 from 0.502 to 0.216, giving **−0.572 instead of zero**
+  after decoding. The [mip builder](../../moppe/render/texture_mips.cc) now
+  averages these channels independently, so cavity cannot weight height.
+  Ordinary images and pre-encoded building tiles still use sRGB. The tile
+  cache distinguishes both encodings. Test flat and sloped swatches at 0 and
   5, varying only alpha. Check neutral tint and the direction of the lit
   slope under a rotating light. `MOPPE_SURFACE_DETAIL=0` is a useful
   control, not a fix. Check legacy relief images' actual encoding separately.

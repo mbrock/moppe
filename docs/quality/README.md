@@ -15,6 +15,10 @@ pending. The last column records what the next pass must check.
 | [Farm](../../tools/figure/farm.py) | Framed sashes, barn vent, mill door, floor grain and splash wear. | Winter roof and ruin transitions. |
 | [Programming House](../../moppe/game/trailhead_base_render.cc) | Recessed glazing, shaded soffits, zinc coping and radar feet. | Look through the windows and check the open balcony. |
 | [Piers](../../moppe/game/brygga_render.cc) | Wet piles, fittings, contact shade and a simplified distant deck. | Boat approach, waterline and change of detail. |
+| [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
+| [Cable stations](../../moppe/game/cable_station_model.hh) | Staggered masonry, curved larch and brass trim at both stops. | Inspect the change of detail on arrival. |
+| [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
+| [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
 | [Bus](../../tools/figure/bus.py) | Coachwork, seat fabric, door assemblies and distant shell. | Board at the stop and watch the glass change at distance. |
 
@@ -30,14 +34,16 @@ pending. The last column records what the next pass must check.
 | [Fences and shelters](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07) | Grain follows rails; light through gaps stays steady on approach. |
 | [Cable stations and towers](https://ampcode.com/threads/T-01a2d6e4-e633-7140-8107-62a49b477fb9) | Inspect platform joins, lattice and fasteners against snow during arrival. |
 
-Next built families: city streets and shop fronts, market vaults, rail and
-tunnel approaches, then the smaller depots and outbuildings.
+The next teams are working on [shop fronts](https://ampcode.com/threads/T-01a2d6f4-3b37-7719-8841-8b36315a5669),
+[market vaults](https://ampcode.com/threads/T-01a2d6f4-4648-71e0-9c04-00e66d3ced00)
+and [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9).
+Railway platforms, depots and smaller outbuildings follow.
 
 ## Parallel ride and renderer work
 
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|
-| 1 | In progress | [Linear mesh data](https://ampcode.com/threads/T-01a2d6d4-0967-73de-8939-f69c29d27c33), upload and mip selection | Flat slope bytes must decode flat. Compare cloth in `materials`, bridge metal and sand. Protect colour tiles. |
+| 1 | In review | [Linear mesh data](https://ampcode.com/threads/T-01a2d6d4-0967-73de-8939-f69c29d27c33), upload and mip generation | Flat slope bytes now decode flat. Compare cloth in `materials`, bridge metal and sand. Protect colour tiles. |
 | 2 | In review | [Player bike](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19), bike export and rigid assemblies | `ride`: check saddle, tread, frame, fork, wheel rotation and custom paint. |
 | 3 | Investigating | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | `guidance`: hold ruts at grazing incidence and keep the edge still against grass. |
 | 4 | Investigating | [Roadside vegetation](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a), spruce filtering | Same path: check for sparkling needles and a density step into the stand. |
@@ -82,6 +88,9 @@ label. Triangle counts include alternate meshes, not just one frame.
 1. Record the base revision, [Chapel](../gpu.md) recipe, lens, seed, time,
    weather, resolution, render scale and frame. Compare the same take with
    only the change applied. Use a second, closer view for material diagnosis.
+   Check dawn and 10:30 with `--graphics-quality cinematic --render-scale 1`.
+   Confirm `bounce lighting mesh` without fallback in the log before judging
+   reflected light. Keep terrain-only comparisons labelled separately.
 2. Watch a moving edge, a stop and the LOD crossing. Check highlights at
    two angles, shadows, silhouette, seams and reduced scale. A still cannot
    prove a shimmer fix. Preserve controls, rig, customization and frame cost.

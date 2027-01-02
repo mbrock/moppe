@@ -1,8 +1,8 @@
 # Blender and texture register
 
-2 January 2027, including the trail bike, route bus and farm buildings.
+2 January 2027, including sauna, wayside and cable station exports.
 The [inventory](README.md#where-to-find-an-item) found **79** Blender
-sources, **4,626,485** stored triangles and **671 of 2,063** paint slots
+sources, **4,651,299** stored triangles and **671 of 2,076** paint slots
 with detail tags across **40** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
@@ -56,9 +56,9 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | Tier | Blender source | Tagged/total | LOD | Finish and first moving check |
 |---|---|---|---|---|
 | A | `farm` | 16/53 | M | Framed windows, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Check snow, ruins and lit windows at tier changes. |
-| B | `wayside` | 0/28 | – | Same file binds directional timber and stone to benches, fences, shelter and kiosk. Test slat gaps. |
+| B | `wayside` | 0/29 | – | Directional timber and stone on benches, fences, shelter and kiosk. Export includes lashed split rails and stacked firewood. Test slat gaps. |
 | B | `city` | 0/44 | F | [Near facade tiles](../../moppe/game/alpine_city.cc) on stone, wood, roofs and copper. Check loss of texture at distant switch. |
-| B | `bastu`, `bastu_loft`, `bastu_wood` | 0/53, 0/65, 0/35 | F, M, F | [Tiles](../../moppe/game/sauna_model.cc) on skids, seats, bark, split faces and end grain. Check hot highlights and bench gaps. |
+| B | `bastu`, `bastu_loft`, `bastu_wood` | 0/61, 0/65, 0/35 | F, M, F | [Tiles](../../moppe/game/sauna_model.cc) on veranda, skids, seats, bark, split faces and end grain. Check veranda handoff, hot highlights and bench gaps. |
 | B | `riga`, `hola` | 142/237, 21/45 | M, F | Fabric, metal and wood. Check awnings, railings and canopy silhouettes across tiers. |
 | B | `cow`, `horse`, `pig`, `sheep` | 0/5, 0/6, 0/5, 0/4 | M | Scalar hide and fleece. Watch limb seams and popping wool profiles. |
 | B | `moose`, `reindeer`, `roe_deer` | 0/7, 0/6, 0/8 | M | Scalar coats. Check fine antlers, ears and legs against the forest. |
@@ -71,7 +71,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | Tier | Blender source | Tagged/total | LOD | Finish and first moving check |
 |---|---|---|---|---|
 | B | `cable_cabin`, `cable_cradle` | 9/14, 11/12 | F | Leather, metal, wood or cloth. Check window edges and suspension over sky. |
-| B | `cable_motor`, `cable_tower`, `cable_station` | 15/21, 8/9, 13/18 | F | Metal, wood and motor fabrics. Check wheels, cable joins and tower lattice. |
+| B | `cable_motor`, `cable_tower`, `cable_station` | 15/21, 8/9, 13/22 | F | Metal, wood and motor fabrics. Booths have granite courses, larch staves and brass trim. Check masonry seams, wheels, cable joins and tower lattice. |
 | B | `cable_houses`, `cable_supper`, `cable_oskars` | 31/46, 16/30, 30/35 | F | Wood, linen, metal, skin and hair on Oskars. Preserve faces in warm light, inspect roof edges and pot rim. |
 | B | `run_sled`, `run_track`, `run_tow` | 10/11, 11/20, 8/8 | F | Wood, metal. Check wheel rims, bank seams and cable continuity in chase view. |
 | B | `run_bus`, `run_lake`, `run_station` | 9/31, 24/24, 18/19 | F | Metal, wood and soft trim. Inspect glazing, raft slats and flags at approach. |
