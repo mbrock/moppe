@@ -1969,8 +1969,21 @@ namespace moppe {
           m_live_input.key (k, down, pad);
         if (down && k == Key::G && !logic ().m_on_moon) {
           session ().set_mode (Doing::on_foot ());
-          travel_to (plan (gallery.line));
-          session ().walker ().spawn (gallery.line,
+          // Stand beside the caller, never inside their first-person view.
+          // Direct visits with G have no caller, so use room order instead.
+          auto line = plan (gallery.line);
+          if (m_company.link) {
+            const bool guest =
+              m_joined || (m_company.invite.outing != OutingId::sun &&
+                           std::ranges::any_of (
+                             m_company.snapshots (), [&] (const auto& p) {
+                               return p.player < m_company.link->player ();
+                             }));
+            if (guest)
+              line += plan_displacement (1.5f * u::m, {});
+          }
+          travel_to (line);
+          session ().walker ().spawn (world_ground ().on_ground (line),
                                       unit_direction (Vec3 (0, 0, 1)));
           session ().orbit.reset ();
           logic ().m_look_yaw = {};
