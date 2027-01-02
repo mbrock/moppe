@@ -1291,6 +1291,9 @@ namespace moppe::game {
             stand = { lane, moved (lane, along (way, 30.0f * u::m)) };
           }
         }
+    } else if (script == "orchard" && s.places.orchard.grove) {
+      const auto start = s.ground.on_ground (OrchardCoast::lane ({}));
+      stand = { start, s.ground.on_ground (OrchardCoast::ahead (start)) };
     } else if (script == "passenger") {
       // Start just behind the far latch. The regular mount key and
       // boarding camera choose sides from the actual standing point.
@@ -2849,6 +2852,18 @@ namespace moppe::game {
       input.boost = std::max (press (4.65f * u::s), press (9.0f * u::s));
       if (t >= 7.0f * u::s && t < 8.2f * u::s)
         input.look_yaw = PI * u::rad / (1.2f * u::s) * interval;
+      return input;
+    }
+    if (script == "orchard" && s.places.orchard.grove) {
+      const auto& walker = s.session.walker ();
+      const auto aim = OrchardCoast::ahead (walker.position ());
+      steer_toward (walker,
+                    at_height (aim, {}),
+                    1.8f * u::rad / u::s,
+                    interval,
+                    input.look_yaw);
+      input.drive = ahead;
+      input.run = true;
       return input;
     }
     if (script == "walk") {

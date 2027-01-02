@@ -21,6 +21,7 @@
 #   hola-scout, hola-trailer, hola-close  Scouting and earlier rolls
 #   play      on foot at the trailhead, no opening (the default)
 #   biomes    chalk and desert study, then the snowfield and lake
+#   orchard   run along the lemon terraces in the 80 km study
 #   toboggan  the banked turn and the jump onto the lake
 #   toboggan-trailer  three runs, from the berries to opening day
 #   rally     drive the gravel circuit with throttle alone
@@ -303,6 +304,12 @@ case $scene in
   hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival|hola-cove)
     exec bash "$root/film/hola" "$output" "${scene#hola-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
+  orchard)
+    stage MOPPE_BIOMES=1 MOPPE_OPENING=none MOPPE_WALK=orchard \
+      MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=15.5 MOPPE_WEATHER=fair \
+      MOPPE_SEASON=summer MOPPE_HUD=none MOPPE_CUSTOMIZER=off
+    set -- --world-size 80 --terrain-resolution 4096 --seed 123 "$@"
+    : "${seconds:=7}" ;;
   biomes)
     stage MOPPE_BIOMES=1 MOPPE_OPENING="$root/film/biomes.shots" \
       MOPPE_CLOCK=16.9 MOPPE_WEATHER=fair MOPPE_SEASON=summer \

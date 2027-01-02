@@ -590,6 +590,8 @@ namespace moppe {
         m_trunk_field.set_tile_trunks (WorldPlaces::landscape_trunks,
                                        m_places.landscape.colliders ());
         m_trunk_field.append_boxes (m_places.landscape.floors ());
+        m_trunk_field.append_boxes (m_places.orchard.terraces);
+        m_trunk_field.append_trunks (m_places.orchard.trees);
         m_places.published_plank.reset ();
         m_trunk_field.append_trunks (m_places.base_landscape.colliders ());
         m_trunk_field.append_boxes (m_places.base_landscape.box_colliders ());

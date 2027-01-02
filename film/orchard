@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Cut the clean tools/record orchard take, keeping its own sound.
+set -euo pipefail
+input=${1:?usage: film/orchard TAKE.mp4 TRAILER.mp4}
+output=${2:?usage: film/orchard TAKE.mp4 TRAILER.mp4}
+font=fonts/Geomini-SemiBold.ttf
+ffmpeg -v error -y -ss 0.4 -i "$input" \
+  -vf "fade=in:d=0.22,tpad=stop_mode=clone:stop_duration=1.4,\
+fade=out:st=5.45:d=1.1:color=0x142a30,\
+drawtext=fontfile=$font:text='Moppe':fontsize=h/6:fontcolor=0xffdc47:\
+x=(w-tw)/2:y=h*0.38-th/2:alpha='clip((t-5.95)*2.5,0,1)',\
+drawtext=fontfile=$font:text='The lemon coast':fontsize=h/16:fontcolor=0xfff5df:\
+x=(w-tw)/2:y=h*0.59-th/2:alpha='clip((t-6.15)*2.5,0,1)'" \
+  -af 'volume=6dB,afade=in:d=0.25,afade=out:st=5.4:d=1.2,apad=pad_dur=1.4' \
+  -t 8 -c:v libx264 -crf 16 -pix_fmt yuv420p -c:a aac -b:a 192k \
+  -movflags +faststart "$output"

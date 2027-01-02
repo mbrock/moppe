@@ -379,6 +379,7 @@ namespace moppe {
           for (const auto& detour : trip.detours)
             m_generated_world->add_footpath (detour.tread ());
       }
+      m_places.orchard.build (r, *m_generated_world, m_places.layout);
       // Register railway rock tunnel bores in RoadSurface before uploading the
       // GPU road SSBO so terrain/foliage portal cutouts, Box3D holes, rain
       // shelter, and audio shelter all cover railway tunnels too.
