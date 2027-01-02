@@ -69,10 +69,11 @@ namespace moppe::game {
           const bool first = clock.laps || i < clock.passed;
           const auto colour = side < 0 ? (first ? gold : empty)
                                        : (clock.paired[i] ? copper : empty);
-          const auto x = points_value (centre) + (float (i) - 1.f) * 39.f +
+          const auto x = points_value (centre) + (float (i) - 1.f) * 44.f +
+                         side * 5.f +
                          t * (32.f + side * 22.f * std::sin (t * 8.f + i));
-          const auto y = 31.f + t * (72.f + 12.f * side);
-          const auto dx = side * 13.f;
+          const auto y = 28.f + t * (72.f + 12.f * side);
+          const auto dx = side * 11.f;
           const auto alpha = 1.f - t * t;
           ink.add_quadratic (x,
                              y,

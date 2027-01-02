@@ -182,7 +182,7 @@ namespace moppe::game {
     char text[120];
     if (echo == Echo::Quiet)
       return {};
-    if (echo == Echo::Listening && elapsed < 5.f * u::s)
+    if (echo == Echo::Listening && !passed && elapsed < 5.f * u::s)
       return "Two echoes   ·   Lap 1";
     if (echo == Echo::Matched)
       return "3 / 3   ·   Coast";
@@ -192,9 +192,11 @@ namespace moppe::game {
                      "Lap 2   ·   %.1f s %s",
                      seconds_value (abs (m_widest)),
                      m_widest < seconds_t {} ? "early" : "late");
-    } else if (echo == Echo::Answering && elapsed < 6.f * u::s) {
-      std::snprintf (
-        text, sizeof text, "Lap 2   ·   ±%.0f s", seconds_value (echo_window));
+    } else if (echo == Echo::Answering && !passed && elapsed < 6.f * u::s) {
+      std::snprintf (text,
+                     sizeof text,
+                     "Lap 2   ·   Within %.0f s",
+                     seconds_value (echo_window));
     } else if (echo == Echo::Answering && passed &&
                elapsed - m_split < 4.f * u::s) {
       std::snprintf (text,

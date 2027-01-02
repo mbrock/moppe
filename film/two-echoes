@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# bash film/two-echoes OUT.mp4 [1280x720]
+# Seed 123 on the 80 km CPU bake. The first and second landings share
+# the same tripod. The pilot releases only after a measured match.
+set -euo pipefail
+out=${1:?choose an output movie}
+size=${2:-1280x720}
+work=$(mktemp -d "$(dirname "$out")/.echoes.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+root=$(cd "$(dirname "$0")/.." && pwd)
+export SDL_AUDIO_DRIVER=dummy MOPPE_DOWNHILL=1
+take() {
+  "$root/tools/record" "$work/$1.mp4" two-echoes --window --audio \
+    --size "$size" --start "$2" --seconds "$3" -- \
+    --render-scale 1 --graphics-disable motion-blur
+  echo "file '$1.mp4'" >> "$work/cut"
+}
+take grid 0.2 2.4
+MOPPE_RIDE_CAMERA=lip take gold 5.45 2.2
+MOPPE_RIDE_CAMERA=detail MOPPE_RIDE_CAMERA_ANGLE=122 \
+  MOPPE_RIDE_CAMERA_DISTANCE=4.5 MOPPE_HUD=none take hero 9.25 2.2
+MOPPE_RIDE_CAMERA=lip take echo 98.35 2.7
+take end 186.5 7.2
+ffmpeg -v error -y -f concat -safe 0 -i "$work/cut" \
+  -vf 'fade=out:st=15.7:d=1' -af 'afade=out:st=14.7:d=2' \
+  -c:v libx264 -crf 17 -pix_fmt yuv420p -c:a aac -b:a 192k \
+  -movflags +faststart "$out"
