@@ -111,6 +111,89 @@ MOPPE_TEST (toboggan_bank_reveals_the_lake_and_ramp_can_overshoot) {
   run.act (Run::ride);
   until (Run::Phase::splash);
   MOPPE_CHECK (run.splash > run.landing ());
+  const auto impact = run.z;
+  run.step (.2f * u::s, {});
+  MOPPE_CHECK (run.z > impact && y_of (run.sled ()) < meters_t {});
+  until (Run::Phase::ready);
+  run.act (Run::raft);
+  run.act (Run::ride);
+  until (Run::Phase::landed);
+  MOPPE_CHECK (abs (run.z - run.landing ()) < 2.f * u::m);
+}
+
+MOPPE_TEST (toboggan_spends_speed_along_the_track_and_rolls_out_on_the_raft) {
+  using namespace moppe;
+  using Run = game::Toboggan;
+  Run run;
+  run.act (Run::bank);
+  run.act (Run::ramp);
+  run.act (Run::raft);
+  run.act (Run::ride);
+  constexpr auto dt = 1.f * u::s / 120;
+  MOPPE_CHECK (run.tilt (-38.f * u::m) < radians_t {} &&
+               run.tilt (-24.f * u::m) > radians_t {});
+  for (int i = 0; i < 1440 && run.phase == Run::Phase::running; ++i) {
+    const auto from = run.sled ();
+    // The low rail must clear the same hill as the unbanked road.
+    const auto edge =
+      y_of (from) - 2.2f * u::m * std::abs (libm::sin (run.tilt (run.z)));
+    MOPPE_CHECK (edge >= run.bed (run.z) - .001f * u::m);
+    const auto speed = run.speed;
+    run.step (dt, {});
+    const auto travel = (run.sled () - from).magnitude ();
+    MOPPE_CHECK (abs (travel - speed * dt) < .001f * u::m);
+  }
+  MOPPE_CHECK (run.phase == Run::Phase::flying);
+  for (int i = 0; i < 240 && run.phase == Run::Phase::flying; ++i)
+    run.step (dt, {});
+  MOPPE_CHECK (run.phase == Run::Phase::landed);
+  const auto touch = run.z;
+  run.step (1.f * u::s, {});
+  MOPPE_CHECK (run.z > touch && run.z <= run.landing () + 3.f * u::m);
+  MOPPE_CHECK (run.speed == speed_t {});
+}
+
+MOPPE_TEST (toboggan_cannot_land_from_below_or_skip_a_contact) {
+  using namespace moppe;
+  using Run = game::Toboggan;
+  for (int hz : { 15, 60, 120 }) {
+    Run run;
+    run.act (Run::raft);
+    run.phase = Run::Phase::flying;
+    run.z = run.landing ();
+    run.speed = 10.f * u::m / u::s;
+    run.vertical = -9.f * u::m / u::s;
+    run.height = .45f * u::m;
+    auto low = run;
+    low.height = .25f * u::m;
+    run.step (1.f * u::s / hz, {});
+    low.step (1.f * u::s / hz, {});
+    MOPPE_CHECK (run.phase == Run::Phase::landed);
+    MOPPE_CHECK (low.phase != Run::Phase::landed);
+  }
+}
+
+MOPPE_TEST (toboggan_missed_turn_settles_on_the_bank_and_braking_saves_it) {
+  using namespace moppe;
+  using Run = game::Toboggan;
+  Run run;
+  run.runout.fill (4.f * u::m);
+  run.act (Run::ride);
+  auto early = run;
+  early.act (Run::brake);
+  early.step (6.f * u::s, {});
+  MOPPE_CHECK (early.z > Run::bend && early.phase == Run::Phase::running);
+  run.step (3.f * u::s, {});
+  auto braked = run;
+  braked.act (Run::brake);
+  MOPPE_CHECK (braked.speed == run.speed);
+  braked.step (.5f * u::s, {});
+  MOPPE_CHECK (braked.speed < run.speed);
+  braked.step (5.f * u::s, {});
+  MOPPE_CHECK (braked.z > Run::bend && braked.phase == Run::Phase::running);
+  run.step (3.f * u::s, {});
+  MOPPE_CHECK (run.phase == Run::Phase::berries);
+  MOPPE_CHECK (y_of (run.sled ()) == 4.f * u::m && run.speed == speed_t {});
 }
 
 MOPPE_TEST (toboggan_public_waits_for_the_lever_and_retries_after_a_crash) {

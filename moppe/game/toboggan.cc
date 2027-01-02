@@ -2,30 +2,66 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/toboggan.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/mov/box3d_vec.hh>
 
 #include <algorithm>
 #include <cmath>
 
 namespace moppe::game {
   meters_t Toboggan::line (meters_t z) {
-    const auto t = std::clamp ((meters_value (z) + 42) / 22, 0.f, 1.f);
+    const auto t = std::clamp (meters_value (z - bend) / 22, 0.f, 1.f);
     return (t * t * (3 - 2 * t) - 1) * 12.f * u::m;
   }
   meters_t Toboggan::bed (meters_t at) const {
     return .75f * u::m + rise * (meters_value (at) / meters_value (start));
   }
   meters_t Toboggan::deck (meters_t at) const {
+    // Build the bank up from the low rail. Rotating around the centre
+    // drives that rail (and sometimes the inside wheels) into the hill.
+    constexpr auto half_width = 2.2f * u::m;
+    if (works.bank && at >= -44.f * u::m && at <= -18.f * u::m)
+      return bed (at) + half_width * std::abs (libm::sin (tilt (at)));
     if (!works.ramp || at < -5.f * u::m)
       return bed (at);
     const auto t = 1 + meters_value (at) / 5;
-    return bed (at) + (.55f + .56f * works.ramp) * t * t * u::m;
+    return bed (at) + (works.ramp == 1 ? 1.11f : 2.15f) * t * t * u::m;
   }
+  direction_t Toboggan::tangent (meters_t at) const {
+    constexpr auto ds = .01f * u::m;
+    const auto a = at - ds, b = at + ds;
+    return direction_of (
+      displacement (line (b) - line (a), deck (b) - deck (a), b - a));
+  }
+
+  meters_t Toboggan::ground_at (meters_t at) const {
+    const auto s =
+      std::clamp (meters_value (at - bend), 0.f, float (runout.size () - 1));
+    const auto i = std::min (int (s), int (runout.size ()) - 2);
+    return runout[i] + (runout[i + 1] - runout[i]) * (s - i);
+  }
+
+  meters_t Toboggan::heave () const {
+    const auto wave = .035f * u::m * libm::sin (clock * (2.2f * u::rad / u::s));
+    if (phase != Phase::landed)
+      return wave;
+    return wave + vertical * (.034f * u::s) *
+                    std::exp (-3.4f * seconds_value (age)) *
+                    libm::sin (age * (12.f * u::rad / u::s));
+  }
+
   radians_t Toboggan::tilt (meters_t at) const {
-    const auto t = std::clamp ((meters_value (at) + 44) / 24, 0.f, 1.f);
-    return -.53f * works.bank * std::sin (PI * t) * u::rad;
+    // Curvature reverses halfway through the S. Ease each bank back
+    // to level there so neither low rail cuts into the hillside.
+    const auto t = std::clamp ((meters_value (at) + 31) / 13, -1.f, 1.f);
+    const auto banked = std::sin (PI * t);
+    return .53f * works.bank * banked * std::abs (banked) * u::rad;
   }
   meters_t Toboggan::landing () const {
-    return (works.raft == 1 ? 13.f : works.raft == 2 ? 20.f : 7.f) * u::m;
+    // A shallower hill gives less launch energy. Moor the far raft
+    // closer there, leaving room on the deck for the rollout.
+    if (works.raft == 2)
+      return std::clamp (rise * 1.6f, 15.f * u::m, 22.f * u::m);
+    return (works.raft == 1 ? 13.f : 7.f) * u::m;
   }
 
   std::optional<Toboggan> Toboggan::find (const WorldGround& ground) {
@@ -104,6 +140,14 @@ namespace moppe::game {
           }
         }
       }
+    if (best) {
+      const auto frame = best->site.ground ();
+      for (int i = 0; i < int (best->runout.size ()); ++i) {
+        const auto p = frame.world (line (bend), bend + float (i) * u::m);
+        best->runout[i] = meters_t (ground.elevation (p).delta_from_zero ()) -
+                          y_of (best->site.at);
+      }
+    }
     return best;
   }
 
@@ -364,7 +408,8 @@ namespace moppe::game {
       reserved = !reserved;
       break;
     case brake:
-      speed *= .6f;
+      brake_for_turn = z < bend;
+      brake_left = brake_for_turn ? seconds_t {} : 1.25f * u::s;
       break;
     case ride:
     case send:
@@ -380,6 +425,9 @@ namespace moppe::game {
         visitors.erase (visitors.begin ());
       }
       speed = 2.f * u::m / u::s;
+      brake_for_turn = false;
+      brake_left = {};
+      vertical = {};
       age = {};
       z = start;
       offset = {};
@@ -393,9 +441,11 @@ namespace moppe::game {
   displacement_t Toboggan::sled () const {
     if (phase == Phase::hauling)
       return displacement (line (z) + tow_offset, bed (z) + 1.f * u::m, z);
-    const bool rolling = phase == Phase::running || phase == Phase::ready ||
-                         phase == Phase::missed || phase == Phase::berries;
-    return displacement (line (z) + offset, rolling ? deck (z) : height, z);
+    const bool rolling = phase == Phase::running || phase == Phase::ready;
+    const auto y = phase == Phase::landed ? freeboard + heave ()
+                   : rolling              ? deck (z)
+                                          : height;
+    return displacement (line (z) + offset, y, z);
   }
 
   // Cut out the walks back up the hill, never the ride's consequences.
@@ -436,19 +486,25 @@ namespace moppe::game {
     throttle = input.drive;
     if (me && !host)
       return;
+    const bool braking =
+      slowing || ((!me || seat == me) && view == View::ride &&
+                  input.drive < -.2f * control_signal[one]);
+    mov::in_substeps (dt, [&] (seconds_t h) { advance_sled (h, braking); });
+  }
+
+  void Toboggan::advance_sled (seconds_t dt, bool braking) {
     clock += dt;
     age += dt;
     if (view == View::boat || boat_input)
-      boat =
-        std::clamp (boat + input_value (boat_input.value_or (input.drive)) *
-                             8.f * u::m / u::s * dt,
-                    1.f * u::m,
-                    30.f * u::m);
+      boat = std::clamp (boat + input_value (boat_input.value_or (throttle)) *
+                                  8.f * u::m / u::s * dt,
+                         1.f * u::m,
+                         30.f * u::m);
     if (open || view == View::bus || bus_input || bus > -36.f * u::m) {
       if (bus < meters_t {}) {
         const auto gas =
           view == View::bus || bus_input
-            ? std::max (0.f, input_value (bus_input.value_or (input.drive)))
+            ? std::max (0.f, input_value (bus_input.value_or (throttle)))
             : 1.f;
         bus = std::min (meters_t {}, bus + gas * 7.f * u::m / u::s * dt);
         if (bus == meters_t {}) {
@@ -483,49 +539,101 @@ namespace moppe::game {
         act (send);
       return;
     }
-    if (phase == Phase::running || phase == Phase::missed) {
-      const bool braking =
-        slowing || ((!me || seat == me) && view == View::ride &&
-                    input.drive < -.2f * control_signal[one]);
-      const auto gravity = 9.81f * u::m / u::s / u::s;
-      speed = std::clamp (speed + gravity *
-                                    (meters_value (rise) / 64.f - .045f -
-                                     (braking ? .48f : 0.f)) *
-                                    dt,
+    constexpr auto gravity = 9.81f * u::m / u::s / u::s;
+    if (phase == Phase::running) {
+      // Speed is along the planks, not along the map's Z axis. Climbing
+      // the ramp spends the same energy the downhill gave us.
+      const auto axis = direction_value (tangent (z));
+      constexpr auto drag = .028f * gravity;
+      constexpr auto brake_force = .56f * gravity;
+      // An early wheel selection holds a safe approach speed until the
+      // bend. Holding the brake by hand still slows to walking pace.
+      const auto decel =
+        braking || brake_left > seconds_t {} ? brake_force : 0 * gravity;
+      brake_left = std::max (seconds_t {}, brake_left - dt);
+      const auto old = speed;
+      speed = std::clamp (speed - (gravity * axis[1] + drag + decel) * dt,
                           2.f * u::m / u::s,
-                          14.f * u::m / u::s);
-      z += speed * dt;
-      if (phase == Phase::running && z >= -42.f * u::m && z < -40.f * u::m &&
-          speed > (5.f + 5.f * works.bank) * u::m / u::s)
+                          15.f * u::m / u::s);
+      if (brake_for_turn)
+        speed = std::min (
+          speed, std::max (4.7f * u::m / u::s, old - brake_force * dt));
+      const auto before = z;
+      z += (old + speed) * .5f * dt * axis[2];
+      if (z >= bend)
+        brake_for_turn = false;
+      if (before < bend && z >= bend &&
+          speed > (5.f + 5.f * works.bank) * u::m / u::s) {
         phase = Phase::missed;
-      if (phase == Phase::missed) {
-        offset = -12.f * u::m - line (z);
-        if (z >= -32.f * u::m) {
-          phase = Phase::berries;
-          age = {};
-        }
+        offset = line (bend) - line (z);
+        height = bed (z);
+        vertical = speed * axis[1];
+        speed *= axis[2];
       } else if (z >= meters_t {}) {
-        z = {};
-        height = deck (z);
-        vertical = speed * ((.22f + .224f * works.ramp) * (works.ramp != 0) -
-                            meters_value (rise) / 64.f);
+        const auto lip = direction_value (tangent ({}));
+        vertical = speed * lip[1];
+        speed *= lip[2];
+        height = deck ({}) + vertical * (z / speed);
         phase = Phase::flying;
       }
-    } else if (phase == Phase::flying) {
+    } else if (phase == Phase::missed) {
+      // Run straight until the last wheel clears the outside edge, then
+      // fall to the actual hillside. The bushes arrest forward travel.
+      if (z >= -35.f * u::m)
+        speed = std::max (speed_t {}, speed - 1.6f * gravity * dt);
       z += speed * dt;
-      vertical -= 9.81f * u::m / u::s / u::s * dt;
-      height += vertical * dt;
-      if (works.raft && abs (z - landing ()) <= 3.f * u::m &&
-          height <= .42f * u::m && height >= meters_t {}) {
+      offset = line (bend) - line (z);
+      if (abs (offset) < 1.9f * u::m) {
+        height = bed (z);
+      } else {
+        height += (vertical - gravity * dt / 2) * dt;
+        vertical -= gravity * dt;
+        if (height <= ground_at (z)) {
+          height = ground_at (z);
+          vertical = {};
+          if (speed == speed_t {}) {
+            phase = Phase::berries;
+            age = {};
+          }
+        }
+      }
+    } else if (phase == Phase::flying) {
+      const auto top = freeboard + heave ();
+      const auto fall = (gravity * dt / 2 - vertical) * dt;
+      // Test at the crossing, not at the end of the frame. Passing
+      // under the near edge must never pull the sled up onto the raft.
+      const auto gap = height - top;
+      const auto travel = speed * dt;
+      if (works.raft && fall > meters_t {} && gap >= meters_t {} &&
+          gap <= fall &&
+          abs (z + travel * (gap / fall) - landing ()) <= 3.f * u::m) {
+        z += travel * (gap / fall);
+        vertical -= gravity * dt * (gap / fall);
         phase = Phase::landed;
-        height = .42f * u::m;
+        height = top;
         age = {};
-      } else if (height <= meters_t {}) {
+      } else if (fall >= height && fall > meters_t {}) {
+        z += travel * (height / fall);
         phase = Phase::splash;
         height = {};
         splash = z;
         age = {};
+      } else {
+        z += travel;
+        height -= fall;
+        vertical -= gravity * dt;
       }
+    } else if (phase == Phase::splash && age < 1.f * u::s) {
+      const auto drag = std::exp (-9.f * seconds_value (dt));
+      z += speed * ((1.f - drag) / 9.f * u::s);
+      speed *= drag;
+      height = -.33f * u::m *
+               (1 - std::exp (-4.f * seconds_value (age)) *
+                      libm::cos (age * (13.f * u::rad / u::s)));
+    } else if (phase == Phase::landed && speed > speed_t {}) {
+      const auto next = std::max (speed_t {}, speed - 3.5f * gravity * dt);
+      z = std::min (landing () + 3.f * u::m, z + (speed + next) * dt / 2);
+      speed = z == landing () + 3.f * u::m ? speed_t {} : next;
     } else if (phase == Phase::hauling) {
       z -= 12.f * u::m / u::s * dt;
       if (z <= start) {

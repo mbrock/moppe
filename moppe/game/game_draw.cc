@@ -1154,6 +1154,25 @@ namespace moppe {
       const auto eye = plan (frame.camera.position);
       GrassFloors floors (
         undergrowth, frame.camera.position, m_places.layout.period);
+      if (m_run && length (eye - plan (m_run->site.at)) < 190.f * u::m) {
+        // The two straights and the chord of the bend cover the timber.
+        // Allow for the curve bowing a metre either side of its chord.
+        const auto clear = [&] (meters_t a, meters_t b, meters_t width) {
+          const auto point = [&] (meters_t z) {
+            return m_run->site.world (
+              displacement (Toboggan::line (z), m_run->deck (z), z));
+          };
+          const auto from = point (a), to = point (b);
+          floors.add (from + (to - from) / 2.f,
+                      direction_of (to - from),
+                      width,
+                      length (plan (to) - plan (from)) / 2 + 1.f * u::m,
+                      .45f * u::m);
+        };
+        clear (Toboggan::start, Toboggan::bend, 2.2f * u::m);
+        clear (Toboggan::bend, -20.f * u::m, 3.3f * u::m);
+        clear (-20.f * u::m, {}, 2.2f * u::m);
+      }
       if (const auto& hut = m_places.sauna) {
         // A woodland sauna has a tended yard where the jetty would be.
         // Leave the short meadow intact, but keep the tall hazel stools

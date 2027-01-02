@@ -3,6 +3,7 @@
 #include <moppe/game/action_wheel.hh>
 #include <moppe/shared/site_frame.hh>
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -98,6 +99,13 @@ namespace moppe::game {
     static meters_t line (meters_t z);
     meters_t bed (meters_t z) const;
     meters_t deck (meters_t z) const;
+    direction_t tangent (meters_t z) const;
+    // Ground under the straight escape from the bend, sampled at the site.
+    static constexpr auto bend = -42.f * u::m;
+    std::array<meters_t, 14> runout {};
+    meters_t ground_at (meters_t z) const;
+    static constexpr auto freeboard = .42f * u::m;
+    meters_t heave () const;
     radians_t tilt (meters_t z) const;
     meters_t landing () const;
     bool active () const {
@@ -109,6 +117,8 @@ namespace moppe::game {
     int player = 0;
     std::uint64_t me = 0;
     bool slowing = false;
+    bool brake_for_turn = false;
+    seconds_t brake_left {};
     std::optional<control_signal_t> bus_input, boat_input;
     void meet (std::uint64_t, std::span<const CompanionSnapshot>);
     void choose (Action);
@@ -117,6 +127,7 @@ namespace moppe::game {
     Sheet menu (Action page);
     void act (Action);
     void step (seconds_t, const InputFrame&);
+    void advance_sled (seconds_t, bool braking);
     void frame (FrameViewInput&) const;
     void draw (render::Renderer&, render::DrawList&, position_t eye) const;
     displacement_t sled () const;

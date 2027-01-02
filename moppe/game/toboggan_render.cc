@@ -23,11 +23,15 @@ namespace moppe::game {
     auto look = displacement (-10.f * u::m, top + 1.f * u::m, -66.f * u::m);
     switch (view) {
     case View::ride: {
+      const auto span = 6.f * u::m;
       const auto turn = phase == Phase::running
-                          ? line (z + 3.f * u::m) - line (z - 3.f * u::m)
+                          ? line (z + span / 2) - line (z - span / 2)
                           : meters_t {};
-      eye = sled () + displacement (-turn * 2 / 3, 2.35f * u::m, -4.2f * u::m);
-      look = sled () + displacement (turn / 2, .42f * u::m, 3.f * u::m);
+      const auto heading = direction_of (displacement (turn, {}, span));
+      eye = sled () + displacement ({}, 2.35f * u::m, {}) -
+            along (heading, 4.2f * u::m);
+      look = sled () + displacement ({}, .42f * u::m, {}) +
+             along (heading, 3.f * u::m);
       break;
     }
     case View::bend:
@@ -118,10 +122,7 @@ namespace moppe::game {
   // meets the road. The sled rides that same frame, including the pitch
   // along the curve rather than the steeper slope projected onto Z.
   static Mat4 section (const Toboggan& run, meters_t s) {
-    constexpr auto ds = .01f * u::m;
-    const auto a = s - ds, b = s + ds;
-    const auto tangent = normalized (displacement_value (displacement (
-      run.line (b) - run.line (a), run.deck (b) - run.deck (a), b - a)));
+    const auto tangent = direction_value (run.tangent (s));
     const auto right = normalized (cross (Vec3 (0, 1, 0), tangent));
     return Mat4::basis (right,
                         cross (tangent, right),
@@ -214,7 +215,7 @@ namespace moppe::game {
     for (int i = -64; i < 0; ++i) {
       namespace track = run_track_model;
       const auto s = i * 1.f * u::m;
-      const bool turn = i >= -44 && i < -20;
+      const bool turn = i >= -45 && i < -17;
       const bool lip = i >= -5;
       auto& levels = course.panels[i + 64];
       if (rise != course.rise || (turn && course.bank != works.bank) ||
@@ -248,11 +249,6 @@ namespace moppe::game {
     course.ramp = works.ramp;
     const auto seconds = seconds_value (clock);
     const auto since = seconds_value (age);
-    // Damped heave from the impact velocity, shared by raft and sled.
-    const auto heave = phase == Phase::landed
-                         ? vertical.numerical_value_in (u::m / u::s) * .034f *
-                             std::exp (-3.4f * since) * std::sin (12.f * since)
-                         : .035f * std::sin (seconds * 2.2f);
     if (works.lift) {
       namespace tow = run_tow_model;
       for (int i = -64; i <= 0; ++i) {
@@ -283,16 +279,28 @@ namespace moppe::game {
       const auto s = -35.f + float (i % 8) * .69f;
       const auto x = -14.f + (i / 8) * .66f + .28f * std::sin (float (i));
       d.push ();
-      d.translate (x, meters_value (bed (s * u::m)) - .8f, s);
+      d.translate (x, meters_value (ground_at (s * u::m)), s);
       d.rotate (i * 2.4f * u::rad, 0, 1, 0);
-      d.scale (1.15f, .96f + .14f * std::sin (i * 3.1f), 1.15f);
+      // Fold only the bushes the sled pushes through. Keep the rider
+      // visible as the wheels drop below the trestle.
+      const auto hit =
+        phase == Phase::missed || phase == Phase::berries
+          ? (1 - smoothstep (
+                   .6f, 1.9f, std::abs (x - meters_value (line (bend))))) *
+              smoothstep (-1.6f, -.2f, meters_value (z) - s)
+          : 0.f;
+      d.push ();
+      d.scale (
+        1.15f, (.96f + .14f * std::sin (i * 3.1f)) * (1 - .8f * hit), 1.15f);
       part (fruit::bush, fruit::bush_far, 15.f * u::m);
-      if (phase == Phase::berries && since < 1.f) {
+      d.pop ();
+      if (phase == Phase::berries && hit > .2f && since < 1.f) {
         for (int j = 0; j < 3; ++j) {
           d.push ();
           d.rotate (j * 2.1f * u::rad, 0, 1, 0);
           const auto t = since * (1 + .15f * j);
-          d.translate (t * 1.3f, 1.1f + t * (3 + i % 7 - 10 * t), 0);
+          d.translate (
+            t * 1.3f, 1.1f - .8f * hit + t * (3 + i % 7 - 10 * t), 0);
           part (fruit::berry, fruit::berry_far, 12.f * u::m);
           d.pop ();
         }
@@ -420,7 +428,7 @@ namespace moppe::game {
     }
     if (works.raft) {
       d.push ();
-      d.translate (0, heave, meters_value (landing ()));
+      d.translate (0, meters_value (heave ()), meters_value (landing ()));
       part (run_lake_model::raft, run_lake_model::raft_far, 46.f * u::m);
       d.pop ();
     }
@@ -433,18 +441,18 @@ namespace moppe::game {
         person (player, displacement ({ 0, .17f, 0 }), true, false);
       d.pop ();
     }
-    if (splash > meters_t {}) {
+    if (phase == Phase::splash && since < 1.f) {
       d.push ();
       d.load_identity ();
       d.translate (site.at);
       d.mult (axes);
       d.color (.93f, .97f, 1.f);
-      const auto t = phase == Phase::splash ? seconds_value (age) : 3.f;
+      const auto t = since;
       for (int i = 0; i < 32; ++i) {
-        const auto a = i * PI / 16, r = 1.f + std::min (2.f, t);
+        const auto a = i * PI / 16, r = .55f + (1.5f + i % 5 * .3f) * t;
         d.push ();
         d.translate (r * std::cos (a),
-                     .08f + std::max (0.f, 4 * t - 5 * t * t) * (1 + i % 3),
+                     .08f + (2.5f + i % 7 * .35f) * t - 5 * t * t,
                      meters_value (splash) + r * std::sin (a));
         d.scale (.13f, .085f, .14f);
         d.sphere (1.f * u::m, 9, 6);
@@ -469,35 +477,26 @@ namespace moppe::game {
       part (run_tow_model::hanger, run_tow_model::hanger_far);
       d.pop ();
     }
-    if (phase == Phase::flying)
-      d.rotate (-.8f *
-                  std::atan2 (vertical.numerical_value_in (u::m / u::s),
-                              speed.numerical_value_in (u::m / u::s)) *
-                  u::rad,
-                1,
-                0,
-                0);
-    if (phase == Phase::landed) {
-      d.translate (0, heave, 0);
-      d.rotate (.33f * std::exp (-5.f * since) * std::cos (17.f * since) *
-                  u::rad,
-                1,
-                0,
-                0);
+    if (phase == Phase::flying || phase == Phase::missed) {
+      const auto clearance = phase == Phase::missed ? height - ground_at (z)
+                             : works.raft ? height - freeboard - heave ()
+                                          : height;
+      // Level the runners before touchdown, not after the nose has cut
+      // through the boards. Leave the ramp at its full pitch.
+      const auto pitch =
+        libm::atan2 (-vertical, std::max (speed, 2.f * u::m / u::s));
+      d.rotate (
+        pitch * smoothstep (0.f, .7f, meters_value (clearance)), 1, 0, 0);
     }
     if (phase == Phase::berries) {
-      d.translate (0,
-                   .52f * std::exp (-2.f * since) *
-                     std::abs (std::sin (10.f * since)),
-                   0);
-      d.rotate ((1.05f - std::exp (-4.f * since) * std::cos (12.f * since)) *
-                  u::rad,
-                0,
-                0,
-                1);
+      // Tip about the downhill wheel rather than burying it in the soil.
+      const auto roll =
+        1.05f * (1.f - std::exp (-5.f * since) * std::cos (10.f * since)) *
+        u::rad;
+      d.translate (
+        0, .42f * libm::sin (roll) + .18f * (1 - libm::cos (roll)), 0);
+      d.rotate (roll, 0, 0, 1);
     }
-    if (phase == Phase::splash)
-      d.translate (0, -.33f, 0);
     part (run_sled_model::body, run_sled_model::body_far);
     for (int axle : { -1, 1 })
       for (int side : { -1, 1 }) {
@@ -510,10 +509,14 @@ namespace moppe::game {
         d.pop ();
       }
     if (phase == Phase::running) {
-      const auto chatter = .031f * std::sin (meters_value (z) * 3.14f);
-      d.translate (0, chatter, 0);
       d.rotate (-.38f * tilt (z), 0, 0, 1);
-      d.rotate ((.14f + chatter) * u::rad, 1, 0, 0);
+      d.rotate (.14f * u::rad, 1, 0, 0);
+    } else if (phase == Phase::landed) {
+      d.rotate (.33f * std::exp (-5.f * since) * std::sin (17.f * since) *
+                  u::rad,
+                1,
+                0,
+                0);
     }
     if (phase != Phase::hauling)
       person (phase == Phase::ready && !seat ? player : rider,
