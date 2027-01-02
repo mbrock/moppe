@@ -90,17 +90,18 @@ an RPATH/RUNPATH, an incorrect interpreter, or GLIBC requirements above
 ## Playing and graphics
 
 Press **View** (the two rectangles left of the screen) on foot or in a
-land vehicle to bring up the adventure cursor. Press it again to return
-to direct movement. You can leave a route running and take over with
-the left stick when you want.
+land vehicle or watercraft to bring up the adventure cursor. Press it
+again to return to direct movement. You can leave a route running and
+take over with the left stick when you want.
 
 | Adventure control | What it does |
 | --- | --- |
 | Left stick | Move the compass needle. Nudge to aim precisely. |
 | Right stick | Orbit and tilt the camera without interrupting a route. |
 | A | Select an object or travel to the tip of the needle. |
-| Double-tap A | Run or ride faster. |
-| Hold A and aim | Guide the hiker or vehicle until release. |
+| Double-tap A from rest | Run to the selected spot. |
+| Hold A and aim | Guide the hiker or vehicle. Aim farther away for speed. |
+| Release a hold and tap A twice | Lock the course. Press A on the ground to stop. |
 | B | Back out of a choice, or cancel travel and resume direct control. |
 | X / Y on foot | Scan nearby objects / open the pack. |
 | L1 / R1 | Zoom out / in. |

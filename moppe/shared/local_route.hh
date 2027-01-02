@@ -30,7 +30,8 @@ namespace moppe::game {
                               auto&& sample,
                               const auto& roads,
                               auto&& clear,
-                              const Path& previous) {
+                              const Path& previous,
+                              bool direct_blocked = false) {
       constexpr auto minimum_run = 10.f * u::m;
       constexpr auto probe = 3.f * u::m;
       constexpr auto bend_cost = .45f * u::m;
@@ -94,7 +95,10 @@ namespace moppe::game {
         return length (along (way, continuity) -
                        along (direction_of (old), continuity));
       };
-      auto best = cost (start, end) + departure (end);
+      // An impassable shortcut cannot win on price. Give the first
+      // clear bend a chance even on perfectly level ground.
+      auto best =
+        direct_blocked ? meters_t::max () : cost (start, end) + departure (end);
       Path path;
       for (int lane : { -1, 1, -2, 2, -3, 3, -4, 4 }) {
         const auto offset = along (normal (delta), run * (lane / 8.f));

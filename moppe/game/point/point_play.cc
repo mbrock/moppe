@@ -367,6 +367,19 @@ namespace moppe::game {
         return {};
       return PointTarget { hit_floor, {} };
     }
+    if (tracking) {
+      // A ridge crossing the ray mustn't suddenly shorten the pull. Read
+      // direction and reach on the rider's plane, then survey the ground.
+      const auto here = session ().subject_position ();
+      const auto down = -direction_value (ray)[1];
+      const auto depth_on_plane =
+        down > .001f ? std::clamp ((y_of (eye) - y_of (here)) / down,
+                                   meters_t {},
+                                   interaction_range)
+                     : interaction_range;
+      const auto at = plan (probe (depth_on_plane));
+      return PointTarget { at_height (at, y_of (here)), {} };
+    }
     // A sky ray can cross thousands of samples. Beyond interaction
     // range, reject clear air with the graded terrain, road profile
     // and water sheet. Keep the full collision query for nearby floors,
@@ -388,12 +401,8 @@ namespace moppe::game {
     };
     // Keep the close spacing at the player's feet. Farther out, sample
     // at roughly a pixel's footprint, all the way to the clip plane.
-    // Dragging steers a local leg. A skyline miss and a hill just
-    // beyond the steering horizon should give the same direction.
-    const auto far =
-      tracking ? interaction_range
-               : lens.camera.far_plane /
-                   dot (direction_value (ray), direction_value (lens.ahead));
+    const auto far = lens.camera.far_plane /
+                     dot (direction_value (ray), direction_value (lens.ahead));
     constexpr auto near_step = .4f * u::m;
     constexpr auto far_step = 8.f * u::m;
     for (meters_t lo {}; lo < far;) {
@@ -1779,6 +1788,11 @@ namespace moppe::game {
     if (logic ().m_riga.yard.sliding)
       return;
     auto& p = m_point;
+    if (p.mode == logic ().m_doing &&
+        p.pull.resume ({ p.age, p.x, p.y }, platform::touch_controls ())) {
+      pull_target (false);
+      return;
+    }
     for (const auto& choice : p.choices)
       if (choice.contains (p.x, p.y)) {
         answer_choice (choice);
@@ -1829,14 +1843,12 @@ namespace moppe::game {
     const auto foot = logic ().m_doing == Doing::on_foot ();
     if (!foot &&
         machine_kind (logic ().m_doing.machine).medium == Medium::water) {
-      if (hit) {
-        const auto trip = plan_water (world_ground (),
-                                      plan (session ().subject_position ()),
-                                      plan (hit->at),
-                                      {});
-        if (!ride_to (trip.route))
-          p.route_blocked_until = p.age + 2.f * u::s;
-      }
+      // A hold uses local soundings. Only a tap or release needs a
+      // surveyed voyage, which can search the entire lake.
+      p.cancel_route ();
+      p.mode = logic ().m_doing;
+      p.target = hit;
+      p.pull.press (p.x, p.y);
       return;
     }
     const bool moving = p.en_route (logic ().m_doing);
@@ -2103,8 +2115,9 @@ namespace moppe::game {
         return;
       }
     }
+    const bool straight = distance <= reach || clear (start, next);
     if (!action && !p.road && !p.look_ahead && p.bends.empty () &&
-        (foot || p.mode.machine == Machine::bike)) {
+        (foot || p.mode.machine == Machine::bike || p.pull.dragging)) {
       // Rank against the height field. Only contenders need the full
       // collision surface, including decks, floors and ice.
       auto line = LocalRoute::terrain_line (
@@ -2118,7 +2131,8 @@ namespace moppe::game {
           return clear (ground.on_ground (plan (a)),
                         ground.on_ground (plan (b)));
         },
-        p.path);
+        p.path,
+        p.pull.dragging && !straight);
       if (!line.empty ()) {
         for (auto& bend : line)
           bend = ground.on_ground (plan (bend));
@@ -2126,7 +2140,7 @@ namespace moppe::game {
         return;
       }
     }
-    if (distance <= reach || clear (start, next)) {
+    if (straight) {
       p.path.assign (1, next);
     } else {
       // Keep following the last viable chord during a short replan.
@@ -2494,7 +2508,14 @@ namespace moppe::game {
     } else {
       if (p.orbiting && p.panning)
         input.run = false;
-      p.pull.walk (input, gap (here, p.path.front ()) / size, angle, p.fast);
+      const auto reach = p.pull.dragging && p.pull.course
+                           ? length (*p.pull.course)
+                           : gap (here, p.path.front ());
+      const auto keep_running =
+        p.pull.running && !p.pull.dragging &&
+        p.pull.continuing ({ p.age, p.x, p.y }, platform::touch_controls ());
+      p.pull.walk (input, reach / size, angle, p.fast || keep_running);
+      p.pull.running |= keep_running;
       // Braking distance grows with the square of running speed.
       if (size > 1.f && dist < 1.f * u::m * size)
         input.run = false;
@@ -2507,25 +2528,89 @@ namespace moppe::game {
       p.cancel_route ();
       return;
     }
+    if (p.pull.locked)
+      return;
     p.x = x;
     p.y = y;
     p.pull.update (x, y, p.road.has_value (), seconds_t {});
     // A drag leaves a finite destination even if a road happens to
     // cross the release point. Rejoining a road takes a deliberate tap.
-    if (p.pull.dragging) {
+    if (p.mode.way == Doing::Way::driving &&
+        machine_kind (p.mode.machine).medium == Medium::water) {
+      const auto hit = p.pull.dragging ? point_target () : p.target;
+      auto pull = p.pull;
+      p.path.clear ();
+      if (hit) {
+        const auto trip = plan_water (world_ground (),
+                                      plan (session ().subject_position ()),
+                                      plan (hit->at),
+                                      {});
+        if (!ride_to (trip.route))
+          p.route_blocked_until = p.age + 2.f * u::s;
+      }
+      p.pull = pull;
+    } else if (p.pull.dragging) {
       pull_target (true);
       p.last_click = -1.f * u::s;
     }
-    p.pull.release ();
+    p.pull.lift ({ p.age, x, y });
   }
 
   void MoppeGame::pull_target (bool final) {
     using namespace pointing_detail;
     auto& p = m_point;
+    const auto origin = session ().subject_position ();
+    auto hit = point_target (!final);
+    // Read thrust every tick, even while a costly detour is in progress.
+    if (!final && hit && !p.pull.locked)
+      p.pull.course = plan (hit->at) - plan (origin);
     if (!final && !p.pull.plan_due (p.search.pending ()))
       return;
     p.stopping.reset ();
-    if (const auto hit = point_target (!final)) {
+    if (hit) {
+      if (!final && p.pull.locked && p.pull.course)
+        hit->at = at_height (plan (origin) + *p.pull.course, y_of (origin));
+      if (p.mode.way == Doing::Way::driving &&
+          machine_kind (p.mode.machine).medium == Medium::water) {
+        p.road.reset ();
+        p.lead.reset ();
+        p.finish.reset ();
+        p.onward = false;
+        p.target = hit;
+        p.path.clear ();
+        const auto ground = world_ground ();
+        const auto delta = plan (hit->at) - plan (origin);
+        const auto reach = length (delta);
+        if (reach < 1.f * u::m)
+          return;
+        // Prefer the requested bearing. Near a bank, take the nearest
+        // open channel rather than setting a course across the land.
+        const auto d = plan_value (direction_of (delta));
+        const auto side = plan_unit_direction (Vec2 (-d.z (), d.x ()));
+        meters_t best {};
+        constexpr auto sounding = 1.f * u::m;
+        for (int i : { 0, 1, -1, 2, -2, 3, -3 }) {
+          const auto angle = i * .25f * u::rad;
+          const auto step =
+            along (direction_of (delta), sounding * libm::cos (angle)) +
+            along (side, sounding * libm::sin (angle));
+          auto at = plan (origin);
+          for (auto run = sounding; run <= reach; run += sounding) {
+            at = at + step;
+            if (ground.water_depth (at) < .52f * u::m ||
+                ground.frozen_water (at))
+              break;
+            const auto advance = run * libm::cos (angle);
+            if (advance > best) {
+              best = advance;
+              p.path.assign (1, at_height (at, y_of (origin)));
+            }
+          }
+          if (best + sounding > reach)
+            break;
+        }
+        return;
+      }
       // A moving pin on our own road steers by the lane, not by a chord
       // across the next bend. Keep the cursor (and any pass) between picks.
       if (!final && p.mode.way == Doing::Way::driving &&
@@ -2795,6 +2880,16 @@ namespace moppe::game {
                ? -yaw_between (s.subject_heading (), direction_of (goal - here))
                : radians_t {};
     };
+    if (p.pull.dragging &&
+        machine_kind (p.mode.machine).medium == Medium::water) {
+      if (!p.path.empty ()) {
+        const auto reach = gap (here, p.path.back ());
+        RoadLead course { .end = reach,
+                          .cruise = p.pull.speed_for (p.pace, reach) };
+        course.helm (input, aim_at (p.path.back ()), speed);
+      }
+      return;
+    }
     if (p.road && p.road->beside && !p.search.pending () && !p.path.empty () &&
         gap (here, p.path.front ()) < 8.f * u::m)
       point_route ();
@@ -2813,8 +2908,7 @@ namespace moppe::game {
         p.lead->cruise -= portion (p.lead->cruise, portion (ease, reveal));
         if (p.pull.dragging && p.target) {
           const auto pull = gap (here, p.target->at);
-          const auto pace = ride_style (p.pace).drag *
-                            smoothstep (1.2f, 19.f, meters_value (pull));
+          const auto pace = p.pull.speed_for (p.pace, pull);
           p.lead->cruise = std::min (p.lead->cruise, pace);
           p.pull.pace = p.lead->cruise;
         }
@@ -2938,12 +3032,15 @@ namespace moppe::game {
     // Give the rider a longer tether as the cursor moves farther away.
     // On release we brake into the last target, even on a long drag.
     const auto pull = gap (here, p.path.front ());
-    const auto slack = smoothstep (1.2f, 19.f, meters_value (pull));
     const auto& style = ride_style (p.pace);
     constexpr auto parking_speed = 4.f * u::m / u::s;
-    const auto pace = p.paused          ? parking_speed
-                      : p.pull.dragging ? style.drag * slack
-                                        : style.cross_country;
+    // Keep the throttle between taps, but brake for the release point
+    // immediately if it lies within stopping distance.
+    const auto continuing =
+      p.pull.continuing ({ p.age, p.x, p.y }, platform::touch_controls ());
+    const auto pace = p.paused     ? parking_speed
+                      : continuing ? p.pull.speed_for (p.pace, pull)
+                                   : style.cross_country;
     const auto last = p.path.size () == 1;
     RideAim aim { .angle = angle,
                   .range = distance,
@@ -2952,15 +3049,14 @@ namespace moppe::game {
                   .rolling_back = rolling_back () };
     // A bend can appear or disappear on any replan. Ease the change in
     // pace before the turn and traffic limits, which still act immediately.
-    if (p.pull.dragging) {
+    if (continuing) {
       constexpr auto response = 9.f / u::s;
-      // A distant bend moving with the pointer needn't hold the bike
-      // at cornering speed. Leave enough distance to slow into it.
-      if (!last && p.mode.machine == Machine::bike) {
-        constexpr auto braking = 3.f * u::m / u::s / u::s;
-        aim.cruise = std::min (
-          pace,
-          sqrt (aim.cruise * aim.cruise + 2 * braking * (distance - bend)));
+      // A distant bend needn't hold the rider at cornering speed.
+      // Leave enough distance to slow into it at the selected pace.
+      if (!last) {
+        aim.cruise = std::min (pace,
+                               sqrt (aim.cruise * aim.cruise +
+                                     2 * style.braking * (distance - bend)));
       }
       const auto previous = p.pull.pace.value_or (speed);
       aim.cruise =

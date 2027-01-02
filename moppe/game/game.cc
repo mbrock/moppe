@@ -741,6 +741,17 @@ namespace moppe {
         m_point.y = y;
         const bool primary = button == platform::PointerButton::Primary;
         const bool secondary = button == platform::PointerButton::Secondary;
+        // The next ground press releases cruise even over a grabbable
+        // object. Don't also start reaching for what was underneath it.
+        if (primary && m_point.pull.locked) {
+          if (logic ().m_doing == Doing::on_foot ()) {
+            m_point.cancel_route ();
+            m_point.target.reset ();
+            m_point.fast = false;
+          } else
+            stop_ride ();
+          return;
+        }
         if ((primary || secondary) && !(m_point.orbiting && m_point.panning) &&
             !m_live_input.shift_held () && !m_interaction.trees () &&
             !pointed_prompt ()) {

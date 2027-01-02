@@ -3,6 +3,7 @@
 
 #include <moppe/game/directions.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/shared/point_tap.hh>
 
 #include <array>
 #include <memory>
@@ -223,6 +224,9 @@ namespace moppe::game {
   // held without leaving the lane until the player actually drags.
   struct RidePull {
     bool held = false, dragging = false;
+    PointTap lifted, first;
+    bool locked = false;
+    std::optional<plan_displacement_t> course;
     points_t x {}, y {};
     points_t aim_x {}, aim_y {};
     seconds_t age {}, until_plan {};
@@ -230,6 +234,12 @@ namespace moppe::game {
     bool running = false;
     radians_t last_turn {};
     void press (points_t px, points_t py);
+    void lift (PointTap tap);
+    bool resume (PointTap tap, bool touch);
+    bool continuing (PointTap tap, bool touch) const {
+      return dragging || lifted.repeated (tap, touch);
+    }
+    speed_t speed_for (RidePace style, meters_t reach) const;
     void release ();
     void update (points_t px, points_t py, bool road, seconds_t dt);
     bool plan_due (bool searching);

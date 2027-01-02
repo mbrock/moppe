@@ -716,11 +716,48 @@ namespace moppe::game {
     *this = {};
   }
 
+  void RidePull::lift (PointTap tap) {
+    if (locked)
+      return;
+    // Only an established pull arms the pair. Two taps from rest still run.
+    if (!dragging || age < .32f * u::s) {
+      release ();
+      return;
+    }
+    lifted = tap;
+    held = dragging = false;
+  }
+
+  bool RidePull::resume (PointTap tap, bool touch) {
+    if (!lifted.repeated (tap, touch))
+      return false;
+    held = dragging = true;
+    locked = first.repeated (tap, touch);
+    first = tap;
+    lifted = {};
+    until_plan = {};
+    return true;
+  }
+
+  speed_t RidePull::speed_for (RidePace style, meters_t reach) const {
+    // Keep a walking-speed band close by, then open up before the
+    // pointer needs to reach the skyline in a low chase view.
+    constexpr auto slack = 1.2f * u::m;
+    constexpr auto full = 13.f * u::m;
+    if (course)
+      reach = length (*course);
+    return ride_style (style).drag * smoothstep (meters_value (slack),
+                                                 meters_value (full),
+                                                 meters_value (reach));
+  }
+
   void RidePull::update (points_t px, points_t py, bool road, seconds_t dt) {
     if (!held)
       return;
     age += dt;
     until_plan -= dt;
+    if (locked)
+      return;
     if (!dragging &&
         ((!road && age >= .19f * u::s) || hypot (x - px, y - py) > 7.f * u::pt))
       dragging = true;

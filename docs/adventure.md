@@ -203,8 +203,13 @@ approach over grass out of all three runs.
 ## One gesture, one steering owner
 
 A tap in the grass is a finite destination. After 190 ms, or seven
-display points of motion, a held pointer pulls a moving destination
-along under the camera. Releasing pins it. A click on a road acquires
+display points of motion, a held pointer asks for a direction. Pull
+farther to run or accelerate, closer to walk or slow down. Release to
+pin a destination. To keep going, lift and immediately double-click
+or double-tap in the same spot (on Deck, release A and tap A twice).
+The padlock means you can look around without changing course. Tap
+the ground once to stop or take over with manual movement. A double
+tap from rest still asks the hiker to run. A click on a road acquires
 the actual segment chosen by the road surface and stays attached even
 if the button remains down. Drag to leave, tap off the road or take
 over with a stick or WASD. On foot the same hold and sweep steers
@@ -228,15 +233,17 @@ once stopped to get out on a clear side.
   wide enough to turn through. A longer rail takes several short legs
   along the verge. The normal terrain and obstacle tests still apply.
   Once inside, projection onto the road takes over.
-* On foot or on the motocross bike, `LocalRoute` compares the direct
+* On foot, on the motocross bike or while guiding any land vehicle,
+  `LocalRoute` compares the direct
   line with broad bends on either side for legs of at least 10 m.
   It favours trail and road treads, ridges and hollows. A line that
   climbs and tilts sideways costs more than following a contour or
   heading straight up or down. While dragging, the picking ray eases
   towards the cursor and close calls favour the previous heading.
-  During a drag the hand, pin and planner share one pick up to 55 m
-  away, at most 20 times a second. The dots ease between points at
-  matching distances along successive paths, even when a bend disappears.
+  The ray meets a plane through the rider each tick, so a passing
+  ridge doesn't cut the throttle. The planner surveys up to 55 m
+  ahead at most 20 times a second. A tapered ribbon follows the hand
+  and eases between bends at matching distances along successive paths.
   Steering follows the checked path. Clicks and releases still pick
   the actual cursor location all the way to the far plane.
 * Each chord must pass a sweep against ground, water and resident
@@ -247,10 +254,10 @@ once stopped to get out on a clear side.
   camera's far plane. Beyond 56 m, the hiker or rider plans 40 m of
   progress at a time, refreshing nearby obstacles and rails before
   reaching the end of each leg. A detour too wide for the local search
-  may need an intermediate click. The string can
-  extend in pale dots to a live, provisional pin while a detour is
-  pending. The checked line is gold. Pull controls pace even through
-  a series of short bends.
+  may need an intermediate click. The ribbon dims during a search.
+  Pull controls pace even through a series of short bends.
+* On water, a hold checks depth and ice ahead and to either side.
+  A tap or release still surveys a route across the lake.
 * `RideSteering` writes one ordinary input frame. `following_path`
   keeps the manual lane assist from adding another steering command.
   At walking speed the bike's reverse and brake share a control, so

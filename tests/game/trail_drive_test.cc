@@ -495,6 +495,36 @@ MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
   MOPPE_CHECK (pull.dragging);
 }
 
+MOPPE_TEST (only_a_double_tap_after_travel_locks_the_pull) {
+  using namespace game;
+  const auto x = 90.f * u::pt, y = 45.f * u::pt;
+  PointPlay play;
+  auto& pull = play.pull;
+  pull.press (x, y);
+  pull.update (x, y, false, .1f * u::s);
+  pull.lift ({ .1f * u::s, x, y });
+  MOPPE_CHECK (!pull.resume ({ .2f * u::s, x, y }, false));
+
+  pull.press (x, y);
+  pull.update (x, y, false, 1.f * u::s);
+  pull.lift ({ 2.f * u::s, x, y });
+  MOPPE_CHECK (pull.continuing ({ 2.1f * u::s, x, y }, false));
+  MOPPE_CHECK (!pull.continuing ({ 2.5f * u::s, x, y }, false));
+  MOPPE_CHECK (!pull.resume ({ 2.5f * u::s, x, y }, false));
+  const auto near = x + 24.f * u::pt;
+  MOPPE_CHECK (!pull.resume ({ 2.1f * u::s, near, y }, false));
+  MOPPE_CHECK (pull.resume ({ 2.1f * u::s, near, y }, true));
+  MOPPE_CHECK (!pull.locked);
+  pull.lift ({ 2.15f * u::s, near, y });
+  MOPPE_CHECK (pull.resume ({ 2.3f * u::s, x, y }, true));
+  pull.lift ({ 2.35f * u::s, x, y });
+  pull.update (y, x, false, 1.f * u::s);
+  MOPPE_CHECK (pull.locked && pull.dragging && pull.held);
+  MOPPE_CHECK (pull.aim_x == x && pull.aim_y == y);
+  play.cancel_route ();
+  MOPPE_CHECK (!pull.held && !pull.locked && !pull.dragging);
+}
+
 MOPPE_TEST (holding_and_sweeping_the_pointer_can_run_then_walk) {
   game::RidePull pull;
   const auto stride =
@@ -820,6 +850,20 @@ MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {
     return length (obstacle + ray * t) > 3.f * u::m + radius;
   };
   const auto radius = .94f * u::m;
+  // A held course can take an open bend immediately, even though the
+  // blocked chord costs less on this level ground.
+  const terrain::RoadNetwork roads;
+  const auto bend = LocalRoute::terrain_line (
+    origin,
+    end,
+    surface,
+    terrain::RoadSurface (roads, moppe::tests::ride::period),
+    [&] (position_t a, position_t b) { return clear (a, b, radius); },
+    {},
+    true);
+  MOPPE_CHECK (bend.size () == 2 && bend.front () == end);
+  MOPPE_CHECK (clear (origin, bend.back (), radius));
+  MOPPE_CHECK (clear (bend.back (), end, radius));
   search.begin (origin, end, radius, .24f * u::m);
   int ticks = 0;
   LocalRoute::Path path;
