@@ -72,10 +72,14 @@ Use [the optimized build](../tools/ftlc/README.md) for final timings and
 check the result with Clang and upstream mp-units.
 
 - Project mode reuses the checked program for many `float` literals and
-  integer constants. An ordinary code change can take several seconds to
-  recheck. After that, try tuning a number on the new line. FTLC keeps
-  the last full check alongside the startup program, about 2 GiB more
-  on Linux. For repeated logic changes in one file, start with e.g.
+  integer constants. Add a branch in one function per `.cc` file and look
+  for `rechecked N units`. FTLC parsed those files and checked their calls
+  and data against the running game. In [13 Linux edits](https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live#add-a-branch)
+  the median through publication fell from 9.25 seconds to 355 ms.
+- If FTLC cannot match a dependency, it tries a full check. That can take
+  seconds and keep about 2 GiB more resident on Linux. Try tuning a number
+  on the new line. Both paths can reuse the new code for that edit. For
+  repeated logic changes in one file, start with e.g.
   `FTLC_LIVE=moppe/game/point/point_play.cc` to resume after its includes.
   A directory or included header also works as a narrower selection.
 - The watcher follows the sources and headers FTLC actually compiled.

@@ -47,7 +47,7 @@ elif [[ $FTLC_NATIVE == 1 ]]; then
   set -- --cache "$@"
 fi
 if [[ $FTLC_NATIVE == 1 ]]; then
-  revision=ff088dd766e2e503d0b5c3658f4d1d21ba8de4a3
+  revision=d455b79935ae61e577df558808eed1fee6980869
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
