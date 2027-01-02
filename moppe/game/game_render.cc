@@ -734,7 +734,10 @@ namespace moppe {
         hud.toboggan = m_run && m_run->active ();
         if (letter)
           hud.caption_top = letter_margin (r);
-        m_heads_up.draw (r, hud, m_opening, frame);
+        // The minimap would cover the near corner of the shared pitch.
+        if (!m_places.city.paired () || overlay_open () ||
+            m_heads_up.map.expanded ())
+          m_heads_up.draw (r, hud, m_opening, frame);
         if (letter)
           draw_letter (r, top);
         auto tip = m_cursor;

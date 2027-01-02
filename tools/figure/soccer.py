@@ -45,6 +45,8 @@ def piece(parent, name, points, faces, mat):
 # and a shared dark welt below the two lips of the seam.
 ball = assembly('football')
 ivory = finish('Chalk', (.97, .89, .68), .48, .17)
+# Reflective panel faces keep their contrast under the dark rafters.
+ivory['moppe_unlit'] = True
 ink = finish('Midnight', (.009, .021, .038), .42, .24)
 welt = finish('Binding', (.05, .023, .014), .82)
 ico = bmesh.new()
@@ -83,6 +85,7 @@ ico.free()
 # Five-lobed, folded Norway maple with recurved tips and a tapering petiole.
 leaf = assembly('leaf')
 gold = finish('Saffron', (1, .51, .014), .67)
+gold['moppe_unlit'] = True
 red = finish('Vermilion', (.92, .104, .008), .72)
 vein = finish('Sap', (1, .78, .13), .51)
 half = [(0, 11), (1.8, 7), (3, 7.5), (2.3, 3.8), (5, 6.2), (5.2, 5),

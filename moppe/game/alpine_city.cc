@@ -1691,7 +1691,8 @@ namespace moppe::game {
               .reach = 10.f * u::m,
               .color = { 1.f, .94f - .42f * amber, .84f - .7f * amber },
               .shape = render::LocalLight::Shape::pendant,
-              .intensity = (5.f + 10.f * amber) * scale_factor[one],
+              .intensity =
+                ((paired () ? 19.f : 5.f) + 16.f * amber) * scale_factor[one],
               .lens = false });
       }
     }
@@ -1808,7 +1809,8 @@ namespace moppe::game {
         render_walker (dl, opponent, time, {}, Outfit::ochre_jacket);
         dl.push ();
         dl.mult (model);
-        dl.translate (displacement (m_ball_x, .19f * u::m, m_ball_z));
+        const auto ball_height = paired () ? .25f * u::m : .19f * u::m;
+        dl.translate (displacement (m_ball_x, ball_height, m_ball_z));
         if (!paired () && player && !player->boarding () &&
             in_reach (player->position ())) {
           const auto f = direction_value (hall.front);
@@ -1829,16 +1831,23 @@ namespace moppe::game {
           }
         }
         dl.pop ();
-        if (m_items[football])
+        if (m_items[football]) {
+          // Give the moving panels their own history, or the temporal
+          // resolve blends a fast pass into the stationary green floor.
+          const auto scale = paired () ? 1.55f : 1.f;
           r.draw_mesh (
             *m_items[football],
             model *
-              Mat4::translation (
-                { meters_value (m_ball_x), .19f, meters_value (m_ball_z) }) *
+              Mat4::translation ({ meters_value (m_ball_x),
+                                   meters_value (ball_height),
+                                   meters_value (m_ball_z) }) *
               Mat4::rotation (meters_value (m_ball_x) * -9.f * u::rad,
                               { 0, 0, 1 }) *
               Mat4::rotation (meters_value (m_ball_z) * 9.f * u::rad,
-                              { 1, 0, 0 }));
+                              { 1, 0, 0 }) *
+              Mat4::scaling ({ scale, scale, scale }),
+            0x89ff0002u);
+        }
         if (autumn () && m_items[leaf]) {
           // A draught from the door turns the leaves once before they land.
           const auto age = leaf_time - m_pair.leaves;
@@ -1869,7 +1878,8 @@ namespace moppe::game {
                 Mat4::rotation (sway * std::min (meters_value (height), 1.f) *
                                   u::rad,
                                 { 1, 0, 0 }) *
-                Mat4::scaling ({ size, size, size }));
+                Mat4::scaling ({ size, size, size }),
+              0x89ff0100u + i);
           }
         }
       }

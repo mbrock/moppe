@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# tools/record TAKE.mp4 soccer --size 1280x720 -- --graphics-quality low
+# film/soccer TAKE.mp4 TRAILER.mp4
+set -euo pipefail
+
+# One uninterrupted play. Cut in on the pass, then come back out to
+# see the draught cross the court. Hold the last two faces together.
+ffmpeg -v error -i "$1" -filter_complex '
+  [0:v]scale=1280:720,setsar=1,split=4[door][touch][wide][pair];
+  [door]trim=end=3.2,setpts=PTS-STARTPTS,fade=in:d=0.25[a];
+  [touch]trim=start=3.2:end=4.65,setpts=1.6*(PTS-STARTPTS),
+    crop=768:432:434:96,scale=1280:720,setsar=1[b];
+  [wide]trim=start=4.65:end=6.3,setpts=PTS-STARTPTS[c];
+  [pair]trim=start=6.3,setpts=PTS-STARTPTS,
+    crop=704:396:396:100,scale=1280:720,setsar=1,fade=out:st=2:d=0.65[d];
+  [a][b][c][d]concat=n=4:v=1:a=0,fps=30[out]
+' -map '[out]' -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart "$2"
