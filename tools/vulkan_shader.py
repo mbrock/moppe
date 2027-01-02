@@ -145,18 +145,39 @@ def prepare(root, build, scratch, shader, numbers):
         raise ValueError('expected PROGRAM.STAGE, e.g. water.vertex')
     if not 1 <= len(numbers) <= 63:
         raise ValueError('select 1 to 63 lines')
-    subprocess.run([os.getenv('MOPPE_LUV_SHADERC', 'luv-shaderc'), '--spirv-lines',
-                    '--target', 'spirv', '--out', scratch,
-                    root / 'moppe/renderer/shaders/world.lisp'], check=True)
     program = shader.split('.')[0]
-    source = json.loads((scratch / f'{program}.json').read_text())['source']
     path = scratch / f'{shader}.spv'
 
     def stripped(module):
         return subprocess.check_output(['spirv-opt', '--strip-debug',
                                         '--compact-ids', module, '-o', '-'])
 
-    if stripped(path) != stripped(build / 'nhal-world' / path.name):
+    reference = build / 'nhal-world'
+    host = reference / path.name
+    if json.loads((reference / f'{program}.json').read_text())['generator'] == 'ftlc':
+        # A Luv line probe replaces just one stage. Its varyings must
+        # match the FTLC neighbour as well as the host bindings.
+        from ftlc.port import interface, stage_io
+        subprocess.run(['cmake', '--build', build, '--target',
+                        'moppe_nhal_world_reference_spirv'], check=True)
+        reference = build / 'nhal-world-reference'
+        meta = json.loads((reference / f'{program}.json').read_text())
+        module = reference / path.name
+        if (interface(module, meta['resources']) != interface(host)
+                or stage_io(module) != stage_io(host)):
+            raise ValueError(f'{shader}: Luv probe incompatible with FTLC host')
+        print(f'{shader}: measuring the Luv reference stage in the FTLC renderer')
+    # Use the same batch as the reference build, with line records enabled.
+    batch, = [p.stem for p in reference.glob('*.cmake')
+              if f'program({program} ' in p.read_text()]
+    env = dict(os.environ, MOPPE_BATCH=batch, MOPPE_OUT=str(scratch),
+               MOPPE_SOURCE=str(root / 'moppe/renderer/shaders/world.lisp'),
+               MOPPE_STAMP=str(scratch / f'{batch}.stamp'))
+    subprocess.run([os.getenv('MOPPE_LUV_SHADERC', 'luv-shaderc'), '--spirv-lines',
+                    '--target', 'spirv', '--out', scratch,
+                    root / 'cmake/manifest.lisp'], env=env, check=True)
+    source = json.loads((scratch / f'{program}.json').read_text())['source']
+    if stripped(path) != stripped(reference / path.name):
         raise ValueError(f'{shader} differs from the build; rebuild moppe')
     asm = subprocess.check_output(['spirv-dis', '--raw-id', path], text=True)
     body, regions = instrument(asm, source, numbers)

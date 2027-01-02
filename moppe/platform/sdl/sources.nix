@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, withFtlc ? false }:
 let
   inherit (pkgs) lib fetchurl runCommand;
   # The same mp-units revision CMakeLists.txt fetches; the Nix sandbox has no
@@ -32,6 +32,7 @@ in
       (root + "/third_party/core-math")
       (root + "/third_party/zstd")
       (root + "/tools/pack-assets")
+      (if withFtlc then root + "/tools/ftlc" else lib.fileset.empty)
       (root + "/data")
       (root + "/fonts")
       (root + "/textures")

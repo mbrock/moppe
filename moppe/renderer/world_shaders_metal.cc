@@ -1,7 +1,5 @@
-// The world programs' MSL, as luv-shaderc lowered world.lisp into the build
-// directory, embedded so the game carries no loose shader files. CMake
-// generates the arrays (world_stages_msl.inc) and the program list
-// (world_programs.def) from world.lisp.
+// Embed the world programs' MSL and matching program list. Native Apple
+// Silicon builds translate FTLC's SPIR-V; other Apple targets use Luv.
 #include <moppe/renderer/nhal_renderer.hh>
 
 #pragma clang diagnostic push

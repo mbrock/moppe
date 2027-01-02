@@ -128,8 +128,9 @@ and shading, wait for the native `rendered revision` **and** shader
 `submitted frame` messages. The counters are independent. Either edit can
 fail while the other goes live.
 
-Repeat `--only` for related passes. Omit `--only present` to run all 236
-world stages through FTLC. A shared header save rebuilds its dependants
+The ordinary desktop game already embeds all 236 FTLC world stages.
+Repeat `--only` for related passes or omit it to watch them all.
+A shared header save rebuilds its dependants
 as one batch. Editing `terrain_bake` repaints the ground on the next
 terrain update, even if the camera stays still. The horizon and near-canopy
 caches also refresh when their own shaders change.

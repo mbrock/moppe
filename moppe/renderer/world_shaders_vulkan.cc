@@ -1,8 +1,5 @@
-// The world programs' SPIR-V, as luv-shaderc lowered world.lisp into the
-// build directory, embedded so the game carries no loose shader files. CMake
-// generates the arrays (world_stages_spirv.inc) and the program list
-// (world_programs.def) from world.lisp. The modules are words, so their
-// bytes are word-aligned.
+// Embed the world programs' SPIR-V and matching program list from FTLC
+// or Luv. The modules are words, so their bytes are word-aligned.
 #include <moppe/renderer/nhal_renderer.hh>
 
 #include <cstddef>

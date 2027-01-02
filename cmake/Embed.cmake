@@ -1,4 +1,4 @@
-# Run after luv-shaderc. Ninja must see a changed output on the same build
+# Run after shader compilation. Ninja must see a change on the same build
 # that changed a stage or a reflection header. The depfiles from C++ alone
 # would only notice the new contents on the next build.
 set(vertex vs_6_0)

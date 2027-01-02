@@ -120,7 +120,8 @@ root="$repo_root"
 cache="\${XDG_CACHE_HOME:-\$HOME/.cache}/moppe-devenv"
 mkdir -p "\$cache"
 key="\$(cat "\$root/flake.nix" "\$root/flake.lock" \\
-  "\$root/moppe/platform/sdl/shell.nix" | sha256sum | cut -c1-16)"
+  "\$root/moppe/platform/sdl/shell.nix" "\$root/tools/ftlc/shaderc.nix" \\
+  | sha256sum | cut -c1-16)"
 if [[ ! -s \$cache/\$key.sh ]]; then
   printf 'Realizing the Nix development shell...\n' >&2
   nix print-dev-env --profile "\$cache/profile" "\$root" \\

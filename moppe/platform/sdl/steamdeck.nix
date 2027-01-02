@@ -1,8 +1,15 @@
 # A relocatable Linux build. Only the build machine needs Nix; runtime
 # libraries (including Vulkan and the display/input stack) come from the host.
-{ pkgs, luv-shaderc }:
+{
+  pkgs,
+  luv-shaderc,
+  ftlc-shaderc,
+}:
 let
-  sources = import ./sources.nix { inherit pkgs; };
+  sources = import ./sources.nix {
+    inherit pkgs;
+    withFtlc = true;
+  };
   lands = import ../../game/lands.nix { inherit pkgs; };
   # Sniper is based on Debian 11 and ships glibc 2.31. Zig supplies its
   # versioned libc ABI and static libc++/compiler runtime, including C++23
@@ -128,9 +135,11 @@ let
       nativeBuildInputs = common.nativeBuildInputs ++ [
         pkgs.glslang
         luv-shaderc
+        ftlc-shaderc
         pkgs.python3
         pkgs.zstd
       ];
+      FTLC_SHADER_ROOT = ftlc-shaderc;
       buildInputs = [
         sdl
         volk

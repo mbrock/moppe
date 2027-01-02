@@ -5,7 +5,7 @@ import os
 import subprocess as sp
 
 from packing import packers
-from port import reflect, shader_command
+from port import metal_source, reflect, shader_command
 
 
 # Require both entries unless the pass explicitly declares otherwise. A
@@ -130,7 +130,7 @@ def header(meta):
     return '\n'.join([*lines, '  };', '}', ''])
 
 
-def build_world(src, compiler, work, out):
+def build_world(src, compiler, work, out, language):
     def compile_one(source):
         name = source.stem
         stages = (['compute'] if name in COMPUTE else ['vertex'] if name in CASTERS
@@ -141,6 +141,10 @@ def build_world(src, compiler, work, out):
         for path in outputs.values():
             sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
         meta = manifest(source, outputs)
+        if language == 'msl':
+            for stage, path in outputs.items():
+                code = metal_source(path, stage, meta['resources'])
+                path.with_suffix('.metal').write_bytes(code)
         (work / f'{name}.hh').write_text(header(meta))
         (work / f'{name}.json').write_text(json.dumps(meta, indent=2) + '\n')
         return name, stages
