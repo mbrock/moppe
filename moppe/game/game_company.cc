@@ -142,7 +142,7 @@ namespace moppe {
       auto& clock = m_heads_up.downhill;
       m_company.timing_echo = clock.echo != DownhillClock::Echo::Off;
       m_company.echo = clock.first_lap ();
-      if (m_company.echo)
+      if (m_company.timing_echo)
         for (const auto& peer : m_company.snapshots ())
           if (peer.echo)
             clock.answer (*peer.echo);

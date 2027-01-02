@@ -24,9 +24,11 @@ namespace moppe::game {
   }
 
   void DownhillClock::answer (const EchoLap& lap) {
-    // Accept a late first lap only until the first blue posts. Never
-    // change the target mid-phrase or send a friend's times back to them.
-    if (echo != Echo::Answering || passed || m_friend || lap.course != course)
+    // Keep the first offer even if the leader leaves during our first lap.
+    // Lock the target at the first blue posts of lap two.
+    if (echo != Echo::Listening && !(echo == Echo::Answering && !passed))
+      return;
+    if (m_friend || lap.course != course)
       return;
     m_friend = lap;
     if (environment ("MOPPE_DOWNHILL_TRACE"))

@@ -145,6 +145,23 @@ MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
     clock.step (runs, period, run.points[i % 100], .125f * u::s, false, true);
   const auto original = clock.first_lap ();
   MOPPE_CHECK (original && original->marks[2] == 12.5f * u::s);
+  // The leader leaves while the other rider is still on lap one.
+  // Ride the leader's rhythm on lap two, not the slower local pace.
+  Clock follower;
+  for (int i = 6; i <= 211; ++i) {
+    const auto tick = (i <= 111 ? .25f : .125f) * u::s;
+    follower.step (runs, period, run.points[i % 100], tick, false, true);
+    if (i == 70)
+      follower.answer (*original);
+    if (i == 111) {
+      MOPPE_CHECK (follower.reading (run).contains ("Friend"));
+      MOPPE_CHECK (follower.first_lap ()->marks[2] == 25.f * u::s);
+    }
+  }
+  MOPPE_CHECK (follower.echo == Clock::Echo::Matched);
+  follower.step (runs, period, run.points[12], .1f * u::s, false, true, true);
+  MOPPE_CHECK (follower.echo == Clock::Echo::Quiet);
+
   auto solo = clock;
   auto other = *original;
   other.marks[0] += 3.f * u::s;
