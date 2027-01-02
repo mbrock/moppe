@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import jwt
+from gpu_devices import get_device, is_cpu, is_metal
 from gpu_paths import spool_root, state_root
 from gpu_pending import Pending
 from gpu_queue import (
@@ -32,10 +33,24 @@ from gpu_queue import (
 ISSUER = "https://ampcode.com/api/workload-identity"
 KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
 HOST = os.environ.get("GPU_HOST", "chapel")
-METAL = HOST in ("temple", "yawl")
+try:
+    DEVICE = get_device(HOST)
+except KeyError:
+    DEVICE = {
+        "family": "chapel",
+        "backend": "Vulkan",
+        "base_capabilities": ("record", "run", "vulkan"),
+        "min_free_bytes": 8 * 1024**3,
+        "nice": None,
+        "ionice_class": None,
+    }
+METAL = is_metal(HOST)
+CPU = is_cpu(HOST)
 STATE = state_root()
-# Chapel ForceCommand may start outside the checkout; Macs still run from theirs.
-SPOOL = Path(".amp/in/gpu") if METAL else spool_root()
+# Chapel ForceCommand may start outside the checkout; remotes still run from theirs.
+# Relayed hosts (Metal + CPU builders) use the checkout-relative spool that gpu-relay
+# mirrors under ~/.local/state/moppe-gpu/repo/.amp/in/gpu.
+SPOOL = Path(".amp/in/gpu") if (METAL or CPU) else spool_root()
 OUT = SPOOL / "out"
 ID = r"[0-9a-f]{32}"
 MAX_MESSAGE = 48 * 1024 * 1024
@@ -85,23 +100,27 @@ def authenticate(path):
 
 
 def capabilities():
-    if not METAL:
-        return ["record", "run", "vulkan"]
-    if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
-        # Still advertise Metal run for non-Moppe bot workloads when the
-        # worker is up; record stays off until the game build exists.
-        kinds = ["run", "metal"]
-    else:
-        kinds = ["record", "run", "metal"]
-    if HOST == "yawl" and "M5" in os.environ.get("GPU_DEVICE", ""):
-        kinds.append("ray-tracing")
-        if (
-            (STATE / "enable-metal-profile").exists()
-            and shutil.which("gpucapture")
-            and shutil.which("gpudebug")
-            and os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK)
-        ):
-            kinds.append("metal-profile")
+    kinds = list(DEVICE.get("base_capabilities") or [])
+    if METAL:
+        if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
+            # Still advertise Metal run for non-Moppe bot workloads when the
+            # worker is up; record stays off until the game build exists.
+            kinds = [c for c in kinds if c != "record"]
+            if "run" not in kinds:
+                kinds.insert(0, "run")
+            if "metal" not in kinds:
+                kinds.append("metal")
+        if HOST == "yawl" and "M5" in os.environ.get("GPU_DEVICE", ""):
+            if "ray-tracing" not in kinds:
+                kinds.append("ray-tracing")
+            if (
+                (STATE / "enable-metal-profile").exists()
+                and shutil.which("gpucapture")
+                and shutil.which("gpudebug")
+                and os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK)
+                and "metal-profile" not in kinds
+            ):
+                kinds.append("metal-profile")
     return kinds
 
 
@@ -110,8 +129,8 @@ def inventory(queue):
     with queue.changed:
         info = {
             "host": HOST,
-            "backend": "Metal 4" if METAL else "Vulkan",
-            "device": os.environ["GPU_DEVICE"],
+            "backend": DEVICE.get("backend", "Vulkan"),
+            "device": os.environ.get("GPU_DEVICE", DEVICE.get("arch", "unknown")),
             "base": queue.base,
             "capabilities": capabilities(),
             "paused_until": queue.paused_until(),
@@ -174,6 +193,8 @@ def respond(queue, owner, req):
         patch = base64.b64decode(req["patch"], validate=True)
         if METAL and (patch or req["base"] != queue.base):
             raise ValueError("Macs only run the installed build")
+        if CPU:
+            raise ValueError("CPU builders do not run Moppe recordings")
         spec = {k: req[k] for k in ("base", "scene", "seconds", "size")}
         spec["kind"] = req["action"]
         spec["sha256"] = hashlib.sha256(patch).hexdigest()
@@ -222,7 +243,7 @@ def respond(queue, owner, req):
                 raise ValueError("invalid base")
             source = None
         else:
-            raise ValueError("nix must be moppe or job on chapel")
+            raise ValueError("nix must be moppe or job on Linux hosts")
         inputs = decode_files(req.get("inputs"))
         label = req.get("scene") or re.sub(
             r"[^a-z0-9_-]+", "-", command[0].lower()
@@ -458,12 +479,15 @@ def main():
         ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
         metal=METAL,
         run_command=["tools/gpu-run-metal" if METAL else "tools/gpu-run"],
-        min_free=(4 * 1024**3 if METAL else 8 * 1024**3),
+        min_free=DEVICE.get("min_free_bytes"),
+        nice=DEVICE.get("nice"),
+        ionice_class=DEVICE.get("ionice_class"),
     )
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
     ).strip()
-    if not METAL:
+    # Only chapel owns the deferred pending store for offline remotes.
+    if HOST == "chapel":
         PENDING = Pending(STATE / "pending", SPOOL)
         threading.Thread(target=PENDING.run, daemon=True).start()
     sock = STATE / "queue.sock"
@@ -486,6 +510,8 @@ def main():
                 continue
             try:
                 if path.suffix == ".der":
+                    if CPU:
+                        raise ValueError("Amp CMS tickets are chapel-only")
                     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_AMP:
                         raise ValueError("invalid file")
                     reply = respond(queue, *authenticate(path))

@@ -2,8 +2,9 @@
 """Submit and manage GPU queue jobs over Tailscale SSH.
 
 SSH always goes to the chapel gateway (GPUQ_HOST) with a restricted key.
-Jobs target chapel, temple, or yawl by --device or by --require capabilities.
-Waiting for yawl does not block chapel or temple. See docs/gpu.md.
+Jobs target chapel, temple, yawl, or the shared CPU builders (swa, igloo,
+squire) by --device or by --require capabilities. Waiting for an offline
+host does not block other queues. See docs/gpu.md.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from gpu_devices import get_device
 from gpu_schedule import DEVICES, KNOWN_CAPS
 
 DEFAULT_GATEWAY = os.environ.get("GPUQ_HOST", "chapel.whale-justice.ts.net")
@@ -120,9 +122,11 @@ def cmd_hosts(args):
             f"  disk_free_gb={info.get('disk_free_gb', '?')}"
             f"  accepting={info.get('accepting')}"
         )
-        stale = abs(time.time() - float(info.get("updated") or 0)) > (
-            150 if host == "yawl" else 60
-        )
+        try:
+            heartbeat = get_device(host)["heartbeat"]
+        except KeyError:
+            heartbeat = 60
+        stale = abs(time.time() - float(info.get("updated") or 0)) > heartbeat
         if stale:
             print("  stale heartbeat")
         if until := info.get("paused_until"):
@@ -296,7 +300,7 @@ def main():
     parser.add_argument(
         "--device",
         choices=DEVICES,
-        help="GPU host queue (chapel, temple, yawl); omit to pick by --require",
+        help="host queue (chapel/temple/yawl/swa/igloo/squire); omit to pick by --require",
     )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -341,7 +345,10 @@ def main():
         "--require",
         action="append",
         default=[],
-        help="capability tag (repeatable): metal, vulkan, ray-tracing, metal-profile, run, record",
+        help=(
+            "capability tag (repeatable): metal, vulkan, ray-tracing, metal-profile, "
+            "run, record, cpu, linux, x86_64-linux, aarch64-linux"
+        ),
     )
     submit.add_argument(
         "--wait",

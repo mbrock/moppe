@@ -112,13 +112,16 @@ if [[ -d $job/inputs && ! -L $job/inputs ]]; then
   cp -a -- "$job/inputs"/. "$work/inputs"/
 fi
 
+bwrap_bin=${MOPPE_BWRAP:-$(command -v bwrap || true)}
+[[ -n ${bwrap_bin:-} && -x $bwrap_bin ]] ||
+  { echo "gpu-run: bubblewrap not found (set MOPPE_BWRAP or install bwrap)" >&2; exit 1; }
+
 sandbox=(
-  bwrap --unshare-all --die-with-parent --new-session --clearenv
+  "$bwrap_bin" --unshare-all --die-with-parent --new-session --clearenv
   --ro-bind /nix/store /nix/store
-  --ro-bind /run/opengl-driver /run/opengl-driver
   --ro-bind /usr/bin/env /usr/bin/env
   --ro-bind /bin/sh /bin/sh
-  --dev /dev --dev-bind /dev/dri /dev/dri
+  --dev /dev
   --proc /proc --ro-bind /sys /sys
   --size $((1 << 30)) --tmpfs /tmp
   --ro-bind "$job/devenv.sh" /env/devenv.sh
@@ -130,11 +133,18 @@ sandbox=(
   --setenv TMPDIR /tmp
   --setenv SDL_VIDEO_DRIVER offscreen
 )
+# GPU mounts are optional: CPU builders have no useful /dev/dri or ICD tree.
+if [[ -e /run/opengl-driver ]]; then
+  sandbox+=(--ro-bind /run/opengl-driver /run/opengl-driver)
+fi
+if [[ -e /dev/dri ]]; then
+  sandbox+=(--dev-bind /dev/dri /dev/dri)
+fi
 if [[ $NIX == moppe ]]; then
   sandbox+=(--overlay-src "$state/cache" --tmp-overlay /cache --setenv MOPPE_CACHE_DIR /cache)
 fi
 
-echo "gpu-run: nix=$NIX disk_mb=$DISK_MB memory_mb=$MEMORY_MB"
+echo "gpu-run: nix=$NIX disk_mb=$DISK_MB memory_mb=$MEMORY_MB bwrap=$bwrap_bin"
 "${sandbox[@]}" \
   --ro-bind "$work" /stage \
   --chdir /work \

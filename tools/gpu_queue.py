@@ -72,6 +72,8 @@ class Queue:
         metal=False,
         run_command=None,
         min_free=None,
+        nice=None,
+        ionice_class=None,
     ):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -82,6 +84,8 @@ class Queue:
         self.timeout = timeout
         self.metal = metal
         self.min_free = MIN_FREE_BYTES if min_free is None else min_free
+        self.nice = nice
+        self.ionice_class = ionice_class
         self.hold = self.root.parent / "pause"
         self.changed = threading.Condition()
         self.jobs = {}
@@ -246,6 +250,11 @@ class Queue:
                     "--",
                     *args,
                 ]
+        # Shared builders keep low CPU/I/O priority so websites and Nix stay responsive.
+        if self.nice is not None and shutil.which("nice"):
+            args = ["nice", f"-n{self.nice}", *args]
+        if self.ionice_class is not None and shutil.which("ionice"):
+            args = ["ionice", f"-c{self.ionice_class}", *args]
         interrupted = False
         log = folder / "capture.log"
         with log.open("wb") as output:

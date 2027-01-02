@@ -1,28 +1,22 @@
-"""Pick a GPU device from per-host inventories without a global lock."""
+"""Pick a device from per-host inventories without a global lock."""
 
 from __future__ import annotations
 
 import time
 
-DEVICES = ("chapel", "temple", "yawl")
-# Future tags can join this set without renaming the scheduler: steam-deck,
-# xbox, d3d12, and so on. Each remains its own queue and availability signal.
-KNOWN_CAPS = frozenset(
-    {
-        "record",
-        "run",
-        "vulkan",
-        "metal",
-        "ray-tracing",
-        "metal-profile",
-    }
-)
+from gpu_devices import CPU_CAPS, CPU_HOSTS, DEVICE_NAMES, KNOWN_CAPS, get_device
+
+# Callers import DEVICES as the ordered host name list.
+DEVICES = DEVICE_NAMES
 
 
 def fresh(info, *, now=None):
     now = time.time() if now is None else now
     host = info.get("host", "")
-    limit = 150 if host == "yawl" else 60
+    try:
+        limit = get_device(host)["heartbeat"]
+    except KeyError:
+        limit = 60
     return abs(now - float(info.get("updated", 0))) <= limit
 
 
@@ -34,14 +28,18 @@ def has_caps(info, requires):
 def selectable(info, requires, device=None, *, now=None, allow_paused=False):
     """Whether work may be placed on this host now.
 
-    Default: only fresh, capability-matching, accepting hosts. Paused Macs
-    are skipped for generic Metal jobs so another Mac can win when it
-    wakes. Pass allow_paused=True only when the caller pinned --device.
-    Offline hosts (stale heartbeat) never match; chapel stores those
-    tickets as waiting and forwards later.
+    CPU builders (swa/igloo/squire) only match when the submitter passed
+    --device or a CPU capability (cpu/linux/arch). Generic run/metal/vulkan
+    jobs keep using chapel and the Macs. Paused Macs are skipped unless
+    allow_paused (explicit --device). Offline hosts never match; chapel
+    stores those tickets as waiting and forwards later.
     """
-    if device and info.get("host") != device:
+    host = info.get("host", "")
+    if device and host != device:
         return False
+    if host in CPU_HOSTS:
+        if not (device == host or CPU_CAPS.intersection(requires or [])):
+            return False
     if not fresh(info, now=now):
         return False
     if not has_caps(info, requires):
@@ -54,12 +52,13 @@ def selectable(info, requires, device=None, *, now=None, allow_paused=False):
 
 
 def rank(info):
-    # Prefer accepting hosts with shorter queues. Prefer temple over yawl
-    # for generic Metal when both accept (yawl is intermittent).
     paused = 1 if info.get("paused_until") else 0
     accepting = 0 if info.get("accepting") else 1
     jobs = len(info.get("jobs") or [])
-    prefer = {"temple": 0, "chapel": 1, "yawl": 2}.get(info.get("host"), 9)
+    try:
+        prefer = get_device(info.get("host", ""))["prefer"]
+    except KeyError:
+        prefer = 99
     return (accepting, paused, jobs, prefer)
 
 
@@ -75,3 +74,15 @@ def pick(inventories, requires, device=None, *, now=None, allow_paused=False):
         return None
     candidates.sort(key=rank)
     return candidates[0]
+
+
+__all__ = [
+    "DEVICES",
+    "KNOWN_CAPS",
+    "CPU_CAPS",
+    "fresh",
+    "has_caps",
+    "selectable",
+    "rank",
+    "pick",
+]

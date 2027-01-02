@@ -11,10 +11,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from gpu_devices import CPU_CAPS, CPU_HOSTS, DEVICE_NAMES, RELAY_HOSTS
 from gpu_paths import spool_root
 from gpu_pending import Pending
 from gpu_queue import Queue, result_names, validate_outputs
-from gpu_schedule import pick
+from gpu_schedule import DEVICES, pick
 
 # Hold the first ticket until cancelled. The second checks that the first
 # process no longer exists before writing its result.
@@ -323,32 +324,31 @@ class GateHelpTest(unittest.TestCase):
 
 
 class ScheduleTest(unittest.TestCase):
+    def _host(self, name, caps, *, accepting=True, paused=None, jobs=None, updated=None):
+        return {
+            "host": name,
+            "capabilities": caps,
+            "accepting": accepting,
+            "updated": time.time() if updated is None else updated,
+            "jobs": jobs or [],
+            "paused_until": paused,
+        }
+
     def test_wait_for_yawl_does_not_claim_chapel(self):
         now = time.time()
-        chapel = {
-            "host": "chapel",
-            "capabilities": ["record", "run", "vulkan"],
-            "accepting": True,
-            "updated": now,
-            "jobs": [],
-            "paused_until": None,
-        }
-        temple = {
-            "host": "temple",
-            "capabilities": ["record", "run", "metal"],
-            "accepting": False,
-            "updated": now,
-            "jobs": [],
-            "paused_until": now + 3600,
-        }
-        yawl = {
-            "host": "yawl",
-            "capabilities": ["run", "metal", "ray-tracing", "metal-profile"],
-            "accepting": True,
-            "updated": now,
-            "jobs": [],
-            "paused_until": None,
-        }
+        chapel = self._host("chapel", ["record", "run", "vulkan"], updated=now)
+        temple = self._host(
+            "temple",
+            ["record", "run", "metal"],
+            accepting=False,
+            paused=now + 3600,
+            updated=now,
+        )
+        yawl = self._host(
+            "yawl",
+            ["run", "metal", "ray-tracing", "metal-profile"],
+            updated=now,
+        )
         self.assertEqual(
             pick([chapel, temple, yawl], ["metal-profile"])["host"], "yawl"
         )
@@ -363,6 +363,45 @@ class ScheduleTest(unittest.TestCase):
         self.assertIsNone(pick([chapel], ["metal-profile"]))
         self.assertIsNone(pick([dict(yawl, updated=0)], ["metal-profile"]))
 
+    def test_cpu_hosts_need_explicit_opt_in(self):
+        now = time.time()
+        chapel = self._host("chapel", ["record", "run", "vulkan"], updated=now)
+        swa = self._host(
+            "swa", ["run", "cpu", "linux", "x86_64-linux"], updated=now
+        )
+        igloo = self._host(
+            "igloo", ["run", "cpu", "linux", "x86_64-linux"], updated=now
+        )
+        squire = self._host(
+            "squire", ["run", "cpu", "linux", "aarch64-linux"], updated=now
+        )
+        temple = self._host("temple", ["record", "run", "metal"], updated=now)
+        # Generic run/vulkan/metal must not steal shared builders.
+        self.assertEqual(
+            pick([chapel, swa, igloo, squire, temple], ["run", "vulkan"])["host"],
+            "chapel",
+        )
+        self.assertEqual(
+            pick([chapel, swa, temple], ["run", "metal"])["host"], "temple"
+        )
+        self.assertIsNone(pick([swa, igloo, squire], ["run"]))
+        self.assertEqual(
+            pick([swa, igloo, squire], ["run", "cpu"])["host"], "swa"
+        )
+        self.assertEqual(
+            pick([swa, igloo, squire], ["run", "x86_64-linux"])["host"], "swa"
+        )
+        self.assertEqual(
+            pick([swa, igloo, squire], ["run", "aarch64-linux"])["host"], "squire"
+        )
+        self.assertEqual(
+            pick([swa, igloo], ["run"], device="igloo")["host"], "igloo"
+        )
+        self.assertEqual(DEVICES, DEVICE_NAMES)
+        self.assertEqual(CPU_HOSTS, frozenset({"swa", "igloo", "squire"}))
+        self.assertTrue(CPU_CAPS <= frozenset({"cpu", "linux", "x86_64-linux", "aarch64-linux"}))
+        self.assertTrue({"temple", "yawl", "swa", "igloo", "squire"} <= RELAY_HOSTS)
+
 
 class PendingTest(unittest.TestCase):
     def test_defer_then_forward_when_accepting(self):
@@ -370,7 +409,7 @@ class PendingTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         spool = root / "spool"
-        for name in ("temple", "yawl"):
+        for name in ("temple", "yawl", "swa", "igloo", "squire"):
             (spool / name / "in").mkdir(parents=True)
             (spool / name / "out").mkdir(parents=True)
         pending = Pending(root / "pending", spool)
@@ -407,6 +446,54 @@ class PendingTest(unittest.TestCase):
         self.assertTrue((spool / "temple" / "in" / f"{ticket}.req").exists())
         self.assertEqual(pending.cancel("ssh:bot", ticket)["state"], "cancelling")
 
+    def test_cpu_ticket_forwards_to_swa_not_macs(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        spool = root / "spool"
+        for name in ("temple", "yawl", "swa", "igloo", "squire"):
+            (spool / name / "in").mkdir(parents=True)
+            (spool / name / "out").mkdir(parents=True)
+        pending = Pending(root / "pending", spool)
+        self.addCleanup(pending.lock.close)
+        ticket = "b" * 32
+        req = {
+            "action": "run",
+            "ticket": ticket,
+            "nonce": ticket,
+            "command": ["uname"],
+            "outputs": ["out.txt"],
+            "nix": "job",
+        }
+        pending.submit("ssh:bot", ticket, ["run", "cpu", "x86_64-linux"], req)
+        (spool / "temple" / "queue.json").write_text(
+            json.dumps(
+                {
+                    "host": "temple",
+                    "capabilities": ["run", "metal"],
+                    "accepting": True,
+                    "updated": time.time(),
+                    "jobs": [],
+                }
+            )
+        )
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["state"], "waiting")
+        (spool / "swa" / "queue.json").write_text(
+            json.dumps(
+                {
+                    "host": "swa",
+                    "capabilities": ["run", "cpu", "linux", "x86_64-linux"],
+                    "accepting": True,
+                    "updated": time.time(),
+                    "jobs": [],
+                }
+            )
+        )
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["forwarded_to"], "swa")
+        self.assertTrue((spool / "swa" / "in" / f"{ticket}.req").exists())
+
 
 class MetalRunnerTest(unittest.TestCase):
     def test_watcher_survives_without_outer_exec(self):
@@ -416,6 +503,69 @@ class MetalRunnerTest(unittest.TestCase):
         self.assertIn("gpu-metal.sb", text)
         self.assertNotIn('exec "$here/record-slot"', text)
         self.assertIn('"$here/record-slot"', text)
+
+
+class LinuxRunnerTest(unittest.TestCase):
+    def test_gpu_mounts_are_optional_and_bwrap_overridable(self):
+        text = Path(__file__).with_name("gpu-run").read_text()
+        self.assertIn("MOPPE_BWRAP", text)
+        self.assertIn('[[ -e /run/opengl-driver ]]', text)
+        self.assertIn('[[ -e /dev/dri ]]', text)
+        self.assertNotIn(
+            "--ro-bind /run/opengl-driver /run/opengl-driver\n"
+            "  --ro-bind /usr/bin/env",
+            text,
+        )
+
+
+class NiceQueueTest(unittest.TestCase):
+    def test_cpu_queue_prefixes_nice_and_ionice(self):
+        with tempfile.TemporaryDirectory() as root:
+            seen = {}
+
+            def fake_which(name):
+                return f"/bin/{name}" if name in ("nice", "ionice", "prlimit") else None
+
+            class FakePopen:
+                def __init__(self, args, **kwargs):
+                    seen["args"] = list(args)
+                    self.pid = 1
+                    self.returncode = 0
+
+                def poll(self):
+                    return 0
+
+                def wait(self):
+                    return 0
+
+            queue = Queue(
+                Path(root) / "jobs",
+                [sys.executable, "-c", "pass"],
+                run_command=[sys.executable, "-c", RUN],
+                nice=10,
+                ionice_class=3,
+                min_free=0,
+            )
+            self.addCleanup(queue.lock.close)
+            spec = {
+                "kind": "run",
+                "nix": "job",
+                "base": "",
+                "command": ["true"],
+                "outputs": ["out.txt"],
+                "disk_mb": 256,
+                "memory_mb": 512,
+                "scene": "run",
+                "sha256": "0" * 64,
+                "input_names": [],
+                "has_source": True,
+            }
+            queue.submit("ssh:bot", "n1", spec, b"", source=b"fake")
+            with patch("gpu_queue.shutil.which", side_effect=fake_which), patch(
+                "gpu_queue.subprocess.Popen", FakePopen
+            ):
+                queue.execute(queue.jobs["n1"])
+            self.assertEqual(seen["args"][:4], ["ionice", "-c3", "nice", "-n10"])
 
 
 class SpoolPathTest(unittest.TestCase):

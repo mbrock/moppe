@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+from gpu_devices import METAL_HOSTS, get_device, wants_cpu
 from gpu_paths import spool_root, state_root
 from gpu_schedule import DEVICES, pick
 
@@ -77,11 +78,16 @@ def call_local(req):
 def read_inventory(name):
     if name == "chapel":
         return call_local({"action": "status"})
+    try:
+        meta = get_device(name)
+        backend = meta.get("backend", "unknown")
+    except KeyError:
+        backend = "unknown"
     path = SPOOL / name / "queue.json"
     if not path.exists():
         return {
             "host": name,
-            "backend": "Metal 4",
+            "backend": backend,
             "device": "unknown",
             "base": "",
             "capabilities": [],
@@ -196,11 +202,12 @@ def build_body(kind, ticket, req, files, target):
         for key in ("command", "outputs"):
             if key not in req:
                 die(f"missing {key}")
+        metal = target in METAL_HOSTS
         body.update(
             {
                 "command": req["command"],
                 "outputs": req["outputs"],
-                "nix": req.get("nix", "host" if target != "chapel" else "job"),
+                "nix": req.get("nix", "host" if metal else "job"),
                 "disk_mb": req.get("disk_mb", 4096),
                 "memory_mb": req.get("memory_mb", 4096),
                 "scene": req.get("scene", "run"),
@@ -404,9 +411,15 @@ def main():
         requires = list(dict.fromkeys([*requires, "record"]))
 
     inventories = all_inventories()
-    # Chapel-local work stays on the chapel queue (not the deferred store).
+    # CPU builders and Macs go through chapel's pending store. Chapel-local
+    # Vulkan work stays on the local socket (not deferred).
+    cpu_job = wants_cpu(requires, device)
     chapel_only = device == "chapel" or (
-        not device and "vulkan" in requires and "metal" not in requires and kind != "metal-profile"
+        not device
+        and not cpu_job
+        and "vulkan" in requires
+        and "metal" not in requires
+        and kind != "metal-profile"
     )
     if chapel_only:
         chosen = pick(inventories, requires, "chapel", allow_paused=False)
@@ -421,12 +434,19 @@ def main():
 
     if kind == "metal-profile" and device not in (None, "yawl"):
         die("metal-profile requires yawl")
+    if kind in ("record", "metal-profile") and cpu_job:
+        die("CPU builders do not accept record or metal-profile jobs")
 
-    # All Mac-bound work is recorded on chapel first so bots can disconnect.
+    # Remote work is recorded on chapel first so bots can disconnect.
     # The worker forwards immediately when a fresh accepting host matches,
-    # and otherwise keeps state=waiting (never pins generic jobs to a pause).
+    # and otherwise keeps state=waiting (never pins generic jobs to a pause,
+    # and never sends generic run/metal/vulkan work to shared CPU servers).
     target_hint = device or ("yawl" if kind == "metal-profile" else None)
-    body = build_body(kind, ticket, req, files, target_hint or "temple")
+    default_body_host = (
+        target_hint
+        or ("swa" if cpu_job else "temple")
+    )
+    body = build_body(kind, ticket, req, files, default_body_host)
     reply = call_local(
         {
             "action": "pending-submit",
