@@ -1,16 +1,16 @@
 #include "terrain_vertex.hh"
 
-TerrainVertex shader_entry (unsigned index,
-                            unsigned instance,
-                            Uniform<Frame, 0> frame,
-                            Uniform<Terrain, 1> terrain,
-                            Uniform<Chunk, 2> chunk,
-                            Storage<float4, 6> chunk_origins,
-                            Texture2D<16> heights,
-                            Texture2D<17> normals,
-                            Texture2D<23> ground,
-                            Texture2D<29> snow_pack,
-                            Sampler<49> linear_repeat) {
+TerrainVertex GROUND_VERTEX (unsigned index,
+                             unsigned instance,
+                             Uniform<Frame, 0> frame,
+                             Uniform<Terrain, 1> terrain,
+                             Uniform<Chunk, 2> chunk,
+                             Storage<float4, 6> chunk_origins,
+                             Texture2D<16> heights,
+                             Texture2D<17> normals,
+                             Texture2D<23> ground,
+                             Texture2D<29> snow_pack,
+                             Sampler<49> linear_repeat) {
   float4 origin = gpu_load (chunk_origins, instance);
   float2 grid = terrain_grid (index, origin, chunk.value.placement);
   float2 extent = swizzle (terrain.value.size, 0, 1);

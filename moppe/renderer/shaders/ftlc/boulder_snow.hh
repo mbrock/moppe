@@ -103,33 +103,35 @@ struct BankHit {
   float travel, gap, cover;
 };
 
-// At the base of a rock the ray starts on the wall (gap = 0). Solve
-// height + s*t = depth*(1 - v*t)^2 for the first hit on the bank.
+// Solve height + s*t = depth*(u - v*t)^2 for the first hit on the bank.
+// On a rock the ray starts at the wall. On the ground it starts gap away.
 inline BankHit snow_bank (const float2& xz,
                           const float2& outward,
+                          float gap,
                           float height,
                           float weight,
                           const float3& normal,
                           const float3& view,
                           float pixel) {
-  BankHit bank = { { 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f };
-  if (weight > 0.005f && height < 0.18f) {
+  BankHit bank = { { 0.0f, 0.0f }, 0.0f, gap, 0.0f };
+  if (weight > 0.005f && gap < 0.50f && height < 0.18f) {
     float lee =
       gpu_smoothstep (-0.63f, 0.92f, dot (outward, float2 { 0.86f, 0.51f }));
     float reach = mix (0.23f, 0.48f, lee);
-    float3 ruffle = value_noise_gradient (xz * 2.6f);
+    float3 ruffle = value_noise_gradient ((xz - gap * outward) * 2.6f);
     float load = weight * lee * 0.091f;
     float depth = load * (0.41f + 1.17f * ruffle.x);
+    float u = gpu_clamp (1.0f - gap / reach, 0.0f, 1.0f);
     float s = gpu_max (0.055f, dot (normal, view));
     float q = gpu_max (0.0f, dot (swizzle (view, 0, 2), outward));
     float v = q / reach;
     float y = gpu_max (0.0f, height);
-    float c = depth - y;
-    float root = gpu_sqrt (s * s + 4.0f * depth * v * (s + v * y));
+    float c = depth * u * u - y;
+    float root = gpu_sqrt (s * s + 4.0f * depth * v * (s * u + v * y));
     float travel =
-      gpu_clamp (2.0f * c / (s + 2.0f * depth * v + root), 0.0f, 0.46f);
-    float at = travel * q;
-    float f = gpu_max (0.0f, 1.0f - v * travel);
+      gpu_clamp (2.0f * c / (s + 2.0f * depth * u * v + root), 0.0f, 0.46f);
+    float at = gap + travel * q;
+    float f = gpu_max (0.0f, u - v * travel);
     float2 crosswind = swizzle (ruffle, 1, 2);
     float2 along = crosswind - outward * dot (outward, crosswind);
     float2 tilt = load * 1.17f * 2.6f * f * f * along;

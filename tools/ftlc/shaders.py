@@ -26,9 +26,9 @@ def contract(paths):
 
 
 class Program:
-    def __init__(self, source, reference, compiler, work, name=None):
+    def __init__(self, source, reference, compiler, work):
         self.source = source
-        self.name = name or source.stem
+        self.name = source.stem
         meta = json.loads((reference / (self.name + '.json')).read_text())
         original = {s['stage']: reference / s['spirv'] for s in meta['stages']}
         self.original = {s: p.read_bytes() for s, p in original.items()}
@@ -37,15 +37,6 @@ class Program:
         self.command = [compiler / 'build/ftlc', '-ffp-contract=fast',
                         '-I' + str(compiler / 'examples/fragment')]
         stages = meta['stages']
-        self.fixed_io = None
-        if name:
-            # One shared stage can serve many programs. Keep the other
-            # stage byte-for-byte and freeze their interpolation contract.
-            stages = [s for s in stages if s['shader'] == source.stem]
-            stage, = stages
-            self.command += [f'-Dshader_entry={stage["entry"]}', '-I' + str(source.parent.parent)]
-            original = {stage['stage']: original[stage['stage']]}
-            self.fixed_io = stage_io(original[stage['stage']])
         self.expected = contract(original)
         prefix = work / self.name
         self.outputs = {s: work / f'{self.name}.{s}.spv' for s in original}
@@ -92,14 +83,12 @@ class Program:
             sp.run(self.command, check=True)
         for path in self.outputs.values():
             sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
-            if self.fixed_io is not None and stage_io(path) != self.fixed_io:
-                raise ValueError(f'{path.name}: stage must match its Luv partner')
         actual = contract(self.outputs)
         for stage, expected in self.expected.items():
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
                     raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
-        return self.original | {s: p.read_bytes() for s, p in self.outputs.items()}
+        return {s: p.read_bytes() for s, p in self.outputs.items()}
 
 
 def publish(path, revision, programs, built, changes):
@@ -154,24 +143,16 @@ def run(args, work):
         print(f'{count} stage interfaces checked across {len(manifests)} programs (no shader bodies)')
         return 0
     sources = {p.stem: p for p in sorted(src.glob('*.cc'))}
-    shared = {p.stem: p for p in (src / 'stages').glob('*.cc')}
-    if shared:
-        for manifest in sorted(ref.glob('*.json')):
-            if manifest.stem in sources:
-                continue
-            stages = json.loads(manifest.read_text())['stages']
-            matches = [shared[s['shader']] for s in stages if s['shader'] in shared]
-            if len(matches) > 1:
-                raise ValueError(f'combine both stages in {manifest.stem}.cc')
-            if matches:
-                sources[manifest.stem] = matches[0]
     if args.only:
         missing = set(args.only) - sources.keys()
         if missing:
             raise ValueError(f'unknown programs: {sorted(missing)}')
         sources = {k: sources[k] for k in dict.fromkeys(args.only)}
-    programs = [Program(p, ref, args.compiler, work, name if p.parent != src else None)
-                for name, p in sources.items()]
+    elif args.check:
+        missing = {p.stem for p in ref.glob('*.json')} - sources.keys()
+        if missing:
+            raise ValueError(f'missing FTLC programs: {sorted(missing)}')
+    programs = [Program(p, ref, args.compiler, work) for p in sources.values()]
     if not programs:
         raise ValueError('no shader sources')
     snapshot = work / 'shaders.bin'
@@ -234,8 +215,7 @@ def run(args, work):
                     print(f'Keeping last shaders: {err}', file=sys.stderr, flush=True)
             if args.check:
                 count = sum(len(p.outputs) for p in programs)
-                full = sum(len(p.outputs) == len(p.original) for p in programs)
-                print(f'{count} FTLC stages: {full} complete programs, {len(programs) - full} mixed')
+                print(f'{count} FTLC stages across {len(programs)} complete programs')
                 return 0
             if child is None:
                 exe = args.host or args.build / ('nhal-demo' if args.demo else 'moppe')

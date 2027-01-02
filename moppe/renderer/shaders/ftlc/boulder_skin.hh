@@ -127,9 +127,8 @@ inline StoneFace stone_face (const float4& profile,
   return { profile, v.w, warp.w, cut.w };
 }
 
-// The boulder pass always reads granite (zero limestone share).
 template <class T, class Result>
-inline Result stone_section (const float3& p) {
+inline Result stone_section (const float3& p, float lime) {
   T t0 = stone_fold (stone_plane<T> (p, float3 { 0.375f, 0.25f, -0.1875f }));
   T t1 = stone_fold (stone_plane<T> (p, float3 { -1.625f, 1.125f, 1.75f }));
   T t2 = stone_fold (stone_plane<T> (p, float3 { 5.625f, 4.875f, -3.25f }));
@@ -152,8 +151,20 @@ inline Result stone_section (const float3& p) {
   T joint = stone_joint (seam, broken, 0.009f, 33.0f);
   T bed = stone_fold (v + 0.31f * fold);
   T split = stone_joint (bed, stone_opening (t0, 0.08f, 0.45f), 0.007f, 16.0f);
-  T cut = split;
-  if (stone_value (joint) > stone_value (split))
+  // Blend after folding so the wider limestone beds still close at 16 m.
+  T beds = split;
+  if (lime > 0.001f) {
+    T rise =
+      stone_fold (stone_plane<T> (p, float3 { 0.125f, 1.125f, -0.0625f }));
+    T shelf =
+      stone_fold (stone_plane<T> (p, float3 { 0.0625f, 2.375f, -0.0625f }) +
+                  0.67f * rise + 0.34f * warp + 0.066f * t1 + 0.035f * t2);
+    T washed = stone_opening (fold + 0.4f * t1 + 0.24f * t0, 0.085f, 0.37f);
+    T ledge = stone_joint (shelf, washed, 0.021f, 13.0f);
+    beds = mix (split, ledge, lime);
+  }
+  T cut = beds;
+  if (stone_value (joint) > stone_value (beds))
     cut = joint;
   T flake = stone_fold (3.0f * v + 2.0f * warp);
   T profile =
@@ -161,13 +172,18 @@ inline Result stone_section (const float3& p) {
   return stone_face (profile, v, warp, cut);
 }
 
-inline float stone_depth (const float3& p) {
-  return stone_section<float, float> (p);
+inline float stone_depth (const float3& p, float lime) {
+  return stone_section<float, float> (p, lime);
+}
+
+inline StoneFace stone_profile (const float3& p, float lime) {
+  return stone_section<float4, StoneFace> (p, lime);
 }
 
 // Stop at the first sign change, then tighten the bracket across the lip.
-inline float stone_intersection (const float3& p, const float3& ray) {
-  float4 bracket = { 0.0f, stone_depth (p), 0.0f, 0.0f };
+inline float
+stone_intersection (const float3& p, const float3& ray, float lime) {
+  float4 bracket = { 0.0f, stone_depth (p, lime), 0.0f, 0.0f };
   for (unsigned i = 0u; i < 10u; ++i) {
     if (bracket.y > 0.0f) {
       float near = bracket.x + gpu_min (0.004f, 0.80f * bracket.y + 0.00032f);
@@ -176,30 +192,30 @@ inline float stone_intersection (const float3& p, const float3& ray) {
           ? 0.036f
           : (i == 8u ? gpu_max (near, mix (bracket.x, 0.036f, 0.47f)) : near);
       bracket =
-        float4 { d, stone_depth (p - ray * d) - d, bracket.x, bracket.y };
+        float4 { d, stone_depth (p - ray * d, lime) - d, bracket.x, bracket.y };
     }
   }
   float hi = -bracket.y;
   float lo = bracket.w;
   float first = mix (bracket.z, bracket.x, lo / gpu_max (1.0e-7f, lo + hi));
-  float gap = stone_depth (p - ray * first) - first;
+  float gap = stone_depth (p - ray * first, lime) - first;
   float2 left = gap > 0.0f ? float2 { first, gap } : float2 { bracket.z, lo };
   float2 right = gap > 0.0f ? float2 { bracket.x, hi } : float2 { first, -gap };
   return mix (left.x, right.x, left.y / gpu_max (1.0e-7f, left.y + right.y));
 }
 
 inline float stone_blocker (
-  const float3& p, const float3& sun, float depth, float nl, float step) {
-  float over = depth - step * nl - stone_depth (p + sun * step);
+  const float3& p, const float3& sun, float depth, float step, float lime) {
+  float over = depth - stone_depth (p + sun * step, lime);
   return gpu_smoothstep (0.001f, 0.007f, over);
 }
 
-inline float4 stone_fabric (const float3& p) {
+inline float4 stone_fabric (const float3& p, float frequency, unsigned mask) {
   float3 a = { 1.0f, 0.0f, 1.0f };
   float3 b = { -1.0f, 4.0f, 1.0f };
   float3 c = { -2.0f, -1.0f, 2.0f };
   float3 q = { dot (a, p), dot (b, p), dot (c, p) };
-  float4 f = stone_grain (q * 32.0f, 511u);
+  float4 f = stone_grain (q * frequency, mask);
   return rgba ((a * f.x + b * f.y + c * f.z) * 0.25f, f.w);
 }
 
@@ -215,7 +231,8 @@ inline float4 stone_minerals (const float3& at,
                               float pixel,
                               float fleck,
                               float grain,
-                              float crystal) {
+                              float crystal,
+                              float lime) {
   float warp = face.warp;
   float vein = dot (at, float3 { -0.1875f, 1.1875f, 0.375f }) + 0.37f * warp +
                0.031f * (fleck - 0.5f) + 0.008f * (grain - 0.5f);
@@ -242,7 +259,17 @@ inline float4 stone_minerals (const float3& at,
                     0.22f * (fleck - 0.5f) + 0.915f * (crystal - 0.5f));
   float3 lens =
     float3 { 3.11f, 2.87f, 2.58f } * (0.47f + 0.58f * grain + 0.45f * crystal);
-  return rgba (mix (granite, lens, quartz), quartz);
+  float trace = stone_fold (5.75f * at.y + 0.125f * at.x + 0.75f * warp +
+                            0.19f * fleck + 0.07f * grain);
+  float stain = (1.0f - gpu_smoothstep (0.012f, 0.095f, trace)) *
+                gpu_smoothstep (0.19f, 0.68f, fleck);
+  float3 chalk = mix (float3 { 1.04f, 1.06f, 1.09f },
+                      float3 { 1.42f, 1.235f, 1.04f },
+                      gpu_smoothstep (0.095f, 0.87f, fleck)) *
+                 (1.094f + 0.55f * (grain - 0.5f) + 0.43f * (crystal - 0.5f) -
+                  0.35f * stain - 0.39f * dark);
+  return rgba (mix (mix (granite, lens, quartz), chalk, lime),
+               (1.0f - lime) * quartz);
 }
 
 struct StoneHit {
@@ -257,7 +284,8 @@ inline StoneHit read_stone (const float3& surface,
                             float pixel,
                             float distance,
                             float mask,
-                            float mode) {
+                            float mode,
+                            float lime) {
   float3 zero = { 0.0f, 0.0f, 0.0f };
   float3 white = { 1.0f, 1.0f, 1.0f };
   StoneHit hit = { zero, white, zero, 0.0f, 0.0f, 1.0f, 0.0f };
@@ -272,15 +300,18 @@ inline StoneHit read_stone (const float3& surface,
     float3 p = surface + (fleck.w - 0.5f) * float3 { 0.042f, 0.032f, -0.017f };
     float nv = gpu_max (0.0f, dot (n, view));
     float3 ray = view / gpu_max (nv, 0.28f);
-    float depth = mode > 3.5f ? stone_depth (p) : stone_intersection (p, ray);
+    float depth =
+      mode > 3.5f ? stone_depth (p, lime) : stone_intersection (p, ray, lime);
     float3 at = mode > 3.5f ? p : p - ray * depth;
-    StoneFace face = stone_section<float4, StoneFace> (at);
+    StoneFace face = stone_profile (at, lime);
     float resolved = 1.0f - gpu_smoothstep (0.005f, 0.033f, pixel);
     float fine = 1.0f - gpu_smoothstep (0.005f, 0.016f, pixel);
     float4 grain = { 0.0f, 0.0f, 0.0f, 0.5f };
     if (fine > 0.001f)
       grain = stone_fabric (at + (fleck.w - 0.5f) *
-                                   float3 { 0.006f, 0.013f, -0.009f });
+                                   float3 { 0.006f, 0.013f, -0.009f },
+                            32.0f,
+                            511u);
     float pin = 1.0f - gpu_smoothstep (0.0009f, 0.0055f, pixel);
     float crystal = 0.5f;
     if (pin > 0.001f) {
@@ -289,19 +320,20 @@ inline StoneHit read_stone (const float3& surface,
     }
     float3 g = resolved * rgb (face.profile) +
                0.017f * (fleck.x * a + fleck.y * b + fleck.z * c) +
-               fine * 0.29f * rgb (grain);
+               fine * mix (0.29f, 0.215f, lime) * rgb (grain);
     float3 slope = g - n * dot (g, n);
     float3 tilt = slope / gpu_sqrt (1.0f + 0.55f * dot (slope, slope));
     float nl = gpu_max (0.0f, dot (n, sun));
     float shadow = 0.0f;
     if (mode < 3.5f && nl > 0.01f) {
-      shadow = gpu_max (stone_blocker (at, sun, depth, nl, 0.012f),
-                        gpu_max (stone_blocker (at, sun, depth, nl, 0.032f),
-                                 stone_blocker (at, sun, depth, nl, 0.072f)));
+      shadow = gpu_max (
+        stone_blocker (at, sun, depth - 0.012f * nl, 0.012f, lime),
+        gpu_max (stone_blocker (at, sun, depth - 0.032f * nl, 0.032f, lime),
+                 stone_blocker (at, sun, depth - 0.072f * nl, 0.072f, lime)));
     }
     float w = amount * gpu_smoothstep (0.03f, 0.24f, nv);
     float4 mineral = stone_minerals (
-      at, face, pixel, fleck.w, mix (0.5f, grain.w, fine), crystal);
+      at, face, pixel, fleck.w, mix (0.5f, grain.w, fine), crystal, lime);
     hit = StoneHit {
       w * tilt,
       mix (white, rgb (mineral), w),
@@ -313,4 +345,16 @@ inline StoneHit read_stone (const float3& surface,
     };
   }
   return hit;
+}
+
+// Loose boulders always use the granite section.
+inline StoneHit read_stone (const float3& surface,
+                            const float3& n,
+                            const float3& view,
+                            const float3& sun,
+                            float pixel,
+                            float distance,
+                            float mask,
+                            float mode) {
+  return read_stone (surface, n, view, sun, pixel, distance, mask, mode, 0.0f);
 }
