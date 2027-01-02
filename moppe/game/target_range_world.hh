@@ -2,6 +2,7 @@
 
 #include <moppe/game/pointing.hh>
 #include <moppe/game/target_range.hh>
+#include <moppe/game/target_range_model.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
@@ -150,77 +151,25 @@ namespace moppe::game {
       dl.cube (1.f * u::m);
       dl.pop ();
     };
-    const auto zero = 0.f * u::m;
-    dl.lit (true);
+    namespace art = target_range_model;
     dl.push ();
     dl.translate (line);
-    dl.color (.54f, .31f, .14f);
-    box (zero, .045f * u::m, zero, 4.f * u::m, .09f * u::m, 1.8f * u::m);
-    dl.color (1.f, .63f, .05f);
-    box (zero, .095f * u::m, .78f * u::m, 4.f * u::m, .02f * u::m, .09f * u::m);
+    model_mesh::record (dl, art::deck);
     dl.pop ();
     for (int i = 0; i < 8; ++i) {
       dl.push ();
       dl.translate (terrain::nearest_image (range.props[i], eye, period));
       if (i < 5) {
-        // Stagger the timber backstops with the slope of each lane.
-        for (int plank = 0; plank < 10; ++plank) {
-          dl.color ((.31f + .024f * ((plank * 7 + i) % 5)), .255f, .17f);
-          box (zero,
-               (-2.78f + plank * .43f) * u::m,
-               1.f * u::m,
-               2.64f * u::m,
-               .415f * u::m,
-               .29f * u::m);
-          dl.color (.19f, .135f, .09f);
-          for (int k = 0; k < 4; ++k)
-            box (((plank * 11 + k * 7 + i) % 17 - 8) * .11f * u::m,
-                 (-2.93f + plank * .43f + k * .095f) * u::m,
-                 .85f * u::m,
-                 (.32f + .08f * ((k + plank) % 5)) * u::m,
-                 .014f * u::m,
-                 .018f * u::m);
-        }
-        dl.color (.12f, .18f, .18f);
-        box (zero,
-             1.34f * u::m,
-             1.f * u::m,
-             2.65f * u::m,
-             .15f * u::m,
-             .5f * u::m);
-        for (int side : { -1, 1 }) {
-          box (side * 1.22f * u::m,
-               -.84f * u::m,
-               .8f * u::m,
-               .12f * u::m,
-               4.4f * u::m,
-               .13f * u::m);
-        }
-        if (i == 0 || i == 4) {
-          const auto edge = (i == 0 ? -1.22f : 1.22f) * u::m;
-          box (edge,
-               2.f * u::m,
-               .8f * u::m,
-               .07f * u::m,
-               1.6f * u::m,
-               .07f * u::m);
-          dl.color (.94f, .13f, .025f);
-          box (edge + .42f * u::m,
-               2.55f * u::m,
-               .8f * u::m,
-               .84f * u::m,
-               .5f * u::m,
-               .04f * u::m);
-        }
-        dl.color (.35f, .2f, .09f);
-        box (zero,
-             -1.42f * u::m,
-             .08f * u::m,
-             .14f * u::m,
-             2.94f * u::m,
-             .14f * u::m);
-      }
-      if (i < 5) {
+        model_mesh::record (dl, art::casework);
+        const auto& music = range.bells;
+        const auto t =
+          std::min (1.f, scalar_value (music.since[i] / music.beat));
+        const bool lit = (range.active && range.near && t < .84f) ||
+                         (music.finished () && music.echo ());
+        dl.push ();
+        dl.rotate (t * .785398f * u::rad, 0, 0, 1);
+        model_mesh::record (dl, lit ? art::lantern : art::sun);
+        dl.pop ();
         if (range.down[i]) {
           const auto elapsed =
             range.age -
@@ -233,47 +182,9 @@ namespace moppe::game {
           dl.rotate (1.55f * t * t * u::rad, 1, 0, 0);
           dl.translate (0, .74f, 0);
         }
-        dl.color (.08f, .1f, .12f);
-        dl.push ();
-        dl.scale (1, 1, .12f);
-        dl.sphere (TargetRange::board * 1.07f, 40, 8);
-        dl.pop ();
-        dl.lit (false);
-        for (int ring = 5; ring > 0; --ring) {
-          if (ring % 2)
-            dl.color (.36f, .018f, .009f);
-          else
-            dl.color (.57f, .52f, .44f);
-          dl.push ();
-          dl.translate (
-            displacement (zero, zero, (-.14f + ring * .008f) * u::m));
-          dl.scale (1, 1, .005f);
-          dl.sphere (TargetRange::board * ring / 5.f, 40, 6);
-          dl.pop ();
-        }
-        dl.lit (true);
+        model_mesh::record (dl, art::dial);
       } else if (!range.down[i]) {
-        dl.color (.38f, .255f, .14f);
-        dl.cube (2.f * TargetRange::crate);
-        dl.color (.13f, .085f, .04f);
-        for (int j = -2; j <= 2; ++j)
-          box (j * .18f * u::m,
-               zero,
-               -TargetRange::crate,
-               .015f * u::m,
-               1.f * u::m,
-               .02f * u::m);
-        dl.color (.57f, .395f, .22f);
-        for (int side : { -1, 1 }) {
-          const auto offset = side * .52f * u::m;
-          box (offset, zero, zero, .12f * u::m, 1.2f * u::m, 1.2f * u::m);
-          box (zero, offset, zero, 1.2f * u::m, .12f * u::m, 1.2f * u::m);
-          dl.push ();
-          dl.rotate (side * .785398f * u::rad, 0, 0, 1);
-          box (
-            zero, zero, -.60f * u::m, 1.38f * u::m, .105f * u::m, .05f * u::m);
-          dl.pop ();
-        }
+        model_mesh::record (dl, art::chest);
       } else if (range.broken[i]) {
         const auto t =
           seconds_value (range.age - (range.fired_rocket ? TargetRange::flight

@@ -417,6 +417,54 @@ MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {
   range.tick (range.flight);
   MOPPE_CHECK (range.down[5] && range.down[6] && range.down[7]);
   MOPPE_CHECK (range.score == 15 && !range.flying);
+  MOPPE_CHECK (range.bells.count == 0);
+}
+
+MOPPE_TEST (range_plays_the_five_hits_once_and_harmonises_an_echo) {
+  game::TargetRange g;
+  g.equip ();
+  g.width = 800.f * u::pt;
+  g.height = 500.f * u::pt;
+  g.near = true;
+  g.focal = 400.f * u::pt;
+  g.ahead = unit_direction (Vec3 (0, 0, 1));
+  g.right = unit_direction (Vec3 (1, 0, 0));
+  g.up = unit_direction (Vec3 (0, 1, 0));
+  g.principal = { 400.f * u::pt, 250.f * u::pt };
+  for (int i = 0; i < 5; ++i) {
+    g.visible[i] = g.props[i] = position (Vec3 ((i - 2) * 2, 0, 10));
+    g.clear[i] = true;
+  }
+  for (bool echo : { true, false }) {
+    g.reset ();
+    const auto& song = g.bells;
+    std::vector<int> order;
+    for (int i = 0; i < 3; ++i) {
+      g.tick (song.beat);
+      order.push_back (
+        int (std::ranges::min_element (song.since) - song.since.begin ()));
+    }
+    for (int i = 4; i >= 0; --i)
+      if (std::ranges::find (order, i) == order.end ())
+        order.push_back (i);
+    if (!echo)
+      std::swap (order[0], order[1]);
+    for (int lane : order) {
+      g.tick (song.beat);
+      g.aim = { (240.f + lane * 80.f) * u::pt, g.principal.y };
+      MOPPE_CHECK (g.fire () && g.down[lane]);
+    }
+    MOPPE_CHECK (g.score == 125 && song.echo () == echo);
+    g.tick (song.beat);
+    for (int lane : order) {
+      g.tick (song.beat);
+      MOPPE_CHECK (song.since[lane] == seconds_t {} && !song.finished ());
+    }
+    g.tick (song.beat * 1.6f);
+    MOPPE_CHECK (song.finished () && (song.since[2] == seconds_t {}) == echo);
+    g.tick (10.f * u::s);
+    MOPPE_CHECK (std::ranges::min (song.since) >= 10.f * u::s);
+  }
 }
 
 MOPPE_TEST (range_aim_tracks_the_world_after_walking_sideways) {

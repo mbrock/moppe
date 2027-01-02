@@ -52,6 +52,11 @@ namespace moppe::game {
   };
 
   struct Soundscape {
+    struct Bell {
+      seconds_t age = 10.f * u::s;
+      Sound source;
+    };
+    std::array<Bell, 5> bells {};
     bool arrival = false;
     bool cork = false;
     proportion_t carol {};
@@ -91,6 +96,7 @@ namespace moppe::game {
   private:
     std::mutex m_mutex;
     Soundscape m_target, m_now;
+    std::array<int, 5> m_ring {};
     int m_chime = rate;
     int m_cork = rate;
     int m_carol = 0;

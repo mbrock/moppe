@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/play_season.hh>
 
 #include <algorithm>
 #include <array>
@@ -53,6 +54,56 @@ namespace moppe::game {
     std::array<bool, 8> down {};
     std::array<bool, 8> broken {};
 
+    // Three strokes from the clearing. Echo them or improvise; the last
+    // two plates are always yours. A first shot can interrupt the call.
+    struct Carillon {
+      static constexpr seconds_t beat = .42f * u::s;
+      static constexpr int calls[4][3] = {
+        { 0, 2, 4 }, { 1, 4, 3 }, { 4, 2, 1 }, { 3, 0, 2 }
+      };
+      Season season = play_season ();
+      std::array<int, 5> answer {};
+      std::array<seconds_t, 5> since { beat, beat, beat, beat, beat };
+      int count = 0, cursor = 0;
+      seconds_t wait = beat;
+
+      bool echo () const {
+        const auto& call = calls[int (season)];
+        return count >= 3 && std::equal (call, call + 3, answer.begin ());
+      }
+
+      bool finished () const {
+        return count == 5 && cursor == 6;
+      }
+
+      void tick (seconds_t dt) {
+        if (!count && !cursor)
+          season = play_season ();
+        for (auto& t : since)
+          t += dt;
+        if ((count == 0 && cursor < 3) || (count == 5 && !finished ())) {
+          wait -= dt;
+          while (wait <= seconds_t {}) {
+            if (count == 0) {
+              since[calls[int (season)][cursor++]] = {};
+              if (cursor == 3)
+                break;
+            } else if (cursor < 5) {
+              since[answer[cursor++]] = {};
+            } else {
+              // Let the player's last note ring over a low fifth.
+              since[0] = since[3] = {};
+              if (echo ())
+                since[2] = since[4] = {};
+              ++cursor;
+              break;
+            }
+            wait += cursor == 5 ? beat * 1.5f : beat;
+          }
+        }
+      }
+    } bells;
+
     void equip () {
       if (active)
         rocket = !rocket;
@@ -80,6 +131,7 @@ namespace moppe::game {
     bool near = false;
 
     void reset () {
+      bells = {};
       down.fill (false);
       broken.fill (false);
       pending.fill (false);
@@ -162,8 +214,15 @@ namespace moppe::game {
       flying = false;
       broken = pending;
       last = award;
-      for (int i = 0; i < int (down.size ()); ++i)
+      for (int i = 0; i < int (down.size ()); ++i) {
+        if (pending[i] && !down[i] && i < 5) {
+          bells.since[i] = {};
+          bells.answer[bells.count++] = i;
+          bells.cursor = 0;
+          bells.wait = Carillon::beat * 2.f;
+        }
         down[i] |= pending[i];
+      }
       for (const auto& peer : friends) {
         const auto dx = impact.x - peer.at.x;
         const auto dy = impact.y - peer.at.y;
@@ -193,6 +252,8 @@ namespace moppe::game {
     }
 
     void tick (seconds_t dt) {
+      if (active && near)
+        bells.tick (dt);
       const int dx = keys.right - keys.left;
       const int dy = keys.down - keys.up;
       if (active && (dx || dy) && width > points_t {} && height > points_t {}) {

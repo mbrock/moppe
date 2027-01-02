@@ -20,7 +20,8 @@
 #   hola-cove   the new common, the baths and the walk from the Caddy
 #   hola-scout, hola-trailer, hola-close  Scouting and earlier rolls
 #   play      on foot at the trailhead, no opening (the default)
-#   soccer    two keyboards' worth of hands, one pass and the last leaves
+#   soccer    one shared keyboard, one pass and the last leaves
+#   sun-clocks  autumn call and five answers at the shooting range
 #   toboggan  the banked turn and the jump onto the lake
 #   toboggan-trailer  three runs, from the berries to opening day
 #   rally     drive the gravel circuit with throttle alone
@@ -312,6 +313,11 @@ case $scene in
              'up W' 'wait .35' 'tap E' 'wait .78' 'tap Enter' 'wait .5'
              'hold D .48' 'hold Left .48' 'wait 4')
     : "${seconds:=9}" ;;
+  sun-clocks)
+    stage MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_RANGE_FILM=1 \
+      MOPPE_POINT=1 MOPPE_SEASON=autumn MOPPE_CLOCK=16 MOPPE_WEATHER=clear
+    if [[ -z $sound ]]; then audio=1; fi
+    : "${seconds:=10}" ;;
   toboggan|toboggan-trailer)
     if [[ $scene == toboggan-trailer ]]; then
       stage MOPPE_TOBOGGAN=trailer MOPPE_CLOCK=14

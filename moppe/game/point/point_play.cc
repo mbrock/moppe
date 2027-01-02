@@ -2202,6 +2202,43 @@ namespace moppe::game {
     using namespace pointing_detail;
     auto& p = m_point;
     p.age += dt;
+    static const bool range_film = environment ("MOPPE_RANGE_FILM");
+    if (range_film) {
+      using platform::Key;
+      auto& g = m_heads_up.gallery;
+      if (!g.active) {
+        key (Key::Shift, true);
+        key (Key::Tab, true);
+        key (Key::Tab, false);
+        key (Key::Shift, false);
+        key (Key::G, true);
+        key (Key::G, false);
+      } else if (g.near && g.bells.count < 5) {
+        // Follow the real sights, including the bob of the helmet camera.
+        constexpr int order[] = { 4, 2, 1, 3, 0 };
+        const int n = g.bells.count;
+        const auto d = displacement_value (g.visible[order[n]] - g.eye);
+        const auto depth = dot (d, direction_value (g.ahead));
+        const auto until = (2.1f + n * .73f) * u::s - p.age;
+        if (depth > .1f && until < .55f * u::s) {
+          const auto ease =
+            std::clamp (scalar_value (dt / std::max (dt, until)), 0.f, 1.f);
+          const auto x = g.principal.x +
+                         g.focal * (dot (d, direction_value (g.right)) / depth);
+          const auto y =
+            g.principal.y - g.focal * (dot (d, direction_value (g.up)) / depth);
+          g.aim.x += (x - g.aim.x) * ease;
+          g.aim.y += (y - g.aim.y) * ease;
+          if (until <= seconds_t {}) {
+            key (Key::Space, true);
+            key (Key::Space, false);
+          }
+        }
+      } else if (g.bells.count == 5 && p.age < 8.4f * u::s) {
+        input.drive = .58f * control_signal[one];
+      }
+      return;
+    }
     if (p.reel)
       point_reel (dt);
     if (p.cruise)

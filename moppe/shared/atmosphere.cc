@@ -591,6 +591,14 @@ namespace moppe::game {
       return radians_value (phase);
     };
     auto& s = m_now;
+    for (int i = 0; i < 5; ++i) {
+      const auto& bell = target.bells[i];
+      if (bell.age < .18f * u::s && bell.age < s.bells[i].age) {
+        s.bells[i].source = bell.source;
+        m_ring[i] = 2 * rate;
+      }
+      s.bells[i].age = bell.age;
+    }
     if (target.arrival && !s.arrival)
       m_chime = 0;
     s.arrival = target.arrival;
@@ -605,6 +613,31 @@ namespace moppe::game {
     m_soles.follow (target.boots);
     for (auto& frame : frames) {
       Sample chime {};
+      Stereo bells {};
+      for (int i = 0; i < 5; ++i) {
+        if (!m_ring[i])
+          continue;
+        // D major pentatonic, a short steel attack and two slightly
+        // mistuned partials that beat against the long bronze tail.
+        constexpr frequency_t pitch[] = { 293.66f * u::Hz,
+                                          329.63f * u::Hz,
+                                          369.99f * u::Hz,
+                                          440.f * u::Hz,
+                                          493.88f * u::Hz };
+        const auto age = (2 * rate - m_ring[i]--) * sample;
+        const auto t = seconds_value (age);
+        const auto phase = PI2 * (pitch[i] * age).numerical_value_in (one);
+        const auto& at = s.bells[i].source;
+        const auto strike =
+          .17f * at.gain.numerical_value_in (one) * std::min (1.f, 400.f * t) *
+          std::exp (-3.3f * t) *
+          (std::sin (phase) + .38f * std::sin (phase * 2.006f) +
+           .22f * std::sin (phase * 3.98f) +
+           .6f * std::exp (-50.f * t) * std::sin (phase * 6.72f));
+        const auto pan = at.pan.numerical_value_in (one);
+        bells[0] += strike * (1.f - pan);
+        bells[1] += strike * (1.f + pan);
+      }
       if (target.carol > proportion_t {} || s.carol > proportion_t {}) {
         follow (s.carol, target.carol, .09f * u::s);
         chime = christmas_waltz (m_carol) * s.carol.numerical_value_in (one);
@@ -887,8 +920,8 @@ namespace moppe::game {
         const auto bed_level = std::lerp (environment,
                                           .38f * ear.submerged,
                                           m_immersed.numerical_value_in (one));
-        frame[i] =
-          std::clamp (bed_level + level (s.wearer) * body + chime, -1.f, 1.f);
+        frame[i] = std::clamp (
+          bed_level + level (s.wearer) * body + chime + bells[i], -1.f, 1.f);
       }
     }
     m_decks.mix (frames, s.decks, target);

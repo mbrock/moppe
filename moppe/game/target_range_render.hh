@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/target_range.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/platform/voice.hh>
 #include <moppe/render/panels.hh>
 
@@ -33,28 +34,51 @@ namespace moppe::game {
                  points_value (weight));
       };
     const auto small = std::min (16.f * u::pt, w / 38.f);
-    const auto name = g.rocket ? "Bazooka" : "Rifle";
     const auto* mic = platform::voice ? platform::voice->status () : nullptr;
     const auto clear = std::ranges::all_of (g.down, [] (bool b) { return b; });
     const auto hint = mic                      ? mic
                       : g.tagged               ? "Tagged!"
                       : g.protected_at (g.aim) ? "Animal shield"
-                      : !g.near                ? "G   Visit shooting range"
-                      : clear                  ? "Range clear!   R   Reset"
-                              : "Arrows   Aim     G   Line     R   Reset";
+                      : !g.near
+                        ? (platform::touch_controls () ? "Range" : "G   Range")
+                      : clear ? "Clear"
+                              : "";
     const auto top = 14.f * u::pt;
-    const auto label = std::string (name) + "     " + std::to_string (g.score) +
-                       " pts     /     " + hint;
+    const auto label =
+      std::to_string (g.score) + (*hint ? std::string ("    ") + hint : "");
     const auto half = std::min (
       mid,
       .5f *
           (font ? font->measure (label, { .size = points_value (small) })
                 : 300.f) *
           u::pt +
-        18.f * u::pt);
+        4.f * small);
     dl.color (.015f, .045f, .055f, .77f);
     rounded (dl, { mid - half, top, mid + half, top + small * 2.15f }, small);
     caption (top + small * 1.42f, small, label);
+    // A tiny score: the three notes heard, then the two open beats.
+    if (g.near) {
+      const auto& b = g.bells;
+      for (int i = 0; i < 5; ++i) {
+        const bool played = i < b.count;
+        const int note = played  ? b.answer[i]
+                         : i < 3 ? b.calls[int (b.season)][i]
+                                 : 2;
+        const auto x = mid + (i - 2) * small * 1.2f;
+        const auto y = top + (3.3f - .24f * (note - 2)) * small;
+        dl.color (.015f, .045f, .055f, .86f);
+        disc (dl, x, y, .43f * small);
+        if (played || (i < 3 && (b.count || i < b.cursor))) {
+          dl.color (1.f, played ? .68f : .97f, played ? .12f : .84f);
+          disc (dl, x, y, .28f * small);
+          line (x + .22f * small,
+                y,
+                x + .22f * small,
+                y - .65f * small,
+                .11f * small);
+        }
+      }
+    }
     const auto age =
       seconds_value (g.age - (g.fired_rocket ? g.flight : seconds_t {}));
     for (const auto& peer : g.friends)
@@ -103,7 +127,7 @@ namespace moppe::game {
         dl.color (1.f, .43f, .04f, .68f - age * 1.7f);
         disc (dl, g.impact.x, g.impact.y, r * std::min (2.6f, age * 16.f));
       }
-      caption (.214f * h,
+      caption (top + small * 5.6f,
                small * 1.2f,
                g.last ? std::string (g.scored_tag ? "Tag +" : "+") +
                           std::to_string (g.last)

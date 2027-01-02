@@ -88,6 +88,12 @@ namespace moppe::game {
       };
     };
 
+    const auto& gallery = m_heads_up.gallery;
+    if (gallery.active && gallery.near)
+      for (int i = 0; i < 5; ++i)
+        scene.bells[i] = { gallery.bells.since[i],
+                           source (gallery.props[i], 72.f * u::m) };
+
     const auto now = bus_time (logic ());
     const auto land = world_ground ();
     for (const auto& flock : logic ().m_flocks) {
