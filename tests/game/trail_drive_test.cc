@@ -586,6 +586,26 @@ MOPPE_TEST (an_anchor_brakes_without_throwing_the_machine_into_reverse) {
   MOPPE_CHECK (!input.following_path);
 }
 
+MOPPE_TEST (a_guided_rider_coasts_through_a_nudge_but_brakes_for_a_bend) {
+  using namespace game;
+  const auto dt = 1.f * u::s / 60;
+  const auto speed = 12.f * u::m / u::s;
+  for (auto machine : { Machine::bike, Machine::jeep }) {
+    RideSteering steering;
+    InputFrame input;
+    RideAim aim { .angle = .22f * u::rad,
+                  .range = 20.f * u::m,
+                  .cruise = speed,
+                  .guided = true };
+    MOPPE_CHECK (steering.drive (input, aim, speed, dt, machine));
+    MOPPE_CHECK (input.turn > control_signal_t {});
+    MOPPE_CHECK (input.drive == control_signal_t {});
+    aim.angle = .8f * u::rad;
+    MOPPE_CHECK (steering.drive (input, aim, speed, dt, machine));
+    MOPPE_CHECK (input.drive < control_signal_t {});
+  }
+}
+
 MOPPE_TEST (a_rider_can_slow_and_turn_without_a_false_stall) {
   using namespace game;
   RouteProgress moving;

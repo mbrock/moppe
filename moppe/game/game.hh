@@ -614,7 +614,7 @@ namespace moppe {
       void pan_point (points_t dx, points_t dy);
       void use_dial_eye ();
       bool begin_camp_view (const PointTarget&);
-      void point_route ();
+      void point_route (bool guiding = false);
       void walk_to (const PostedRoute& path);
       void advance_route ();
       TrafficSample traffic (bool include_parked);
@@ -625,7 +625,7 @@ namespace moppe {
                        seconds_t,
                        std::span<const MachineBody>,
                        proportion_t reveal);
-      void pull_target (bool final);
+      void pull_target (bool final, seconds_t dt = {});
       void release_ride (points_t x, points_t y);
       void stage_point_reel ();
       void point_reel (seconds_t dt);

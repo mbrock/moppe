@@ -1191,7 +1191,10 @@ namespace moppe::game {
       return true;
     }
     const auto corner = (bike ? 3.15f : aim.road ? 3.35f : 2.9f) * u::m / u::s;
-    const auto tight = smoothstep (.105f, .74f, std::abs (angle));
+    // Let a hand-guided rider coast through small course corrections.
+    // A tight bend, traffic or a stop still calls for immediate braking.
+    const auto tight =
+      smoothstep (aim.guided ? .24f : .105f, .74f, std::abs (angle));
     auto wanted =
       aim.cruise + (std::min (corner, aim.cruise) - aim.cruise) * tight;
     // Road targets include the end of the preview as a possible stop
@@ -1221,10 +1224,11 @@ namespace moppe::game {
       const auto sharp = smoothstep (.55f, 1.55f, std::abs (angle));
       lock *= .84f * std::lerp (std::sqrt (ratio), ratio * ratio, sharp);
     }
-    const auto steer = std::clamp (
-      (angle * (aim.road ? 2.4f : 1.87f)) * control_signal[one], -lock, lock);
-    const auto blend =
-      smoothing_alpha (11.f / u::s, dt).numerical_value_in (one);
+    const auto gain = aim.guided ? 1.55f : aim.road ? 2.4f : 1.87f;
+    const auto steer =
+      std::clamp (angle * gain * control_signal[one], -lock, lock);
+    const auto blend = smoothing_alpha ((aim.guided ? 7.f : 11.f) / u::s, dt)
+                         .numerical_value_in (one);
     turn += (steer - turn) * blend;
     input.following_path = true;
     input.turn = turn;
@@ -1235,8 +1239,8 @@ namespace moppe::game {
     // from a forward request can ask the rider to push further backwards.
     const bool backing = bike && aim.rolling_back;
     auto error = wanted - (backing ? speed_t {} : speed);
-    if (aim.road && !braking_to_stop && wanted > 3.f * u::m / u::s &&
-        error < speed_t {})
+    if ((aim.road || aim.guided) && !braking_to_stop &&
+        wanted > 3.f * u::m / u::s && error < speed_t {})
       error = std::min (speed_t {}, error + .35f * u::m / u::s);
     input.drive = std::clamp (speed_value (error) * .67f,
                               speed > rolling ? -1.f : 0.f,

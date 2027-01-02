@@ -256,6 +256,7 @@ namespace moppe::game {
     RidePace pace = RidePace::cruise;
     bool stopping = false;
     bool road = false;
+    bool guided = false;
     bool rolling_back = false;
     bool arrived (speed_t speed) const;
     speed_t stopping_speed () const;

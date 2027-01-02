@@ -233,19 +233,20 @@ once stopped to get out on a clear side.
   wide enough to turn through. A longer rail takes several short legs
   along the verge. The normal terrain and obstacle tests still apply.
   Once inside, projection onto the road takes over.
-* On foot, on the motocross bike or while guiding any land vehicle,
-  `LocalRoute` compares the direct
-  line with broad bends on either side for legs of at least 10 m.
+* On foot or on the motocross bike, `LocalRoute` compares a route to
+  a fixed pin with broad bends on either side for legs of at least 10 m.
   It favours trail and road treads, ridges and hollows. A line that
   climbs and tilts sideways costs more than following a contour or
-  heading straight up or down. While dragging, the picking ray eases
-  towards the cursor and close calls favour the previous heading.
-  The ray meets a plane through the rider each tick, so a passing
-  ridge doesn't cut the throttle. The planner surveys up to 55 m
-  ahead at most 20 times a second. A tapered ribbon follows the hand
-  and eases between bends at matching distances along successive paths.
-  Steering follows the checked path. Clicks and releases still pick
-  the actual cursor location all the way to the far plane.
+  heading straight up or down.
+* A hold shows a short, fixed-length bearing. It turns with the hand,
+  independent of the distance to the cursor and the planner's detours.
+  The ray meets a plane through the rider so a passing ridge doesn't
+  cut the throttle. The planner looks up to 9 m ahead on foot or 30 m
+  on wheels, at most 20 times a second. Off the lane it takes the
+  direct line when clear. A driver facing an obstacle first tries
+  nearby bearings, favouring the same side on successive checks.
+  Clicks and releases still pick the actual cursor location all the
+  way to the far plane.
 * Each chord must pass a sweep against ground, water and resident
   collision shapes. If neither the preferred bend nor the direct line
   passes, `LocalRoute` can spend 16 expansions or six shortcut
@@ -254,9 +255,10 @@ once stopped to get out on a clear side.
   camera's far plane. Beyond 56 m, the hiker or rider plans 40 m of
   progress at a time, refreshing nearby obstacles and rails before
   reaching the end of each leg. A detour too wide for the local search
-  may need an intermediate click. The ribbon dims during a search.
+  may need an intermediate click. A fixed pin's ribbon dims during a search.
   Pull controls pace even through a series of short bends.
-* On water, a hold checks depth and ice ahead and to either side.
+* On water, a hold checks depth and ice ahead and to either side,
+  keeping the longer sightline needed to coast up to a bank.
   A tap or release still surveys a route across the lake.
 * `RideSteering` writes one ordinary input frame. `following_path`
   keeps the manual lane assist from adding another steering command.

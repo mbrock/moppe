@@ -986,37 +986,54 @@ namespace moppe::game {
     const auto confirmed = !p.path.empty () && !p.search.pending ();
     const auto free_walk = p.target && !p.target->item && !p.target->fixture &&
                            !p.look_ahead && !room.under_roof;
-    if ((riding || held || free_walk) && goal) {
+    if (held) {
+      // Show a bearing, not the planner's next move. The mark has a
+      // fixed span on the screen, even when the ray crosses the horizon.
+      p.preview_time.reset ();
+      const auto body = session ().subject_position ();
+      const auto base = lens.project (body);
+      if (base && p.pull.course && length (*p.pull.course) > .1f * u::m) {
+        const auto ahead =
+          plan (body) + along (direction_of (*p.pull.course), 1.f * u::m);
+        if (const auto tip = lens.project (at_height (ahead, y_of (body)))) {
+          const auto dx = tip->first - base->first;
+          const auto dy = tip->second - base->second;
+          const auto span = lens.cy * (riding ? .52f : .42f);
+          const auto scale =
+            scalar_value (span / std::max (hypot (dx, dy), .1f * u::pt));
+          std::array<RibbonMark, 9> marks {};
+          for (std::size_t i = 0; i < marks.size (); ++i) {
+            const auto t = float (i) / (marks.size () - 1);
+            const auto fade =
+              smoothstep (.1f, .36f, t) * (1.f - smoothstep (.4f, 1.f, t));
+            marks[i] = { base->first + dx * (scale * t),
+                         base->second + dy * (scale * t),
+                         (2.9f - 2.f * t) * u::pt,
+                         .74f * fade * opacity[one] };
+          }
+          ribbon (curves, marks);
+        }
+      }
+    } else if ((riding || free_walk) && goal) {
       const auto body = session ().subject_position ();
       const auto start = plan (body);
       const auto end = confirmed ? p.path.front () : *goal;
       preview_route (p, start, end);
-      // Keep the checked bend near the rider, but let the far end follow
-      // the actual hotspot between surveys. No second animated cursor.
       constexpr std::size_t spans = 8;
       std::array<RibbonMark, spans + 1> marks {};
       const auto project = [&] (plan_position_t at) {
         return lens.project (room.under_roof ? at_height (at, y_of (body))
                                              : guide_point (ground, water, at));
       };
-      const auto reach = length (plan (end) - start);
-      const auto tip =
-        project (held && p.lead ? p.lead->ahead (reach) : p.preview.back ());
       std::size_t count = 0;
       for (std::size_t i = 0; i <= spans; ++i) {
         const auto t = float (i) / spans;
-        auto at = i ? p.preview[i * p.preview.size () / spans - 1] : start;
-        if (held && p.lead)
-          at = p.lead->ahead (reach * t);
+        const auto at =
+          i ? p.preview[i * p.preview.size () / spans - 1] : start;
         const auto pt = project (at);
         if (!pt)
           break;
-        auto [x, y] = *pt;
-        if (held && tip && !p.pull.locked) {
-          const auto weight = t * t;
-          x += (p.x - tip->first) * weight;
-          y += (p.y - tip->second) * weight;
-        }
+        const auto [x, y] = *pt;
         const auto fade = smoothstep (0.f,
                                       riding ? 4.f : 1.8f,
                                       meters_value (length (at - start))) *
