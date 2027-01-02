@@ -149,6 +149,7 @@ namespace moppe::game {
 
   private:
     void reset_pitch ();
+    void step_pitch (seconds_t dt, position_t traveller, Room where);
 
     struct Flag {
       int x, z;

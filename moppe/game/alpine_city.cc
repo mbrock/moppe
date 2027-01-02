@@ -10,6 +10,7 @@
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/shared/figure.hh>
@@ -1218,6 +1219,7 @@ namespace moppe::game {
 
   namespace {
     constexpr auto pass_buffer = .28f * u::s;
+    constexpr auto goal_time = 1.4f * u::s;
     constexpr auto leaf_time = 5.f * u::s;
   }
 
@@ -1350,70 +1352,11 @@ namespace moppe::game {
     return true;
   }
 
-  void AlpineCity::step (seconds_t dt,
-                         const WorldGround& ground,
-                         position_t traveller,
-                         hours_t hour,
-                         proportion_t wetness,
-                         bool on_foot) {
-    m_cars.clear ();
-    const auto where = on_foot ? room (traveller) : Room::outside;
-    if (m_hunt != Hunt::idle && on_foot) {
-      if (where != Room::suite && where != Room::landing && where != Room::vent)
-        m_hunt = Hunt::idle;
-      else if (m_hunt == Hunt::counting || m_hunt == Hunt::seeking) {
-        m_search += dt;
-        if (m_search >= seconds_t {}) {
-          m_hunt = Hunt::seeking;
-          const auto& h = m_plots[*m_hotel];
-          const auto at = terrain::nearest_image (h.at, traveller, m_period);
-          const auto model = model_mesh::body_frame (at, h.front, quarters::up);
-          // Walk the hall and check both beds through the side doors.
-          // The duct is too low for the seeker. Walls block the sight line.
-          const bool left = m_search < 8.f * u::s;
-          const seconds_t phase =
-            left ? m_search : std::min (8.f * u::s, m_search - 8.f * u::s);
-          const meters_t x =
-            (left ? -1 : 1) *
-            (2.4f * u::m -
-             2.4f * u::m / u::s * std::max (seconds_t {}, phase - 6.f * u::s));
-          const meters_t z =
-            2.3f * u::m -
-            1.4f * u::m / u::s *
-              std::max (seconds_t {}, 3.f * u::s - abs (phase - 3.f * u::s));
-          const auto next = position (model.transform_point (
-            Vec3 (meters_value (x), 4.4f, meters_value (z))));
-          if ((next - m_seeker).magnitude () > .001f * u::m)
-            m_seeker_heading = unit_direction (
-              normalized (displacement_value (next - m_seeker)));
-          m_seeker = next;
-          const auto delta =
-            terrain::nearest_image (traveller, next, m_period) - next;
-          const auto range = delta.magnitude ();
-          const auto eye = displacement (Vec3 (0, 1.48f, 0));
-          if (where != Room::vent && range < 5.f * u::m &&
-              (range < 1.1f * u::m ||
-               dot (delta, m_seeker_heading) > range * .38f) &&
-              ground.trunks.cast_mover (next, eye, eye, .025f * u::m, delta) >=
-                1.f * proportion[one])
-            m_hunt = Hunt::found;
-          else if (m_search >= 16.f * u::s)
-            m_hunt = Hunt::hidden;
-        }
-      }
-    }
-    on_foot = on_foot && where == Room::outside;
+  void AlpineCity::step_pitch (seconds_t dt, position_t traveller, Room where) {
     auto& rival = m_rival;
     rival.speed = {};
-    if (where != Room::pitch) {
-      if (online ())
-        reset_pitch ();
-      else
-        m_pair = {};
-    }
-    if (!m_pair.guest && dt > seconds_t {})
-      m_pair.leaves = std::max (seconds_t {}, m_pair.leaves - dt);
-    if (paired () && !m_pair.guest && dt > seconds_t {}) {
+    m_pair.leaves = std::max (seconds_t {}, m_pair.leaves - dt);
+    if (paired ()) {
       auto& pair = m_pair;
       const auto x = pair.right - pair.left, z = pair.down - pair.up;
       if (x || z) {
@@ -1445,9 +1388,23 @@ namespace moppe::game {
       const auto b = hypot (rival.x - m_ball_x, rival.z - m_ball_z);
       // A soft trap leaves time to look up. Either boot can start the
       // move; the other gets the finish, even on a first-time volley.
-      if (!pair.shot && ((pair.passer == Pair::player && b < .85f * u::m) ||
-                         (pair.passer == Pair::alex && a < .85f * u::m)))
-        m_roll_x = m_roll_z = {};
+      if (!pair.shot && pair.passer != Pair::none) {
+        const auto gap = pair.passer == Pair::player ? b : a;
+        constexpr auto toes = .4f * u::m;
+        constexpr auto cushion = .85f * u::m;
+        if (gap <= toes)
+          m_roll_x = m_roll_z = {};
+        else if (gap < cushion) {
+          // Receive a pass at the boot, not at the edge of a reach
+          // circle. Keep its direction and never accelerate a slow pass.
+          const auto roll = libm::hypot (m_roll_x, m_roll_z);
+          const auto limit = (gap - toes) * (14.f / u::s) + .45f * u::m / u::s;
+          if (roll > limit) {
+            m_roll_x *= scalar_value (limit / roll);
+            m_roll_z *= scalar_value (limit / roll);
+          }
+        }
+      }
       const bool first = pair.first > seconds_t {} && a <= 1.35f * u::m;
       const bool second = pair.second > seconds_t {} && b <= 1.35f * u::m;
       if (!scored () && (first || second)) {
@@ -1471,8 +1428,7 @@ namespace moppe::game {
       }
       pair.first = std::max (seconds_t {}, pair.first - dt);
       pair.second = std::max (seconds_t {}, pair.second - dt);
-    } else if (!paired () && where == Room::pitch && !scored () &&
-               dt > seconds_t {}) {
+    } else if (where == Room::pitch && !scored ()) {
       const auto& hall = m_plots[*m_pitch];
       const auto left = unit_direction (
         cross (direction_value (quarters::up), direction_value (hall.front)));
@@ -1535,7 +1491,7 @@ namespace moppe::game {
         rival.touch = .55f * u::s;
       }
     }
-    if (scored () && !m_pair.guest) {
+    if (scored ()) {
       m_goal_time = std::max (seconds_t {}, m_goal_time - dt);
       if (!scored ()) {
         m_ball_x = m_ball_z = {};
@@ -1545,30 +1501,116 @@ namespace moppe::game {
         m_pair.shot = false;
       }
     } else if (m_roll_x != speed_t {} || m_roll_z != speed_t {}) {
-      const auto advance = [dt] (meters_t& p, speed_t& v, meters_t limit) {
-        p += v * dt;
-        v *= std::exp (-.82f * seconds_value (dt));
-        if (abs (v) < .03f * u::m / u::s)
+      constexpr damping_t drag = .82f / u::s;
+      constexpr auto rebound = .68f * proportion[one];
+      constexpr auto stop = .03f * u::m / u::s;
+      constexpr auto end = 5.5f * u::m;
+      constexpr auto mouth = .98f * u::m;
+      // Integrate the decaying speed. Both axes lose the same fraction,
+      // so the line to the end wall is straight until the first bounce.
+      const auto keep = decay (drag, dt);
+      const seconds_t travel = (1.f - keep.numerical_value_in (one)) / drag;
+      const auto x = m_ball_x + m_roll_x * travel;
+      if (abs (x) >= end && m_roll_x != speed_t {} &&
+          (!paired () || m_pair.shot)) {
+        const auto line = x > meters_t {} ? end : -end;
+        const auto z = m_ball_z + m_roll_z * ((line - m_ball_x) / m_roll_x);
+        if (abs (z) < mouth) {
+          m_ball_x = line;
+          m_ball_z = z;
+          if (m_ball_x > meters_t {}) {
+            m_pair.leaves = leaf_time;
+            ++m_goals;
+          } else
+            ++m_conceded;
+          m_roll_x = m_roll_z = {};
+          m_goal_time = goal_time;
+          return;
+        }
+      }
+      // A substep covers at most 10 cm. Reflect the unused distance
+      // on each axis, including both axes at a corner.
+      const auto advance = [&] (meters_t& p, speed_t& v, meters_t limit) {
+        p += v * travel;
+        v = portion (v, keep);
+        if (abs (p) >= limit) {
+          const auto wall = p > meters_t {} ? limit : -limit;
+          p = wall - portion (p - wall, rebound);
+          v = -portion (v, rebound);
+        }
+        if (abs (v) < stop)
           v = {};
-        if (abs (p) < limit)
-          return false;
-        p = std::clamp (p, -limit, limit);
-        v *= -.68f;
-        return true;
       };
+      advance (m_ball_x, m_roll_x, end);
       advance (m_ball_z, m_roll_z, 3.55f * u::m);
-      if (advance (m_ball_x, m_roll_x, 5.5f * u::m) &&
-          abs (m_ball_z) < .98f * u::m && (!paired () || m_pair.shot)) {
-        if (m_ball_x > meters_t {})
-          m_pair.leaves = leaf_time;
-        if (m_ball_x > meters_t {})
-          ++m_goals;
-        else
-          ++m_conceded;
-        m_roll_x = m_roll_z = {};
-        m_goal_time = 1.4f * u::s;
+    }
+  }
+
+  void AlpineCity::step (seconds_t dt,
+                         const WorldGround& ground,
+                         position_t traveller,
+                         hours_t hour,
+                         proportion_t wetness,
+                         bool on_foot) {
+    m_cars.clear ();
+    const auto where = on_foot ? room (traveller) : Room::outside;
+    if (m_hunt != Hunt::idle && on_foot) {
+      if (where != Room::suite && where != Room::landing && where != Room::vent)
+        m_hunt = Hunt::idle;
+      else if (m_hunt == Hunt::counting || m_hunt == Hunt::seeking) {
+        m_search += dt;
+        if (m_search >= seconds_t {}) {
+          m_hunt = Hunt::seeking;
+          const auto& h = m_plots[*m_hotel];
+          const auto at = terrain::nearest_image (h.at, traveller, m_period);
+          const auto model = model_mesh::body_frame (at, h.front, quarters::up);
+          // Walk the hall and check both beds through the side doors.
+          // The duct is too low for the seeker. Walls block the sight line.
+          const bool left = m_search < 8.f * u::s;
+          const seconds_t phase =
+            left ? m_search : std::min (8.f * u::s, m_search - 8.f * u::s);
+          const meters_t x =
+            (left ? -1 : 1) *
+            (2.4f * u::m -
+             2.4f * u::m / u::s * std::max (seconds_t {}, phase - 6.f * u::s));
+          const meters_t z =
+            2.3f * u::m -
+            1.4f * u::m / u::s *
+              std::max (seconds_t {}, 3.f * u::s - abs (phase - 3.f * u::s));
+          const auto next = position (model.transform_point (
+            Vec3 (meters_value (x), 4.4f, meters_value (z))));
+          if ((next - m_seeker).magnitude () > .001f * u::m)
+            m_seeker_heading = unit_direction (
+              normalized (displacement_value (next - m_seeker)));
+          m_seeker = next;
+          const auto delta =
+            terrain::nearest_image (traveller, next, m_period) - next;
+          const auto range = delta.magnitude ();
+          const auto eye = displacement (Vec3 (0, 1.48f, 0));
+          if (where != Room::vent && range < 5.f * u::m &&
+              (range < 1.1f * u::m ||
+               dot (delta, m_seeker_heading) > range * .38f) &&
+              ground.trunks.cast_mover (next, eye, eye, .025f * u::m, delta) >=
+                1.f * proportion[one])
+            m_hunt = Hunt::found;
+          else if (m_search >= 16.f * u::s)
+            m_hunt = Hunt::hidden;
+        }
       }
     }
+    on_foot = on_foot && where == Room::outside;
+    if (where != Room::pitch) {
+      if (online ())
+        reset_pitch ();
+      else
+        m_pair = {};
+    }
+    if (!m_pair.guest && (where == Room::pitch || scored () ||
+                          m_roll_x != speed_t {} || m_roll_z != speed_t {}))
+      mov::in_substeps (
+        dt, [&] (seconds_t h) { step_pitch (h, traveller, where); });
+    else
+      m_rival.speed = {};
     m_chat_time = std::max (seconds_t {}, m_chat_time - dt);
     std::optional<Neighbour> nearest;
     auto reach = 2.3f * u::m;
@@ -1910,17 +1952,26 @@ namespace moppe::game {
         }
         dl.pop ();
         if (m_items[football]) {
+          // Keep the crossing on the wire. Both players see the same
+          // run into the net and short rebound from the shared clock.
+          auto x = m_ball_x;
+          if (scored ()) {
+            const auto t = goal_time - m_goal_time;
+            const auto depth = .39f * u::m *
+                               (1 - std::exp (-10.f * seconds_value (t)) *
+                                      libm::cos (t * (15.f * u::rad / u::s)));
+            x += x > meters_t {} ? depth : -depth;
+          }
           // Give the moving panels their own history, or the temporal
           // resolve blends a fast pass into the stationary green floor.
           const auto scale = paired () ? 1.55f : 1.f;
           r.draw_mesh (
             *m_items[football],
             model *
-              Mat4::translation ({ meters_value (m_ball_x),
+              Mat4::translation ({ meters_value (x),
                                    meters_value (ball_height),
                                    meters_value (m_ball_z) }) *
-              Mat4::rotation (meters_value (m_ball_x) * -9.f * u::rad,
-                              { 0, 0, 1 }) *
+              Mat4::rotation (meters_value (x) * -9.f * u::rad, { 0, 0, 1 }) *
               Mat4::rotation (meters_value (m_ball_z) * 9.f * u::rad,
                               { 1, 0, 0 }) *
               Mat4::scaling ({ scale, scale, scale }),

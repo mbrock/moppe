@@ -254,6 +254,10 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       exchange (20);
       MOPPE_CHECK (city.kick (feet, across));
       exchange (40);
+      // Cushion the three-metre pass at the receiver's boot, without
+      // freezing it out of reach or letting it pass through the player.
+      MOPPE_CHECK (abs (home.pitch.z) >= 2.59f * u::m &&
+                   abs (home.pitch.z) < 2.62f * u::m);
       MOPPE_CHECK (away.in_reach (sideline) && !away.in_reach (feet));
       MOPPE_CHECK (away.kick (sideline, across));
       away.share_pitch (22, sideline, { &home, 1 });
@@ -294,6 +298,24 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
       visitor.run.emplace ();
       city.share_pitch (11, feet, { &visitor, 1 });
       MOPPE_CHECK (!city.paired () && city.in_reach (feet));
+
+      // Aim 5 mm inside the goal. At 30 and 60 Hz the end of the
+      // crossing frame used to put the ball outside the post.
+      const auto aim = [&] (meters_t offset) {
+        return direction_of (along (across, 5.5f * u::m) +
+                             along (hall->inward, offset));
+      };
+      for (int hz : { 30, 60, 120 }) {
+        MOPPE_CHECK (city.kick (feet, aim (.975f * u::m)));
+        for (int i = 0; i < hz; ++i)
+          city.step (
+            1.f * u::s / hz, country.ground (), feet, 12.f * u::h, {}, true);
+        MOPPE_CHECK (city.goal_for_player ());
+        play (90);
+      }
+      MOPPE_CHECK (city.kick (feet, aim (.985f * u::m)));
+      play (60);
+      MOPPE_CHECK (!city.scored () && city.goals () == 3);
     }
   }
 }
