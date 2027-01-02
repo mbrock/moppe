@@ -65,7 +65,7 @@ moppe:
 
 FTLC_BUILD ?= build-ftlc
 ftlc:
-	bash tools/ftlc/mac "$(FTLC_BUILD)" $(FTLC_FLAGS)
+	bash tools/ftlc/bootstrap "$(FTLC_BUILD)" $(FTLC_FLAGS)
 
 run: moppe
 ifeq ($(shell uname -s),Darwin)

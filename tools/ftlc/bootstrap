@@ -1,0 +1,64 @@
+#!/bin/bash
+# Bootstrap the patched compiler once per revision in this build tree.
+set -euo pipefail
+build=$1
+shift
+configure=(-G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo)
+flags=(-std=c++23 -Isrc -Ibuild/gen)
+case $(uname -sm) in
+  'Darwin arm64')
+    target=a64-macos
+    checksum=(shasum -a 256)
+    digest=71eab335ec5b3bbb4eaaf2a30d8b0dd761892a4c21e5e1df530fdffff7f7f52a
+    configure+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON)
+    flags+=(-DFTL_ARCH_A64 -DFTL_OS_MACOS)
+    ;;
+  'Linux x86_64')
+    target=x64-linux
+    checksum=(sha256sum)
+    digest=e80741b5bb7e77bcecc54f1d6fbe25e79a3f8346f81d8655707805db6c42d30d
+    export FTLC_NATIVE=1
+    ;;
+  *) echo 'make ftlc needs Apple Silicon or x86-64 Linux' >&2; exit 1 ;;
+esac
+mkdir -p "$build"
+build=$(cd "$build" && pwd)
+if [[ ! -f "$build/build.ninja" ]]; then
+  cmake -B "$build" "${configure[@]}"
+fi
+# Keep the original Metal build available independently of the experiment.
+revision=a00807dc5620733fee04e3f9903dcdac073de6f8
+if [[ -n ${FTLC_EDIT:-} ]]; then
+  export FTLC_NATIVE=1
+  set -- --edit "$FTLC_EDIT" "$@"
+elif [[ ${FTLC_NATIVE:-} == 1 ]]; then
+  set -- --cache "$@"
+fi
+if [[ ${FTLC_NATIVE:-} == 1 ]]; then
+  revision=63adb648a6f2be9297f68cb47002514d6521c7e9
+fi
+if [[ -z ${FTLC_ROOT:-} ]]; then
+  export FTLC_ROOT="$build/compiler-$revision"
+  if [[ ! -x "$FTLC_ROOT/build/ftlc" ]]; then
+    (
+      git init -q "$FTLC_ROOT"
+      cd "$FTLC_ROOT"
+      git fetch --depth=1 https://github.com/mbrock/ftlc.git "$revision"
+      git checkout -q --detach FETCH_HEAD
+      mkdir -p build/gen
+      curl -fsSL -o build/bootstrap \
+        "https://github.com/rysana-os/ftlc/releases/download/0.5.9/ftlc-$target"
+      echo "$digest  build/bootstrap" | "${checksum[@]}" -c -
+      chmod +x build/bootstrap
+      build/bootstrap -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed
+      build/mkembed src build/gen "$target"
+      build/bootstrap "${flags[@]}" -O0 src/tools/mkimage.cpp -o build/mkimage
+      build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+      build/bootstrap "${flags[@]}" -O3 src/unity.cpp -o build/ftlc
+    )
+  fi
+fi
+if [[ $target == x64-linux ]]; then
+  exec python3 -B "$FTLC_ROOT/examples/moppe/dev.py" "$build" "$@"
+fi
+exec python3 -B tools/ftlc/build.py "$build" "$@"
