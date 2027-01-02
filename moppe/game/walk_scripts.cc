@@ -1248,8 +1248,9 @@ namespace moppe::game {
     }
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
-    const bool road = script == "gait:road" || script == "turn:road" ||
-                      script == "recovery:road" || script == "knivsta";
+    const bool road = script == "feel" || script == "gait:road" ||
+                      script == "turn:road" || script == "recovery:road" ||
+                      script == "knivsta";
     const bool gait = script == "gait" || script == "gait:pair" || road;
     if (road) {
       // The grass can hide both feet in the middle of a stride.
@@ -2816,6 +2817,24 @@ namespace moppe::game {
       // to come back down afterwards. Keep facing into the light.
       input.drive = t >= 4.3f * u::s && t < 10.f * u::s ? ahead : still;
       input.run = t >= 5.2f * u::s && t < 10.f * u::s;
+      return input;
+    }
+    if (script == "feel") {
+      // Clean launch, then relax the thumb and correct a little late.
+      // Fixed noise in time keeps both takes on the same input trace.
+      if (t < .3f * u::s || t >= 4.25f * u::s)
+        return input;
+      input.run = t >= .72f * u::s;
+      input.drive = ahead;
+      input.boost = press (1.4f * u::s);
+      if (t >= 1.48f * u::s && t < 2.14f * u::s) {
+        input.drive = (.24f + .035f * std::sin (seconds_value (t) * 29.f)) *
+                      control_signal[one];
+        if (t >= 1.68f * u::s)
+          input.turn = (t < 1.92f * u::s ? .13f : -.08f) * control_signal[one];
+      } else if (t >= 3.1f * u::s) {
+        input.drive = back;
+      }
       return input;
     }
     if (script == "gait" || script == "gait:pair" || script == "gait:road") {
