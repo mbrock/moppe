@@ -643,9 +643,8 @@ namespace moppe::terrain {
       return drains;
     }
 
-    // Torus-wrapped bucket grid indexing earlier solved roads so junction and
-    // crossing lookups stay O(1) even on 160 km networks.
-    struct EarlierRoadIndex {
+    // Index unwrapped segments in every wrapped bucket within search_pad.
+    struct RoadIndex {
       struct SegmentRef {
         std::uint32_t road = 0;
         std::uint32_t seg = 0;
@@ -659,7 +658,7 @@ namespace moppe::terrain {
       int buckets_z = 1;
       std::vector<std::vector<SegmentRef>> buckets;
 
-      EarlierRoadIndex (plan_extent_t domain_period, meters_t search_pad)
+      RoadIndex (plan_extent_t domain_period, meters_t search_pad)
           : period (domain_period), pad (search_pad) {
         const meters_t cell_target = std::max (32.0f * u::m, 2.0f * search_pad);
         const meters_t px = x_of (period);
@@ -679,9 +678,6 @@ namespace moppe::terrain {
       }
 
       void add_road (std::uint32_t road_id, const Road& road) {
-        if (road.kind != Road::Kind::Road ||
-            road.heights.size () != road.points.size ())
-          return;
         for (std::size_t i = 1; i < road.points.size (); ++i) {
           const plan_position_t a = road.points[i - 1];
           const plan_position_t b = road.points[i];
@@ -715,9 +711,7 @@ namespace moppe::terrain {
         }
       }
 
-      SurfaceElevation nearest_height (const RoadNetwork& network,
-                                       plan_position_t at,
-                                       meters_t reach) const {
+      const std::vector<SegmentRef>& nearby (plan_position_t at) const {
         const int bx =
           wrap_index (static_cast<int> (std::floor (
                         (x_of (at) / step_x).numerical_value_in (one))),
@@ -726,12 +720,32 @@ namespace moppe::terrain {
           wrap_index (static_cast<int> (std::floor (
                         (z_of (at) / step_z).numerical_value_in (one))),
                       buckets_z);
-        const auto& list = buckets[static_cast<std::size_t> (bz) *
-                                     static_cast<std::size_t> (buckets_x) +
-                                   static_cast<std::size_t> (bx)];
+        return buckets[static_cast<std::size_t> (bz) * buckets_x + bx];
+      }
+
+      bool near_other (const RoadNetwork& network,
+                       std::size_t self,
+                       plan_position_t at,
+                       meters_t reach) const {
+        for (const auto& [road, i] : nearby (at)) {
+          if (road == self)
+            continue;
+          const auto& points = network.roads[road].points;
+          const auto start = minimum_image (points[i - 1] - at, period);
+          const auto step = points[i] - points[i - 1];
+          const auto t = nearest_along (start, step);
+          if (hypot (start + step * t.numerical_value_in (one)) < reach)
+            return true;
+        }
+        return false;
+      }
+
+      SurfaceElevation nearest_height (const RoadNetwork& network,
+                                       plan_position_t at,
+                                       meters_t reach) const {
         meters_t best = far;
         SurfaceElevation height = above_all;
-        for (const SegmentRef& ref : list) {
+        for (const SegmentRef& ref : nearby (at)) {
           const Road& road = network.roads[ref.road];
           const plan_displacement_t start =
             minimum_image (road.points[ref.seg - 1] - at, period);
@@ -994,6 +1008,11 @@ namespace moppe::terrain {
 
       std::vector<Candidate> candidates;
       meters_t major_road_length = 0.0f * u::m;
+      // End trimming is finished. All lines, including footpaths, stay
+      // fixed until we apply the accepted bores after the candidate scan.
+      RoadIndex junctions (period, junction_margin + 2.0f * u::m);
+      for (std::size_t r = 0; r < network.roads.size (); ++r)
+        junctions.add_road (static_cast<std::uint32_t> (r), network.roads[r]);
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
         Road& road = network.roads[r];
         road.tunnels.clear ();
@@ -1029,15 +1048,9 @@ namespace moppe::terrain {
             blocked[i] = true;
             continue;
           }
-          for (std::size_t q = 0; q < network.roads.size (); ++q) {
-            if (q == r)
-              continue;
-            if (offset_from (network.roads[q], road.points[i], period) <
-                junction_margin) {
-              blocked[i] = true;
-              break;
-            }
-          }
+          if (!blocked[i] && junctions.near_other (
+                               network, r, road.points[i], junction_margin))
+            blocked[i] = true;
         }
         // Scan chords on a coarse stride (every 2 stations) to keep O(N) fast.
         for (std::size_t a = 3; a + 6 < n; a += 2) {
@@ -1198,17 +1211,7 @@ namespace moppe::terrain {
             // Ensure portals do not duplicate another road close to the bore.
             const plan_position_t mid_pt =
               pa + plan_displacement (plan_value (pb - pa) * 0.5f);
-            bool crosses_other = false;
-            for (std::size_t q = 0; q < network.roads.size (); ++q) {
-              if (q == r)
-                continue;
-              if (offset_from (network.roads[q], mid_pt, period) <
-                  18.0f * u::m) {
-                crosses_other = true;
-                break;
-              }
-            }
-            if (crosses_other)
+            if (junctions.near_other (network, r, mid_pt, 18.0f * u::m))
               continue;
             // Alexandrian drama score: genuine civil-engineering savings +
             // towering mountain overburden above both portals + steep rock
@@ -1362,7 +1365,7 @@ namespace moppe::terrain {
       const meters_t cross_junction_reach = 2.0f * tread;
       const meters_t end_junction_reach =
         std::max (cross_junction_reach, 6.0f * u::m);
-      EarlierRoadIndex earlier_roads (period, end_junction_reach + 2.0f * u::m);
+      RoadIndex earlier_roads (period, end_junction_reach + 2.0f * u::m);
       // The profiles, in order.
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
         Road& road = network.roads[r];
