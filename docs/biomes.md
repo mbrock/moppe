@@ -1,4 +1,4 @@
-# White cliffs and a sea of sand
+# Five journeys around one world
 
 This is an opt-in study for the 80 km world. Use the published land for
 these camera positions. In a development build, from the repo root:
@@ -15,6 +15,36 @@ The study reads the original land but skips the bundled world and route
 survey. It keeps a separate finished cache. The new road survey can move
 the start and outing sites, even outside the districts. Don't use the
 study to stage films that rely on the original coordinates.
+
+## Film the journeys
+
+These are separate takes of play, cut with the game's own cameras. The
+chalk and sand edits use [the reel tools](reels.md) with game sound.
+The [lemon bend](orchard.md) has a free-walk option. The lakeland ride
+keeps the bike on the bridge, then cuts to a second lake at sunset.
+
+```sh
+tools/reel film/biomes.toml --layout wide --cut chalk --sheet
+tools/reel film/biomes.toml --layout wide --cut sand --sheet
+tools/record orchard.mp4 orchard --size 1280x720 --sound full --sheet
+film/orchard orchard.mp4 lemon.mp4
+tools/glacier-film ice.mp4 1280x720
+tools/lakeland build/lakeland
+```
+
+The garden and ice are local studies, smaller than the two districts.
+At (45.83, 9.43) km a low shore supports three raised beds. The lane,
+walls and citrus trees follow offsets from a single curve. The plot
+must clear roads, other sites and water, and stay within a metre of its
+starting elevation. This is a walkable garden, not yet a hillside town.
+
+Blåisen starts near (49.41, 38.42) km. Trace the trough west, stopping at
+a rise or the foot of the mountain. Unite signed distances to successive
+cross sections and clip against the valley walls, streams, homes and
+paths. The same field opens the canopy, folds the fine surface and
+separates blue ice from a stone apron and high snow. The two disjoint
+material channels carry ice in their common part. No extra water, new
+friction law or change to the erosion budget follows from this mask.
 
 ## The district sets the climate. The shore decides the shape.
 
@@ -98,7 +128,7 @@ ray for haze so a distant pass keeps its own weather.
   the retaining walls need local geometry. Stack houses at switchbacks,
   cypress on the road, citrus behind walls, scrub on the dry headlands.
   Leave the water clear and deepen the blue beyond the shelf.
-* **Ice near (47, 39) km.** Lower the equilibrium line on shaded faces in
+* **Ice near (49, 38) km.** Lower the equilibrium line on shaded faces in
   the existing GPU ice pass. Retain thickness and flow to carve U troughs,
   lay lateral and terminal moraines, and draw fractured blue ice below
   firn. Feed a milky braided river. Carry fell birch up to scree, then

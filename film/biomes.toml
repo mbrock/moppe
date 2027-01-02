@@ -1,0 +1,75 @@
+# Seed 123, published 80 km land. Film the dry ground between river gaps.
+game = ["--seed", "123", "--world-size", "80", "--terrain-resolution", "4096",
+        "--graphics-quality", "balanced", "--render-scale", "1"]
+wide_window = "1920x1080"
+sound = "game"
+brand = true
+
+[env]
+BIOMES = 1
+SEASON = "summer"
+WEATHER = "fair"
+HUD = "none"
+CUSTOMIZER = "off"
+OPENING = "none"
+RIDE_CAMERA = "orbit"
+
+[take.headlands]
+scene = "opening"
+clock = 17.6
+seconds = 4
+env = { OPENING = "film/headlands.shots" }
+
+[take.channel]
+scene = "jet_ski"
+clock = 17.6
+start = 1
+seconds = 4
+env = { DEMO_ROAD = "19110,7400,40", RIDE_CAMERA_ANGLE = -14, RIDE_CAMERA_DISTANCE = 10 }
+
+[take.point]
+scene = "mountain_bike"
+clock = 17.2
+start = 1
+seconds = 4
+env = { DEMO_ROAD = "19013,10950,115", RIDE_CAMERA_ANGLE = 4, RIDE_CAMERA_DISTANCE = 15 }
+
+[take.dry-river]
+scene = "opening"
+clock = 17.6
+seconds = 4
+env = { OPENING = "film/dry-river.shots" }
+
+[take.haul]
+scene = "jeep"
+clock = 18.5
+start = 1
+seconds = 4
+env = { DEMO_ROAD = "62552,40684,-90", RIDE_CAMERA_ANGLE = 5, RIDE_CAMERA_DISTANCE = 11 }
+
+[take.basin]
+scene = "mountain_bike"
+clock = 18.9
+start = 1
+seconds = 4
+env = { DEMO_ROAD = "64424,38400,-70", RIDE_CAMERA_ANGLE = -55, RIDE_CAMERA_DISTANCE = 13 }
+
+[cut.chalk]
+title = "The white coast"
+end_title = true
+shots = [
+  ["headlands", 0.16, 1.8],
+  ["point", 1.53, 2.4],
+  ["channel", 0.0, 3.0],
+  ["headlands", 2.16, 1.8],
+]
+
+[cut.sand]
+title = "Beyond the river"
+end_title = true
+shots = [
+  ["dry-river", 0.16, 1.8],
+  ["basin", 0.4, 3.0],
+  ["haul", 0.4, 3.0],
+  ["dry-river", 2.16, 1.8],
+]
