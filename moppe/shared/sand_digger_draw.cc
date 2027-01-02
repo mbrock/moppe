@@ -318,7 +318,7 @@ namespace moppe::game::sand::detail {
   void draw_digger (DrawList& dl, const SandPlay& p, bool casting) {
     const auto& d = p.digger;
     const auto a = mechanism (d.boom, d.curl);
-    if (!casting && d.riding)
+    if (!casting && d.riding && !p.country.active)
       landing_mark (dl, p);
     const auto saved = dl.state ();
     dl.state ().cull = false;
@@ -328,7 +328,20 @@ namespace moppe::game::sand::detail {
     dl.rotate (-d.yaw, 0, 1, 0);
     saddle_shell (dl);
     arm (dl, a);
-    shovel_shell (dl, a, d.load);
+    shovel_shell (dl,
+                  a,
+                  p.country.active && p.country.course.loaded &&
+                      p.country.course.crossing != country::bridge
+                    ? shovel
+                    : d.load);
+    if (p.country.active && (p.country.course.lifting ||
+                             (p.country.course.crossing == country::bridge &&
+                              p.country.course.loaded))) {
+      block (dl,
+             point (a.nose, {}),
+             displacement (.133f * m, .010f * m, .155f * m),
+             DisplayColor (.95f, .72f, .43f));
+    }
     dl.pop ();
     dl.state (saved);
   }

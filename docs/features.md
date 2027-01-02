@@ -711,6 +711,20 @@ build, test, and change the code; read this when working on a feature.
     `Esc`. Record a ride with `tools/record digger.mp4 kalna-digger --audio`.
     To start on foot beside it, use `MOPPE_WALK=kalna-digger` and
     `MOPPE_WALK_START_ONLY=1`.
+  - **The Little Country**: at Kalna, press `E` at the red pennant under
+    the playhouse, left of the steps. Share one keyboard or have everyone
+    in a companion session enter the same opening. One friend gets the
+    digger and up to three ride. The operator can pass the seat with `Tab`.
+    Ride with `←` and `→`, jump with `↑`, raise a flag for a lift with `↓`.
+    `R` puts you back on the bank. Use `C` to see the whole sandbox.
+    Swing with `A` and `D`, dig or tip with `Space`. The two ends have
+    spare sand. Fill the cuts, grade the mountain, clear the castle arch,
+    then ferry sticks from the stack to the mint line. At the last drop,
+    flag the bucket, lift with `Space` and set down on the far bank.
+    The hose (`H`) comes on when everyone arrives. Keep building, press
+    `Enter` for another round or `Esc` to return to the garden. To start
+    on the bike use `MOPPE_WALK=little-country MOPPE_WALK_START_ONLY=1`.
+    Film the crossings with `tools/record ride.mp4 little-country --audio`.
   - Press `E` at the slide's upper landing, a seat, a door or the
     wheelbarrow handles. Walk into the container or greenhouse.
     Roll the wheelbarrow with `W` and `S`, steer with `A` and `D` and

@@ -71,6 +71,20 @@ namespace moppe::game {
     return middle + pitch * (static_cast<int> (lever) - 2.5f);
   }
 
+  points_t sand::Controls::country_x (int i) const {
+    return i < 6 ? middle + pitch * (i - 2.5f)
+                 : middle + std::min (90.f * u::pt, width / 7) * (i - 9);
+  }
+
+  int sand::Controls::country_button (points_t x, points_t y) const {
+    for (int i = 0; i < 13; ++i)
+      if (abs (y - (i < 6 ? bottom : top)) < 27.f * u::pt &&
+          abs (x - country_x (i)) <
+            (i < 6 ? pitch : std::min (90.f * u::pt, width / 7)) / 2)
+        return i;
+    return -1;
+  }
+
   bool sand::Controls::change (points_t x, points_t y) const {
     return abs (x - change_at) < 70.f * u::pt && abs (y - top) < 22.f * u::pt;
   }
@@ -125,7 +139,7 @@ namespace moppe::game {
   }
 
   void MoppeGame::sand_pointer (points_t x, points_t y) {
-    if (!m_renderer)
+    if (!m_renderer || logic ().m_sand.country.active)
       return;
     const sand::Controls controls (m_renderer);
     if (controls.change (x, y) || controls.exit (x, y) ||
@@ -227,6 +241,108 @@ namespace moppe::game {
                           render::TextAlign::Center);
     };
     const bool touch = platform::touch_controls ();
+    if (const auto& p = play.country; p.active) {
+      const auto& c = p.course;
+      const bool sticks = c.crossing == country::bridge && c.planks < 10;
+      const std::array names { "Back",
+                               "Ride",
+                               "Jump",
+                               "Left",
+                               "Right",
+                               c.lifting                      ? "Set down"
+                               : c.crossing == country::ferry ? "Lift"
+                               : sticks   ? (c.loaded ? "Lay" : "Stick")
+                               : c.loaded ? "Tip"
+                                          : "Dig",
+                               "Flag",
+                               "Hose",
+                               p.driving ? "Ride" : "Digger",
+                               "Again",
+                               "View",
+                               "Retry",
+                               "Leave" };
+      const std::array keys { "Left",  "Right", "Up", "A",   "D",
+                              "Space", "Down",  "H",  "Tab", "Enter",
+                              "C",     "R",     "Esc" };
+      const std::array selected {
+        p.back,         p.go,    p.rise > speed_t {},
+        p.left,         p.right, c.stroke > seconds_t {},
+        p.bike.waiting, c.hose,  p.driving,
+        false,          p.wide,  false,
+        false
+      };
+      for (int i = 0; i < 13; ++i) {
+        if (!country::available (p, i))
+          continue;
+        const auto x = controls.country_x (i);
+        const auto y = i < 6 ? controls.bottom : controls.top;
+        const auto slot =
+          i < 6 ? controls.pitch : std::min (90.f * u::pt, width / 7);
+        const auto caption =
+          std::string (names[i]) +
+          (touch || width < 640.f * u::pt ? "" : std::string ("  ") + keys[i]);
+        label (x, y, caption, selected[i], slot, selected[i]);
+        const auto line = [&] (int a, int b, int d, int e) {
+          curves.add_line (points_value (x) + a,
+                           points_value (y) - 9 + b,
+                           points_value (x) + d,
+                           points_value (y) - 9 + e,
+                           1.6f,
+                           DisplayColor (1, .84f, .5f),
+                           1.f);
+        };
+        if (i < 6) {
+          const std::array icons { SandLever::left,  SandLever::right,
+                                   SandLever::raise, SandLever::left,
+                                   SandLever::right, SandLever::scoop };
+          lever_icon (curves, icons[i], x, y - 9.f * u::pt, c.loaded);
+        } else if (i == 6) {
+          line (-6, 8, -6, -8);
+          line (-6, -8, 7, -4);
+          line (7, -4, -6, 0);
+        } else if (i == 7) {
+          line (-9, 6, -9, -3);
+          line (-9, -3, 0, -6);
+          line (0, -6, 7, -1);
+          line (7, 3, 7, 6);
+        } else if (i == 8) {
+          line (-9, -4, 9, -4);
+          line (5, -8, 9, -4);
+          line (9, 4, -9, 4);
+          line (-5, 8, -9, 4);
+        } else if (i == 10) {
+          for (int s : { -1, 1 }) {
+            line (-10, 0, 0, s * 6);
+            line (0, s * 6, 10, 0);
+          }
+          line (0, -1, 0, 1);
+        } else if (i == 12) {
+          line (-6, -6, 6, 6);
+          line (6, -6, -6, 6);
+        } else {
+          line (-8, -5, 6, -5);
+          line (6, -5, 6, 6);
+          line (6, 6, -6, 6);
+          line (-8, -5, -4, -9);
+          line (-8, -5, -4, 0);
+        }
+      }
+      r.draw_hud_curves (curves);
+      r.draw_hud_text (ui.text);
+      r.draw_hud (ui.dl);
+      if (m_cursor) {
+        curves.clear ();
+        const int i = controls.country_button (m_cursor->x, m_cursor->y);
+        append_cursor (curves,
+                       m_cursor->x,
+                       m_cursor->y,
+                       country::available (p, i) ? CursorCue::choose
+                                                 : CursorCue::point,
+                       {});
+        r.draw_hud_curves (curves);
+      }
+      return;
+    }
     label (controls.exit_at,
            controls.top,
            riding && !touch ? "Leave  F" : "Leave  ×",
@@ -304,14 +420,18 @@ namespace moppe::game {
     auto& camera = input.selected_camera;
     const auto& ride = logic ().m_riga.yard;
     if (logic ().m_sand.active) {
-      input.override_depth_of_field = FrameDepthOfField {};
       input.hide_player = true;
       input.reveal_player = false;
-      // A film insert carries its own lens. Live mouse play always uses
-      // the same projection as the ray cast through the seat camera.
+      // Preserve the close focus and lens of a film insert.
       if (logic ().m_sand.digger.riding && input.capture_field_of_view &&
           m_capture_camera.lens (aspect))
         return;
+      input.override_depth_of_field = FrameDepthOfField {};
+      if (const auto& p = logic ().m_sand.country; p.active) {
+        camera = country::camera (p, *plot, aspect);
+        input.capture_field_of_view = camera.field_of_view;
+        return;
+      }
       camera = logic ().m_sand.digger.riding
                  ? sand::digger_camera (logic ().m_sand, *plot, aspect)
                  : sand::camera (*plot, aspect);

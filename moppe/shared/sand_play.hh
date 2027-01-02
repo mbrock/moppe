@@ -2,6 +2,7 @@
 
 #include <moppe/gfx/math.hh>
 #include <moppe/shared/camera_reading.hh>
+#include <moppe/shared/little_country.hh>
 #include <moppe/shared/site_frame.hh>
 
 #include <array>
@@ -104,6 +105,8 @@ namespace moppe::game {
     bool has_cursor = false;
     aspect_ratio_t aspect = 1.6f * aspect_ratio[one];
     seconds_t demo_time {};
+    country::Play country;
+    SandDigger parked;
   };
 
   namespace sand {

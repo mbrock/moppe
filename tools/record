@@ -141,6 +141,7 @@
 #   kalna-yard     wheelbarrow, greenhouse, playhouse slide and a picnic
 #   kalna-sand     two spoonfuls of sand and a bucket pour
 #   kalna-digger   ride the little yellow digger and move a pile of sand
+#   little-country   sandbox crossings at six centimetres tall
 #   kalna-water    turn on the main, use both taps and wash a plate
 #   kalna-hose     manual controls at first tap with coil in hand
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
@@ -347,7 +348,7 @@ case $scene in
           MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear MOPPE_CLOCK=12.5
     set -- --world-size 10 "$@"
     : "${seconds:=66}" ;;
-  fukusima-play|kalna-play|kalna-yard|kalna-sand|kalna-digger|kalna-water|kalna-hose)
+  fukusima-play|kalna-play|kalna-yard|kalna-sand|kalna-digger|kalna-water|kalna-hose|little-country)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_OPENING=none \
           MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear
     if [[ $scene == fukusima-play ]]; then
@@ -359,6 +360,10 @@ case $scene in
         kalna-yard) : "${seconds:=29}" ;;
         kalna-sand) : "${seconds:=14}" ;;
         kalna-digger) : "${seconds:=16}" ;;
+        little-country)
+          stage MOPPE_SEASON=summer MOPPE_RIGA_DATE=2026-06-21
+          set -- --world-size 10 "$@"
+          : "${seconds:=22}" ;;
         kalna-water) : "${seconds:=48}" ;;
         kalna-hose)
           stage MOPPE_WALK_START_ONLY=1 MOPPE_POINT=1

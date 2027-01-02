@@ -432,6 +432,15 @@ namespace moppe::game::sand {
   }
 
   void end (SandPlay& p) {
+    auto& outing = p.country;
+    if (outing.active) {
+      outing.active = outing.visitor = outing.driving = false;
+      outing.yielding = outing.wide = false;
+      outing.left = outing.right = outing.go = outing.back = false;
+      outing.count = 0;
+      outing.course.lifting = outing.course.hose = false;
+      p.digger = p.parked;
+    }
     p.active = p.primary = p.secondary = p.has_cursor = false;
     p.releasing = p.held != SandTool::none;
     p.digger.riding = false;
@@ -511,6 +520,10 @@ namespace moppe::game::sand {
       1, static_cast<int> (std::ceil (seconds_value (duration) * 120.f)));
     for (int i = 0; i < count; ++i) {
       const auto h = duration / count;
+      if (p.country.active) {
+        country::step (p, h);
+        continue;
+      }
       if (moving)
         detail::digger_step (p, h);
       if (p.held != SandTool::none)

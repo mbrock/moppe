@@ -508,6 +508,8 @@ namespace moppe::game {
     if (!cinematic)
       result.camera.near_plane *= std::min (
         1.f, logic.m_customization.avatar.scale ().numerical_value_in (one));
+    if (logic.m_sand.country.active)
+      result.camera.near_plane = .008f * u::m;
     result.camera.projection =
       Mat4::perspective_reversed (result.camera.field_of_view,
                                   result.camera.aspect.numerical_value_in (one),

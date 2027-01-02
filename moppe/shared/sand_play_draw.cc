@@ -363,13 +363,35 @@ namespace moppe::game::sand {
     if (!p.natural && distance > 72.f * u::m)
       return;
     const auto saved = dl.state ();
+    if (!p.natural &&
+        k.playhouse.local (dl.origin (), period).magnitude () < 24.f * u::m) {
+      // The same striped lintel marks both ends of the crawl space.
+      dl.push ();
+      dl.mult (model_mesh::body_frame (
+        terrain::nearest_image (k.playhouse.at, dl.origin (), period),
+        k.playhouse.forward,
+        unit_direction (Vec3 (0, 1, 0))));
+      dl.translate (displacement (Vec3 (-.35f, 0, 1.23f)));
+      dl.rotate (PI * .5f * u::rad, 0, 1, 0);
+      dl.scale (4, 4, 4);
+      country::draw (dl, {}, casting);
+      dl.pop ();
+    }
     dl.push ();
     dl.mult (model_mesh::body_frame (
       tray.at, tray.forward, unit_direction (Vec3 (0, 1, 0))));
     dl.lit (true);
     dl.set_texture (nullptr);
     dl.state (render::DrawState {});
-    if (p.natural) {
+    if (p.country.active) {
+      dl.push ();
+      dl.translate (displacement ({}, country::floor - 1 * detail::mm, {}));
+      dl.scale (1.98f, .002f, 1.74f);
+      dl.color (detail::sand_gold);
+      dl.cube (1.f * u::m);
+      dl.pop ();
+      country::draw (dl, p.country, casting);
+    } else if (p.natural) {
       detail::ground_patch (dl, p, distance < 12.f * u::m);
     } else {
       detail::bed (dl, p, distance < 9.f * u::m);
@@ -388,7 +410,7 @@ namespace moppe::game::sand {
     }
     if (!p.active || p.digger.riding)
       detail::draw_digger (dl, p, casting);
-    if (!casting) {
+    if (!casting && !p.country.active) {
       detail::grains (dl, p);
       if (!p.digger.riding)
         detail::cursor (dl, p);

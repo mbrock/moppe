@@ -40,6 +40,7 @@ namespace moppe::game::sand::detail {
   }
 
   const std::vector<meters_t>& surface (const SandPlay&);
+  void fleck (render::DrawList&, displacement_t, meters_t, int seed);
   meters_t level (const SandPlay&, plan_position_t);
   void rest_tools (SandUtensil&, SandUtensil&, const SandPlay&);
   SandTool hover (const SandPlay&);

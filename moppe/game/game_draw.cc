@@ -24,15 +24,18 @@
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/target_range_world.hh>
+#include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_slide.hh>
 #include <moppe/game/waterfowl.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/model_scale.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/irrigation.hh>
 #include <moppe/shared/mesh_primitives.hh>
+#include <moppe/shared/sand_digger.hh>
 #include <moppe/shared/sand_play.hh>
 
 namespace moppe {
@@ -899,6 +902,45 @@ namespace moppe {
                        .magnitude () < 42.f * u::m))
         sand::draw (
           m_world_dl.next (), logic ().m_sand, *plot, places_period ());
+      if (const auto& p = logic ().m_sand.country;
+          p.active && m_places.riga.kalna) {
+        const auto tray = sand::frame (*m_places.riga.kalna);
+        const auto bike = [&] (const country::Bike& b, int slot) {
+          const auto a = country::angle (b.x);
+          const auto lane = slot == 1 ? -1 : slot == 2 ? 1 : 0;
+          const auto at =
+            sand::detail::swing (a, country::radius + lane * 38 * country::mm);
+          const auto tangent =
+            direction_value (tray.across ()) * libm::sin (a) -
+            direction_value (tray.forward) * libm::cos (a);
+          VehiclePose pose;
+          constexpr auto tyre = 11 * country::mm;
+          pose.position =
+            tray.world (displacement (x_of (at), b.y + tyre, z_of (at)));
+          pose.render_orientation = unit_direction (
+            tangent * libm::cos (b.tilt) + Vec3 (0, libm::sin (b.tilt), 0));
+          pose.wheel_spin = scalar_value (b.x / tyre) * u::rad;
+          auto& dl = m_world_dl.next ();
+          const render::DrawList::Object object (dl);
+          const render::ModelScale tiny (pose.position,
+                                         (60.f / 1792.f) * scale_factor[one]);
+          tiny.apply (dl);
+          const figure::ScopedStream rider (
+            r, 0x4b350000u + slot, frame.environment.time);
+          render_vehicle (r,
+                          dl,
+                          pose,
+                          true,
+                          0x4b350000ULL + 64 * slot,
+                          static_cast<Outfit> (slot + 1),
+                          false,
+                          frame.environment.time);
+        };
+        if (!p.driving)
+          bike (p.bike, 0);
+        for (int i = 0; i < p.count; ++i)
+          bike (p.friends[i], p.driving && p.count == 1 ? 0 : i + 1);
+      }
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), false);
       const auto& garage = m_places.base.vehicle_garage;

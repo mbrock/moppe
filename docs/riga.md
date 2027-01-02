@@ -60,11 +60,19 @@ You can also reach both from the garden gate.
   stand again.
 
 The garden keeps doors, sand and parked tools locally for this session.
-These objects are independent for each guest.
+These objects are independent for each guest. **The Little Country**
+has its own shared course. Enter under the red pennant to the left of
+the playhouse steps with **E**. Two people can share a keyboard: one
+rides with the arrows, the other swings the digger with **A** and **D**
+and works the bucket with **Space**. For separate views, connect with
+**J** before entering. Up to three riders can join the operator. Pass
+the seat with **Tab**. **Esc** takes you back to the playhouse without
+disturbing the spoon and bucket.
 
 ```sh
 tools/record yard.mp4 kalna-yard --audio -- --seed 123 --world-size 80
 tools/record sand.mp4 kalna-sand --audio -- --seed 123 --world-size 80
+tools/record country.mp4 little-country --audio
 ```
 
 ## Run the water

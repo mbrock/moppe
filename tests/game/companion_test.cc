@@ -7,10 +7,12 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/game/mushrooms.hh>
 #include <moppe/map/surface.hh>
 
 #include <moppe/platform/voice.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -867,6 +869,62 @@ MOPPE_TEST (relay_url_parsing_and_room_shorthand) {
   MOPPE_CHECK (parse_ipv4_endpoint ({ "192.168.1.42:27965" }, ip, port));
   MOPPE_CHECK (port == 27965);
   MOPPE_CHECK (format_ipv4_endpoint (ip, port).key == "192.168.1.42:27965");
+}
+
+MOPPE_TEST (little_country_friends_trade_the_digger_without_losing_sand) {
+  test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                          256.f * u::m,
+                          17,
+                          1.f * u::m,
+                          20.f * u::m);
+  const WorldSummary world {
+    .tag = world_tag ("kalna"), .seed = 123, .resolution = 17, .extent_hm = 3
+  };
+  MemoryHub hub;
+  MushroomPatch mushrooms;
+  std::array<Companionship, 4> friends;
+  std::array<std::unique_ptr<GameSession>, 4> sessions;
+  for (int i = 0; i < 4; ++i) {
+    sessions[i] =
+      std::make_unique<GameSession> (yard.params, yard.generated.surface ());
+    sessions[i]->start_on_foot ();
+    country::enter (sessions[i]->logic ().m_sand);
+    friends[i].link = CompanionLink::attach (
+      hub.join ("peer-" + std::to_string (i)),
+      [&] { return hub.now (); },
+      100 + i);
+    friends[i].link->set_world (world);
+  }
+  const auto play = [&] {
+    for (int tick = 0; tick < 90; ++tick) {
+      hub.advance (1.0 / 60 * si::second);
+      for (int i = 0; i < 4; ++i) {
+        auto& session = *sessions[i];
+        friends[i].hear (mushrooms, world);
+        sand::step (session.logic ().m_sand, 1.f / 60 * u::s);
+        friends[i].follow (
+          session, world, yard.ground (), false, 1.f / 60 * u::s);
+      }
+    }
+  };
+  play ();
+  auto& first = sessions[0]->logic ().m_sand.country;
+  auto& second = sessions[1]->logic ().m_sand.country;
+  MOPPE_CHECK (first.driving && first.count == 3 && second.visitor);
+  country::action (first, country::scoop, true);
+  country::action (second, country::ride_on, true);
+  play ();
+  country::action (second, country::ride_on, false);
+  MOPPE_CHECK (first.course.bed[9] == 46 &&
+               second.course.bed == first.course.bed);
+  MOPPE_CHECK (std::any_of (
+    first.friends.begin (), first.friends.end (), [] (const auto& b) {
+      return b.x > 4 * country::pitch;
+    }));
+  country::action (first, country::swap, true);
+  play ();
+  MOPPE_CHECK (first.visitor && second.driving && second.count == 3);
+  MOPPE_CHECK (second.course.bed[9] == 46);
 }
 
 MOPPE_TEST (memory_hub_n_peers_with_loss_jitter_and_world_switch) {
@@ -1744,6 +1802,19 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   const std::vector<std::uint8_t> chunk_c_bytes = encode (chunk_c);
   MOPPE_CHECK (chunk_c_bytes.size () < 1200);
   MOPPE_CHECK (decode (chunk_c_bytes).has_value ());
+
+  chunk_b.picks = std::move (chunk_c.picks);
+  chunk_c.picks.clear ();
+  for (auto* chunk : { &chunk_a, &chunk_b, &chunk_c }) {
+    chunk->country.active = chunk->country.driving = true;
+    chunk->cable.outing = 8;
+    auto packet = encode (*chunk);
+    MOPPE_CHECK (packet.size () < 1200);
+    const auto both = decode (packet);
+    MOPPE_CHECK (both && both->country.driving && both->cable.outing == 8);
+    packet.pop_back ();
+    MOPPE_CHECK (!decode (packet));
+  }
 
   // Every Doing mode (on_foot, gliding, bus, pogo, parachute, driving &
   // passenger for every machine) round-trips through the wire.

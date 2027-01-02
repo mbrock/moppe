@@ -19,6 +19,15 @@ namespace moppe::game::sand {
     bool change (points_t x, points_t y) const;
     bool exit (points_t x, points_t y) const;
     std::optional<SandLever> lever (points_t x, points_t y) const;
+    int country_button (points_t x, points_t y) const;
+    points_t country_x (int i) const;
+  };
+  constexpr std::array country_keys {
+    platform::Key::Left,  platform::Key::Right, platform::Key::Up,
+    platform::Key::A,     platform::Key::D,     platform::Key::Space,
+    platform::Key::Down,  platform::Key::H,     platform::Key::Tab,
+    platform::Key::Enter, platform::Key::C,     platform::Key::R,
+    platform::Key::Escape
   };
   std::optional<SandLever> lever_key (platform::Key);
   void change_tool (SandPlay&);

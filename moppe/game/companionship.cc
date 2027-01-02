@@ -299,6 +299,7 @@ namespace moppe::game {
       static_cast<float> (seconds_into_play (state.m_total_time)) * u::s;
     CompanionSnapshot mine;
     mine.play_time = state.m_total_time;
+    mine.country = state.m_sand.country;
     mine.world = world.tag;
     mine.world_info = world;
     mine.day_hours = day_turning ? state.m_day_hours : clock_time (-1.0);
@@ -949,8 +950,15 @@ namespace moppe::game {
                               seconds_t interval,
                               WildfireSystem* wildfire,
                               const SaunaSite* sauna) {
-    if (!link)
+    auto& outing = session.logic ().m_sand.country;
+    if (!link) {
+      if (outing.visitor || outing.count) {
+        outing.count = 0;
+        outing.driving = outing.visitor = outing.yielding = false;
+        outing.course.lifting = false;
+      }
       return;
+    }
     const link_time_t now = link->now ();
     const position_t subject = session.subject_position ();
     const plan_extent_t period = ground.period ();
@@ -1107,6 +1115,51 @@ namespace moppe::game {
       }
     }
 
+    if (outing.active) {
+      const CompanionSnapshot* driver = nullptr;
+      // Two riders arriving together need one shared course immediately.
+      // An occupied seat wins over a late join. On a handoff the previous
+      // operator sits out the election until another takes the controls.
+      bool together = false, first = !outing.yielding;
+      for (const auto& peer : active) {
+        if (!peer.country.active)
+          continue;
+        together = true;
+        if (!peer.country.yielding && peer.player < link->player ())
+          first = false;
+        if (peer.country.driving && (!driver || peer.player < driver->player))
+          driver = &peer;
+      }
+      if (!together || driver)
+        outing.yielding = false;
+      if (!together && outing.count)
+        outing.driving = false;
+      if (!driver && together && first)
+        outing.driving = true;
+      const bool was_guest = outing.visitor;
+      outing.visitor =
+        driver && (!outing.driving || driver->player < link->player ());
+      if (outing.visitor) {
+        const auto& course = driver->country.course;
+        const bool restart = outing.course.round != course.round || !was_guest;
+        outing.driving = false;
+        outing.course = course;
+        if (restart) {
+          outing.checkpoint = country::pitch;
+          country::action (outing, country::retry, true);
+        }
+      } else if (was_guest) {
+        outing.course.lifting = outing.course.hose = false;
+      }
+      outing.count = 0;
+      for (const auto& peer : active) {
+        const auto& other = peer.country;
+        if (other.active && !other.driving &&
+            other.course.round == outing.course.round &&
+            outing.count < (outing.driving ? 3 : 2))
+          outing.friends[outing.count++] = other.bike;
+      }
+    }
     meet_strangers (session, interval);
 
     if (!link->due ())
@@ -1314,6 +1367,7 @@ namespace moppe::game {
         (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
       const bool draw_walker =
         theirs.walker.has_value () &&
+        !(logic.m_sand.country.active && theirs.country.active) &&
         (theirs.lying_down () || !theirs.mode.on_transit ());
       if (draw_walker && theirs.walker->carry.load != Load::none &&
           !theirs.walker->carry.peer) {

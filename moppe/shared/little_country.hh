@@ -1,0 +1,91 @@
+#pragma once
+
+#include <moppe/shared/camera_reading.hh>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+namespace moppe::render {
+  class DrawList;
+}
+namespace moppe::game {
+  struct SandPlay;
+  struct KalnaSite;
+}
+
+namespace moppe::game::country {
+  constexpr auto mm = .001f * u::m;
+  constexpr auto pitch = 40 * mm;
+  constexpr int last = 35;
+  constexpr auto radius = 755 * mm;
+  constexpr auto start = 1.21f * u::rad;
+  constexpr auto floor = 92 * mm;
+  constexpr auto road = 180 * mm;
+  constexpr auto finish = 34 * pitch;
+  constexpr int castle = 18;
+  constexpr int dock = 12;
+  constexpr int bank = 23;
+  enum Crossing : std::uint8_t { gorge, mountain, keep, bridge, ferry, garden };
+  enum Control {
+    reverse,
+    ride_on,
+    jump,
+    swing_left,
+    swing_right,
+    scoop,
+    signal,
+    tap,
+    swap,
+    replay,
+    view,
+    retry,
+    leave
+  };
+
+  // A strip of packed sand follows the teeth of the real Kalna linkage.
+  // One byte per cross section, in mm above the bottom of the cut. The
+  // operator sends the entire strip so a missed pour never needs replay.
+  struct Course {
+    std::array<std::uint8_t, last + 1> bed {};
+    std::uint8_t crossing = gorge, planks = 0, round = 0;
+    meters_t bucket = 9 * pitch;
+    bool loaded = true, hose = false, lifting = false;
+    seconds_t stroke {}, celebration {};
+    meters_t water = floor;
+  };
+  struct Bike {
+    meters_t x = pitch, y = road;
+    radians_t tilt {};
+    bool waiting = false, aboard = false, done = false;
+  };
+  struct Postcard {
+    bool active = false, driving = false, yielding = false;
+    Course course;
+    Bike bike;
+  };
+  struct Play : Postcard {
+    std::array<Bike, 3> friends {};
+    int count = 0;
+    bool visitor = false, wide = false;
+    bool back = false, go = false, left = false, right = false;
+    speed_t speed {}, rise {};
+    seconds_t age {}, rescue {};
+    meters_t checkpoint = pitch;
+  };
+
+  inline radians_t angle (meters_t x) {
+    return start - scalar_value (x / radius) * u::rad;
+  }
+  inline int station (meters_t x) {
+    return std::clamp (int (scalar_value (x / pitch) + .5f), 0, last);
+  }
+  void enter (SandPlay&);
+  void lay (Play&, int crossing);
+  bool available (const Play&, int button);
+  void action (Play&, int button, bool down);
+  void step (SandPlay&, seconds_t);
+  meters_t height (const Course&, meters_t);
+  FrameCameraReading camera (const Play&, const KalnaSite&, aspect_ratio_t);
+  void draw (render::DrawList&, const Play&, bool casting);
+}

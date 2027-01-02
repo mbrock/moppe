@@ -339,6 +339,8 @@ namespace moppe {
         return;
       m_point.mouse_time = m_point.age;
       if (m_ready && logic ().m_sand.active) {
+        if (logic ().m_sand.country.active)
+          return;
         sand_pointer (x, y);
         sand::scroll (logic ().m_sand, delta);
         return;
@@ -466,6 +468,20 @@ namespace moppe {
         const auto primary = button == platform::PointerButton::Primary;
         auto& play = logic ().m_sand;
         const sand::Controls controls (m_renderer);
+        if (play.country.active) {
+          if (!primary)
+            return;
+          if (down) {
+            m_point.tap_x = x;
+            m_point.tap_y = y;
+          }
+          const auto i = controls.country_button (m_point.tap_x, m_point.tap_y);
+          if (i == country::leave && down)
+            focus_sand (false);
+          else
+            country::action (play.country, i, down);
+          return;
+        }
         if (primary && down && sand_exit (x, y)) {
           focus_sand (false);
         } else if (primary && down && controls.change (x, y)) {
@@ -1906,6 +1922,15 @@ namespace moppe {
 
       if (logic ().m_sand.active && k != Key::Screenshot && k != Key::Record) {
         auto& play = logic ().m_sand;
+        if (play.country.active) {
+          if (k == Key::Escape && down)
+            focus_sand (false);
+          else
+            for (int i = 0; i < country::leave; ++i)
+              if (sand::country_keys[i] == k)
+                country::action (play.country, i, down);
+          return;
+        }
         if ((k == Key::Mount && !play.digger.riding) || k == Key::Tab) {
           if (down) {
             sand::change_tool (play);

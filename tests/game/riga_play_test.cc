@@ -516,6 +516,7 @@ namespace moppe::test {
       MOPPE_CHECK (includes (RigaAction::open, door));
     MOPPE_CHECK (includes (RigaAction::sand));
     MOPPE_CHECK (includes (RigaAction::sand, 1));
+    MOPPE_CHECK (includes (RigaAction::sand, 2));
     MOPPE_CHECK (includes (RigaAction::slide));
     MOPPE_CHECK (!includes (RigaAction::lift));
     for (const auto& [stance, expected] : offered) {
@@ -539,6 +540,85 @@ namespace moppe::test {
     const auto depth = v.logic.m_sand.depth;
     leave_visit (v.session);
     MOPPE_CHECK (!v.logic.m_sand.active && v.logic.m_sand.depth == depth);
+  }
+
+  MOPPE_TEST (little_country_under_the_deck_leaves_the_garden_intact) {
+    RigaVisit v;
+    v.stand (v.sites.kalna->playhouse, Vec3 (-.35f, 0, 1.42f));
+    auto& tray = v.logic.m_sand;
+    sand::begin (tray);
+    sand::end (tray);
+    const auto sand_before = tray.depth;
+    v.press ();
+    auto& p = tray.country;
+    MOPPE_CHECK (tray.active && p.active);
+    country::action (p, country::scoop, true);
+    v.tick (90);
+    MOPPE_CHECK (p.course.bed[9] > 0 && p.course.bed[23] == 0);
+    leave_visit (v.session);
+    MOPPE_CHECK (!tray.active && !p.active && tray.depth == sand_before);
+    v.press ();
+    MOPPE_CHECK (p.active && p.course.bed[9] > 0);
+  }
+
+  MOPPE_TEST (little_country_five_crossings_and_a_second_turn) {
+    SandPlay tray;
+    country::enter (tray);
+    auto& p = tray.country;
+    auto& c = p.course;
+    const auto wait = [&] (int ticks) {
+      while (ticks-- > 0)
+        sand::step (tray, 1.f / 120 * u::s);
+    };
+    const auto stroke = [&] (int at) {
+      const auto target = at * country::pitch;
+      const auto key =
+        c.bucket < target ? country::swing_right : country::swing_left;
+      country::action (p, key, true);
+      for (int i = 0; i < 900 && abs (c.bucket - target) > 1.2f * country::mm;
+           ++i)
+        wait (1);
+      country::action (p, key, false);
+      country::action (p, country::scoop, true);
+      wait (120);
+    };
+    const auto ride = [&] (int next) {
+      country::action (p, country::ride_on, true);
+      wait (1200);
+      country::action (p, country::ride_on, false);
+      wait (170);
+      MOPPE_CHECK (c.crossing == next);
+    };
+    for (int at : { 9, 34, 9, 34, 23, 34, 23 })
+      stroke (at);
+    ride (country::mountain);
+    stroke (9);
+    stroke (12);
+    ride (country::keep);
+    for (int i = 0; i < 3; ++i) {
+      stroke (18);
+      stroke (34);
+    }
+    ride (country::bridge);
+    for (int i = 13; i <= 22; ++i) {
+      stroke (5);
+      stroke (i);
+    }
+    ride (country::ferry);
+    country::action (p, country::ride_on, true);
+    wait (274);
+    country::action (p, country::ride_on, false);
+    wait (40);
+    stroke (12);
+    MOPPE_CHECK (!p.bike.aboard);
+    country::action (p, country::signal, true);
+    stroke (12);
+    MOPPE_CHECK (p.bike.aboard);
+    stroke (26);
+    ride (country::garden);
+    MOPPE_CHECK (c.hose && c.water > country::floor);
+    country::action (p, country::replay, true);
+    MOPPE_CHECK (c.crossing == country::gorge && !c.hose && !p.bike.done);
   }
 
   MOPPE_TEST (riga_mount_the_digger_beside_the_sand_and_leave) {

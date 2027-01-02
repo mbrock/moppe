@@ -390,6 +390,12 @@ namespace moppe::game::riga {
           abs (z_of (step) + 1.3f * u::m) < .96f * u::m)
         consider (visit (A::slide), .05f * u::m, 1.f * u::m);
 
+      // Between the two posts under the deck, left of the ladder.
+      const auto sill = k.playhouse.local (feet, period);
+      if (abs (x_of (sill) + .35f * u::m) < .71f * u::m &&
+          abs (y_of (sill)) < .61f * u::m &&
+          abs (z_of (sill) - 1.28f * u::m) < .67f * u::m)
+        consider (visit (A::sand, Button::use, 2), .01f * u::m, 1.f * u::m);
       const auto sandpit = sand::frame (k);
       const auto box = sandpit.local (feet, period);
       if (abs (x_of (box)) < 1.61f * u::m && abs (z_of (box)) < 1.55f * u::m &&
@@ -427,7 +433,7 @@ namespace moppe::game::riga {
     }
     if (chosen)
       list.offer (*chosen);
-    if (chosen && chosen->activity == A::sand)
+    if (chosen && chosen->activity == A::sand && !chosen->object)
       list.offer (visit (A::sand, Button::mount, 1));
     return chosen.has_value ();
   }
@@ -582,6 +588,10 @@ namespace moppe::game::riga {
             .385f * u::m,
             A::slide);
         }
+      add (k.playhouse.world (displacement (Vec3 (-.35f, .34f, 1.23f))),
+           k.playhouse.world (displacement (Vec3 (-.35f, 0, 1.42f))),
+           .33f * u::m,
+           A::sand);
       const auto tray = sand::frame (k);
       if ((near (tray.at) - eye).magnitude () < range + 2.f * u::m) {
         const auto stand = tray.world (displacement (Vec3 (0, 0, 1.33f)));
@@ -716,7 +726,10 @@ namespace moppe::game::riga {
       irrigation_play::perform (play, *sites.kalna, a, feet, period);
       break;
     case A::sand:
-      if (a.object)
+      if (a.object == 2) {
+        country::enter (logic.m_sand);
+        logic.m_sand.country.age = -1.6f * u::s;
+      } else if (a.object)
         sand::mount (logic.m_sand);
       else
         sand::begin (logic.m_sand);
@@ -870,6 +883,8 @@ namespace moppe::game::riga {
     case A::irrigate:
       return irrigation_play::label (play, a);
     case A::sand:
+      if (a.object == 2)
+        return "The Little Country";
       return a.object ? "Ride the digger" : "Scoop sand";
     case A::light:
       return "Light the sauna";

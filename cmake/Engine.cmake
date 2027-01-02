@@ -519,6 +519,8 @@ moppe_component(moppe-yard
   moppe/shared/irrigation.cc
   moppe/shared/irrigation_draw.cc
   moppe/shared/lawn.cc
+  moppe/shared/little_country.cc
+  moppe/shared/little_country_draw.cc
   moppe/shared/riga_walk.cc
   moppe/shared/sand_play.cc
   moppe/shared/sand_play_draw.cc

@@ -260,6 +260,22 @@ namespace moppe::game {
                              .67f * std::exp (-22.f * std::abs (t - 1.82f)));
       } else if (tray.active || !tray.falling.empty ()) {
         sand::listen (scene, tray, source (k->sand.at, 8.f * u::m));
+        if (const auto& p = tray.country; p.active) {
+          const auto& c = p.course;
+          scene.arrival =
+            c.celebration > seconds_t {} && c.celebration < .8f * u::s;
+          if (c.hose)
+            scene.watering.nozzle = cue.source;
+          if (c.stroke > .2f * u::s && c.stroke < .6f * u::s)
+            cue.grains = full;
+          if (!p.driving) {
+            scene.bike.pipe = cue.source;
+            scene.bike.pipe.gain *= .34f;
+            scene.bike.speed =
+              scalar_value (abs (p.speed) / (.2f * u::m / u::s)) * full;
+            scene.bike.throttle = (p.go || p.back ? .75f : .08f) * full;
+          }
+        }
       }
     }
 

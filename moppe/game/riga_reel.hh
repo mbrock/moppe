@@ -11,6 +11,7 @@
 #include <moppe/game/yard_view.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/sand_digger.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,8 @@ namespace moppe::game::riga::reel {
     return script == "fukusima-play" || script == "kalna-play" ||
            script == "kalna-yard" || script == "kalna-sand" ||
            script == "kalna-digger" || script == "kalna-water" ||
-           script == "kalna-hose" || script == "hola-play";
+           script == "kalna-hose" || script == "hola-play" ||
+           script == "little-country";
   }
 
   inline void stand (const ScriptStage& s,
@@ -71,6 +73,16 @@ namespace moppe::game::riga::reel {
         }
         return;
       }
+      if (script == "little-country") {
+        const auto& f = sites.kalna->playhouse;
+        stand (s, f, displacement (Vec3 (-.35f, 0, 1.42f)), -f.forward);
+        const auto a = affordances (s.session, s.ground.surface (), &s.around)
+                         .for_button (Button::use);
+        if (!a || a->activity != RigaAction::sand || a->object != 2)
+          throw std::runtime_error ("No opening under the playhouse");
+        perform (s.session, s.ground.surface (), &s.around, *a);
+        return;
+      }
       if (script == "kalna-sand" || script == "kalna-digger") {
         const auto f = sand::frame (*sites.kalna);
         stand (s, f, displacement (Vec3 (0, 0, 1.33f)), -f.forward);
@@ -103,6 +115,94 @@ namespace moppe::game::riga::reel {
       return before < mark && now >= mark;
     };
     const auto& state = s.session.logic ();
+    if (script == "little-country") {
+      auto& p = s.session.logic ().m_sand.country;
+      if (tap (2.f * u::s))
+        country::action (p, country::scoop, true);
+      if (tap (2.15f * u::s))
+        country::action (p, country::ride_on, true);
+      if (tap (3.42f * u::s))
+        country::action (p, country::jump, true);
+      if (tap (4.18f * u::s))
+        country::action (p, country::jump, true);
+      if (tap (5.25f * u::s))
+        country::action (p, country::ride_on, false);
+      if (tap (5.1f * u::s))
+        country::action (p, country::tap, true);
+      if (tap (6.35f * u::s))
+        country::action (p, country::view, true);
+      // Cut to the other crossings once the operator has prepared them.
+      const auto stage = [&] (country::Crossing crossing, int station) {
+        country::lay (p, crossing);
+        p.wide = false;
+        p.bike.x = station * country::pitch;
+        p.go = true;
+        p.course.bucket = country::finish;
+      };
+      if (tap (7.f * u::s)) {
+        stage (country::keep, 10);
+        p.course.bed.fill (88);
+      }
+      if (tap (10.5f * u::s)) {
+        stage (country::bridge, 9);
+        p.course.planks = country::bank - country::dock - 1;
+        p.course.hose = true;
+        p.course.water = country::road - 6 * country::mm;
+      }
+      if (tap (11.36f * u::s) || tap (12.58f * u::s))
+        country::action (p, country::jump, true);
+      if (tap (14.f * u::s)) {
+        stage (country::ferry, country::dock);
+        p.go = false;
+        p.course.bucket = p.bike.x;
+        country::action (p, country::signal, true);
+        country::action (p, country::tap, true);
+      }
+      if (tap (14.4f * u::s) || tap (17.75f * u::s))
+        country::action (p, country::scoop, true);
+      if (tap (15.4f * u::s))
+        p.right = true;
+      if (tap (17.7f * u::s))
+        p.right = false;
+      if (tap (18.75f * u::s))
+        p.go = true;
+      if (tap (19.75f * u::s))
+        country::action (p, country::jump, true);
+      // Truck around the spindle with the rider, keeping the summer
+      // garden beyond the blade out of focus at this scale.
+      const auto tray = sand::frame (*s.places.riga.kalna);
+      const auto lens = [&] (int lead, int out, int up, int look, int field) {
+        const auto point = [&] (int dx, int dr, int dy) {
+          const auto v =
+            sand::detail::swing (country::angle (p.bike.x + dx * country::mm),
+                                 country::radius + dr * country::mm);
+          return along (tray.across (), x_of (v)) +
+                 along (tray.forward, z_of (v)) +
+                 displacement ({}, p.bike.y + dy * country::mm, {});
+        };
+        const auto eye = point (lead, out, up);
+        const auto target = point (look, 0, 38);
+        s.cameras.insert ({ tray.at,
+                            eye,
+                            target,
+                            CaptureCameras::Lens::portrait (
+                              field * u::deg, (target - eye).magnitude ()) });
+      };
+      const auto t = seconds_value (now);
+      if (t > 1.72f && t < 3.4f)
+        lens (132, 112, 26, 4, 38);
+      else if (t >= 3.4f && t < 5.1f)
+        lens (-40, 228, 61, 26, 38);
+      else if (t >= 7 && t < 10.5f)
+        lens (int (100 * (9 - t)), 278, 116, 14, 43);
+      else if (t >= 10.5f && t < 14)
+        lens (int (95 * (12 - t)), 152, 34, 12, 44);
+      else if (t >= 14 && t < 18.7f)
+        lens (int (108 * (16 - t)), 497, 152, 0, 45);
+      else if (t >= 18.7f)
+        lens (-113, 148, 49, 24, 41);
+      return input;
+    }
     if (script == "kalna-sand") {
       auto& tray = s.session.logic ().m_sand;
       const auto width = s.renderer ? s.renderer->width_pts () : 1280;

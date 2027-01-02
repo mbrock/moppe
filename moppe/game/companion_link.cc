@@ -466,7 +466,11 @@ namespace moppe::game {
       second.sequence = state.sequence++;
       second.fleet_mask = part_b;
       second.customization.reset ();
-      second.picks.clear ();
+      // Make room for the sand profile beside the wildfire window.
+      if (snapshot.country.active)
+        snapshot.picks.clear ();
+      else
+        second.picks.clear ();
       second.felled.clear ();
       second.wildfires.clear ();
       second.chat_seq = 0;

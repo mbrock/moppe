@@ -19,7 +19,10 @@ namespace moppe::game {
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
       constexpr std::uint8_t wire_version = 43;
-      constexpr std::uint8_t cable_version = wire_version | 0x80;
+      constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
+      constexpr bool supported (std::uint8_t version) {
+        return (version & ~(cable_tail | country_tail)) == wire_version;
+      }
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -826,11 +829,12 @@ namespace moppe::game {
 
       constexpr auto visit_snapshot = [] (auto& io, auto& s) {
         std::uint32_t magic = wire_magic;
-        std::uint8_t version = s.cable.outing ? cable_version : wire_version;
+        std::uint8_t version = wire_version |
+                               (s.cable.outing ? cable_tail : 0) |
+                               (s.country.active ? country_tail : 0);
         io.fields (magic, version);
         if constexpr (io.is_reader) {
-          if (!io.good () || magic != wire_magic ||
-              (version != wire_version && version != cable_version)) {
+          if (!io.good () || magic != wire_magic || !supported (version)) {
             io.spoil ();
             return;
           }
@@ -999,8 +1003,8 @@ namespace moppe::game {
         }
         // Keep ordinary packets byte-identical. Only outing participants
         // use the extended version, so a truncated suffix fails decoding.
-        auto& c = s.cable;
-        if (version == cable_version) {
+        if (version & cable_tail) {
+          auto& c = s.cable;
           io.fields (c.outing,
                      c.latched,
                      c.catches,
@@ -1021,6 +1025,35 @@ namespace moppe::game {
             c.rise >= meters_t {} && c.rise < 5000.f * u::m &&
             c.travel >= seconds_t {} && c.travel <= CableSignal::approach &&
             c.crossing >= seconds_t {} && c.crossing <= CableSignal::duration);
+        }
+        // Only the digger sends the sand profile. Riders send their pose.
+        auto& p = s.country;
+        if constexpr (io.is_reader)
+          p.active = version & country_tail;
+        if (p.active) {
+          auto& c = p.course;
+          io.bit_flags (p.driving, p.yielding);
+          io.fields (c.round, c.crossing);
+          io.check (c.crossing <= country::garden);
+          if (p.driving) {
+            for (auto& h : c.bed)
+              io.field (h);
+            io.fields (c.planks, c.bucket, c.stroke, c.celebration, c.water);
+            io.bit_flags (c.loaded, c.hose, c.lifting);
+            io.check (c.planks <= country::bank - country::dock - 1 &&
+                      c.bucket >= country::pitch &&
+                      c.bucket <= country::finish && c.stroke >= seconds_t {} &&
+                      c.stroke <= 1.f * u::s && c.celebration >= seconds_t {} &&
+                      c.celebration <= 4.f * u::s &&
+                      c.water >= country::floor && c.water <= country::road);
+          } else {
+            auto& b = p.bike;
+            io.fields (b.x, b.y, b.tilt);
+            io.bit_flags (b.waiting, b.aboard, b.done);
+            io.check (b.x >= country::pitch && b.x <= country::finish &&
+                      b.y >= country::floor && b.y <= .6f * u::m &&
+                      abs (b.tilt) <= 1.6f * u::rad);
+          }
         }
       };
     }
@@ -1047,8 +1080,7 @@ namespace moppe::game {
     std::uint8_t peer_version = 0;
     in.fields (magic, peer_version);
     if (!in.good () || magic != wire_impl::wire_magic ||
-        peer_version == wire_impl::wire_version ||
-        peer_version == wire_impl::cable_version)
+        wire_impl::supported (peer_version))
       return std::nullopt;
     return peer_version;
   }

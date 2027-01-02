@@ -647,6 +647,19 @@ namespace moppe::game {
       t,      std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one])
     };
     const blend_weight_t within = w.within;
+    if (a.country.active && b.country.active &&
+        a.country.driving == b.country.driving &&
+        a.country.course.round == b.country.course.round) {
+      auto& p = result.country;
+      const auto& old = a.country;
+      p.course.bucket = mix (old.course.bucket, p.course.bucket, within);
+      if (abs (old.bike.x - p.bike.x) < .12f * u::m &&
+          old.bike.aboard == p.bike.aboard) {
+        p.bike.x = mix (old.bike.x, p.bike.x, within);
+        p.bike.y = mix (old.bike.y, p.bike.y, within);
+        p.bike.tilt = mix (old.bike.tilt, p.bike.tilt, within);
+      }
+    }
     if (a.camera.lens > degrees_t {} && b.camera.lens > degrees_t {} &&
         a.camera.helmet == b.camera.helmet &&
         !leapt (a.camera.eye, b.camera.eye)) {
