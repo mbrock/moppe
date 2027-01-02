@@ -79,7 +79,7 @@ namespace moppe::game::country {
     bool held = false, sprung = false;
     seconds_t buffer {}, preload {}, air {}, landed = 1.f * u::s;
     meters_t launch = road, follow = road;
-    seconds_t age {}, rescue {};
+    seconds_t age {}, rescue {}, remainder {};
     meters_t checkpoint = pitch;
   };
 
@@ -104,14 +104,16 @@ namespace moppe::game::country {
   void action (Play&, int button, bool down);
   void step (SandPlay&, seconds_t);
   meters_t height (const Course&, meters_t);
-  // X and Y describe the path under the bike. As the bars lift, keep
-  // the rear tyre planted until the axle midpoint clears the lip.
+  // The two contact patches rotate with the axles. A single tyre can
+  // still support the bike even with nothing under the crank.
+  inline meters_t support (const Course& c, meters_t x, radians_t tilt) {
+    const auto reach = axle * libm::cos (tilt);
+    const auto lift = axle * libm::sin (tilt);
+    return std::max (height (c, x - reach) + lift,
+                     height (c, x + reach) - lift);
+  }
   inline meters_t chassis (const Course& c, const Bike& b) {
-    if (b.aboard || b.tilt <= radians_t {})
-      return b.y;
-    const auto rear = height (c, b.x - axle);
-    return std::max (
-      b.y, std::min (rear, height (c, b.x)) + axle * libm::sin (b.tilt));
+    return b.aboard ? b.y : std::max (b.y, support (c, b.x, b.tilt));
   }
   FrameCameraReading camera (const Play&, const KalnaSite&, aspect_ratio_t);
   void draw (render::DrawList&, const Play&, bool casting, render::Renderer*);

@@ -680,6 +680,53 @@ namespace moppe::test {
     }
   }
 
+  MOPPE_TEST (little_country_tyres_clear_the_cut_at_display_rates) {
+    for (auto [crossing, start] : { std::pair { country::gorge, 3 },
+                                    std::pair { country::mountain, 7 },
+                                    std::pair { country::bridge, 18 } }) {
+      country::Bike reference;
+      for (int hz : { 120, 180, 240 }) {
+        SandPlay tray;
+        country::enter (tray);
+        auto& p = tray.country;
+        country::lay (p, crossing);
+        const auto& b = p.bike;
+        const bool ramp = crossing == country::bridge;
+        if (ramp)
+          p.course.planks = country::bank - country::dock - 2;
+        p.bike.x = start * country::pitch;
+        country::action (p, country::ride_on, true);
+        auto previous = b.y;
+        for (int i = 0; i < 3 * hz / 2; ++i) {
+          if (ramp && i == 4 * hz / 5)
+            country::action (p, country::jump, true);
+          sand::step (tray, (1.f / hz) * u::s);
+          const auto y = country::chassis (p.course, b);
+          for (int end : { -1, 1 }) {
+            const auto x = b.x + end * country::axle * libm::cos (b.tilt);
+            const auto tyre = y + end * country::axle * libm::sin (b.tilt);
+            MOPPE_CHECK (tyre + .01f * country::mm >=
+                         country::height (p.course, x));
+          }
+          if (crossing == country::gorge) {
+            MOPPE_CHECK (y <= previous + .01f * country::mm);
+            if (b.y < country::road && b.y > country::floor)
+              MOPPE_CHECK (p.air > seconds_t {});
+          }
+          previous = y;
+        }
+        if (crossing == country::mountain)
+          MOPPE_CHECK (b.x + country::axle <= 10 * country::pitch);
+        if (crossing == country::gorge)
+          MOPPE_CHECK (b.y == country::floor);
+        if (hz == 120)
+          reference = b;
+        else
+          MOPPE_CHECK (b.x == reference.x && b.y == reference.y);
+      }
+    }
+  }
+
   MOPPE_TEST (little_country_jump_the_last_gap_or_finish_the_bridge) {
     for (int press : { -1, 96, 120 }) {
       SandPlay tray;

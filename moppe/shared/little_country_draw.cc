@@ -373,15 +373,18 @@ namespace moppe::game::country {
         p.impact.numerical_value_in (one) *
         (1.f - smoothstep (0.f, .18f, seconds_value (p.landed)));
       const bool wood = on_planks (p);
-      if (!p.driving && p.speed > 40 * mm / u::s &&
-          b.y <= height (c, b.x) + mm && (!wood || burst > 0.f))
+      const auto rear = b.x - axle * libm::cos (b.tilt);
+      const auto bed = height (c, rear);
+      if (!p.driving && !b.aboard && p.speed > 40 * mm / u::s &&
+          chassis (c, b) - axle * libm::sin (b.tilt) <= bed + mm &&
+          (!wood || burst > 0.f))
         for (int i = 0; i < 24; ++i) {
           const auto t = std::fmod (seconds_value (p.age) * 3 + i / 24.f, 1.f);
           const auto at =
-            point (b.x - (20 + 83 * t) * mm,
-                   b.y + (26 + i % 7 * 6 + burst * 98) * t * (1 - t) * mm,
+            point (rear - 83 * t * mm,
+                   bed + (26 + i % 7 * 6 + burst * 98) * t * (1 - t) * mm,
                    (i % 9 - 4) * t * 7 * mm);
-          dl.color (b.y <= c.water + 2 * mm ? foam : i % 2 ? honey : wet);
+          dl.color (bed <= c.water + 2 * mm ? foam : i % 2 ? honey : wet);
           sand::detail::fleck (dl, at, (1.6f + burst - t) * mm, i);
         }
       dl.end ();

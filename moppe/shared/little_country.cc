@@ -161,21 +161,50 @@ namespace moppe::game::country {
       p.speed += std::clamp (speed - p.speed, -accel * dt, accel * dt);
       const auto next = std::clamp (b.x + p.speed * dt, pitch, finish);
       const auto h = height (c, next);
-      const bool ramp = springboard (c) && next >= lip - pitch && next <= lip;
-      // The front wheel can overhang the loose board. Its support is
-      // the face of the board, not the bottom of the cut beyond it.
-      const auto ahead =
-        ramp ? h + 17 * mm * (kick / pitch) : height (c, next + 17 * mm);
-      const auto behind = height (c, next - 17 * mm);
-      const auto steep = abs (ahead - behind) > (c.hose ? 36 : 27) * mm;
+      // Test the leading tyre, not the crank, against a wall. Keep the
+      // grading tolerance independent of the wheelbase and the pose.
+      const auto direction = p.speed < speed_t {} ? -1 : 1;
+      const auto reach = axle * libm::cos (b.tilt);
+      const auto lead = next + direction * reach;
+      const auto limit = (c.hose ? 36 : 27) * mm;
+      const auto grade = [&] (meters_t x) {
+        return height (c, x + 17 * mm) - height (c, x - 17 * mm);
+      };
+      const auto tyre = chassis (c, b) + direction * axle * libm::sin (b.tilt);
+      const bool wall = direction * grade (lead) > limit &&
+                        height (c, lead) > tyre &&
+                        height (c, lead) > height (c, b.x + direction * reach);
       const bool tunnel =
         c.crossing == keep && abs (next - castle * pitch) < 108 * mm;
-      if ((!tunnel || h <= road + 32 * mm) &&
-          (h <= b.y || (!steep && h < b.y + 5 * mm)))
+      if (!wall && (!tunnel || h <= road + 32 * mm))
         b.x = next;
       else
         p.speed = {};
-      const auto ground = height (c, b.x);
+      const bool ramp = springboard (c) && b.x >= lip - pitch && b.x <= lip;
+      const auto behind = height (c, b.x - reach);
+      const auto ahead = height (c, b.x + reach);
+      auto slope = libm::atan2 (ahead - behind, 2 * reach);
+      bool tipping = false;
+      if (ramp) {
+        // Continue the board under the overhanging front wheel.
+        if (b.x + reach > lip)
+          slope = libm::atan2 (kick, pitch);
+      } else if (abs (ahead - behind) > limit ||
+                 abs (grade (b.x + reach)) > limit ||
+                 abs (grade (b.x - reach)) > limit) {
+        // A wall isn't a landing slope. Tip off the bank only as the
+        // midpoint passes the edge, not when the front tyre goes over.
+        constexpr auto drop = .35f * u::rad;
+        const auto trailing = direction > 0 ? behind : ahead;
+        const auto leading = direction > 0 ? ahead : behind;
+        tipping = p.speed != speed_t {} && trailing > height (c, b.x) &&
+                  trailing > leading;
+        slope = tipping && trailing > leading + limit ? -direction * drop
+                                                      : radians_t {};
+      }
+      // A glancing contact with the departing bank can push the tyre
+      // clear, but can't count as a second landing or refill the jump.
+      const auto ground = tipping ? height (c, b.x) : support (c, b.x, slope);
       // Once the pegs unload, neither holding nor releasing adds lift.
       constexpr auto gravity = 1820 * mm / second / second;
       b.y += (p.rise - gravity * dt / 2) * dt;
@@ -185,7 +214,8 @@ namespace moppe::game::country {
         p.rise = {};
       }
       const auto previous = b.tilt;
-      if (b.y <= ground) {
+      const bool on_board = ramp && !p.sprung && p.air == seconds_t {};
+      if (on_board || (b.y <= ground && !(p.sprung && p.rise > speed_t {}))) {
         if (p.air > .105f * second) {
           p.impact = std::clamp (
                        scalar_value (-p.rise / (265 * mm / second)), 0.f, 1.f) *
@@ -197,10 +227,7 @@ namespace moppe::game::country {
         p.launch = ground;
         b.y = ground;
         p.rise = ramp ? p.speed * (kick / pitch) : speed_t {};
-        // At a loading lip the fork supports the front wheel. Its
-        // probe otherwise sees the bottom of the channel below it.
-        const bool on_lip = b.waiting && behind == ground && ahead < ground;
-        b.tilt = on_lip ? radians_t {} : libm::atan2 (ahead - behind, 34 * mm);
+        b.tilt = slope;
       } else {
         p.air += dt;
         // Let the bike come through under the rider, then match the bank.
@@ -208,8 +235,6 @@ namespace moppe::game::country {
         const auto trim = p.back ? -.12f : p.go ? .035f : 0.f;
         const auto angle = std::clamp (lift * .29f + trim, -.13f, .32f);
         const auto clearance = b.y + p.rise * (.025f * second) - ground;
-        const auto slope =
-          steep ? radians_t {} : libm::atan2 (ahead - behind, 34 * mm);
         const auto reach =
           p.rise > speed_t {}
             ? 1.f
@@ -227,6 +252,8 @@ namespace moppe::game::country {
         const auto room = scalar_value ((b.y - ground) / axle) * u::rad;
         b.tilt = std::clamp (b.tilt, -room, room);
       }
+      if (tipping)
+        b.y = chassis (c, b);
       const auto line = b.y - std::clamp (b.y - p.launch, 0 * mm, 26 * mm);
       p.follow += (line - p.follow) * std::min (1.f, 14.f * seconds_value (dt));
       if (b.y < std::max (floor + 20 * mm, c.water - 8 * mm)) {
@@ -323,7 +350,7 @@ namespace moppe::game::country {
       lay (p, gorge);
   }
 
-  void step (SandPlay& tray, seconds_t dt) {
+  static void tick (SandPlay& tray, seconds_t dt) {
     auto& p = tray.country;
     auto& c = p.course;
     p.age += dt;
@@ -372,5 +399,17 @@ namespace moppe::game::country {
     }
     d.idle =
       p.left || p.right || c.stroke > seconds_t {} ? seconds_t {} : d.idle + dt;
+  }
+
+  void step (SandPlay& tray, seconds_t dt) {
+    // Sand bounds the substep, but a 144 Hz frame is still shorter than
+    // a tick. Keep the pump and the lip crossing on the same clock.
+    constexpr auto interval = (1.f / 120) * second;
+    auto& remainder = tray.country.remainder;
+    remainder += dt;
+    while (remainder + .000001f * second >= interval) {
+      remainder -= interval;
+      tick (tray, interval);
+    }
   }
 }
