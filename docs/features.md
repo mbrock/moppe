@@ -1754,6 +1754,12 @@ build, test, and change the code; read this when working on a feature.
   throttle, leaving bends to the usual road assist. The value in metres
   wraps round the loop. This needs a land vehicle and a world with the
   bus road. Snowmobiles keep their snowfield.
+  To film off-road, give `MOPPE_DEMO_ROAD=64424,38400,-70` instead:
+  x and z in metres, then heading in degrees from +z toward +x. Scout
+  the run first. The driver holds the throttle even away from a road
+  and won't steer around trees, water or the edge of a cliff.
+  The same triple can launch `boat` or `jet_ski` on open water, keeping
+  the water autopilot. A dry or frozen mark leaves the usual berth.
   Nearby tyres cast tight contact shadows on the road. They follow
   the springs on each wheel, including the tractor's trailer and other
   players' vehicles. They fade as the tyres lift off and beyond 26 m.

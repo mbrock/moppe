@@ -2,6 +2,8 @@
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
+#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +15,8 @@ namespace moppe::terrain {
   }
 
   RockShelves::RockShelves (const map::SurfaceReadings& readings,
+                            const map::SurfaceGeometry& ground,
+                            const WaterSheets& water,
                             std::uint32_t seed)
       : m_seed (seed) {
     const auto& alvar = spatial::get<map::alvar_abundance> (readings);
@@ -27,6 +31,9 @@ namespace moppe::terrain {
     // Two bits per coarse cell, 4 MiB on the 80 km map. Keep both the
     // coast and the approaches to the trail clear of new ledges.
     m_exposure.resize ((count + 3) / 4);
+    const GlacierTongue glacier (readings, ground, water);
+    if (biome_study (readings.domain ()))
+      m_sand_and_ice.resize (m_exposure.size ());
     parallel_for (m_exposure.size (), 16384, [&] (auto first, auto last) {
       for (std::size_t b = first; b < last; ++b) {
         unsigned packed = 0;
@@ -35,14 +42,30 @@ namespace moppe::terrain {
           const proportion_t exposed =
             std::max (band (0.18f * full_rock, 0.62f * full_rock, alvar[i]),
                       band (0.12f * full_rock, 0.52f * full_rock, rock[i]));
-          if (exposed <= 0.f * full_rock || shore[i] < 7.9f * u::m ||
-              trail[i] > 0.42f * full_rock || home[i] > 0.01f * full_rock)
+          if (shore[i] < 7.9f * u::m || trail[i] > 0.42f * full_rock ||
+              home[i] > 0.01f * full_rock)
+            continue;
+          auto strength = exposed;
+          if (!m_sand_and_ice.empty ()) {
+            // High nibble: transverse ice folds. Low nibble: sand.
+            if (glacier[i] > .35f * full_rock) {
+              m_sand_and_ice[b] |= 1u << (4 + k);
+              packed |= 3u << (2 * k);
+              continue;
+            }
+            const auto sand = provinces (readings, ground, water, i).desert;
+            if (sand > exposed) {
+              strength = sand;
+              m_sand_and_ice[b] |= 1u << k;
+            }
+          }
+          if (strength == 0.f * full_rock)
             continue;
           const auto dry =
             full_rock - band (0.32f * full_rock, 0.62f * full_rock, wet[i]);
           const auto clear =
             full_rock - band (0.f * full_rock, 0.42f * full_rock, trail[i]);
-          const auto cover = portion (portion (exposed, dry), clear);
+          const auto cover = portion (portion (strength, dry), clear);
           packed |= static_cast<unsigned> (
                       std::lround (3.f * cover.numerical_value_in (one)))
                     << (2 * k);
@@ -68,7 +91,13 @@ namespace moppe::terrain {
       const auto i =
         ((tile.origin_z + z) % domain.height ()) * domain.width () +
         (tile.origin_x + x) % domain.width ();
-      return ((m_exposure[i / 4] >> (2 * (i % 4))) & 3u);
+      const int level = (m_exposure[i / 4] >> (2 * (i % 4))) & 3;
+      if (m_sand_and_ice.empty ())
+        return level;
+      const auto mask = m_sand_and_ice[i / 4];
+      if (mask & (16u << (i % 4)))
+        return 4;
+      return (mask & (1u << (i % 4))) ? -level : level;
     };
     const auto laps = [&] (meters_t span) {
       return static_cast<std::uint32_t> (std::max (
@@ -117,7 +146,9 @@ namespace moppe::terrain {
           continue;
         if (shaped.empty ())
           shaped.assign (heights.begin (), heights.end ());
-        const auto cover = (static_cast<float> (level) / 3.f) * proportion[one];
+        const auto cover =
+          (static_cast<float> (std::min (3, std::abs (level))) / 3.f) *
+          proportion[one];
         for (std::size_t z = bz * factor; z < (bz + 1) * factor; ++z)
           for (std::size_t x = bx * factor; x < (bx + 1) * factor; ++x) {
             const auto edge = std::min ({ x, w - 1 - x, z, h - 1 - z });
@@ -126,8 +157,28 @@ namespace moppe::terrain {
             const auto border = band (0.f * full_rock,
                                       3.f * full_rock,
                                       static_cast<float> (edge) * full_rock);
-            const auto rise = raised (at (tile.origin_x, x, domain.width ()),
-                                      at (tile.origin_z, z, domain.height ()));
+            const auto east = at (tile.origin_x, x, domain.width ());
+            const auto south = at (tile.origin_z, z, domain.height ());
+            auto rise = raised (east, south);
+            if (level == 4) {
+              const auto bend = periodic_noise (east, south, extent, m_seed);
+              const auto phase =
+                (2000.f * east + 400.f * south).numerical_value_in (one) +
+                .9f * bend.numerical_value_in (one);
+              const auto gap = std::abs (phase - std::round (phase));
+              rise =
+                throw_height * (.08f - .32f * std::max (0.f, 1.f - gap * 5.f));
+            } else if (level < 0) {
+              // Two planes meet at a wandering crest. Integer windings
+              // close both seams; the short slip face looks downwind.
+              const auto bend = periodic_noise (east, south, extent, m_seed);
+              const auto phase =
+                (2400.f * east + 600.f * south).numerical_value_in (one) +
+                .65f * bend.numerical_value_in (one);
+              const auto t = phase - std::floor (phase);
+              rise =
+                throw_height * (std::min (t / .68f, (1.f - t) / .32f) - .5f);
+            }
             shaped[z * w + x] +=
               ElevationChange (portion (rise, portion (cover, border)));
           }

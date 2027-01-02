@@ -7,6 +7,7 @@
 #include <moppe/game/raster_cache.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/biome_study.hh>
 #include <moppe/terrain/downhill.hh>
 #include <moppe/terrain/moisture.hh>
 #include <moppe/terrain/readings.hh>
@@ -395,14 +396,17 @@ namespace moppe::game {
     // The join names the readings in the order the bundle declares them; a
     // world is finished when every one of them is present.
     return { std::move (sheets),
-             spatial::join (std::move (moisture),
-                            terrain::waterline_proximity (waterline),
-                            map::analyze_geology_materials (geometry),
-                            std::move (habitat),
-                            std::move (cover),
-                            use,
-                            std::move (vegetation),
-                            std::move (disturbance)) };
+             spatial::join (
+               std::move (moisture),
+               terrain::waterline_proximity (
+                 waterline,
+                 biome_study (geometry.domain ()) ? 120.f * u::m : 8.f * u::m),
+               map::analyze_geology_materials (geometry),
+               std::move (habitat),
+               std::move (cover),
+               use,
+               std::move (vegetation),
+               std::move (disturbance)) };
   }
 
   // The baker and live generation must make exactly the same choices.

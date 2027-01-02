@@ -22,6 +22,8 @@
 #   play      on foot at the trailhead, no opening (the default)
 #   soccer    one shared keyboard, one pass and the last leaves
 #   sun-clocks  autumn call and five answers at the shooting range
+#   biomes    chalk and desert study, then the snowfield and lake
+#   orchard   run along the lemon terraces in the 80 km study
 #   toboggan  the banked turn and the jump onto the lake
 #   toboggan-trailer  three runs, from the berries to opening day
 #   rally     drive the gravel circuit with throttle alone
@@ -322,6 +324,18 @@ case $scene in
     set -- --world-size 10 "$@"
     if [[ -z $sound ]]; then audio=1; fi
     : "${seconds:=10}" ;;
+  orchard)
+    stage MOPPE_BIOMES=1 MOPPE_OPENING=none MOPPE_WALK=orchard \
+      MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=15.5 MOPPE_WEATHER=fair \
+      MOPPE_SEASON=summer MOPPE_HUD=none MOPPE_CUSTOMIZER=off
+    set -- --world-size 80 --terrain-resolution 4096 --seed 123 "$@"
+    : "${seconds:=7}" ;;
+  biomes)
+    stage MOPPE_BIOMES=1 MOPPE_OPENING="$root/film/biomes.shots" \
+      MOPPE_CLOCK=16.9 MOPPE_WEATHER=fair MOPPE_SEASON=summer \
+      MOPPE_HUD=none MOPPE_CUSTOMIZER=off
+    set -- --world-size 80 --terrain-resolution 4096 "$@"
+    : "${seconds:=6}" ;;
   toboggan|toboggan-trailer)
     if [[ $scene == toboggan-trailer ]]; then
       stage MOPPE_TOBOGGAN=trailer MOPPE_CLOCK=14

@@ -1,5 +1,6 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/demo_staging.hh>
+#include <moppe/game/opening.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/water_cannon.hh>
@@ -55,6 +56,10 @@ namespace moppe::game {
             if (place (distance))
               break;
         }
+      } else if (const auto& start = options.start) {
+        set_down (session,
+                  { .machine = ground.on_ground (start->at),
+                    .heading = forward_from (start->heading, 0.f * u::deg) });
       } else if (const auto mark = options.road_mark;
                  mark && stage.road && stage.road->length () > meters_t {}) {
         const auto at = fmod (*mark, stage.road->length ());
@@ -446,6 +451,17 @@ namespace moppe::game {
     if (stage.boat_demo || stage.jet_ski_demo) {
       session.set_mode (stage.boat_demo ? Doing::driving (Machine::boat)
                                         : Doing::driving (Machine::jet_ski));
+      if (const auto& start = options.start) {
+        const auto heading = forward_from (start->heading, 0.f * u::deg);
+        const auto& ground = stage.ground;
+        const auto level =
+          terrain::surface_elevation_value (ground.still_water (start->at)) *
+          u::m;
+        if (level > y_of (ground.on_ground (start->at)) &&
+            !ground.frozen_water (start->at))
+          set_down (session,
+                    sandbox_arrival (session, ground, start->at, heading));
+      }
       logic.m_cam_mode = CAM_CHASE;
       session.settle_camera (stage.ground.surface ());
     }
