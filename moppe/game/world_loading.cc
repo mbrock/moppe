@@ -16,7 +16,7 @@
 #include <moppe/runtime/process.hh>
 
 #include <moppe/map/surface.hh>
-#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/biomes.hh>
 #include <moppe/terrain/glacier_tongue.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/readings.hh>
@@ -352,9 +352,8 @@ namespace moppe::game {
         recipe.resolution (), recipe.resolution (), recipe.extent ());
       const auto& landscape = job.params.landscape;
       const auto& levels = landscape.levels;
-      const bool study = biome_study (domain);
       if (const std::string bundled = bundled_world_cache ();
-          !study && !landscape.reshapes_land () && !bundled.empty () &&
+          !landscape.reshapes_land () && !bundled.empty () &&
           terrain::uses_default_route_policy (domain)) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
@@ -380,9 +379,6 @@ namespace moppe::game {
       auto world_cache_file = land_override || !landscape.pins.empty ()
                                 ? std::string {}
                                 : world_cache_name (recipe, state.cache_config);
-      // Reuse the pristine land, never another landscape's finished roads.
-      if (study && !world_cache_file.empty ())
-        world_cache_file += ".biomes4-glacier";
       if (landscape.reshapes_land () && !world_cache_file.empty ()) {
         world_cache_file += ".shape1-";
         for (auto feature :
@@ -581,7 +577,7 @@ namespace moppe::game {
                                (lakes == Landscape::high ? -.75f : .65f));
         }
       }
-      if (study) {
+      if (has_provinces (domain)) {
         const auto sea =
           terrain::surface_elevation_point (recipe.water_datum ());
         auto& heights = spatial::get<terrain::surface_elevation> (surface);
@@ -651,7 +647,8 @@ namespace moppe::game {
                     "Following the ridges and dry ground");
       co_await turns.receive ();
       SurfaceBuildCache build_cache;
-      if (!study && !landscape.reshapes_land () && found != land_paths.end () &&
+      if (!has_provinces (domain) && !landscape.reshapes_land () &&
+          found != land_paths.end () &&
           terrain::wants_convivial_route_graph (domain)) {
         // Embedded files are unpacked individually. Resolve the matching
         // companion through the same provider as the land that was read.
@@ -726,7 +723,7 @@ namespace moppe::game {
       co_await turns.receive ();
       disturb_surface (
         surface, recipe, water, roads, readings, &build_cache, &route_graph);
-      if (study) {
+      if (has_provinces (domain)) {
         const terrain::GlacierTongue glacier (readings, surface, water);
         for (std::size_t i = 0; i < domain.size (); ++i) {
           const auto [chalk, desert] =

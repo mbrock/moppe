@@ -17,7 +17,6 @@
 #include <iostream>
 #include <memory>
 #include <numbers>
-#include <string>
 #include <vector>
 
 using namespace moppe;
@@ -634,11 +633,7 @@ MOPPE_TEST (wind_ribs_keep_the_water_and_coarse_surface) {
     spatial::get<surface_elevation> (water)[i] =
       x == 402 ? coarse[i] + 1.f * u::m : coarse[i];
   }
-  const auto* old = environment ("MOPPE_BIOMES");
-  const std::string saved = old ? old : "";
-  set_environment ("MOPPE_BIOMES", "1");
   RockShelves shelves (readings, ground, water, 123);
-  set_environment ("MOPPE_BIOMES", old ? saved.c_str () : nullptr);
   std::vector<SurfaceElevation> fine (32 * 32);
   for (std::size_t i = 0; i < fine.size (); ++i)
     fine[i] = coarse[tile.origin_x + (i % 32) / 4];
@@ -659,6 +654,26 @@ MOPPE_TEST (wind_ribs_keep_the_water_and_coarse_surface) {
       MOPPE_CHECK (abs (sum) < .001f * u::m);
     }
   MOPPE_CHECK (raised > 0);
+}
+
+MOPPE_TEST (regional_settling_changes_local_relief_without_moving_the_rim) {
+  const TerrainDomain grid (512, 512, 156.25f * u::m, 156.25f * u::m);
+  std::vector<SurfaceElevation> bed (grid.size ());
+  // Repeat exactly the same asymmetric hills in all three climates.
+  for (std::size_t i = 0; i < bed.size (); ++i) {
+    const auto [x, z] = grid.index (i);
+    bed[i] = surface_elevation_point (
+      (200.f + float ((x % 8) * (z % 8) + x % 4)) * u::m);
+  }
+  const auto north = refine_tile (grid, bed, { 64, 320, 8, 8 });
+  for (const auto tile :
+       { TileBounds { 120, 48, 8, 8 }, TileBounds { 400, 232, 8, 8 } }) {
+    const auto local = refine_tile (grid, bed, tile);
+    MOPPE_CHECK (local.bicubic_baseline == north.bicubic_baseline);
+    MOPPE_CHECK (local.heights != north.heights);
+    MOPPE_CHECK (local.max_edge_pin_error == meters_t {});
+    MOPPE_CHECK (local.max_honesty_error < .001f * u::m);
+  }
 }
 
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {

@@ -2,7 +2,7 @@
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
-#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/biomes.hh>
 #include <moppe/terrain/glacier_tongue.hh>
 
 #include <algorithm>
@@ -32,7 +32,7 @@ namespace moppe::terrain {
     // coast and the approaches to the trail clear of new ledges.
     m_exposure.resize ((count + 3) / 4);
     const GlacierTongue glacier (readings, ground, water);
-    if (biome_study (readings.domain ()))
+    if (has_provinces (readings.domain ()))
       m_sand_and_ice.resize (m_exposure.size ());
     parallel_for (m_exposure.size (), 16384, [&] (auto first, auto last) {
       for (std::size_t b = first; b < last; ++b) {
@@ -166,8 +166,13 @@ namespace moppe::terrain {
                 (2000.f * east + 400.f * south).numerical_value_in (one) +
                 .9f * bend.numerical_value_in (one);
               const auto gap = std::abs (phase - std::round (phase));
+              // Break the down-valley lip into separate seracs. The
+              // projection below pays for each split from its shoulders.
+              const auto joint = periodic_noise (east, south, course, m_seed);
+              const auto split = std::max (0.f, 1.f - gap * 6.f);
               rise =
-                throw_height * (.08f - .32f * std::max (0.f, 1.f - gap * 5.f));
+                throw_height *
+                (.12f - split * (.26f + .68f * joint.numerical_value_in (one)));
             } else if (level < 0) {
               // Two planes meet at a wandering crest. Integer windings
               // close both seams; the short slip face looks downwind.

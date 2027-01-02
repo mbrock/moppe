@@ -3,9 +3,11 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
 #include <moppe/shared/mesh_primitives.hh>
-#include <moppe/terrain/biome_study.hh>
+#include <moppe/terrain/biomes.hh>
+#include <moppe/terrain/glacier_tongue.hh>
 
 #include <iostream>
+#include <optional>
 
 namespace moppe::game {
   namespace orchard {
@@ -42,29 +44,70 @@ namespace moppe::game {
         dl.rotate (a, world_up);
         const auto h = (1.94f + .13f * k) * m;
         const auto reach = (1.22f - .09f * k) * m;
-        dl.translate (panel_point (reach, h, {}));
-        dl.color (DisplayColor (.18f + .02f * k, .34f + .027f * k, .075f));
-        dl.sphere (.89f * m, 8, 5);
-        for (int j = 0; j < 10; ++j) {
-          const auto b = (j * 2.4f + seed) * u::rad;
-          const auto c = libm::cos (b), s = libm::sin (b);
+        // A pruned scaffold carries sprays of leaves. Keep sky between
+        // the shoots and let fruit hang under their tips.
+        const auto lift = h - (1.f + .075f * k) * m;
+        dl.translate (panel_point ({}, h - lift, {}));
+        dl.push ();
+        dl.rotate (-libm::atan2 (reach, lift), axis_z);
+        emit_cyl_y (dl,
+                    {},
+                    {},
+                    {},
+                    length (plan_displacement (reach, lift)),
+                    .067f * m,
+                    .019f * m,
+                    6,
+                    { .26f, .19f, .11f });
+        dl.pop ();
+        dl.translate (panel_point (reach, lift, {}));
+        for (int j = 0; j < 17; ++j) {
+          const auto b = (j * 2.4f + seed + k) * u::rad;
+          const auto span = (.67f + .19f * libm::sin (4.f * b)) * m;
+          const auto incline = (.92f - .098f * j) * u::rad;
           dl.push ();
-          dl.translate (
-            panel_point (.79f * m * c, (j % 3 - 1) * .33f * m, .79f * m * s));
           dl.rotate (b, world_up);
-          dl.scale (1.f, .66f, 1.2f);
-          dl.color (DisplayColor (
-            .22f + .036f * (j % 4), .38f + .053f * (j % 5), .07f));
-          dl.sphere (.34f * m, 5, 3);
-          dl.pop ();
-          if (j % 3 == 2)
-            continue;
+          dl.rotate (incline, axis_z);
           dl.push ();
-          dl.translate (
-            panel_point (1.04f * m * c, (j % 3 - 2) * .35f * m, 1.04f * m * s));
-          dl.scale (1.f, 1.33f, 1.f);
-          dl.color (DisplayColor (1.5f, 1.04f, .035f));
-          dl.sphere (.097f * m, 6, 4);
+          dl.rotate (-.25f * tau, axis_z);
+          emit_cyl_y (dl,
+                      {},
+                      {},
+                      {},
+                      span,
+                      .018f * m,
+                      .006f * m,
+                      4,
+                      { .29f, .27f, .115f });
+          dl.pop ();
+          for (int leaf = 0; leaf < 16; ++leaf) {
+            const auto t = leaf / 16.f;
+            const auto l = (.20f + .047f * libm::sin (leaf * b)) * m;
+            dl.push ();
+            dl.translate (panel_point (span * t, {}, {}));
+            dl.rotate (b + leaf * 2.4f * u::rad, axis_x);
+            dl.rotate (.93f * u::rad, world_up);
+            dl.color (DisplayColor (
+              .11f + .14f * t, .24f + .18f * t, .075f + .027f * (j % 3)));
+            dl.begin (render::Prim::Quads);
+            for (int side : { -1, 1 }) {
+              emit_normal (dl, side > 0 ? world_up : -world_up);
+              emit_vertex (dl, {}, {}, {});
+              emit_vertex (dl, l * .4f, {}, l * (.29f * side));
+              emit_vertex (dl, l, -.13f * l, {});
+              emit_vertex (dl, l * .4f, {}, l * (-.29f * side));
+            }
+            dl.end ();
+            dl.pop ();
+          }
+          if ((j + seed + k) % 4 == 0) {
+            dl.translate (panel_point (span, {}, {}));
+            dl.rotate (-incline, axis_z);
+            dl.translate (panel_point ({}, -.07f * m, {}));
+            dl.scale (1.f, 1.36f, 1.f);
+            dl.color (DisplayColor (.99f, .81f, .12f));
+            dl.sphere (.052f * m, 6, 4);
+          }
           dl.pop ();
         }
         dl.pop ();
@@ -88,7 +131,7 @@ namespace moppe::game {
     using namespace orchard;
     *this = {};
     const auto& ground = world.surface ();
-    if (!terrain::biome_study (ground.domain ()))
+    if (!terrain::has_provinces (ground.domain ()))
       return;
     constexpr auto m = u::m;
     const auto site = [] (plan_position_t p) {
@@ -107,6 +150,302 @@ namespace moppe::game {
       // Dry cells carry the terrain height in the water sheet too.
       return meters_t (water.delta_from_zero () > height (p) ? -shore : shore);
     };
+    // Retained patches have local coordinates for sub-metre detail. The
+    // solid spans are the geometry, including the soffit above the beach.
+    const auto solid = [&] (render::DrawList& mesh,
+                            position_t base,
+                            meters_t x0,
+                            meters_t y0,
+                            meters_t z0,
+                            meters_t x1,
+                            meters_t y1,
+                            meters_t z1,
+                            DisplayColor colour) {
+      emit_box (mesh, x0, y0, z0, x1, y1, z1, colour);
+      terraces.push_back (
+        { .center = at_height (plan_position (x_of (base) + (x0 + x1) * .5f,
+                                              z_of (base) + (z0 + z1) * .5f),
+                               y_of (base) + (y0 + y1) * .5f),
+          .half_extents =
+            spatial_extent_in_metres (Vec3 (meters_value (x1 - x0),
+                                            meters_value (y1 - y0),
+                                            meters_value (z1 - z0)) *
+                                      .5f),
+          .walkable_floor = true });
+    };
+    const auto free = [&] (plan_position_t p) {
+      return !world.road_surface ().nearest (p).found &&
+             !cleared (places, site (p));
+    };
+    // Only name terrain that exists on this seed. Aim for a dry approach,
+    // rather than the centre of a district which can fall in a lake.
+    const auto& grid = ground.domain ();
+    const terrain::GlacierTongue ice (
+      world.readings (), ground, world.water_surface ());
+    for (const bool alpine : { true, false }) {
+      const auto centre = alpine ? plan_position (48936.f * m, 38172.f * m)
+                                 : plan_position (64424.f * m, 38400.f * m);
+      auto best = 1200.f * m;
+      std::optional<plan_position_t> arrival;
+      const auto cell = grid.spacing_x ();
+      const int reach = int ((best / cell).numerical_value_in (one));
+      for (int j = -reach; j <= reach; ++j)
+        for (int k = -reach; k <= reach; ++k) {
+          const auto x =
+            std::size_t ((x_of (centre) / cell).numerical_value_in (one) + k);
+          const auto z =
+            std::size_t ((z_of (centre) / cell).numerical_value_in (one) + j);
+          const auto p = plan_position (float (x) * cell, float (z) * cell);
+          const auto distance = length (p - centre);
+          if (distance >= best)
+            continue;
+          const auto i = grid.offset ({ x, z });
+          const auto cover =
+            alpine ? ice[i]
+                   : terrain::provinces (
+                       world.readings (), ground, world.water_surface (), i)
+                       .desert;
+          if (cover < .7f * proportion[one] || !free (p))
+            continue;
+          if (abs (height (p + plan_displacement (cell, {})) - height (p)) >
+                .35f * cell ||
+              abs (height (p + plan_displacement ({}, cell)) - height (p)) >
+                .35f * cell)
+            continue;
+          best = distance;
+          arrival = p;
+        }
+      if (arrival)
+        visits.push_back (
+          { alpine ? "Blåisen glacier" : "Ochre desert", *arrival });
+    }
+    // A projecting chalk bed against the steep bank. Intersect a wave
+    // ellipse with each fractured column. Only add rock outside the
+    // height surface: no buried terrain triangles across the opening.
+    const auto toe = plan_position (19273.f * m, 9590.f * m);
+    const meters_t sea (world.params ().water_level);
+    const auto strand = toe + plan_displacement ({}, -25.f * m);
+    bool cliff =
+      inland (strand) < meters_t {} && abs (height (toe) - sea) < 2.f * m;
+    for (int i = -10; i <= 10 && cliff; i += 2) {
+      const auto p = toe + plan_displacement (i * m, {});
+      cliff = height (p + plan_displacement ({}, 15.f * m)) > sea + 22.f * m &&
+              free (p) && free (p + plan_displacement ({}, -10.f * m));
+    }
+    if (cliff) {
+      render::DrawList rock;
+      rock.lit (true);
+      rock.fogged (true);
+      const auto base = at_height (toe, sea);
+      for (int i = -20; i < 20; ++i) {
+        const auto x = (.5f * i + .25f) * m;
+        const auto joint = libm::cos (i * 1.67f * u::rad);
+        const auto front = -12.f * m + .49f * abs (x) + .43f * m * joint;
+        const auto span = 17.f * m - .72f * abs (x) + 1.2f * m * joint;
+        for (int bed = -2; bed < 18 && bed * m < span; ++bed) {
+          const auto y = (bed + .5f) * m;
+          const auto cut =
+            length (plan_displacement (x, 1.6f * (y - 1.3f * m)));
+          const auto undercut = std::max (meters_t {}, 7.f * m - cut) * 1.55f;
+          const auto seam = libm::sin (bed * 2.5f * u::rad);
+          const auto face = front + .22f * m * seam + undercut +
+                            .52f * std::max (meters_t {}, y - 7.f * m);
+          const auto tint =
+            .032f * joint + .043f * seam - (bed < 1 ? .29f : 0.f);
+          solid (rock,
+                 base,
+                 x - .25f * m,
+                 bed * m,
+                 face,
+                 x + .25f * m,
+                 (bed + 1.f) * m,
+                 14.f * m,
+                 { .82f + tint, .79f + tint, .71f + tint });
+        }
+      }
+      banks.push_back ({ renderer.create_mesh (rock), base });
+      visits.push_back (
+        { "Chalk cliffs", toe + plan_displacement ({}, 60.f * m) });
+    }
+
+    // The river cuts into a much steeper flank than the orchard. Stagger
+    // the lanes across the fall line. Keep a stair-width gap between homes.
+    const auto bend = plan_position (51035.f * m, 4805.f * m);
+    const auto foot = at_height (bend, height (bend));
+    if (height (bend + plan_displacement (50.f * m, {})) >
+          height (bend) + 8.f * m &&
+        inland (bend) < 65.f * m) {
+      render::DrawList houses;
+      houses.lit (true);
+      houses.fogged (true);
+      std::vector<plan_position_t> plots;
+      for (int row = 0; row < 4; ++row) {
+        for (int j = 0; j < 7; ++j) {
+          const int n = row * 7 + j;
+          if (n % 9 == 2 || n == 21)
+            continue;
+          const auto x = (row * 15.f + (n * 5 % 4) - 1.f) * m;
+          const auto z = ((j - 3) * 12.f + (row % 2) * 4.f) * m;
+          const auto p = bend + plan_displacement (x, z);
+          auto lo = height (p), hi = lo;
+          bool vacant = true;
+          for (int a : { -5, 0, 5 })
+            for (int b : { -5, 0, 5 }) {
+              const auto q = p + plan_displacement (a * m, b * m);
+              vacant &= free (q) && inland (q) > 5.f * m;
+              lo = std::min (lo, height (q));
+              hi = std::max (hi, height (q));
+            }
+          if (!vacant || hi - lo > 6.f * m)
+            continue;
+          plots.push_back (p);
+          const auto sill =
+            height (p - plan_displacement (4.f * m, {})) - y_of (foot);
+          const int floors = n == 17 ? 5 : 2 + (j + row * 2) % 2;
+          const auto eave = sill + (3.f * floors + .65f) * m;
+          const auto w = (n == 17 ? 2.55f : 4.25f + .32f * (n % 3)) * m;
+          const auto face = x - 4.f * m;
+          constexpr DisplayColor lime[] = { { .87f, .75f, .58f },
+                                            { .91f, .86f, .72f },
+                                            { .74f, .46f, .34f },
+                                            { .84f, .63f, .36f },
+                                            { .77f, .73f, .63f } };
+          solid (houses,
+                 foot,
+                 face,
+                 lo - y_of (foot) - 1.f * m,
+                 z - w,
+                 x + 4.f * m,
+                 eave,
+                 z + w,
+                 lime[n % 5]);
+          const auto gable = [&] (meters_t at) {
+            return std::array { panel_point (at, eave, z + w + .32f * m),
+                                panel_point (at, eave, z - w - .32f * m),
+                                panel_point (at, eave + 1.6f * m, z) };
+          };
+          section_mesh (houses,
+                        gable (face - .4f * m),
+                        gable (x + 4.4f * m),
+                        { .42f + .04f * (n % 4), .27f, .20f });
+          const auto flue = x + (n % 2 ? 2.6f : -2.4f) * m;
+          emit_box (houses,
+                    flue,
+                    eave,
+                    z + .8f * m,
+                    flue + .55f * m,
+                    eave + 2.1f * m,
+                    z + 1.43f * m,
+                    lime[n % 5]);
+          emit_box (houses,
+                    flue - .1f * m,
+                    eave + 2.1f * m,
+                    z + .7f * m,
+                    flue + .65f * m,
+                    eave + 2.24f * m,
+                    z + 1.53f * m,
+                    { .38f, .23f, .16f });
+          emit_box (houses,
+                    face - .27f * m,
+                    eave - .23f * m,
+                    z - w - .17f * m,
+                    x + 4.25f * m,
+                    eave,
+                    z + w + .17f * m,
+                    { .81f, .75f, .64f });
+          if (n % 3 && n != 17) {
+            const auto y = sill + 3.f * m;
+            constexpr DisplayColor iron { .19f, .18f, .15f };
+            solid (houses,
+                   foot,
+                   face - 1.f * m,
+                   y - .2f * m,
+                   z - 3.6f * m,
+                   face,
+                   y,
+                   z + 3.6f * m,
+                   { .72f, .65f, .54f });
+            emit_box (houses,
+                      face - 1.f * m,
+                      y + .9f * m,
+                      z - 3.6f * m,
+                      face - .92f * m,
+                      y + .97f * m,
+                      z + 3.6f * m,
+                      iron);
+            for (int k = -18; k <= 18; ++k)
+              emit_box (houses,
+                        face - .98f * m,
+                        y,
+                        z + .2f * k * m,
+                        face - .94f * m,
+                        y + .9f * m,
+                        z + (.2f * k + .04f) * m,
+                        iron);
+          }
+          for (int floor = 0; floor < floors; ++floor)
+            for (int bay = -1; bay <= 1; ++bay) {
+              const auto centre = z + bay * w * .64f;
+              const auto y = sill + floor * 3.f * m;
+              const bool door =
+                !bay && (!floor || (floor == 1 && n % 3 && n != 17));
+              const auto bottom = y + (door ? 0.f : .86f) * m;
+              emit_box (houses,
+                        face - .09f * m,
+                        bottom,
+                        centre - .036f * m,
+                        face,
+                        y + 2.44f * m,
+                        centre + .036f * m,
+                        lime[(n + 1) % 5]);
+              emit_box (houses,
+                        face - .09f * m,
+                        y + 1.88f * m,
+                        centre - .5f * m,
+                        face,
+                        y + 1.94f * m,
+                        centre + .5f * m,
+                        lime[(n + 1) % 5]);
+              emit_box (houses,
+                        face - .06f * m,
+                        bottom,
+                        centre - .49f * m,
+                        face,
+                        y + 2.44f * m,
+                        centre + .49f * m,
+                        { .1f, .14f, .14f });
+              emit_box (houses,
+                        face - .2f * m,
+                        bottom - .12f * m,
+                        centre - .65f * m,
+                        face,
+                        bottom,
+                        centre + .65f * m,
+                        { .89f, .85f, .74f });
+              for (int side : { -1, 1 }) {
+                const auto shutter = centre + .73f * side * m;
+                emit_box (houses,
+                          face - .11f * m,
+                          bottom,
+                          shutter - .21f * m,
+                          face,
+                          y + 2.44f * m,
+                          shutter + .21f * m,
+                          { .16f, .29f, .24f });
+              }
+            }
+        }
+      }
+      for (const auto p : plots)
+        places.clearings.push_back ({ site (p), 9.f * m, true });
+      if (!plots.empty ()) {
+        places.index_footprints ();
+        banks.push_back ({ renderer.create_mesh (houses), foot });
+        visits.push_back ({ "River terraces",
+                            plots.front () - plan_displacement (6.f * m, {}) });
+      }
+      std::cerr << "river bend: " << plots.size () << " houses\n";
+    }
     const auto datum = height (lane ({}));
     origin = at_height (plan_position (east, south), datum);
     // No excavation. Reject a flooded allotment or an occupied approach
@@ -204,14 +543,27 @@ namespace moppe::game {
               panel_point (x + (.27f + .29f * libm::sin (phase)) * m,
                            top + (.08f + .10f * libm::cos (phase)) * m,
                            z));
-            dl.color (
-              DisplayColor (.27f + .08f * stem, .43f + .12f * stem, .115f));
-            dl.sphere ((.21f + .09f * stem) * m, 6, 4);
-            if (stem > .21f) {
-              dl.translate (panel_point (-.17f * m, .17f * m, {}));
-              dl.color (j % 3 ? DisplayColor (1.13f, .19f, .43f)
-                              : DisplayColor (1.2f, .54f, .59f));
-              dl.sphere (.105f * m, 5, 3);
+            for (int k = 0; k < 15; ++k) {
+              const auto b = phase + k * 2.4f * u::rad;
+              dl.push ();
+              dl.translate (
+                panel_point (-.04f * k * m,
+                             (.11f * libm::sin (b) - .003f * k * k + .12f) * m,
+                             .17f * libm::cos (b) * m));
+              dl.rotate (b, world_up);
+              dl.rotate (b * .4f, axis_z);
+              dl.scale (1.f, .27f, .67f);
+              dl.color (
+                DisplayColor (.19f + .08f * stem, .34f + .12f * stem, .11f));
+              dl.sphere (.14f * m, 5, 3);
+              if (stem > .21f && k % 3 == 0) {
+                dl.translate (panel_point (.08f * m, .12f * m, {}));
+                dl.scale (1.f, 2.6f, 1.f);
+                dl.color (j % 3 ? DisplayColor (.92f, .19f, .39f)
+                                : DisplayColor (.96f, .54f, .59f));
+                dl.sphere (.063f * m, 5, 3);
+              }
+              dl.pop ();
             }
             dl.pop ();
           }
@@ -238,10 +590,25 @@ namespace moppe::game {
                       .13f * m,
                       8,
                       { .29f, .17f, .09f });
-          dl.translate (panel_point ({}, 5.1f * m, {}));
-          dl.scale (1.f, 4.4f, 1.f);
-          dl.color (DisplayColor (.10f, .245f, .135f));
-          dl.sphere (.96f * m, 9, 9);
+          for (int k = 0; k < 95; ++k) {
+            const auto b = (2.4f * k + i) * u::rad;
+            const auto t = k / 95.f;
+            const auto width =
+              (1.f - t * t) * (.8f + .18f * libm::cos (3.f * b));
+            dl.push ();
+            dl.rotate (b, world_up);
+            dl.translate (
+              panel_point (.46f * width * m,
+                           (1.68f + (7.f + 1.7f * libm::sin (a * 5.f)) * t) * m,
+                           {}));
+            dl.rotate (-.27f * width * u::rad, axis_z);
+            dl.scale (
+              .54f * width + .06f, .77f + .41f * width, .44f * width + .05f);
+            dl.color (DisplayColor (
+              .12f + .05f * t, .24f + .04f * libm::cos (b), .14f));
+            dl.sphere (1.f * m, 5, 4);
+            dl.pop ();
+          }
         } else
           lemon (dl, i + row);
         trees.push_back (
@@ -251,11 +618,15 @@ namespace moppe::game {
       dl.pop ();
     }
     grove = renderer.create_mesh (dl);
+    visits.push_back ({ "Lemon coast", lane ({}) });
     std::cerr << "orchard: " << trees.size () << " trees, " << terraces.size ()
-              << " stone beds and parapets\n";
+              << " coastal solids, " << visits.size () << " atlas stops\n";
   }
 
   void OrchardCoast::draw (render::Renderer& renderer, position_t eye) const {
+    for (const auto& bank : banks)
+      if (length (plan (eye) - plan (bank.origin)) < 1400.f * u::m)
+        renderer.draw_mesh_at (*bank.mesh, { Mat4::identity (), bank.origin });
     if (grove && length (plan (eye) - plan (origin)) < 750.f * u::m)
       renderer.draw_mesh_at (*grove, { Mat4::identity (), origin });
   }

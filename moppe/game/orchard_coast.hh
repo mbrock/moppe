@@ -8,6 +8,16 @@ namespace moppe::game {
   struct PlacesPlan;
 
   struct OrchardCoast {
+    struct Bank {
+      render::MeshPtr mesh;
+      position_t origin;
+    };
+    struct Visit {
+      const char* name;
+      plan_position_t at;
+    };
+    std::vector<Visit> visits;
+    std::vector<Bank> banks;
     render::MeshPtr grove;
     position_t origin {};
     std::vector<mov::SolidBox> terraces;

@@ -325,16 +325,16 @@ case $scene in
     if [[ -z $sound ]]; then audio=1; fi
     : "${seconds:=10}" ;;
   orchard)
-    stage MOPPE_BIOMES=1 MOPPE_OPENING=none MOPPE_WALK=orchard \
+    stage MOPPE_OPENING=none MOPPE_WALK=orchard \
       MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=15.5 MOPPE_WEATHER=fair \
       MOPPE_SEASON=summer MOPPE_HUD=none MOPPE_CUSTOMIZER=off
-    set -- --world-size 80 --terrain-resolution 4096 --seed 123 "$@"
+    set -- --world-size 80 --terrain-resolution 4096 --seed 123 --graphics-quality cinematic --render-scale 1 "$@"
     : "${seconds:=7}" ;;
   biomes)
-    stage MOPPE_BIOMES=1 MOPPE_OPENING="$root/film/biomes.shots" \
+    stage MOPPE_OPENING="$root/film/biomes.shots" \
       MOPPE_CLOCK=16.9 MOPPE_WEATHER=fair MOPPE_SEASON=summer \
       MOPPE_HUD=none MOPPE_CUSTOMIZER=off
-    set -- --world-size 80 --terrain-resolution 4096 "$@"
+    set -- --world-size 80 --terrain-resolution 4096 --graphics-quality cinematic --render-scale 1 "$@"
     : "${seconds:=6}" ;;
   toboggan|toboggan-trailer)
     if [[ $scene == toboggan-trailer ]]; then
