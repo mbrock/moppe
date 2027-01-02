@@ -84,10 +84,10 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1845,
+      "typed": 1861,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 794
+      "escapes": 783
     },
     "Platform game interface": {
       "share": 93.9,
@@ -132,10 +132,10 @@
     "Tests": {
       "share": 72.1,
       "files": 200,
-      "typed": 3180,
+      "typed": 3184,
       "raw_float": 965,
       "raw_vector": 265,
-      "escapes": 2812
+      "escapes": 2815
     },
     "Vehicles & on-foot body": {
       "share": 92.2,

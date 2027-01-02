@@ -405,6 +405,12 @@ namespace moppe {
         }
         m_generated_world->add_tunnel_bore (pts, hs, 3.6f * u::m, 1.4f * u::m);
       }
+      fit_trail_arches (m_places.convivial,
+                        m_places.layout,
+                        m_generated_world->route_graph (),
+                        m_generated_world->roads (),
+                        world_ground ().place_ground (),
+                        m_signs.posts ());
       mov::attach_floors (
         surface (),
         [this] (

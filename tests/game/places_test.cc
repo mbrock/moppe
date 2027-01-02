@@ -4,6 +4,7 @@
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/convivial_places.hh>
+#include <moppe/game/fingerposts.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/parking.hh>
@@ -1227,6 +1228,89 @@ MOPPE_TEST (the_boardwalk_stops_and_resumes_at_a_yard_between_trail_samples) {
   MOPPE_CHECK (bridges.boardwalk_count () == 0);
 }
 
+MOPPE_TEST (a_gateway_straddles_only_the_connected_formed_trail) {
+  for (const bool reverse : { false, true }) {
+    auto ground = places_test_country ();
+    ground.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+    const auto start =
+      reverse ? plan_position (9700.f, 7150.f) : plan_position (3250.f, 5440.f);
+    const auto out =
+      plan_unit_direction (reverse ? Vec2 (-.6f, .8f) : Vec2 (1.f, 0.f));
+    const auto side = spatial::left_of (out);
+    const auto end = start + along (out, 40.f * u::m);
+    terrain::RouteGraph graph;
+    graph.places.push_back (
+      { .kind = terrain::PlaceKind::Trailhead, .at = start, .node = 1 });
+    auto& way = graph.ways.emplace_back ();
+    way.tier = terrain::WayTier::Trail;
+    way.from = reverse ? 2 : 1;
+    way.to = reverse ? 1 : 2;
+    way.points = { start, end };
+    if (reverse)
+      std::ranges::reverse (way.points);
+    terrain::RoadNetwork network;
+    network.roads.push_back ({ .kind = terrain::Road::Kind::Footpath,
+                               .points = way.points,
+                               .tier = way.tier });
+    const terrain::RoadSurface roads (network, ground.period, {});
+    ground.roads = &roads;
+    // A marker on one verge rules out the first stretch. The kiosk is
+    // on the opposite side, facing independently of the tread.
+    Fingerpost sign;
+    sign.at = start + along (out, 9.f * u::m) + along (side, 1.f * u::m);
+    const auto kiosk =
+      at_height (start - along (side, 7.f * u::m), 81.f * u::m);
+    const auto fit = [&] {
+      ConvivialPlacesPlan site;
+      site.period = ground.period;
+      site.props.push_back ({ .kind = ConvivialPropKind::Trailhead,
+                              .at = kiosk,
+                              .route_place = 0 });
+      PlacesPlan places;
+      places.period = ground.period;
+      append_convivial_clearings (site, places);
+      fit_trail_arches (site, places, graph, network, ground, { &sign, 1 });
+      const auto& arch = site.props.front ().trail_arch;
+      MOPPE_CHECK (site.props.front ().at == kiosk);
+      MOPPE_CHECK (places.clearings.size () == (arch ? 2 : 1));
+      if (arch)
+        MOPPE_CHECK (plan (places.clearings.back ().centre) == arch->at);
+      return site;
+    };
+    const auto site = fit ();
+    const auto& arch = site.props.front ().trail_arch;
+    MOPPE_CHECK (arch.has_value ());
+    MOPPE_CHECK_NEAR (
+      meters_value (roads.nearest (arch->at).across), 0.f, .002f);
+    MOPPE_CHECK (hypot (arch->at - start) > 12.f * u::m);
+    test::RecordingRenderer renderer;
+    ConvivialPlacesLandscape view;
+    view.rebuild (renderer, site, graph, ground);
+    for (const auto x : { -1.18f, 1.18f }) {
+      const auto post = arch->at + along (side, x * u::m);
+      MOPPE_CHECK (std::ranges::any_of (view.colliders (), [&] (const auto& t) {
+        return hypot (plan (t.root) - post) < .002f * u::m;
+      }));
+    }
+    ground.water = [=] (plan_position_t p) {
+      const auto wet = dot (plan_value (p - start), plan_value (side)) > 1.f;
+      return terrain::surface_elevation_point ((wet ? 82.f : 50.f) * u::m);
+    };
+    MOPPE_CHECK (!fit ().props.front ().trail_arch);
+    ground.water = places_test_country ().water;
+    graph.places.front ().node = 3;
+    MOPPE_CHECK (!fit ().props.front ().trail_arch);
+    graph.places.front ().node = 1;
+    // A connected trail that still shares the carriageway has no portal.
+    network.roads.push_back (
+      { .kind = terrain::Road::Kind::Road,
+        .points = { start, end + along (side, 2.f * u::m) } });
+    const terrain::RoadSurface shared (network, ground.period, {});
+    ground.roads = &shared;
+    MOPPE_CHECK (!fit ().props.front ().trail_arch);
+  }
+}
+
 MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
   map::SurfaceGeometry surface (terrain::TerrainDomain (
     129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
@@ -1866,7 +1950,8 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
       .at = position (Vec3 (260.0f, 50.0f, 210.0f)),
       .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
       .title = "Långvägen",
-      .has_trail_arch = true });
+      .trail_arch = ConvivialProp::TrailArch {
+        plan_position (263.f, 210.f), unit_direction (Vec3 (0, 0, 1)) } });
   convivial.props.push_back (
     { .kind = ConvivialPropKind::Cairn,
       .at = position (Vec3 (250.0f, 50.0f, 210.0f)),

@@ -261,11 +261,9 @@ namespace moppe::game {
       inline constexpr LanternOffset k_kiosk_rack { -2.18f * u::m,
                                                     0.30f * u::m,
                                                     0.20f * u::rad };
-      // Rustic Nordic timber trail-entry gateway arch (vandringsportal) right
-      // beside standalone modal-seam Trailhead kiosks.
-      inline constexpr LanternOffset k_kiosk_arch { 3.15f * u::m,
-                                                    -0.45f * u::m,
-                                                    -0.08f * u::rad };
+      // The two standards in tools/figure/trail_entry.py.
+      constexpr meters_t arch_half_span = 1.18f * u::m;
+      constexpr meters_t post_radius = 0.14f * u::m;
       // Coastal wooden fishing-net drying rack (nätställning) and crates beside
       // Harbor & Beach waterfront benches.
       inline constexpr LanternOffset k_harbor_rack { -2.65f * u::m,
@@ -2613,7 +2611,6 @@ namespace moppe::game {
         prop.kind = ConvivialPropKind::Trailhead;
         prop.clearing_radius = 5.4f * u::m;
         prop.reach = 380.0f * u::m;
-        prop.has_trail_arch = true;
         pad = 2.0f * u::m;
         max_rel = 1.50f * u::m;
         grade_hx = 3.4f * u::m;
@@ -2651,8 +2648,7 @@ namespace moppe::game {
         at, fwd, road_margin, prop.kind == ConvivialPropKind::Trailhead);
       if (prop.kind == ConvivialPropKind::Trailhead) {
         // Step 5 m along the verge away from the junction vertex so any
-        // fingerpost planted at the intersection never overlaps the map or
-        // arch.
+        // fingerpost planted at the intersection never overlaps the map.
         at = shift_plan (at, left_of (fwd), -5.0f * u::m);
       }
 
@@ -2728,18 +2724,7 @@ namespace moppe::game {
         << " cairns" << std::endl;
       std::array<bool, convivial_prop_kind_count> logged {};
       bool logged_named_cairn = false;
-      bool logged_arch = false;
       for (const ConvivialProp& p : plan.props) {
-        if (!logged_arch && p.kind == ConvivialPropKind::Trailhead &&
-            p.has_trail_arch) {
-          logged_arch = true;
-          std::cerr << "moppe: convivial: a trailhead arch at "
-                    << position_value (p.at)[0] << " "
-                    << position_value (p.at)[1] << " "
-                    << position_value (p.at)[2] << " facing "
-                    << direction_value (p.forward)[0] << " "
-                    << direction_value (p.forward)[2] << std::endl;
-        }
         if (!logged_named_cairn && p.kind == ConvivialPropKind::Cairn &&
             !p.title.empty ()) {
           logged_named_cairn = true;
@@ -2801,6 +2786,123 @@ namespace moppe::game {
                                    PlacesPlan& places) {
     for (const ConvivialProp& prop : convivial.props)
       places.clearings.push_back ({ prop.at, prop.clearing_radius });
+  }
+
+  void fit_trail_arches (ConvivialPlacesPlan& convivial,
+                         PlacesPlan& places,
+                         const terrain::RouteGraph& graph,
+                         const terrain::RoadNetwork& network,
+                         const PlaceGround& ground,
+                         std::span<const Fingerpost> signs) {
+    using namespace cp;
+    using namespace terrain;
+    if (!ground.roads || !ground.water || !ground.ground)
+      return;
+    constexpr meters_t clearing = 2.f * u::m;
+    constexpr meters_t sign_room = clearing + 1.5f * u::m;
+    constexpr meters_t max_step = .35f * u::m; // 60 cm of buried timber
+    constexpr meters_t junction_room = 8.f * u::m;
+    constexpr meters_t entry_reach = 24.f * u::m;
+    constexpr meters_t station_spacing = 2.f * u::m;
+    const auto period = ground.period;
+    const auto safe =
+      [&] (std::size_t road, plan_position_t at, plan_direction_t side) {
+        // A carriageway or another path can win even on a connected way.
+        // Check the passage and both post feet against the actual formation.
+        SurfaceElevation low {}, high {};
+        for (const auto x : { meters_t {}, -arch_half_span, arch_half_span }) {
+          const auto p = at + along (side, x);
+          const auto lane = ground.roads->nearest (p);
+          const auto link = ground.roads->link (lane);
+          if (!link || link->road != road || lane.bridge || lane.tunnel ||
+              lane.to_end < clearing || floor_at (places, p) ||
+              flowing_water (ground, p))
+            return false;
+          const auto h = ground.roads->section (lane, ground.ground (p));
+          if (ground.water (p) >= h - .15f * u::m)
+            return false;
+          if (x == meters_t {}) {
+            low = high = h;
+          } else {
+            if (abs (lane.across) < lane.half_width + post_radius)
+              return false;
+            low = std::min (low, h);
+            high = std::max (high, h);
+          }
+        }
+        if (quantity_cast<isq::height> (high - low) > max_step)
+          return false;
+        for (const auto& sign : signs)
+          if (torus_flat_dist (at, sign.at, period) < sign_room)
+            return false;
+        return clear_of_existing (at, clearing, period, &places, nullptr, {});
+      };
+    const auto fit =
+      [&] (const RouteWay& way,
+           bool reverse,
+           plan_position_t kiosk) -> std::optional<ConvivialProp::TrailArch> {
+      // Formation subdivides and reorders ways. Match both ends, then walk
+      // the built line from this junction, not the kiosk's side of the road.
+      if (way.points.size () < 2)
+        return {};
+      for (std::size_t r = 0; r < network.roads.size (); ++r) {
+        const auto& road = network.roads[r];
+        const auto& line = road.points;
+        if (road.kind != Road::Kind::Footpath || line.size () < 2 ||
+            line.front () != way.points.front () ||
+            line.back () != way.points.back ())
+          continue;
+        const auto point = [&] (std::size_t i) {
+          return line[reverse ? line.size () - 1 - i : i];
+        };
+        meters_t run {};
+        meters_t station = junction_room;
+        for (std::size_t i = 1; i < line.size () && station <= entry_reach;
+             ++i) {
+          const auto a = point (i - 1);
+          const auto delta = point (i) - a;
+          const auto span = hypot (delta);
+          if (span == 0.f * u::m)
+            continue;
+          const auto forward = direction_of (delta);
+          const auto side = left_of (forward);
+          const auto start = run;
+          run += span;
+          for (; station <= run && station <= entry_reach;
+               station += station_spacing) {
+            const auto at = nearest_image (
+              a + along (forward, station - start), kiosk, period);
+            if (safe (r, at, side))
+              return ConvivialProp::TrailArch { at, from_plan (forward) };
+          }
+        }
+      }
+      return {};
+    };
+    for (auto& prop : convivial.props) {
+      if (prop.kind != ConvivialPropKind::Trailhead || !prop.route_place)
+        continue;
+      const auto& place = graph.places[*prop.route_place];
+      if (place.kind != PlaceKind::Trailhead || place.node == no_route_node)
+        continue;
+      for (const auto& way : graph.ways) {
+        if ((way.from != place.node && way.to != place.node) ||
+            (way.tier != WayTier::Trail && way.tier != WayTier::FaintPath))
+          continue;
+        prop.trail_arch = fit (way, way.to == place.node, plan (prop.at));
+        if (const auto& arch = prop.trail_arch) {
+          const auto at = arch->at;
+          places.clearings.push_back (
+            { at_height (at, meters_t (ground.ground (at).delta_from_zero ())),
+              clearing });
+          std::cerr << "moppe: trail arch " << prop.title << " at "
+                    << plan_value (at).x () << ' ' << plan_value (at).z ()
+                    << '\n';
+          break;
+        }
+      }
+    }
+    places.index_footprints ();
   }
 
   void append_convivial_hearths (const ConvivialPlacesPlan& convivial,
@@ -2929,7 +3031,7 @@ namespace moppe::game {
         if (!m_bike_rack)
           m_bike_rack = cp::bake_trail_entry (
             renderer, trail_entry_model::rack, m_wood.get ());
-        if (prop.has_trail_arch && !m_trail_arch)
+        if (prop.trail_arch && !m_trail_arch)
           m_trail_arch = cp::bake_trail_entry (
             renderer, trail_entry_model::arch, m_wood.get ());
         if (!m_flagstone_slab)
@@ -3139,14 +3241,16 @@ namespace moppe::game {
       const Floors previous = inst;
       const auto& prop = inst.prop;
       const auto frame = prop_frame (prop.at, prop.forward, prop.scale);
-      const auto height = [&] (meters_t x, meters_t z) {
-        const auto p = plan (position (frame.transform_point (
-          Vec3 (meters_value (x), 0, meters_value (z)))));
+      const auto level = [&] (plan_position_t p) {
         inst.footprint.include (p);
         auto h = ground.ground (p);
         if (ground.roads)
           h = ground.roads->ground (p, h);
         return terrain::surface_elevation_value (h) * u::m;
+      };
+      const auto height = [&] (meters_t x, meters_t z) {
+        return level (plan (position (frame.transform_point (
+          Vec3 (meters_value (x), 0, meters_value (z))))));
       };
       const meters_t hearth = height (0 * u::m, 0 * u::m);
       meters_t main = prop.has_footboard ? y_of (prop.at) : hearth;
@@ -3184,8 +3288,16 @@ namespace moppe::game {
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.rack_floor = height (cp::k_kiosk_rack.x, cp::k_kiosk_rack.z);
-        if (prop.has_trail_arch)
-          inst.arch_floor = height (cp::k_kiosk_arch.x, cp::k_kiosk_arch.z);
+        if (const auto& arch = prop.trail_arch) {
+          const auto side = left_of (arch->forward);
+          inst.arch_floor = level (arch->at);
+          for (const auto x : { -arch_half_span, arch_half_span })
+            inst.arch_floor = std::max (inst.arch_floor,
+                                        level (shift_plan (arch->at, side, x)));
+          inst.arch_frame = prop_frame (at_height (arch->at, inst.arch_floor),
+                                        arch->forward,
+                                        1.f * scale_factor[one]);
+        }
         for (std::size_t j = 0; j < cp::k_kiosk_steps.size (); ++j) {
           const auto& ks = cp::k_kiosk_steps[j];
           inst.kiosk_step_floor[j] =
@@ -3492,21 +3604,13 @@ namespace moppe::game {
             .half_extents =
               spatial_extent_in_metres (Vec3 (1.06f, 0.42f, 0.32f)),
           });
-          if (inst.prop.has_trail_arch) {
-            const meters_t alift = inst.arch_floor - inst.floor;
-            const Mat4 amat =
-              Mat4::translation (Vec3 (0.0f, meters_value (alift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (Vec3 (meters_value (cp::k_kiosk_arch.x),
-                                       0.0f,
-                                       meters_value (cp::k_kiosk_arch.z))) *
-              Mat4::rotation (cp::k_kiosk_arch.yaw, direction_value (cp::k_up));
-            for (const meters_t px : { -1.18f * u::m, 1.18f * u::m })
+          if (inst.prop.trail_arch) {
+            for (const meters_t px : { -arch_half_span, arch_half_span })
               m_colliders.push_back (mov::Trunk {
-                .root = position (
-                  amat.transform_point (Vec3 (meters_value (px), 0.0f, 0.0f))),
+                .root = position (inst.arch_frame.transform_point (
+                  Vec3 (meters_value (px), 0.0f, 0.0f))),
                 .height = 2.55f * u::m,
-                .radius = 0.14f * u::m,
+                .radius = post_radius,
               });
           }
         } else if (inst.prop.kind == ConvivialPropKind::Campsite) {
@@ -3593,8 +3697,8 @@ namespace moppe::game {
       if (d2 > reach * reach)
         continue;
       const auto id = shadow ? 0 : motion_base + 32 * i + 1;
-      const auto model =
-        Mat4::translation (displacement_value (at - origin)) * inst.frame;
+      const auto image = Mat4::translation (displacement_value (at - origin));
+      const auto model = image * inst.frame;
       const auto& mesh = m_meshes[static_cast<std::size_t> (prop.kind)];
       const bool bunker =
         prop.kind == ConvivialPropKind::Campsite && inst.panel;
@@ -3848,17 +3952,9 @@ namespace moppe::game {
             Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_bike_rack, rmat, shadow ? 0 : id + 11);
         }
-        if (prop.has_trail_arch && m_trail_arch) {
-          const meters_t alift = inst.arch_floor - inst.floor;
-          const Mat4 amat =
-            Mat4::translation (Vec3 (0.0f, meters_value (alift), 0.0f)) *
-            model *
-            Mat4::translation (Vec3 (meters_value (cp::k_kiosk_arch.x),
-                                     0.0f,
-                                     meters_value (cp::k_kiosk_arch.z))) *
-            Mat4::rotation (cp::k_kiosk_arch.yaw, direction_value (cp::k_up));
-          renderer.draw_mesh (*m_trail_arch, amat, shadow ? 0 : id + 14);
-        }
+        if (prop.trail_arch && m_trail_arch)
+          renderer.draw_mesh (
+            *m_trail_arch, image * inst.arch_frame, shadow ? 0 : id + 14);
         if (!shadow && m_flagstone_slab) {
           for (std::size_t j = 0; j < cp::k_kiosk_steps.size (); ++j) {
             const auto& ks = cp::k_kiosk_steps[j];

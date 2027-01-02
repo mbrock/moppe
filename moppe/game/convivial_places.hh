@@ -34,6 +34,8 @@
 #include <vector>
 
 namespace moppe::game {
+  struct Fingerpost;
+
   enum class ConvivialPropKind : std::uint8_t {
     ViewBench,
     Campsite,
@@ -69,9 +71,12 @@ namespace moppe::game {
     // True on Harbor & Beach waterfront benches to pair with a coastal wooden
     // fishing-net drying rack (nätställning) and stacked pine crates.
     bool has_harbor_rack = false;
-    // True on standalone modal-seam Trailhead kiosks to frame the trail entry
-    // with a rustic Nordic timber gateway arch (vandringsportal).
-    bool has_trail_arch = false;
+    // The trail can leave on either verge, independently of the map.
+    struct TrailArch {
+      plan_position_t at;
+      direction_t forward;
+    };
+    std::optional<TrailArch> trail_arch;
     // The neighbours' seat, treads and rain posts share the surveyed
     // level in at. Refining the hillside must move none of these alone.
     bool has_footboard = false;
@@ -121,6 +126,15 @@ namespace moppe::game {
   // shelters, gardens, or fountains.
   void append_convivial_clearings (const ConvivialPlacesPlan& convivial,
                                    PlacesPlan& places);
+
+  // Fit the optional gateways after grading and sign placement, before
+  // growing the forest. Their clearings must not displace other sites.
+  void fit_trail_arches (ConvivialPlacesPlan& convivial,
+                         PlacesPlan& places,
+                         const terrain::RouteGraph& graph,
+                         const terrain::RoadNetwork& network,
+                         const PlaceGround& ground,
+                         std::span<const Fingerpost> signs);
 
   // Registers each sheltered Campsite's stone fire ring in `places.hearths`
   // so existing hearth rendering and campfire lighting work directly there.
@@ -201,6 +215,7 @@ namespace moppe::game {
       SiteFootprint footprint;
       bool settled = false;
       Mat4 frame {};
+      Mat4 arch_frame {};
       render::TexturePtr chart;
       render::MeshPtr panel;
     };
