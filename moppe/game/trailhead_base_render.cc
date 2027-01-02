@@ -1387,34 +1387,39 @@ namespace moppe::game {
                        displacement (apron_rx, fl, hd + apron) });
         dl.set_texture (nullptr);
 
-        // 3. Falu-red ground-floor back wall & light interior lining + rear
-        // windows.
+        // 3. Split both skins around the clerestory. Only the exposed
+        // faces need the fine grid for the ambient visibility bake; the
+        // frames close the reveals between them.
         dl.material (0.0f, 0.78f, 0.0f);
-        building_box (dl,
-                      -hw,
-                      fl,
-                      -hd,
-                      hw,
-                      wh,
-                      -hd + wt,
-                      falu_red,
-                      materials.boards.get (),
-                      m0,
-                      0.45f * u::m);
-        building_box (dl,
-                      -hw + wt,
-                      fl,
-                      -hd + wt,
-                      hw - wt,
-                      wh - 0.12f * u::m,
-                      -hd + wt + 0.04f * u::m,
-                      inner_wall,
-                      nullptr,
-                      m0,
-                      0.6f * u::m);
-        // Washable lower wall and a continuous painted safety stripe.
         const meters_t rear = -hd + wt + .04f * u::m;
         const meters_t dado = fl + 1.12f * u::m;
+        const meters_t sill = fl + 1.85f * u::m;
+        const meters_t head = fl + 2.68f * u::m;
+        const auto rear_wall =
+          [&] (meters_t a, meters_t b, meters_t y0, meters_t y1) {
+            dl.set_texture (materials.boards.get (), true);
+            dl.color (falu_red);
+            building_face<4> (dl,
+                              { displacement (a, y0, -hd),
+                                displacement (b, y0, -hd),
+                                displacement (b, y1, -hd),
+                                displacement (a, y1, -hd) },
+                              -axis_z,
+                              .45f * u::m);
+            dl.set_texture (nullptr);
+            dl.color (inner_wall);
+            building_face<4> (dl,
+                              { displacement (a, y0, rear),
+                                displacement (b, y0, rear),
+                                displacement (b, y1, rear),
+                                displacement (a, y1, rear) },
+                              axis_z,
+                              .5f * u::m);
+          };
+        const meters_t end = hw - wt;
+        rear_wall (-end, end, fl, sill);
+        rear_wall (-end, end, head, wh);
+        // Washable lower wall and a continuous painted safety stripe.
         emit_box (dl,
                   -hw + wt,
                   fl,
@@ -1431,31 +1436,49 @@ namespace moppe::game {
                   dado + .105f * u::m,
                   rear + .035f * u::m,
                   falu_red);
-        // Back-wall clerestory windows centered behind each bay.
+        meters_t last = -end;
         for (std::size_t col = 0; col < VehicleGaragePlan::bay_count; ++col) {
           const meters_t bx = vehicle_garage_bay_x (col);
-          const meters_t w_half = 0.72f * u::m;
-          const meters_t sill = fl + 1.85f * u::m;
-          const meters_t head = fl + 2.68f * u::m;
-          building_box (dl,
-                        bx - w_half - 0.08f * u::m,
-                        sill - 0.08f * u::m,
-                        -hd - 0.06f * u::m,
-                        bx + w_half + 0.08f * u::m,
-                        head + 0.08f * u::m,
-                        -hd + 0.04f * u::m,
-                        trim_white,
-                        nullptr,
-                        0.014f * u::m);
-          window_glass (
-            dl,
-            { displacement (bx + w_half, sill, -hd - 0.07f * u::m),
-              displacement (bx - w_half, sill, -hd - 0.07f * u::m),
-              displacement (bx - w_half, head, -hd - 0.07f * u::m),
-              displacement (bx + w_half, head, -hd - 0.07f * u::m) },
-            -axis_z);
+          const auto a = bx - .72f * u::m, b = bx + .72f * u::m;
+          rear_wall (last, a, sill, head);
+          last = b;
+          const auto rail = .08f * u::m;
+          for (auto x : { a - rail, b })
+            emit_box (dl,
+                      x,
+                      sill,
+                      -hd - .045f * u::m,
+                      x + rail,
+                      head,
+                      rear + .02f * u::m,
+                      trim_white);
+          for (auto y : { sill - rail, head })
+            emit_box (dl,
+                      a - rail,
+                      y,
+                      -hd - .10f * u::m,
+                      b + rail,
+                      y + rail,
+                      rear + .06f * u::m,
+                      trim_white);
+          const auto pane = -hd + wt / 2;
+          emit_box (dl,
+                    bx - .035f * u::m,
+                    sill,
+                    pane - .04f * u::m,
+                    bx + .035f * u::m,
+                    head,
+                    pane + .04f * u::m,
+                    dark_steel);
+          window_glass (dl,
+                        { displacement (b, sill, pane),
+                          displacement (a, sill, pane),
+                          displacement (a, head, pane),
+                          displacement (b, head, pane) },
+                        -axis_z);
           dl.material (0.0f, 0.78f, 0.0f);
         }
+        rear_wall (last, end, sill, head);
 
         // 4. Both Falu-red ground-floor side walls (-hw, +hw).
         for (const int side : { -1, 1 }) {
@@ -1527,8 +1550,34 @@ namespace moppe::game {
                           clear_h + 0.05f * u::m,
                           hd + 0.11f * u::m,
                           trim_white,
-                          nullptr,
-                          0.015f * u::m);
+                          materials.boards.get (),
+                          0.015f * u::m,
+                          .45f * u::m);
+            // Steel post protectors sit on the concrete shoes. Carry the
+            // stripe on the washable wall all the way to the apron.
+            dl.material (.38f, .48f, .10f);
+            const auto sleeve =
+              [&] (meters_t low, meters_t high, DisplayColor colour) {
+                emit_box (dl,
+                          px - .16f * u::m,
+                          low,
+                          hd - .18f * u::m,
+                          px + .16f * u::m,
+                          high,
+                          hd + .14f * u::m,
+                          colour);
+              };
+            sleeve (fl + .36f * u::m, dado, loft_cladding);
+            sleeve (dado, dado + .105f * u::m, DisplayColor (.84f, .23f, .10f));
+            sleeve (clear_h - .20f * u::m, clear_h, dark_steel);
+            for (int side : { -1, 1 })
+              emit_beam (
+                dl,
+                displacement (px, clear_h - .65f * u::m, hd - .09f * u::m),
+                displacement (
+                  px + side * .72f * u::m, clear_h, hd - .09f * u::m),
+                .062f * u::m,
+                dark_steel);
           }
           // Interior overhead tie beam spanning front-to-back at each pier.
           dl.material (0.0f, 0.82f, 0.0f);
@@ -3615,9 +3664,72 @@ namespace moppe::game {
                       nullptr,
                       0.018f * u::m);
 
-        // Safety bollards outside the doorway.
+        // Folded weather hood, carried on the two jambs. The lamp stays
+        // below its lip. Keep the dark seals behind the white architrave.
+        dl.material (.45f, .45f, .12f);
+        const meters_t hood = bh + .29f * u::m;
+        const meters_t reach = bhw + .37f * u::m;
+        building_box (dl,
+                      -reach,
+                      hood,
+                      hd,
+                      reach,
+                      hood + .085f * u::m,
+                      hd + .68f * u::m,
+                      roof_slate,
+                      materials.folded_sheet.get (),
+                      .016f * u::m);
+        emit_box (dl,
+                  -reach,
+                  hood - .045f * u::m,
+                  hd + .63f * u::m,
+                  reach,
+                  hood + .015f * u::m,
+                  hd + .70f * u::m,
+                  dark_steel);
         for (const int side : { -1, 1 }) {
+          const auto post = side * (bhw + .07f * u::m);
+          emit_beam (dl,
+                     displacement (post, bh - .16f * u::m, hd + .04f * u::m),
+                     displacement (post, hood, hd + .54f * u::m),
+                     .045f * u::m,
+                     dark_steel);
+          const auto seal = side * (bhw - .028f * u::m);
+          emit_box (dl,
+                    seal - .028f * u::m,
+                    floor,
+                    hd - .088f * u::m,
+                    seal + .028f * u::m,
+                    bh,
+                    hd - .035f * u::m,
+                    dark_steel);
+          // Pilaster battens follow every other seam in the siding.
+          dl.material (0.f, .76f, .03f);
+          for (int i : { 9, 11 }) {
+            const auto x = side * i * model_mesh::material_repeat / 8;
+            building_box (dl,
+                          x - .045f * u::m,
+                          floor,
+                          hd,
+                          x + .045f * u::m,
+                          wh,
+                          hd + .046f * u::m,
+                          DisplayColor (.59f, .18f, .12f),
+                          materials.boards.get ());
+          }
+          // Socket and stop outside the doorway.
           const meters_t bx = static_cast<float> (side) * (bhw + 0.55f * u::m);
+          dl.material (.58f, .52f, .08f);
+          building_box (dl,
+                        bx - .18f * u::m,
+                        floor,
+                        hd + .67f * u::m,
+                        bx + .18f * u::m,
+                        floor + .075f * u::m,
+                        hd + 1.03f * u::m,
+                        dark_steel,
+                        nullptr,
+                        .016f * u::m);
           dl.material (0.45f, 0.32f, 0.2f);
           emit_prism (dl,
                       bx,
@@ -3722,15 +3834,36 @@ namespace moppe::game {
                     dark_steel,
                     dark_steel);
 
-        // Red Fire Alarm call box beside the bay door (+X pier).
+        // Seat the call box on a charcoal mounting plate and carry
+        // its conduit up behind the eaves.
+        const auto alarm = bhw + .635f * u::m;
+        emit_cyl_y (dl,
+                    alarm,
+                    hd + .05f * u::m,
+                    fl + 1.56f * u::m,
+                    wh,
+                    .024f * u::m,
+                    .024f * u::m,
+                    6,
+                    dark_steel);
         emit_box (dl,
-                  bhw + 0.45f * u::m,
-                  fl + 1.10f * u::m,
-                  hd + 0.02f * u::m,
-                  bhw + 0.82f * u::m,
-                  fl + 1.56f * u::m,
-                  hd + 0.18f * u::m,
-                  bright_red);
+                  alarm - .22f * u::m,
+                  fl + 1.06f * u::m,
+                  hd,
+                  alarm + .22f * u::m,
+                  fl + 1.60f * u::m,
+                  hd + .065f * u::m,
+                  dark_steel);
+        building_box (dl,
+                      bhw + 0.45f * u::m,
+                      fl + 1.10f * u::m,
+                      hd + 0.02f * u::m,
+                      bhw + 0.82f * u::m,
+                      fl + 1.56f * u::m,
+                      hd + 0.18f * u::m,
+                      bright_red,
+                      nullptr,
+                      .024f * u::m);
         emit_box (dl,
                   bhw + 0.54f * u::m,
                   fl + 1.24f * u::m,
@@ -4818,64 +4951,97 @@ namespace moppe::game {
         const DisplayColor panel_white (0.90f, 0.89f, 0.85f);
         const DisplayColor panel_red (0.70f, 0.15f, 0.12f);
         const DisplayColor rubber_seal (0.14f, 0.14f, 0.15f);
-        const DisplayColor glass_tint (0.58f, 0.68f, 0.74f);
+        const bool close = flat_dist (at, camera) < 55.f * u::m;
 
         dl.push ();
         dl.mult (structure_frame (at, m_plan.garage.forward));
         dl.material (0.25f, 0.36f, 0.22f);
         for (int i = 0; i < panels; ++i) {
           const meters_t base_y = fl + static_cast<float> (i) * panel_h + lift;
-          const meters_t top_y = base_y + panel_h - 0.025f * u::m;
-          if (base_y < bh - 0.04f * u::m) {
-            const meters_t clipped_top = std::min (top_y, bh);
-            const DisplayColor col = i == 0 ? panel_red : panel_white;
-            emit_box (dl,
-                      -bhw + 0.02f * u::m,
-                      base_y,
-                      hd - 0.20f * u::m,
-                      bhw - 0.02f * u::m,
-                      clipped_top,
-                      hd - 0.09f * u::m,
-                      col);
-            if (i == 0)
-              emit_box (dl,
-                        -bhw + 0.02f * u::m,
-                        base_y - 0.04f * u::m,
-                        hd - 0.21f * u::m,
-                        bhw - 0.02f * u::m,
-                        base_y,
-                        hd - 0.08f * u::m,
-                        rubber_seal);
-            if (i == 4 && clipped_top - base_y > 0.22f * u::m) {
-              for (int w = 0; w < 4; ++w) {
-                const meters_t wx =
-                  -1.55f * u::m + static_cast<float> (w) * 1.03f * u::m;
-                emit_box (
-                  dl,
-                  wx - 0.34f * u::m,
-                  base_y + 0.10f * u::m,
-                  hd - 0.085f * u::m,
-                  wx + 0.34f * u::m,
-                  std::min (clipped_top - 0.08f * u::m, base_y + 0.44f * u::m),
-                  hd - 0.065f * u::m,
-                  glass_tint);
-              }
-            }
+          // Turn the same leaf onto the ceiling tracks so the lights
+          // remain glazed from below when the truck is parked inside.
+          const auto travel = base_y - (bh - .04f * u::m);
+          const bool overhead = travel >= m0;
+          const auto edge = bhw - (overhead ? .04f : .02f) * u::m;
+          const auto back = overhead ? -.08f * u::m : -.11f * u::m;
+          const auto clipped_top =
+            overhead ? panel_h - .03f * u::m
+                     : std::min (panel_h - .025f * u::m, bh - base_y);
+          dl.push ();
+          if (overhead) {
+            dl.translate (
+              displacement (m0, bh + .02f * u::m, hd - .32f * u::m - travel));
+            dl.rotate (-90.f * u::deg, Vec3 (1, 0, 0));
           } else {
-            const meters_t travel = base_y - (bh - 0.04f * u::m);
-            const meters_t z_front = hd - 0.32f * u::m - travel;
-            const meters_t z_back = z_front - (panel_h - 0.03f * u::m);
-            if (z_back > -garage_half_depth + 0.4f * u::m) {
-              emit_box (dl,
-                        -bhw + 0.04f * u::m,
-                        bh - 0.06f * u::m,
-                        z_back,
-                        bhw - 0.04f * u::m,
-                        bh + 0.02f * u::m,
-                        z_front,
-                        i == 0 ? panel_red : panel_white);
-            }
+            dl.translate (displacement (m0, base_y, hd - .09f * u::m));
           }
+          const DisplayColor col = i == 0 ? panel_red : panel_white;
+          // The header hides the section progressively as it rises.
+          // Keep the glass and its rails on the same travel as the leaf.
+          const auto section = [&] (meters_t low, meters_t high) {
+            if (low < clipped_top)
+              emit_box (dl,
+                        -edge,
+                        low,
+                        back,
+                        edge,
+                        std::min (high, clipped_top),
+                        m0,
+                        col);
+          };
+          const auto low = .105f * u::m;
+          const auto high = .46f * u::m;
+          if (i == 4 && clipped_top > low) {
+            section (m0, low);
+            section (high, clipped_top);
+            const auto top = std::min (high, clipped_top);
+            const auto pitch = 1.03f * u::m;
+            for (int j = -2; j <= 2; ++j) {
+              const auto x = j * pitch;
+              emit_box (dl,
+                        std::max (-edge, x - .17f * u::m),
+                        low,
+                        back,
+                        std::min (edge, x + .17f * u::m),
+                        top,
+                        m0,
+                        col);
+            }
+            const auto z = back / 2;
+            const auto span = 2 * pitch - .17f * u::m;
+            window_glass (dl,
+                          { displacement (-span, low, z),
+                            displacement (span, low, z),
+                            displacement (span, top, z),
+                            displacement (-span, top, z) },
+                          axis_z);
+            dl.material (.25f, .36f, .22f);
+          } else {
+            section (m0, clipped_top);
+            // Raised pressed-steel field with a shaded return. At a
+            // distance the panel joints alone describe the sections.
+            if (!overhead && close && clipped_top > low + .06f * u::m)
+              building_box (dl,
+                            -edge + .12f * u::m,
+                            low,
+                            m0,
+                            edge - .12f * u::m,
+                            std::min (high, clipped_top),
+                            .036f * u::m,
+                            col,
+                            nullptr,
+                            .016f * u::m);
+          }
+          if (i == 0 && !overhead)
+            emit_box (dl,
+                      -edge,
+                      -.04f * u::m,
+                      back - .01f * u::m,
+                      edge,
+                      m0,
+                      .01f * u::m,
+                      rubber_seal);
+          dl.pop ();
         }
         dl.pop ();
       }

@@ -40,11 +40,13 @@ pending. The last column records what the next pass must check.
 
 The [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9)
 now have closed arch joints and fitted granite wings. Local road and rail
-views still show the old pavement transition. Work continues on
-[railway platforms](https://ampcode.com/threads/T-01a2d70d-c9e6-7402-8db2-7c2cc79c2bb8)
-and the [garage and depot](https://ampcode.com/threads/T-01a2d6e4-ae62-74fc-b7d0-5ae485b1d051).
-Check the boarding edge and clock hands from the stairs, then the garage
-door and depot cladding as the rider leaves the yard.
+views still show the old pavement transition.
+
+The [garage and depot](https://ampcode.com/threads/T-01a2d6e4-ae62-74fc-b7d0-5ae485b1d051)
+now have a glazed overhead door, a folded weather hood, rear windows
+and protected columns. Check the seals and glass from inside the truck.
+Work continues on [railway platforms](https://ampcode.com/threads/T-01a2d70d-c9e6-7402-8db2-7c2cc79c2bb8):
+check the boarding edge and clock hands from the stairs.
 
 ## Parallel ride and renderer work
 
