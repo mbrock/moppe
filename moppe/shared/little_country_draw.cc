@@ -320,6 +320,10 @@ namespace moppe::game::country {
                                             : &wood::deck_2 };
     for (int i = dock + 1; i <= dock + c.planks; ++i) {
       place (dl, i * pitch, road);
+      if (springboard (c) && i == bank - 2) {
+        dl.translate (displacement ({}, kick / 2, {}));
+        dl.rotate (libm::atan2 (kick, pitch), 0, 0, 1);
+      }
       model (dl, r, *decks[i % 3]);
       dl.pop ();
     }
@@ -363,7 +367,9 @@ namespace moppe::game::country {
       // Throw a fan of grains off the tyre on contact.
       dl.begin (render::Prim::Triangles);
       const auto& b = p.bike;
-      const auto burst = 1.f - smoothstep (0.f, .18f, seconds_value (p.landed));
+      const auto burst =
+        p.impact.numerical_value_in (one) *
+        (1.f - smoothstep (0.f, .18f, seconds_value (p.landed)));
       const bool wood = on_planks (p);
       if (!p.driving && p.speed > 40 * mm / u::s &&
           b.y <= height (c, b.x) + mm && (!wood || burst > 0.f))
@@ -373,7 +379,7 @@ namespace moppe::game::country {
             point (b.x - (20 + 83 * t) * mm,
                    b.y + (26 + i % 7 * 6 + burst * 98) * t * (1 - t) * mm,
                    (i % 9 - 4) * t * 7 * mm);
-          dl.color (c.water >= road - 8 * mm ? foam : i % 2 ? honey : wet);
+          dl.color (b.y <= c.water + 2 * mm ? foam : i % 2 ? honey : wet);
           sand::detail::fleck (dl, at, (1.6f + burst - t) * mm, i);
         }
       dl.end ();
@@ -460,15 +466,51 @@ namespace moppe::game::country {
       dl.lit (true);
     }
     const auto mark = [&] (const Bike& b, int lane) {
-      place (dl, b.x - 28 * mm, b.y, (lane * 38 - 10) * mm);
-      dl.rotate (b.tilt * .55f +
-                   .055f * u::rad *
-                     libm::sin (seconds_value (p.age) * 13 * u::rad),
+      const auto y = chassis (c, b);
+      const auto offset = lane * 38 * mm;
+      if (!casting && !b.aboard) {
+        // A tyre-sized shadow survives even when a garden shadow texel
+        // covers the whole bike. Let it fade as each wheel leaves the road.
+        dl.push ();
+        dl.state ().blend = true;
+        dl.state ().depth_write = false;
+        dl.lit (false);
+        dl.begin (render::Prim::Triangles);
+        for (int end : { -1, 0, 1 }) {
+          const auto x = b.x + end * axle * libm::cos (b.tilt);
+          const auto h = height (c, x);
+          const auto gap = y + end * axle * libm::sin (b.tilt) - h;
+          if (h < c.water || gap > 32 * mm)
+            continue;
+          const auto alpha =
+            (end ? .68f : .32f) *
+            (1.f - smoothstep (0.f, 32.f, scalar_value (gap / mm)));
+          for (int i = 0; i < 12; ++i) {
+            dl.color (DisplayColor (.09f, .046f, .018f), alpha);
+            dl.vertex (point (x, h + .6f * mm, offset));
+            dl.color (DisplayColor (), 0.f);
+            for (int j : { i, i + 1 }) {
+              const auto a = j * 30.f * u::deg;
+              const auto edge = x + (end ? 12 : 34) * mm * libm::cos (a);
+              dl.vertex (point (edge,
+                                height (c, edge) + .6f * mm,
+                                offset + (end ? 7 : 14) * mm * libm::sin (a)));
+            }
+          }
+        }
+        dl.end ();
+        dl.pop ();
+      }
+      place (dl, b.x, y + 11 * mm, offset);
+      dl.rotate (b.tilt, 0, 0, 1);
+      dl.translate (displacement (-20 * mm, 16 * mm, {}));
+      dl.rotate (.055f * u::rad *
+                   libm::sin (seconds_value (p.age) * 13 * u::rad),
                  0,
                  0,
                  1);
       dl.rotate (PI * u::rad, 0, 1, 0);
-      flag (b.waiting, b.waiting ? 133 : 86);
+      flag (b.waiting, b.waiting ? 133 : 39);
       dl.pop ();
     };
     if (!p.driving)

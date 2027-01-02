@@ -118,7 +118,7 @@ namespace moppe::game::country {
       // Remember a press just before touchdown, or just past a lip.
       if (p.buffer > seconds_t {} && !p.sprung && p.air < .05f * second &&
           p.preload == seconds_t {}) {
-        p.preload = .058f * second;
+        p.preload = pump;
         p.buffer = {};
         b.waiting = false;
       }
@@ -126,7 +126,14 @@ namespace moppe::game::country {
       if (p.preload > seconds_t {}) {
         p.preload = std::max (seconds_t {}, p.preload - dt);
         if (p.preload == seconds_t {}) {
-          p.rise = 277 * mm / second;
+          // Push against the dirt while the rear tyre still has purchase.
+          // A stationary hop can't buy the range of a running start.
+          const auto run =
+            std::min (1.f, scalar_value (abs (p.speed) / (185 * mm / second)));
+          p.rise += (p.held ? 195 : 128) * (.65f + .35f * run) * mm / second;
+          const auto cruise = 185 * mm / second;
+          p.speed = std::clamp (p.speed, -cruise, cruise) *
+                    (1.f + (p.held ? .42f : .21f) * run);
           p.sprung = true;
           b.aboard = false;
           p.launch = b.y;
@@ -149,11 +156,16 @@ namespace moppe::game::country {
       }
       const auto speed = (int (p.go) - int (p.back)) * 185 * mm / second;
       const auto accel =
-        (p.air > seconds_t {} ? 96 : 480) * mm / second / second;
+        (p.sprung || p.air > .05f * second ? (p.back ? 92 : 0) : 480) * mm /
+        second / second;
       p.speed += std::clamp (speed - p.speed, -accel * dt, accel * dt);
       const auto next = std::clamp (b.x + p.speed * dt, pitch, finish);
       const auto h = height (c, next);
-      const auto ahead = height (c, next + 17 * mm);
+      const bool ramp = springboard (c) && next >= lip - pitch && next <= lip;
+      // The front wheel can overhang the loose board. Its support is
+      // the face of the board, not the bottom of the cut beyond it.
+      const auto ahead =
+        ramp ? h + 17 * mm * (kick / pitch) : height (c, next + 17 * mm);
       const auto behind = height (c, next - 17 * mm);
       const auto steep = abs (ahead - behind) > (c.hose ? 36 : 27) * mm;
       const bool tunnel =
@@ -164,11 +176,8 @@ namespace moppe::game::country {
       else
         p.speed = {};
       const auto ground = height (c, b.x);
-      // Release early for a low scrub. Gravity wins sooner on the way
-      // down, even if the rider keeps the button down past the crest.
-      const bool rising = p.rise > speed_t {};
-      const auto gravity =
-        (rising ? (p.held ? 820 : 1450) : 1060) * mm / second / second;
+      // Once the pegs unload, neither holding nor releasing adds lift.
+      constexpr auto gravity = 1820 * mm / second / second;
       b.y += (p.rise - gravity * dt / 2) * dt;
       p.rise -= gravity * dt;
       if (tunnel && b.y > road + 32 * mm) {
@@ -177,40 +186,48 @@ namespace moppe::game::country {
       }
       const auto previous = b.tilt;
       if (b.y <= ground) {
-        if (p.air > .105f * second)
+        if (p.air > .105f * second) {
+          p.impact = std::clamp (
+                       scalar_value (-p.rise / (265 * mm / second)), 0.f, 1.f) *
+                     proportion[one];
           p.landed = {};
+        }
         p.air = {};
         p.sprung = false;
         p.launch = ground;
         b.y = ground;
-        p.rise = {};
+        p.rise = ramp ? p.speed * (kick / pitch) : speed_t {};
         // At a loading lip the fork supports the front wheel. Its
         // probe otherwise sees the bottom of the channel below it.
         const bool on_lip = b.waiting && behind == ground && ahead < ground;
         b.tilt = on_lip ? radians_t {} : libm::atan2 (ahead - behind, 34 * mm);
       } else {
         p.air += dt;
-        // Pull the bars up first, tuck at the apex, then reach for
-        // the landing. Brake to lower the nose without reversing in air.
-        const auto lift = scalar_value (p.rise / (277 * mm / second));
-        const auto trim = p.back ? -.19f : p.go ? .06f : 0.f;
-        const auto angle = std::clamp (lift * .58f + trim, -.23f, .52f);
-        // Start levelling one pitch response ahead of contact. Waiting
-        // for the chassis to touch would bury the front tyre in the deck.
-        const auto clearance = b.y + p.rise * (.04f * second) - ground;
-        const auto slope = libm::atan2 (ahead - behind, 34 * mm);
+        // Let the bike come through under the rider, then match the bank.
+        const auto lift = scalar_value (p.rise / (266 * mm / second));
+        const auto trim = p.back ? -.12f : p.go ? .035f : 0.f;
+        const auto angle = std::clamp (lift * .29f + trim, -.13f, .32f);
+        const auto clearance = b.y + p.rise * (.025f * second) - ground;
+        const auto slope =
+          steep ? radians_t {} : libm::atan2 (ahead - behind, 34 * mm);
         const auto reach =
-          rising ? 1.f : smoothstep (0.f, 23.f, scalar_value (clearance / mm));
+          p.rise > speed_t {}
+            ? 1.f
+            : smoothstep (0.f, 11.f, scalar_value (clearance / mm));
         b.tilt = reach * angle * u::rad + (1.f - reach) * slope;
       }
       b.tilt = previous +
                (b.tilt - previous) * std::min (1.f, 26.f * seconds_value (dt));
-      if (ahead == ground && behind == ground) {
-        const auto room = scalar_value ((b.y - ground) / (20.5f * mm)) * u::rad;
+      if (p.preload > seconds_t {} && b.y == ground) {
+        // Last part of the stroke rolls onto the rear tyre before launch.
+        const auto pull =
+          smoothstep (.48f, 1.f, 1.f - scalar_value (p.preload / pump));
+        b.tilt += ((ramp ? .46f : .22f) * u::rad - b.tilt) * pull;
+      } else if (ahead == ground && behind == ground && p.rise <= speed_t {}) {
+        const auto room = scalar_value ((b.y - ground) / axle) * u::rad;
         b.tilt = std::clamp (b.tilt, -room, room);
       }
-      const auto line =
-        b.y - std::clamp (b.y - p.launch, 0 * mm, 56 * mm) * .75f;
+      const auto line = b.y - std::clamp (b.y - p.launch, 0 * mm, 26 * mm);
       p.follow += (line - p.follow) * std::min (1.f, 14.f * seconds_value (dt));
       if (b.y < std::max (floor + 20 * mm, c.water - 8 * mm)) {
         p.rescue += dt;
@@ -226,6 +243,12 @@ namespace moppe::game::country {
   }
 
   meters_t height (const Course& c, meters_t x) {
+    // The ninth plank rests at an angle until the last one locks it flat.
+    if (springboard (c) && x >= lip - pitch && x < lip + pitch / 2) {
+      if (x <= lip)
+        return road + kick * scalar_value ((x - lip + pitch) / pitch);
+      return floor;
+    }
     const auto t = std::clamp (scalar_value (x / pitch), 0.f, float (last));
     const auto i = std::min (int (t), last - 1);
     const auto top = [&] (int j) {

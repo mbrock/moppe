@@ -17,6 +17,8 @@ namespace moppe::game {
 
 namespace moppe::game::country {
   constexpr auto mm = .001f * u::m;
+  constexpr auto pump = .108f * u::s;
+  constexpr auto axle = 20.5f * mm;
   constexpr auto pitch = 40 * mm;
   constexpr int last = 35;
   constexpr auto radius = 755 * mm;
@@ -27,6 +29,8 @@ namespace moppe::game::country {
   constexpr int castle = 18;
   constexpr int dock = 12;
   constexpr int bank = 23;
+  constexpr auto lip = (bank - 1.5f) * pitch;
+  constexpr auto kick = 14 * mm;
   enum Crossing : std::uint8_t { gorge, mountain, keep, bridge, ferry, garden };
   enum Control {
     reverse,
@@ -71,6 +75,7 @@ namespace moppe::game::country {
     bool visitor = false, wide = false;
     bool back = false, go = false, left = false, right = false;
     speed_t speed {}, rise {};
+    proportion_t impact {};
     bool held = false, sprung = false;
     seconds_t buffer {}, preload {}, air {}, landed = 1.f * u::s;
     meters_t launch = road, follow = road;
@@ -81,6 +86,10 @@ namespace moppe::game::country {
   inline bool on_planks (const Play& p) {
     return p.course.planks && p.bike.x >= (dock + .5f) * pitch &&
            p.bike.x <= (dock + p.course.planks + .5f) * pitch;
+  }
+
+  inline bool springboard (const Course& c) {
+    return c.crossing == bridge && c.planks == bank - dock - 2;
   }
 
   inline radians_t angle (meters_t x) {
@@ -95,6 +104,15 @@ namespace moppe::game::country {
   void action (Play&, int button, bool down);
   void step (SandPlay&, seconds_t);
   meters_t height (const Course&, meters_t);
+  // X and Y describe the path under the bike. As the bars lift, keep
+  // the rear tyre planted until the axle midpoint clears the lip.
+  inline meters_t chassis (const Course& c, const Bike& b) {
+    if (b.aboard || b.tilt <= radians_t {})
+      return b.y;
+    const auto rear = height (c, b.x - axle);
+    return std::max (
+      b.y, std::min (rear, height (c, b.x)) + axle * libm::sin (b.tilt));
+  }
   FrameCameraReading camera (const Play&, const KalnaSite&, aspect_ratio_t);
   void draw (render::DrawList&, const Play&, bool casting, render::Renderer*);
 }

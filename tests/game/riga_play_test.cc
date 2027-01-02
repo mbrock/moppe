@@ -577,20 +577,51 @@ namespace moppe::test {
       if (!hold)
         country::action (p, country::jump, false);
       auto peak = country::road;
+      bool pushed = false;
       for (int i = 0; i < 90; ++i) {
         sand::step (tray, 1.f / 120 * u::s);
+        if (peak == country::road && p.bike.y == peak &&
+            p.bike.tilt > .15f * u::rad) {
+          const auto rear = country::chassis (p.course, p.bike) -
+                            country::axle * libm::sin (p.bike.tilt);
+          MOPPE_CHECK (abs (rear - peak) < .1f * country::mm);
+          pushed = true;
+        }
         peak = std::max (peak, p.bike.y);
         if (peak > country::road && p.bike.y == country::road)
           break;
       }
       const auto rise = peak - country::road;
-      MOPPE_CHECK (rise > (hold ? 42 : 22) * country::mm);
-      MOPPE_CHECK (rise < (hold ? 52 : 32) * country::mm);
+      MOPPE_CHECK (pushed);
+      MOPPE_CHECK (rise > (hold ? 9 : 3) * country::mm);
+      MOPPE_CHECK (rise < (hold ? 12 : 6) * country::mm);
       MOPPE_CHECK (p.bike.y == country::road);
       MOPPE_CHECK (abs (p.bike.tilt) < .13f * u::rad);
       MOPPE_CHECK (p.bike.x - start < 4 * country::pitch);
       sand::step (tray, .2f * u::s);
       MOPPE_CHECK (p.bike.y == country::road);
+    }
+  }
+
+  MOPPE_TEST (little_country_jump_the_last_gap_or_finish_the_bridge) {
+    for (int press : { -1, 96, 120 }) {
+      SandPlay tray;
+      country::enter (tray);
+      auto& p = tray.country;
+      country::lay (p, country::bridge);
+      p.course.planks = country::bank - country::dock - 2;
+      p.bike.x = 18 * country::pitch;
+      country::action (p, country::ride_on, true);
+      for (int i = 0; i < 180; ++i) {
+        if (i == press)
+          country::action (p, country::jump, true);
+        sand::step (tray, 1.f / 120 * u::s);
+      }
+      // A pump on the raised plank clears the water. Coasting or
+      // pressing 200 ms late leaves the rider below the far bank.
+      MOPPE_CHECK ((p.bike.x > country::bank * country::pitch) ==
+                   (press == 96));
+      MOPPE_CHECK ((p.bike.y == country::road) == (press == 96));
     }
   }
 

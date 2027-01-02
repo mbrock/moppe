@@ -126,7 +126,7 @@ namespace moppe::game::riga::reel {
       if (tap (4.18f * u::s))
         country::action (p, country::jump, true);
       if (tap (3.82f * u::s) || tap (4.27f * u::s) || tap (11.8f * u::s) ||
-          tap (12.68f * u::s) || tap (20.2f * u::s))
+          tap (20.2f * u::s))
         country::action (p, country::jump, false);
       if (tap (5.25f * u::s))
         country::action (p, country::ride_on, false);
@@ -147,12 +147,12 @@ namespace moppe::game::riga::reel {
         p.course.bed.fill (88);
       }
       if (tap (10.5f * u::s)) {
-        stage (country::bridge, 9);
-        p.course.planks = country::bank - country::dock - 1;
+        stage (country::bridge, 18);
+        p.course.planks = country::bank - country::dock - 2;
         p.course.hose = true;
         p.course.water = country::road - 6 * country::mm;
       }
-      if (tap (11.36f * u::s) || tap (12.58f * u::s))
+      if (tap (11.30f * u::s))
         country::action (p, country::jump, true);
       if (tap (14.f * u::s)) {
         stage (country::ferry, country::dock);
@@ -176,13 +176,21 @@ namespace moppe::game::riga::reel {
       // garden beyond the blade out of focus at this scale.
       const auto tray = sand::frame (*s.places.riga.kalna);
       const auto lens = [&] (int lead, int out, int up, int look, int field) {
+        const auto x =
+          p.course.crossing == country::bridge
+            ? p.bike.x + std::clamp ((country::lip - p.bike.x) * .68f,
+                                     -61 * country::mm,
+                                     61 * country::mm)
+            : p.bike.x;
+        const auto y =
+          p.course.crossing == country::bridge ? country::road : p.follow;
         const auto point = [&] (int dx, int dr, int dy) {
           const auto v =
-            sand::detail::swing (country::angle (p.bike.x + dx * country::mm),
+            sand::detail::swing (country::angle (x + dx * country::mm),
                                  country::radius + dr * country::mm);
           return along (tray.across (), x_of (v)) +
                  along (tray.forward, z_of (v)) +
-                 displacement ({}, p.follow + dy * country::mm, {});
+                 displacement ({}, y + dy * country::mm, {});
         };
         const auto eye = point (lead, out, up);
         const auto target = point (look, 0, 45);
@@ -200,7 +208,7 @@ namespace moppe::game::riga::reel {
       else if (t >= 7 && t < 10.5f)
         lens (int (100 * (9 - t)), 278, 116, 14, 43);
       else if (t >= 10.5f && t < 14)
-        lens (int (95 * (12 - t)), 176, 34, 12, 44);
+        lens (-22, 218, 156, 25, 39);
       else if (t >= 14 && t < 18.7f)
         lens (int (108 * (16 - t)), 497, 152, 0, 45);
       else if (t >= 18.7f)

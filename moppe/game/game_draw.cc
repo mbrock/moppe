@@ -929,20 +929,25 @@ namespace moppe {
           const auto lift =
             b.aboard ? 0.f
                      : smoothstep (0.f, 14.f, scalar_value (gap / country::mm));
+          const bool local = &b == &p.bike;
+          const auto stroke =
+            local ? scalar_value (p.preload / country::pump) : 0.f;
+          const auto press = std::sin (PI * stroke);
           const auto t = seconds_value (p.landed);
-          const auto soak =
-            t < .24f ? std::sin (t * 26.f) * std::exp (-9.f * t) : 0.f;
-          const auto load = &b == &p.bike
-                              ? (p.preload > seconds_t {}
-                                   ? 1.f - seconds_value (p.preload) / .058f
-                                   : 1.65f * soak)
-                              : 0.f;
-          const auto travel = (.062f * lift - .115f * load) * u::m;
+          const auto soak = local && t < .19f ? 1.65f * std::sin (t * 33.f) *
+                                                  std::exp (-12.f * t)
+                                              : 0.f;
+          const auto load =
+            stroke > 0.f ? press : soak * p.impact.numerical_value_in (one);
+          const auto travel = (.057f * lift - .104f * load) * u::m;
           pose.front_wheel_drop = pose.rear_wheel_drop = travel;
           pose.rider_lean =
-            (.21f * radians_value (b.tilt) - .08f * load) * control_signal[one];
-          pose.position = tray.world (
-            displacement (x_of (at), b.y + tyre + travel * scale, z_of (at)));
+            (.36f * press - .23f * lift - .15f * soak) * control_signal[one];
+          pose.rider_tension = std::clamp (load, 0.f, 1.f) * proportion[one];
+          pose.position = tray.world (displacement (
+            x_of (at),
+            country::chassis (p.course, b) + tyre + travel * scale,
+            z_of (at)));
           pose.render_orientation = unit_direction (
             tangent * libm::cos (b.tilt) + Vec3 (0, libm::sin (b.tilt), 0));
           pose.wheel_spin = scalar_value (b.x / tyre) * u::rad;

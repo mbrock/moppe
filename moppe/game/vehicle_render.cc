@@ -298,7 +298,8 @@ namespace moppe {
       AvatarSkeleton pose_rider (const VehiclePose& vehicle,
                                  const Mat4& frame,
                                  const Mat4& steering,
-                                 seconds_t time) {
+                                 seconds_t time,
+                                 bool miniature = false) {
         // The rider's measures: the pelvis above the saddle (less when
         // leaning back) and behind it as far as the lean goes, the eyes
         // below the level and, in a wheelie, below the way ahead, the
@@ -407,8 +408,16 @@ namespace moppe {
                                        vehicle.front_wheel_drop),
                                -.055f * u::m,
                                .055f * u::m);
-        const meters_t rise = seat_rise + meters_t (0.13f * u::m * lift) -
-                              meters_t (seat_drop_back * back_only);
+        // The pocket bike is ridden standing. The hips stay above the
+        // pegs while the bike pitches underneath, then fold on impact.
+        const meters_t rise =
+          miniature
+            ? seat_rise +
+                (.094f + .055f * light.numerical_value_in (one) -
+                 .09f * vehicle.rider_tension.numerical_value_in (one)) *
+                  u::m
+            : seat_rise + meters_t (0.13f * u::m * lift) -
+                meters_t (seat_drop_back * back_only);
         const auto slide = brace + meters_t (seat_slide * back) -
                            meters_t (.035f * u::m * lift) -
                            .031f * turn * turn * u::m;
@@ -452,10 +461,12 @@ namespace moppe {
            .090f * tired + .26f * lift.numerical_value_in (one) +
            .19f * seated * impact.numerical_value_in (one)) *
             u::rad;
-        hold_handlebars (hold,
-                         grip,
-                         crouch +
-                           lean_back_most * back_only.numerical_value_in (one));
+        const auto lean =
+          miniature
+            ? .62f * u::rad + .76f * rearing +
+                .30f * u::rad * vehicle.rider_tension.numerical_value_in (one)
+            : crouch + lean_back_most * back_only.numerical_value_in (one);
+        hold_handlebars (hold, grip, lean);
         for (int i = 0; i < 2; ++i) {
           const int side = i == 0 ? -1 : 1;
           // Lift the outside elbow, tuck the knee against the tank,
@@ -608,7 +619,11 @@ namespace moppe {
                                          vehicle.front_wheel_drop,
                                          vehicle.rear_wheel_drop);
       if (ridden) {
-        const auto rider = pose_rider (vehicle, frame, parts.steering, time);
+        const auto rider = pose_rider (vehicle,
+                                       frame,
+                                       parts.steering,
+                                       time,
+                                       variant != BikeVariant::Standard);
         const auto obstacles = motocross_obstacles (vehicle);
         const figure::ScopedSeat seat (obstacles);
         dl.push ();

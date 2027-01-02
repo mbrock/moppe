@@ -721,7 +721,9 @@ build, test, and change the code; read this when working on a feature.
     `R` puts you back on the bank. Use `C` to see the whole sandbox.
     Swing with `A` and `D`, dig or tip with `Space`. The two ends have
     spare sand. Fill the cuts, grade the mountain, clear the castle arch,
-    then ferry sticks from the stack to the mint line. At the last drop,
+    then ferry sticks from the stack to the mint line. The ninth plank
+    makes a ramp. Hold `↑` as you climb it to jump the last gap, or set
+    the tenth plank down for a level ride across. At the last drop,
     flag the bucket, lift with `Space` and set down on the far bank.
     The hose (`H`) comes on when everyone arrives. Keep building, press
     `Enter` for another round or `Esc` to return to the garden. To start

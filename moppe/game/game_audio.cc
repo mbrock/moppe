@@ -278,7 +278,9 @@ namespace moppe::game {
               (p.go || p.back ? .75f - .45f * air : .08f) * full;
             if (p.preload > seconds_t {})
               scene.bike.throttle = full;
-            const auto hit = std::exp (-23.f * seconds_value (p.landed));
+            scene.bike.pipe.gain *= 1.f - .65f * air;
+            const auto hit = p.impact.numerical_value_in (one) *
+                             std::exp (-16.f * seconds_value (p.landed));
             const bool wood = country::on_planks (p);
             cue.impact =
               std::max (cue.impact, (wood ? .98f : .54f) * hit * full);
