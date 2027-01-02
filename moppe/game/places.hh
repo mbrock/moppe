@@ -147,6 +147,41 @@ namespace moppe::game {
   // of its front, the origin on the ground at its middle.
   [[nodiscard]] Mat4 building_frame (const Building& b);
 
+  struct GaragePlan;
+  // Supply the previous opening only for updates to an existing tile.
+  // Omit it on placement, reset or relocation.
+  void sync_garage_door (mov::TrunkField& field,
+                         std::uint64_t key,
+                         const GaragePlan& garage,
+                         proportion_t open,
+                         std::optional<proportion_t> previous = {});
+
+  namespace building_solids {
+    void add_collection_shelves (const Mat4& frame,
+                                 std::vector<mov::SolidBox>& out);
+    void add_local_box (const Mat4& frame,
+                        meters_t x0,
+                        meters_t y0,
+                        meters_t z0,
+                        meters_t x1,
+                        meters_t y1,
+                        meters_t z1,
+                        bool walkable_floor,
+                        std::vector<mov::SolidBox>& out);
+    void add_pitched_roof_boxes (const Mat4& frame,
+                                 meters_t x_lo,
+                                 meters_t x_hi,
+                                 meters_t z_lo,
+                                 meters_t z_hi,
+                                 meters_t eave,
+                                 meters_t ridge,
+                                 bool ridge_along_z,
+                                 meters_t thickness,
+                                 std::vector<mov::SolidBox>& out);
+    void add_farmhouse_solids (const Mat4& frame,
+                               std::vector<mov::SolidBox>& boxes);
+  }
+
   // Height above the plinth origin, including both front steps.
   [[nodiscard]] std::optional<meters_t> farmhouse_floor (meters_t x,
                                                          meters_t z);

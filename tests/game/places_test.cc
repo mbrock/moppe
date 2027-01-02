@@ -397,6 +397,56 @@ MOPPE_TEST (carry_one_board_across_the_world_seam_and_fit_it_by_hand) {
   supply (.9f * proportion[one]);
   MOPPE_CHECK (!state.deliver (pier));
   supply (.1f * proportion[one]);
+  around.trunks = &field;
+  auto& avatar = session.logic ().m_customization.avatar;
+  for (auto size : { AvatarSize::Tiny, AvatarSize::Giant }) {
+    avatar.size = size;
+    session.apply_avatar_scale ();
+    const auto scale = avatar.scale ().numerical_value_in (one);
+    state = {};
+    MOPPE_CHECK (state.deliver (pier));
+    stand (251.96f);
+    step (.1f * u::s);
+    use (Verb::lift_plank);
+    step (1.f * u::s);
+    MOPPE_CHECK (!installed && state.place == Place::carried);
+    auto walker = walker_pose (session.walker (), {});
+    const auto top =
+      pose_plank (state, pier, &walker, walker.position, sites.period);
+    MOPPE_CHECK (top && walker.lift);
+    const auto height = 1.031f * scale * u::m + carpentry::Brygga::plank / 2;
+    MOPPE_CHECK_NEAR (meters_value (y_of (top->at - walker.position)),
+                      meters_value (height),
+                      .001f);
+    MOPPE_CHECK (walker.lift->span * scale < pier.half_width);
+    const auto station = state.station;
+    // A narrow wall at one end of the board, not in the walker's path.
+    const auto wall = top->world (
+      displacement (pier.half_width - .05f * u::m, -.025f * u::m, 1.f * u::m));
+    field.set_tile_boxes (
+      8,
+      std::array { mov::SolidBox {
+        .center = wall,
+        .half_extents = spatial_extent_in_metres (Vec3 (.02f, .04f, .01f)) } });
+    field.focus (session.walker ().position ());
+    stand (253.96f);
+    step (.1f * u::s);
+    MOPPE_CHECK (installed && !installed->fastened &&
+                 state.place == Place::loose);
+    MOPPE_CHECK (installed->station == station);
+    // Lift directly into the wall, without a previous pose to sweep from.
+    stand (252.96f);
+    use (Verb::lift_plank);
+    step (1.f * u::s);
+    MOPPE_CHECK (installed && installed->station == station);
+    field.set_tile_boxes (8, {});
+    use (Verb::lift_plank);
+    step (1.f * u::s);
+    MOPPE_CHECK (!installed && state.place == Place::carried);
+  }
+  avatar.size = AvatarSize::Normal;
+  session.apply_avatar_scale ();
+  state = {};
   MOPPE_CHECK (state.deliver (pier));
   MOPPE_CHECK (!state.deliver (pier));
   stand (251.4f);
@@ -487,7 +537,8 @@ MOPPE_TEST (the_fitted_floor_ends_at_the_last_sound_tread) {
     MOPPE_CHECK (frame.has_value ());
     pier.fitted = std::make_shared<const carpentry::Brygga> (*frame);
     scene.rebuild (renderer, plan, ground);
-    MOPPE_CHECK (scene.floors ().size () == 1);
+    MOPPE_CHECK (std::ranges::count (
+                   scene.floors (), true, &mov::SolidBox::walkable_floor) == 1);
     const auto& slab = scene.floors ().front ();
     MOPPE_CHECK (slab.walkable_floor && slab.z_axis == pier.out);
     const auto top =
@@ -505,6 +556,23 @@ MOPPE_TEST (the_fitted_floor_ends_at_the_last_sound_tread) {
     MOPPE_CHECK (scene.contacts ().back ().kind ==
                  render::GroundContact::Kind::timber);
     MOPPE_CHECK (!scene.moored_boats ().empty () == frame->tended ());
+    mov::TrunkField field;
+    field.set_trunks (scene.colliders (), plan.period);
+    field.append_boxes (scene.floors ());
+    const auto boat = terrain::at_elevation (
+      pier.rowboat_position (), ground.water (pier.rowboat_position ()));
+    field.focus (boat);
+    const auto hull = [&] (meters_t across) {
+      const auto p =
+        spatial::moved (boat, -spatial::left_of (pier.out), across);
+      return field
+        .cast_down (spatial::moved (p, displacement ({}, 1.f * u::m, {})),
+                    .04f * u::m,
+                    1.3f * u::m)
+        .hit;
+    };
+    MOPPE_CHECK (hull (.5f * u::m) == frame->tended ());
+    MOPPE_CHECK (!hull (1.f * u::m));
     MOPPE_CHECK (scene.harbor_lanterns ().size () ==
                  unsigned (frame->tended ()));
   }
@@ -701,6 +769,21 @@ MOPPE_TEST (the_landing_jetty_runs_out_to_water_deep_enough_to_moor) {
   MOPPE_CHECK (depth > 1.5f);
   MOPPE_CHECK (direction_value (landing.berth_forward)[0] > 0.9f);
   MOPPE_CHECK (cleared (plan, landing.jetty.root));
+  test::RecordingRenderer renderer;
+  PlacesLandscape scene;
+  scene.rebuild (renderer, plan, country);
+  mov::TrunkField field;
+  field.set_trunks (scene.colliders (), plan.period);
+  field.append_boxes (scene.floors ());
+  const auto foot = landing.bollard.point_for (
+    terrain::world_origin, landing.jetty.root, plan.period);
+  field.focus (foot);
+  const auto post =
+    field.cast_down (spatial::moved (foot, displacement ({}, 1.f * u::m, {})),
+                     .03f * u::m,
+                     .6f * u::m);
+  MOPPE_CHECK (post.hit);
+  MOPPE_CHECK_NEAR (meters_value (y_of (post.point) - y_of (foot)), .55f, .01f);
 }
 
 MOPPE_TEST (a_sanctuary_stands_on_its_summit_and_falls_once_left) {
@@ -834,6 +917,26 @@ MOPPE_TEST (the_mill_turns_its_wheel_in_the_outlet_stream) {
   const Vec3 axle = mill_at + left * farm_model::mill_axle[0] +
                     forward * farm_model::mill_axle[2];
   MOPPE_CHECK (std::abs (axle[2] - 6000.0f) < 2.2f);
+  test::RecordingRenderer renderer;
+  PlacesLandscape scene;
+  PlacesPlan site;
+  site.farms.push_back ({ .buildings = { *mill } });
+  for (bool ruined : { false, true }) {
+    site.farms.front ().ruined = ruined;
+    scene.rebuild (renderer, site, country);
+    mov::TrunkField field;
+    field.set_trunks (scene.colliders (), site.period);
+    field.append_boxes (scene.floors ());
+    field.focus (mill->at);
+    const auto hit = [&] (meters_t z) {
+      const position_t start = spatial::moved (
+        position (axle),
+        along (mill->forward, z) + displacement ({}, 4.f * u::m, {}));
+      return field.cast_down (start, .04f * u::m, 3.f * u::m).hit;
+    };
+    MOPPE_CHECK (hit (1.4f * u::m) == !ruined);
+    MOPPE_CHECK (!hit (2.3f * u::m));
+  }
   // The house and barn keep off the water.
   for (const Building& b : farm.buildings)
     if (b.kind != Building::Kind::mill)
@@ -929,7 +1032,20 @@ MOPPE_TEST (the_farmhouse_is_walked_into_through_its_door) {
   mov::TrunkField trunks;
   trunks.set_trunks (landscape.colliders (),
                      plan_extent (0.0f * u::m, 0.0f * u::m));
+  trunks.append_boxes (landscape.floors ());
   trunks.focus (position (at));
+  // Probe between the old support rails, far from any furniture.
+  for (meters_t z : { .5f * u::m, .7f * u::m, .9f * u::m }) {
+    const auto hit = trunks.cast_down (
+      spatial::moved (position (at),
+                      along (unit_direction (forward), z) +
+                        displacement ({}, 1.f * u::m, {}) -
+                        along (unit_direction (left), 2.f * u::m)),
+      .04f * u::m,
+      1.f * u::m);
+    MOPPE_CHECK (hit.hit);
+    MOPPE_CHECK_NEAR (meters_value (y_of (hit.point)), at[1] + .64f, .01f);
+  }
   const auto walk_at = [&] (float aside) {
     GameSession session (world, surface);
     session.start_on_foot ();
@@ -1051,7 +1167,28 @@ MOPPE_TEST (the_barn_is_walked_into_up_its_ramp) {
   mov::TrunkField trunks;
   trunks.set_trunks (landscape.colliders (),
                      plan_extent (0.0f * u::m, 0.0f * u::m));
+  trunks.append_boxes (landscape.floors ());
   trunks.focus (position (at));
+  const auto above_barn = [&] (meters_t z, meters_t height) {
+    return spatial::moved (position (at),
+                           along (unit_direction (forward), z) +
+                             displacement ({}, height, {}));
+  };
+  for (meters_t z : { 4.2f * u::m, 4.65f * u::m, 5.1f * u::m }) {
+    const position_t p = above_barn (z, 1.f * u::m);
+    const auto hit = trunks.cast_down (p, .04f * u::m, 1.f * u::m);
+    const auto expected = floor_at (plan, moppe::plan (p));
+    MOPPE_CHECK (hit.hit && expected);
+    if (expected)
+      MOPPE_CHECK_NEAR (meters_value (y_of (hit.point)),
+                        terrain::surface_elevation_value (*expected),
+                        .01f);
+  }
+  for (meters_t z : { -2.f * u::m, 2.f * u::m }) {
+    const auto roof =
+      trunks.cast_down (above_barn (z, 8.f * u::m), .05f * u::m, 3.f * u::m);
+    MOPPE_CHECK (roof.hit);
+  }
   const auto walk_at = [&] (float aside) {
     GameSession session (world, surface);
     session.start_on_foot ();

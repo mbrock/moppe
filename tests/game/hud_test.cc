@@ -1,4 +1,5 @@
 #include <moppe/game/hud.hh>
+#include <moppe/game/range_obstacles.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/target_range.hh>
 #include <moppe/render/screen.hh>
@@ -379,6 +380,25 @@ MOPPE_TEST (only_the_visible_corner_chart_intercepts_a_walk_or_ride) {
   MOPPE_CHECK (!view.within_chart (140.f * u::pt, 410.f * u::pt));
   view.alpha = .05f * opacity[one];
   MOPPE_CHECK (!view.within_chart (90.f * u::pt, 360.f * u::pt));
+}
+
+MOPPE_TEST (range_sight_stops_at_the_target_face_and_respects_cover) {
+  game::TargetRange range;
+  mov::TrunkField field;
+  field.set_trunks ({}, plan_extent (320.f * u::m, 320.f * u::m));
+  const auto eye = position ({ 20, 2, 20 });
+  range.props[0] = position ({ 20, 2, 34 });
+  range.props[6] = position ({ 20, 2, 27 });
+  game::range_obstacles (field, 1, range);
+  field.focus (eye);
+  MOPPE_CHECK (game::range_visible (field, eye, range.props[6], true));
+  MOPPE_CHECK (!game::range_visible (field, eye, range.props[0], false));
+  range.down[6] = true;
+  game::range_obstacles (field, 1, range);
+  MOPPE_CHECK (game::range_visible (field, eye, range.props[0], false));
+  MOPPE_CHECK (
+    field.cast_mover (eye, {}, {}, .1f * u::m, range.props[0] - eye) <
+    1.f * proportion[one]);
 }
 
 MOPPE_TEST (range_requires_equipment_and_protects_animals_from_both_weapons) {

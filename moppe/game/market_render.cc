@@ -337,10 +337,14 @@ namespace moppe::game::market {
 
     // All four feet of the table have already been cut to the ground
     // by the carpenter. Two empty hands' widths flank the scale.
-    void scale (List& dl, const carpentry::WorkBay& b) {
+    displacement_t scale_base (const carpentry::WorkBay& b) {
       const auto x = b.bench.x + b.side () * .06f * m;
+      return displacement (x, b.bench.top, b.bench_z + .81f * m);
+    }
+
+    void scale (List& dl, const carpentry::WorkBay& b) {
       dl.push ();
-      dl.translate (displacement (x, b.bench.top, b.bench_z + .81f * m));
+      dl.translate (scale_base (b));
       dl.rotate (-b.side () * 1.5707963f * u::rad, world_up);
       block (dl, {}, .026f * m, {}, .386f * m, .052f * m, .298f * m, bottle);
       block (dl, {}, .16f * m, {}, .202f * m, .239f * m, .153f * m, bottle);
@@ -672,6 +676,147 @@ namespace moppe::game::market {
         dl.pop ();
       }
     }
+
+    mov::SolidBox solid (const SiteFrame& frame,
+                         meters_t y,
+                         meters_t width,
+                         meters_t height,
+                         meters_t depth) {
+      return { frame.world (displacement ({}, y, {})),
+               frame.across (),
+               world_up,
+               frame.forward,
+               spatial_extent_in_metres ({ meters_value (width / 2),
+                                           meters_value (height / 2),
+                                           meters_value (depth / 2) }) };
+    }
+
+    mov::SolidBox load (const SiteFrame& base) {
+      return solid (
+        base, crate_height / 2, crate_width, crate_height, crate_depth);
+    }
+
+    void stalls (mov::TrunkField& field,
+                 const MarketDay& day,
+                 plan_extent_t period,
+                 const GroundLevel& ground) {
+      std::vector<mov::SolidBox> boxes;
+      // The landscape owns the bay, both benches (including the stack
+      // of returns), arcade, cupboard supports and neighbours' seats.
+      for (const auto& h : day.halls) {
+        const auto& b = h.bay;
+        const SiteFrame scale { h.frame.world (scale_base (b)),
+                                h.frame.forward };
+        boxes.push_back (
+          solid (scale, .19f * m, .30f * m, .38f * m, .386f * m));
+        boxes.push_back (
+          solid (scale, .445f * m, .448f * m, .092f * m, .448f * m));
+        if (!b.bents.empty ())
+          for (int face : { -1, 1 }) {
+            const auto z = (face > 0 ? b.front : b.back ()) + face * .128f * m;
+            const SiteFrame board { h.frame.world (
+                                      displacement ({}, b.tie + .041f * m, z)),
+                                    h.frame.forward };
+            boxes.push_back (
+              solid (board, {}, 2.77f * m, .504f * m, .077f * m));
+            boxes.push_back (
+              solid (board, -.444f * m, 2.588f * m, .273f * m, .077f * m));
+          }
+        for (std::size_t i = 0; i < 2; ++i)
+          if (stock_shelf (day, h, i))
+            boxes.push_back (load (company::counter (h, i).frame));
+      }
+      for (const auto& p : day.suppers) {
+        // Both stacks stay put, even while the keeper walks to the hall.
+        const auto scene = keeper (p, {}, {}, period, ground);
+        for (const auto& top : { scene.stool, scene.tray })
+          boxes.push_back (solid (
+            top, -crate_height, crate_width, 2 * crate_height, crate_depth));
+        boxes.push_back (
+          solid (scene.stool, -.011f * m, .606f * m, .04f * m, .401f * m));
+        boxes.push_back (
+          solid (scene.tray, -.006f * m, .631f * m, .024f * m, .443f * m));
+      }
+      field.append_boxes (boxes);
+    }
+  }
+
+  void Obstacles::sync (mov::TrunkField& field,
+                        std::uint64_t key,
+                        const MarketDay& day,
+                        const WorldGround& site,
+                        play_time_t clock) {
+    sync (
+      field,
+      key,
+      day,
+      site.period (),
+      [&] (plan_position_t p) {
+        return mov::mesh_contact (site.surface (), p).height;
+      },
+      clock);
+  }
+
+  void Obstacles::sync (mov::TrunkField& field,
+                        std::uint64_t key,
+                        const MarketDay& day,
+                        plan_extent_t period,
+                        const GroundLevel& ground,
+                        play_time_t clock) {
+    if (!m_settled) {
+      grocer::stalls (field, day, period, ground);
+      m_sources.resize (day.errands.size ());
+      m_settled = true;
+    }
+    // Only resting loads are scenery. A carried box belongs to its
+    // walker, and the pickup (including its bed) belongs to traffic.
+    const auto now = phase (clock);
+    m_cargo.clear ();
+    for (std::size_t i = 0; i < day.errands.size (); ++i) {
+      const auto& e = day.errands[i];
+      if (now >= e.depart)
+        continue;
+      // Outside the short lifts and set-downs, skip the full walker pose.
+      // Inside those windows visit owns the exact transition instants.
+      constexpr auto margin = 2.f * u::s;
+      if (now < e.leave - margin) {
+        auto& source = m_sources[i];
+        if (!source)
+          source = visit (day, e, now, period, ground).box;
+        m_cargo.push_back (*source);
+        continue;
+      }
+      if (now < e.arrive + margin) {
+        if (now > e.leave && now < e.arrive)
+          continue;
+        const auto pose = visit (day, e, now, period, ground);
+        if (pose.support == Support::source)
+          m_cargo.push_back (*pose.box);
+        if (pose.support != Support::table)
+          continue;
+      }
+      if (!handed_over (day, e, now))
+        m_cargo.push_back ({ e.shelf, e.facing });
+    }
+    for (const auto& job : day.hauls)
+      for (std::size_t i = 0; i < job.errands.size (); ++i)
+        if (now >= job.unload.release (i)) {
+          const auto& hall = day.halls[job.unload.hall];
+          const auto slot = day.errands[job.errands[i]].slot;
+          m_cargo.push_back (company::counter (hall, slot).frame);
+        }
+    // Replacing a tile refreshes resident cells and invalidates vehicle
+    // ground patches. Do it only when a load changes support.
+    if (std::ranges::equal (
+          m_cargo, m_published, [] (const SiteFrame& a, const SiteFrame& b) {
+            return a.at == b.at && a.forward == b.forward;
+          }))
+      return;
+    std::vector<mov::SolidBox> boxes;
+    for (const auto& frame : m_cargo)
+      boxes.push_back (grocer::load (frame));
+    field.set_tile_boxes (key, boxes);
+    m_published.swap (m_cargo);
   }
 
   // The little house borrows the parcel's red string and the blue

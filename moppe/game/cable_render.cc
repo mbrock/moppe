@@ -7,6 +7,7 @@
 #include <moppe/game/cable_supper_model.hh>
 #include <moppe/game/cable_tower_model.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/outing_obstacles.hh>
 #include <moppe/gfx/signal.hh>
 
 #include <cmath>
@@ -55,30 +56,20 @@ namespace moppe::game {
       if (!shadows && near (at, 120.f * u::m))
         draw (on ? motor::signal_green : motor::signal_red, at, axes);
     };
-    const auto hut = offset (c.top, -8.8f * u::m, 3.f * u::m);
+    const auto hut = cable_hut.place (ground, c, c.top).at;
     draw (near (hut, 85.f * u::m) ? houses::hut : houses::hut_far, hut, frame);
-    struct Site {
-      meters_t x, z;
-      radians_t yaw;
-    };
-    constexpr Site village[] = {
-      { -9.f * u::m, 13.f * u::m, .18f * u::rad },
-      { 0.f * u::m, 14.f * u::m, -.06f * u::rad },
-      { 8.f * u::m, 15.f * u::m, -.3f * u::rad },
-      { -8.f * u::m, 21.f * u::m, -.12f * u::rad },
-      { 1.f * u::m, 22.f * u::m, .2f * u::rad },
-      { 10.f * u::m, 24.f * u::m, .1f * u::rad },
-      { -5.f * u::m, 29.f * u::m, .4f * u::rad },
-    };
-    for (unsigned i = 0; i < std::size (village); ++i) {
-      const auto& site = village[i];
-      const auto at = offset (c.bottom, site.x, site.z);
-      const bool close = near (at, 65.f * u::m);
+    for (unsigned i = 0; i < std::size (cable_village); ++i) {
+      const auto site = cable_village[i].place (ground, c, c.bottom);
+      const bool close = near (site.at, 65.f * u::m);
       const auto& house = i % 3 == 0 ? (close ? houses::red : houses::red_far)
                           : i % 3 == 1
                             ? (close ? houses::pine : houses::pine_far)
                             : (close ? houses::blue : houses::blue_far);
-      draw (house, at, frame * Mat4::rotation (site.yaw, Vec3 (0, 1, 0)));
+      draw (house,
+            site.at,
+            Mat4::basis (direction_value (site.across ()),
+                         Vec3 (0, 1, 0),
+                         direction_value (site.forward)));
     }
     const auto carrying = [&] (position_t at, const Mat4& axes) {
       if (!near (at, 180.f * u::m))

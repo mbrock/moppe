@@ -1359,21 +1359,249 @@ namespace moppe::game {
       m_pendants.push_back (position (frame.transform_point (lamp)));
   }
 
+  namespace building_solids {
+    // Emits one axis-aligned solid box in `frame`'s local space into `out`.
+    void add_local_box (const Mat4& frame,
+                        meters_t x0,
+                        meters_t y0,
+                        meters_t z0,
+                        meters_t x1,
+                        meters_t y1,
+                        meters_t z1,
+                        bool walkable_floor,
+                        std::vector<mov::SolidBox>& out) {
+      const meters_t hx = 0.5f * abs (x1 - x0);
+      const meters_t hy = 0.5f * abs (y1 - y0);
+      const meters_t hz = 0.5f * abs (z1 - z0);
+      if (hx <= 1e-3f * u::m || hy <= 1e-3f * u::m || hz <= 1e-3f * u::m)
+        return;
+      const displacement_t mid =
+        displacement (0.5f * (x0 + x1), 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+      const direction_t ax =
+        unit_direction (normalized (frame.transform_vector (Vec3 (1, 0, 0))));
+      const direction_t ay =
+        unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+      const direction_t az =
+        unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+      out.push_back ({
+        .center = position (frame.transform_point (displacement_value (mid))),
+        .x_axis = ax,
+        .y_axis = ay,
+        .z_axis = az,
+        .half_extents = spatial_extent_in_metres (
+          Vec3 (meters_value (hx), meters_value (hy), meters_value (hz))),
+        .walkable_floor = walkable_floor,
+      });
+    }
+
+    void add_pitched_roof_boxes (const Mat4& frame,
+                                 meters_t x_lo,
+                                 meters_t x_hi,
+                                 meters_t z_lo,
+                                 meters_t z_hi,
+                                 meters_t eave,
+                                 meters_t ridge,
+                                 bool ridge_along_z,
+                                 meters_t thickness,
+                                 std::vector<mov::SolidBox>& out) {
+      const auto hx = (x_hi - x_lo) / 2, hz = (z_hi - z_lo) / 2;
+      const auto run = ridge_along_z ? hx : hz;
+      const auto rise = ridge - eave;
+      const auto pitch =
+        std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
+      // Extend each slab a little past the ridge to seal their join.
+      const auto span = hypot (run, rise) / 2 + .08f * u::m;
+      const auto x = ridge_along_z ? span : hx;
+      const auto z = ridge_along_z ? hz : span;
+      for (int side : { -1, 1 }) {
+        const auto mid = displacement (
+          x_lo + hx + (ridge_along_z ? side * run / 2 : 0.f * u::m),
+          (ridge + eave) / 2,
+          z_lo + hz + (ridge_along_z ? 0.f * u::m : side * run / 2));
+        const auto slope =
+          frame * Mat4::translation (displacement_value (mid)) *
+          (ridge_along_z ? Mat4::rotation (-side * pitch, Vec3 (0, 0, 1))
+                         : Mat4::rotation (side * pitch, Vec3 (1, 0, 0)));
+        add_local_box (slope, -x, 0.f * u::m, -z, x, thickness, z, false, out);
+      }
+    }
+
+    // Both farm.py buildings have a centred floor and a single opening
+    // in the +Z wall. The lintel closes only the space above the door.
+    static void shell (const Mat4& frame,
+                       std::vector<mov::SolidBox>& boxes,
+                       meters_t x,
+                       meters_t z,
+                       meters_t wall,
+                       meters_t floor,
+                       meters_t top,
+                       meters_t left,
+                       meters_t right,
+                       meters_t head) {
+      add_local_box (frame, -x, floor, -z, x, top, -z + wall, false, boxes);
+      for (int s : { -1, 1 })
+        add_local_box (
+          frame, s * x, floor, -z, s * (x - wall), top, z, false, boxes);
+      add_local_box (frame, -x, floor, z - wall, left, top, z, false, boxes);
+      add_local_box (frame, right, floor, z - wall, x, top, z, false, boxes);
+      add_local_box (frame, left, head, z - wall, right, top, z, false, boxes);
+    }
+
+    constexpr meters_t house_floor = .64f * u::m;
+    constexpr meters_t ramp_half = barn_door_half + .25f * u::m;
+    constexpr meters_t ramp_sill = .04f * u::m;
+    constexpr meters_t ramp_foot = -.12f * u::m;
+    constexpr meters_t door_x = -.9f * u::m;
+    struct Tread {
+      meters_t front, half_width, top;
+    };
+    constexpr std::array<Tread, 3> steps {
+      { { 2.65f * u::m, .5f * u::m, house_floor },
+        { 3.25f * u::m, .6f * u::m, .42f * u::m },
+        { 3.6f * u::m, .65f * u::m, .2f * u::m } }
+    };
+
+    void add_farmhouse_solids (const Mat4& frame,
+                               std::vector<mov::SolidBox>& boxes) {
+      const auto box = [&] (meters_t x0,
+                            meters_t y0,
+                            meters_t z0,
+                            meters_t x1,
+                            meters_t y1,
+                            meters_t z1,
+                            bool floor = false) {
+        add_local_box (frame, x0, y0, z0, x1, y1, z1, floor, boxes);
+      };
+      shell (frame,
+             boxes,
+             3.5f * u::m,
+             2.5f * u::m,
+             .12f * u::m,
+             .6f * u::m,
+             3.1f * u::m,
+             door_x - .45f * u::m,
+             door_x + .45f * u::m,
+             2.6f * u::m);
+      box (-3.7f * u::m,
+           -.5f * u::m,
+           -2.7f * u::m,
+           3.7f * u::m,
+           house_floor,
+           2.38f * u::m,
+           true);
+      // Keep the plinth out of the two lower risers.
+      for (int side : { -1, 1 })
+        box (door_x + side * .6f * u::m,
+             -.5f * u::m,
+             2.38f * u::m,
+             side * 3.7f * u::m,
+             .6f * u::m,
+             2.7f * u::m);
+      auto back = 2.38f * u::m;
+      for (const auto& [front, half, top] : steps) {
+        box (door_x - half, -.2f * u::m, back, door_x + half, top, front, true);
+        back = front;
+      }
+      // Ceiling, projecting loft bay, main roof and cross ridge.
+      box (-3.5f * u::m,
+           2.96f * u::m,
+           -2.5f * u::m,
+           3.5f * u::m,
+           3.395f * u::m,
+           2.5f * u::m);
+      box (-2.09f * u::m,
+           2.9f * u::m,
+           .24f * u::m,
+           .29f * u::m,
+           3.41f * u::m,
+           3.32f * u::m);
+      add_pitched_roof_boxes (frame,
+                              -3.98f * u::m,
+                              3.98f * u::m,
+                              -3.17f * u::m,
+                              3.17f * u::m,
+                              2.92f * u::m,
+                              5.26f * u::m,
+                              false,
+                              .22f * u::m,
+                              boxes);
+      add_pitched_roof_boxes (frame,
+                              -2.43f * u::m,
+                              .63f * u::m,
+                              .11f * u::m,
+                              3.96f * u::m,
+                              2.98f * u::m,
+                              5.12f * u::m,
+                              true,
+                              .22f * u::m,
+                              boxes);
+      // Chimney, bed, table and bench.
+      box (.22f * u::m,
+           house_floor,
+           -.68f * u::m,
+           .98f * u::m,
+           6.12f * u::m,
+           .08f * u::m);
+      box (-3.31f * u::m,
+           house_floor,
+           -2.03f * u::m,
+           -1.31f * u::m,
+           1.31f * u::m,
+           -.97f * u::m);
+      box (.9f * u::m,
+           house_floor,
+           -.05f * u::m,
+           2.3f * u::m,
+           1.41f * u::m,
+           .85f * u::m);
+      box (.95f * u::m,
+           house_floor,
+           1.09f * u::m,
+           2.25f * u::m,
+           1.125f * u::m,
+           1.41f * u::m);
+      // Porch supports and the two fittings either side of the steps.
+      for (int side : { -1, 1 }) {
+        const auto x = door_x + side * .94f * u::m;
+        box (x - .22f * u::m,
+             -.25f * u::m,
+             2.79f * u::m,
+             x + .22f * u::m,
+             .49f * u::m,
+             3.45f * u::m);
+        box (x - .09f * u::m,
+             .37f * u::m,
+             3.115f * u::m,
+             x + .09f * u::m,
+             2.92f * u::m,
+             3.295f * u::m);
+      }
+      box (-3.39f * u::m,
+           0.f * u::m,
+           2.8f * u::m,
+           -2.71f * u::m,
+           1.99f * u::m,
+           3.48f * u::m);
+      box (.22f * u::m,
+           .12f * u::m,
+           2.48f * u::m,
+           3.09f * u::m,
+           .8f * u::m,
+           3.16f * u::m);
+    }
+  }
+
   std::optional<meters_t> farmhouse_floor (meters_t x, meters_t z) {
+    using namespace building_solids;
     if (abs (x) < 3.38f * u::m && abs (z) < 2.38f * u::m)
-      return .64f * u::m;
+      return house_floor;
     // The ground normal uses samples 25 cm ahead and behind. Without
     // the two risers (tools/figure/farm.py), it sees the full 64 cm at
     // the door as an unclimbable bank even with the step colliders.
-    const meters_t across = abs (x + .9f * u::m);
-    if (z >= 2.38f * u::m && across <= .65f * u::m) {
-      if (z <= 2.65f * u::m && across <= .5f * u::m)
-        return .64f * u::m;
-      if (z <= 3.25f * u::m && across <= .6f * u::m)
-        return .42f * u::m;
-      if (z <= 3.6f * u::m)
-        return .2f * u::m;
-    }
+    if (z >= 2.38f * u::m)
+      for (const auto& [front, half, top] : steps)
+        if (z <= front && abs (x - door_x) <= half)
+          return top;
     return std::nullopt;
   }
 
@@ -1404,10 +1632,12 @@ namespace moppe::game {
         const meters_t floor = farm_model::barn_floor[1] * u::m;
         if (abs (lx) < barn_inside_half_x && abs (lz) < barn_front)
           return elevation_of (b.at) + floor;
-        if (abs (lx) < barn_door_half + 0.25f * u::m && lz >= barn_front &&
+        using namespace building_solids;
+        if (abs (lx) < ramp_half && lz >= barn_front &&
             lz < barn_front + barn_ramp_length)
-          return elevation_of (b.at) + floor - 0.04f * u::m -
-                 (floor + 0.08f * u::m) * (lz - barn_front) / barn_ramp_length;
+          return elevation_of (b.at) + floor - ramp_sill -
+                 (floor - ramp_sill - ramp_foot) * (lz - barn_front) /
+                   barn_ramp_length;
       }
       return std::nullopt;
     };
@@ -1473,6 +1703,38 @@ namespace moppe::game {
                   (grey * 0.82f).numerical_value_in (one));
       }
 
+      constexpr meters_t rowboat_half_length = 1.95f * u::m;
+      constexpr meters_t rowboat_half_beam = .74f * u::m;
+
+      // The decorative bob is only a few centimetres. Use the hull at
+      // rest rather than republishing every berth on each wave. Narrow
+      // the ends to leave the water beside the stems free.
+      void moored_hull (const PlacesLandscape::MooredBoat& boat,
+                        std::vector<mov::SolidBox>& boxes) {
+        const auto frame = Mat4::basis (direction_value (left_of (boat.out)),
+                                        direction_value (up),
+                                        direction_value (boat.out),
+                                        position_value (boat.origin));
+        const auto station = rowboat_half_length / 4;
+        const auto section =
+          [&] (int first, int last, meters_t beam, meters_t top) {
+            building_solids::add_local_box (frame,
+                                            -beam,
+                                            -.2f * u::m,
+                                            first * station,
+                                            beam,
+                                            top,
+                                            last * station,
+                                            false,
+                                            boxes);
+          };
+        section (-2, 2, rowboat_half_beam, .33f * u::m);
+        for (int side : { -1, 1 }) {
+          section (2 * side, 3 * side, .55f * u::m, .42f * u::m);
+          section (3 * side, 4 * side, .24f * u::m, .53f * u::m);
+        }
+      }
+
       // Double-ended Scandinavian clinker-built wooden rowboat (roddbåt) with
       // oiled-larch lapstrake outer planking, pale spruce floorboards and three
       // thwarts, tarred gunwales, and a pair of slender spruce oars resting
@@ -1498,14 +1760,13 @@ namespace moppe::game {
 
         // 9 longitudinal stations from stern (-1.95 m) to bow (+1.95 m).
         constexpr int stations = 8;
-        constexpr meters_t half_len = 1.95f * u::m;
         const auto hull_pt = [&] (int s, int ring) {
           const auto u = -1.0f + 2.0f * static_cast<float> (s) /
                                    static_cast<float> (stations);
           const auto au = std::abs (u);
           const auto shape = std::max (0.0f, 1.0f - au * au);
           const auto beam_f = std::pow (shape, 0.62f);
-          const meters_t z = u * half_len;
+          const meters_t z = u * rowboat_half_length;
           const meters_t sheer = (0.33f + 0.20f * au * au) * u::m;
           const meters_t keel = (-0.20f + 0.14f * au * au * au) * u::m;
           if (ring == 0)
@@ -1514,7 +1775,7 @@ namespace moppe::game {
             return displacement (0.44f * beam_f * u::m, keel + 0.16f * u::m, z);
           if (ring == 2)
             return displacement (0.68f * beam_f * u::m, keel + 0.36f * u::m, z);
-          return displacement (0.74f * beam_f * u::m, sheer, z);
+          return displacement (beam_f * rowboat_half_beam, sheer, z);
         };
         const std::array<DisplayColor, 3> strakes = { {
           hull_dark,
@@ -2275,17 +2536,11 @@ namespace moppe::game {
           Vec3 (meters_value (x), meters_value (y), meters_value (z)));
       }
 
-      // The barn (tools/figure/farm.py) is walked into up its ramp and
-      // through its doorway: its walls, the open doors' leaves, the
-      // stalls' partitions and the pen's walls, the posts, the nest
-      // shelf, and the churns and tub are rails and posts; its floor and
-      // its ramp are capsules lying under the boards and the stone, their
-      // tops where the feet go. A barn lived in has a beast in each stall,
-      // which stands in the way like one.
       void barn_colliders (const Mat4& frame,
                            bool school,
                            bool kept,
-                           std::vector<mov::Trunk>& colliders) {
+                           std::vector<mov::Trunk>& colliders,
+                           std::vector<mov::SolidBox>& boxes) {
         const auto lying = [&] (const position_t& a,
                                 const position_t& b,
                                 meters_t radius) {
@@ -2310,44 +2565,82 @@ namespace moppe::game {
         const meters_t fl = farm_model::barn_floor[1] * u::m;
         const meters_t ix = barn_inside_half_x, iz = barn_inside_half_z;
         const meters_t door = barn_door_half;
-        constexpr meters_t wall = 0.1f * u::m;
-        const meters_t wx = ix + 0.07f * u::m, wz = iz + 0.07f * u::m;
-        for (meters_t y = fl + 0.3f * u::m; y < 3.3f * u::m;
-             y += 0.35f * u::m) {
-          lying (model_point (-wx, y, -wz), model_point (wx, y, -wz), wall);
-          for (const meters_t x : { -wx, wx })
-            lying (model_point (x, y, -wz), model_point (x, y, wz), wall);
-          lying (
-            model_point (-wx, y, wz), model_point (-door - wall, y, wz), wall);
-          lying (
-            model_point (door + wall, y, wz), model_point (wx, y, wz), wall);
-          // The open leaves, square to the wall either side.
-          for (const int s : { -1, 1 })
-            lying (model_point (
-                     s * (door + 0.17f * u::m), y, barn_front + 0.1f * u::m),
-                   model_point (
-                     s * (door + 0.17f * u::m), y, barn_front + 1.75f * u::m),
-                   0.06f * u::m);
+        using namespace building_solids;
+        const auto wall = barn_front - iz;
+        const auto hx = ix + wall;
+        constexpr auto head = 3.25f * u::m;
+        shell (frame,
+               boxes,
+               hx,
+               barn_front,
+               wall,
+               fl - ramp_sill,
+               4.3f * u::m,
+               -door,
+               door,
+               head);
+        add_local_box (frame,
+                       -hx - .1f * u::m,
+                       -1.f * u::m,
+                       -barn_front - .1f * u::m,
+                       hx + .1f * u::m,
+                       fl,
+                       barn_front,
+                       true,
+                       boxes);
+        add_local_box (
+          frame, -ix, 3.5f * u::m, -iz, ix, 3.6f * u::m, iz, false, boxes);
+        add_pitched_roof_boxes (frame,
+                                -6.4f * u::m,
+                                6.4f * u::m,
+                                -4.5f * u::m,
+                                4.5f * u::m,
+                                3.945f * u::m,
+                                7.32f * u::m,
+                                false,
+                                .1f * u::m,
+                                boxes);
+        add_local_box (frame,
+                       -.59f * u::m,
+                       7.f * u::m,
+                       -.51f * u::m,
+                       .59f * u::m,
+                       8.59f * u::m,
+                       .51f * u::m,
+                       false,
+                       boxes);
+        // Both leaves stand open, square to the wall.
+        for (int s : { -1, 1 }) {
+          const auto x = s * (door + .17f * u::m);
+          add_local_box (frame,
+                         x - .04f * u::m,
+                         fl + .02f * u::m,
+                         barn_front + .1f * u::m,
+                         x + .04f * u::m,
+                         head - .04f * u::m,
+                         barn_front + door + .06f * u::m,
+                         false,
+                         boxes);
         }
-        constexpr meters_t deck = 0.3f * u::m;
-        for (meters_t z = -iz + 0.25f * u::m; z <= barn_front + 0.01f * u::m;
-             z += 0.4f * u::m) {
-          const meters_t half = z > iz ? door : ix - 0.25f * u::m;
-          lying (model_point (-half, fl - deck, z),
-                 model_point (half, fl - deck, z),
-                 deck);
-        }
-        // The ramp: a stair of capsules whose tops follow its slope.
-        for (meters_t z = barn_front + 0.2f * u::m;
-             z < barn_front + barn_ramp_length;
-             z += 0.3f * u::m) {
-          const meters_t top =
-            fl - 0.04f * u::m -
-            (fl + 0.08f * u::m) * (z - barn_front) / barn_ramp_length;
-          lying (model_point (-door - 0.2f * u::m, top - deck, z),
-                 model_point (door + 0.2f * u::m, top - deck, z),
-                 deck);
-        }
+        // Rotate about the top edge at the sill so the upper face follows
+        // floor_at all the way down to the buried end of the ramp.
+        const auto drop = fl - ramp_sill - ramp_foot;
+        const auto pitch =
+          std::atan2 (meters_value (drop), meters_value (barn_ramp_length)) *
+          u::rad;
+        const auto ramp = frame *
+                          Mat4::translation (displacement_value (displacement (
+                            0.f * u::m, fl - ramp_sill, barn_front))) *
+                          Mat4::rotation (pitch, Vec3 (1, 0, 0));
+        add_local_box (ramp,
+                       -ramp_half,
+                       -.5f * u::m,
+                       0.f * u::m,
+                       ramp_half,
+                       0.f * u::m,
+                       hypot (barn_ramp_length, drop),
+                       true,
+                       boxes);
         if (school) {
           for (int x : { -3, 3 })
             for (int z : { -2, 0, 2 })
@@ -2365,20 +2658,35 @@ namespace moppe::game {
           { -0.44f * u::m, -1.4f * u::m, 1.2f * u::m },
         } };
         for (const auto& [x, front, tall] : partitions) {
-          for (meters_t y = fl + 0.35f * u::m; y < fl + tall; y += 0.35f * u::m)
-            lying (
-              model_point (x, y, -iz), model_point (x, y, front), 0.05f * u::m);
+          add_local_box (frame,
+                         x - .05f * u::m,
+                         fl,
+                         -iz,
+                         x + .05f * u::m,
+                         fl + tall,
+                         front,
+                         false,
+                         boxes);
           upright (x, front, 3.4f * u::m, 0.09f * u::m);
         }
-        for (meters_t y = fl + 0.3f * u::m; y < fl + 0.95f * u::m;
-             y += 0.3f * u::m) {
-          lying (model_point (-0.44f * u::m, y, -1.2f * u::m),
-                 model_point (-3.4f * u::m, y, -1.2f * u::m),
-                 0.05f * u::m);
-          lying (model_point (-3.4f * u::m, y, -iz),
-                 model_point (-3.4f * u::m, y, -1.2f * u::m),
-                 0.05f * u::m);
-        }
+        add_local_box (frame,
+                       -3.4f * u::m,
+                       fl,
+                       -1.25f * u::m,
+                       -.44f * u::m,
+                       fl + .95f * u::m,
+                       -1.15f * u::m,
+                       false,
+                       boxes);
+        add_local_box (frame,
+                       -3.45f * u::m,
+                       fl,
+                       -iz,
+                       -3.35f * u::m,
+                       fl + .95f * u::m,
+                       -1.2f * u::m,
+                       false,
+                       boxes);
         // The nest shelf, the churns, and the tub.
         lying (
           model_point (-ix + 0.45f * u::m, fl + 0.3f * u::m, -3.85f * u::m),
@@ -2418,13 +2726,12 @@ namespace moppe::game {
           }
       }
 
-      // A building's walls stop bodies: capsules round inside its
-      // footprint.
       void building_colliders (const Building& b,
                                bool school,
                                bool ruined,
                                bool kept,
-                               std::vector<mov::Trunk>& colliders) {
+                               std::vector<mov::Trunk>& colliders,
+                               std::vector<mov::SolidBox>& boxes) {
         meters_t hx = 2.2f * u::m, hz = 2.5f * u::m, tall = 3.4f * u::m;
         if (b.kind == Building::Kind::house)
           hx = 3.6f * u::m, hz = 2.6f * u::m, tall = 3.0f * u::m;
@@ -2434,77 +2741,11 @@ namespace moppe::game {
           tall = 0.4f * u::m;
         const Mat4 frame = building_frame (b);
         if (b.kind == Building::Kind::house && !ruined) {
-          // The house can be walked into (tools/figure/farm.py): its walls
-          // are rails lying along their lines, the doorway open between
-          // x -1.35 and -0.45 at the front, and its floor, the step before
-          // the door, and the threshold are capsules lying under the
-          // boards, their tops where the feet go.
-          const auto lying =
-            [&] (const position_t& a, const position_t& b, meters_t radius) {
-              mov::Trunk t;
-              t.root = position (frame.transform_point (position_value (a)));
-              const displacement_t to =
-                displacement (frame.transform_point (position_value (b)) -
-                              position_value (t.root));
-              t.height = length (displacement_value (to)) * u::m;
-              if (t.height < 1e-3f * u::m)
-                return;
-              t.axis = unit_direction (displacement_value (to) /
-                                       meters_value (t.height));
-              t.radius = radius;
-              colliders.push_back (t);
-            };
-          constexpr meters_t wall = 0.1f * u::m;
-          for (meters_t y = 0.85f * u::m; y < 3.0f * u::m; y += 0.35f * u::m) {
-            lying (model_point (-3.44f * u::m, y, -2.44f * u::m),
-                   model_point (3.44f * u::m, y, -2.44f * u::m),
-                   wall);
-            for (const meters_t x : { -3.44f * u::m, 3.44f * u::m })
-              lying (model_point (x, y, -2.44f * u::m),
-                     model_point (x, y, 2.44f * u::m),
-                     wall);
-            lying (model_point (-3.44f * u::m, y, 2.44f * u::m),
-                   model_point (-1.35f * u::m - wall, y, 2.44f * u::m),
-                   wall);
-            lying (model_point (-0.45f * u::m + wall, y, 2.44f * u::m),
-                   model_point (3.44f * u::m, y, 2.44f * u::m),
-                   wall);
-          }
-          lying (model_point (-3.05f * u::m, .14f * u::m, 3.14f * u::m),
-                 model_point (-3.05f * u::m, 1.65f * u::m, 3.14f * u::m),
-                 .34f * u::m);
-          lying (model_point (.56f * u::m, .46f * u::m, 2.82f * u::m),
-                 model_point (2.75f * u::m, .46f * u::m, 2.82f * u::m),
-                 .34f * u::m);
-          lying (model_point (-3.f * u::m, .95f * u::m, -1.5f * u::m),
-                 model_point (-1.6f * u::m, .95f * u::m, -1.5f * u::m),
-                 .39f * u::m);
-          for (auto x : { -1.84f * u::m, .04f * u::m })
-            lying (model_point (x, .38f * u::m, 3.205f * u::m),
-                   model_point (x, 2.71f * u::m, 3.205f * u::m),
-                   .12f * u::m);
-          constexpr meters_t deck = 0.3f * u::m;
-          for (meters_t z = -2.1f * u::m; z <= 2.15f * u::m; z += 0.4f * u::m)
-            lying (model_point (-3.1f * u::m, 0.64f * u::m - deck, z),
-                   model_point (3.1f * u::m, 0.64f * u::m - deck, z),
-                   deck);
-          lying (model_point (-1.3f * u::m, 0.64f * u::m - deck, 2.6f * u::m),
-                 model_point (-0.5f * u::m, 0.64f * u::m - deck, 2.6f * u::m),
-                 deck);
-          lying (model_point (-1.4f * u::m, 0.42f * u::m - deck, 3.0f * u::m),
-                 model_point (-0.4f * u::m, 0.42f * u::m - deck, 3.0f * u::m),
-                 deck);
-          lying (model_point (-1.45f * u::m, 0.2f * u::m - deck, 3.45f * u::m),
-                 model_point (-0.35f * u::m, 0.2f * u::m - deck, 3.45f * u::m),
-                 deck);
-          // The chimney stack standing in the room.
-          lying (model_point (0.6f * u::m, 0.6f * u::m, -0.3f * u::m),
-                 model_point (0.6f * u::m, 3.0f * u::m, -0.3f * u::m),
-                 0.45f * u::m);
+          building_solids::add_farmhouse_solids (frame, boxes);
           return;
         }
         if (b.kind == Building::Kind::barn && !ruined) {
-          barn_colliders (frame, school, kept, colliders);
+          barn_colliders (frame, school, kept, colliders, boxes);
           return;
         }
         constexpr meters_t radius = 0.55f * u::m;
@@ -2643,15 +2884,16 @@ namespace moppe::game {
         // The post the painter is tied to.
         Random post (seed);
         timber (dl, post, 0.7f * proportion[one]);
-        box (dl,
-             moved (plan.landing->bollard.point_for (
-                      terrain::world_origin, jetty.root, plan.period),
-                    up,
-                    0.25f * u::m),
-             left_of (jetty.out),
-             up,
-             jetty.out,
-             spatial_extent_in_metres (Vec3 (0.18f, 0.6f, 0.18f)));
+        const auto foot = plan.landing->bollard.point_for (
+          terrain::world_origin, jetty.root, plan.period);
+        const auto centre = moved (foot, up, .25f * u::m);
+        const auto size = spatial_extent_in_metres (Vec3 (.18f, .6f, .18f));
+        box (dl, centre, left_of (jetty.out), up, jetty.out, size);
+        m_floors.push_back ({ .center = centre,
+                              .x_axis = left_of (jetty.out),
+                              .y_axis = up,
+                              .z_axis = jetty.out,
+                              .half_extents = size / 2 });
       });
     }
     if (plan.market) {
@@ -2979,6 +3221,7 @@ namespace moppe::game {
             .out = stage.out,
             .seed = seed++,
           });
+          moored_hull (m_boats.back (), m_floors);
           if (!m_rowboat)
             m_rowboat = bake_rowboat (renderer);
         }
@@ -3046,7 +3289,8 @@ namespace moppe::game {
         piece.origin = b.at;
         piece.reach = 3000.0f * u::m;
         m_pieces.push_back (std::move (piece));
-        building_colliders (b, &b == school, roofless, farm.kept, m_colliders);
+        building_colliders (
+          b, &b == school, roofless, farm.kept, m_colliders, m_floors);
         if (b.kind == Building::Kind::mill && !roofless) {
           if (!wheels.front ())
             for (int t = 0; t < 3; ++t) {
@@ -3066,6 +3310,32 @@ namespace moppe::game {
           wheel.wheel = true;
           wheel.turning = farm.kept;
           wheel.frame = frame;
+          // The paddles sweep a disc about local X (farm.py). Four
+          // overlapping diameters cover the swept spokes and rim without
+          // a square corner blocking the stream outside the wheel.
+          const auto axle = frame * Mat4::translation (farm_model::mill_axle);
+          constexpr auto radius = 1.89f * u::m;
+          const auto half = radius * moppe::sin (tau / 16);
+          for (int i = 0; i < 4; ++i)
+            building_solids::add_local_box (
+              axle * Mat4::rotation (i * tau / 8, Vec3 (1, 0, 0)),
+              -.35f * u::m,
+              -radius,
+              -half,
+              .35f * u::m,
+              radius,
+              half,
+              false,
+              m_floors);
+          building_solids::add_local_box (axle,
+                                          -.4f * u::m,
+                                          -.16f * u::m,
+                                          -.16f * u::m,
+                                          .95f * u::m,
+                                          .16f * u::m,
+                                          .16f * u::m,
+                                          false,
+                                          m_floors);
           m_pieces.push_back (std::move (wheel));
         }
       }

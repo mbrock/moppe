@@ -27,7 +27,7 @@ namespace moppe::game {
 
   // What stands at the stops to be walked into: the shelters' walls and
   // the signs' posts.
-  [[nodiscard]] std::vector<mov::Trunk>
+  [[nodiscard]] std::vector<mov::SolidBox>
   bus_stop_colliders (const BusLine& line);
 
   // A player riding bus `bus` in seat `seat` (bus_seat), in their

@@ -460,7 +460,7 @@ namespace moppe {
     void MoppeGame::draw_world_layers (render::Renderer& r,
                                        const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
-      if (!logic ().m_on_moon)
+      if (!logic ().m_on_moon) {
         m_signs.settle (
           r,
           m_heads_up.hud.font (),
@@ -470,6 +470,8 @@ namespace moppe {
               at, world_ground ().elevation (at));
           },
           m_fine_terrain ? m_fine_terrain->revision () : 0);
+        settle_signposts ();
+      }
       if (m_graphics.terrain_shadows) {
         const auto shadow =
           m_terrain.local_shadow (frame.camera.position,

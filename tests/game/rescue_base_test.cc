@@ -365,6 +365,40 @@ MOPPE_TEST (
   landscape.draw_glows (rr, spawn, 0.3f * proportion[one], 1.0f * u::s, true);
 }
 
+MOPPE_TEST (little_house_has_a_clear_gate_and_solid_yard_fittings) {
+  TrailheadBasePlan base;
+  base.house.valid = true;
+  auto& house = base.house.building;
+  house.at =
+    at_height (plan_position (400.f * u::m, 400.f * u::m), 80.f * u::m);
+  house.forward = unit_direction ({ .6f, 0, .8f });
+  const auto ground = rescue_test_place_ground ();
+  test::RecordingRenderer renderer;
+  TrailheadBaseLandscape scene;
+  scene.rebuild (renderer, base, ground);
+  mov::TrunkField field;
+  field.set_trunks (scene.colliders (), ground.period);
+  field.append_boxes (scene.box_colliders ());
+  field.focus (house.at);
+  const auto frame = building_frame (house);
+  const auto hit = [&] (displacement_t local, meters_t depth) {
+    const position_t start =
+      position (frame.transform_point (displacement_value (local)));
+    return field.cast_down (start, .04f * u::m, depth).hit;
+  };
+  for (meters_t x : { -3.f * u::m, 3.f * u::m })
+    MOPPE_CHECK (hit (displacement (x, 1.f * u::m, 4.6f * u::m), .3f * u::m));
+  MOPPE_CHECK (
+    !hit (displacement (-.9f * u::m, 1.f * u::m, 4.6f * u::m), 1.f * u::m));
+  MOPPE_CHECK (
+    hit (displacement (3.9f * u::m, 1.2f * u::m, -.7f * u::m), .5f * u::m));
+  MOPPE_CHECK (
+    hit (LittleHousePlan::gate_stone + displacement ({}, .3f * u::m, {}),
+         .4f * u::m));
+  MOPPE_CHECK (
+    hit (displacement (-.9f * u::m, 6.f * u::m, 3.7f * u::m), 1.5f * u::m));
+}
+
 MOPPE_TEST (helipad_keeps_its_ramp_and_fill_off_the_road_shoulder) {
   auto ground = rescue_test_place_ground ();
   const auto spawn = position (Vec3 (400, 80, 400));
@@ -805,6 +839,52 @@ MOPPE_TEST (garage_rally_spotlights_need_a_driver_and_the_switch) {
   }
 }
 
+MOPPE_TEST (sectional_door_clears_the_bay_and_occupies_the_tracks) {
+  const auto ground = rescue_test_place_ground ();
+  TrailheadBasePlan base;
+  auto& garage = base.garage;
+  garage.valid = true;
+  garage.at =
+    at_height (plan_position (400.f * u::m, 400.f * u::m), 80.f * u::m);
+  garage.forward = unit_direction ({ .6f, 0, .8f });
+  test::RecordingRenderer rr;
+  TrailheadBaseLandscape scene;
+  scene.rebuild (rr, base, ground);
+  mov::TrunkField field;
+  field.set_trunks (scene.colliders (), ground.period);
+  field.append_boxes (scene.box_colliders ());
+  field.focus (garage.at);
+  const auto frame = structure_frame (garage.at, garage.forward);
+  const auto blocked = [&] (meters_t y, meters_t x = {}) {
+    const auto local = displacement (x, y, 6.f * u::m);
+    const position_t from =
+      position (frame.transform_point (displacement_value (local)));
+    return field.cast_mover (
+             from, {}, {}, .05f * u::m, along (garage.forward, -2.f * u::m)) <
+           1.f * proportion[one];
+  };
+  const auto overhead = [&] {
+    const auto local = displacement ({}, 4.f * u::m, 2.f * u::m);
+    const position_t from =
+      position (frame.transform_point (displacement_value (local)));
+    return field.cast_down (from, .04f * u::m, .6f * u::m).hit;
+  };
+  constexpr auto closed = 0.f * proportion[one], half = .5f * proportion[one],
+                 open = 1.f * proportion[one];
+  sync_garage_door (field, 42, garage, closed);
+  MOPPE_CHECK (blocked (1.f * u::m) && !overhead ());
+  const auto revision = field.box_revision ();
+  sync_garage_door (field, 42, garage, .001f * proportion[one], closed);
+  MOPPE_CHECK (field.box_revision () == revision);
+  sync_garage_door (field, 42, garage, half, closed);
+  MOPPE_CHECK (!blocked (1.f * u::m) && blocked (2.5f * u::m));
+  sync_garage_door (field, 42, garage, open, half);
+  MOPPE_CHECK (!blocked (2.5f * u::m) && overhead ());
+  MOPPE_CHECK (blocked (1.f * u::m, 3.f * u::m)); // The jamb is still there.
+  sync_garage_door (field, 42, garage, closed, open);
+  MOPPE_CHECK (blocked (1.f * u::m) && !overhead ());
+}
+
 MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {
   RescueBaseFixture fx;
   const WorldGround wg = fx.ground ();
@@ -880,6 +960,17 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
                      fwd * meters_value (lz));
   };
 
+  // The back-wall collection board stops a body, not the bay aisle.
+  for (int x : { -9, 0, 9 }) {
+    const auto shelf = [&] (meters_t z) {
+      return fx.trunks
+        .cast_down (
+          local_pt (x * u::m, 1.6f * u::m, z), .04f * u::m, .6f * u::m)
+        .hit;
+    };
+    MOPPE_CHECK (shelf (-4.f * u::m));
+    MOPPE_CHECK (!shelf (-3.f * u::m));
+  }
   // Loft floor inside the doorway and front balcony deck both support standing.
   for (const auto& [lx, lz] : std::array<std::pair<meters_t, meters_t>, 3> {
          std::make_pair (8.0f * u::m, 2.0f * u::m),

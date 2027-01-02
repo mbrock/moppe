@@ -137,6 +137,28 @@ namespace moppe::game {
       return a + (b - a) * t.numerical_value_in (one);
     }
 
+    // As in box below, relative to the mesh origin. Box3D needs a
+    // right-handed basis: along cross up points to the road's side.
+    // TrunkField brings the centre into the period on publication.
+    mov::SolidBox roadside_box (plan_position_t origin,
+                                displacement_t centre,
+                                direction_t dir,
+                                direction_t side,
+                                direction_t up,
+                                meters_t half_length,
+                                meters_t half_width,
+                                meters_t half_height,
+                                bool floor = false) {
+      return { at_height (origin + plan (centre), y_of (centre)),
+               dir,
+               up,
+               side,
+               spatial_extent_in_metres (Vec3 (meters_value (half_length),
+                                               meters_value (half_height),
+                                               meters_value (half_width))),
+               floor };
+    }
+
     // A box about `centre` with the given unit axes and half sizes.
     void box (render::DrawList& dl,
               const displacement_t& centre,
@@ -613,6 +635,8 @@ namespace moppe::game {
         if (const auto& mesh = (*road.held)[i]; !mesh.vertices.empty ())
           from.m_bridges[i].mesh = renderer.create_indexed_mesh (mesh);
       std::ranges::move (from.m_bridges, std::back_inserter (out.m_bridges));
+      std::ranges::move (from.m_roadside_boxes,
+                         std::back_inserter (out.m_roadside_boxes));
       std::ranges::move (from.m_footings, std::back_inserter (out.m_footings));
       std::ranges::move (from.m_lanterns, std::back_inserter (out.m_lanterns));
       std::ranges::move (*road.blazes, std::back_inserter (*blazes));
@@ -2216,8 +2240,10 @@ namespace moppe::game {
         render::DrawList dl, deck;
         meters_t walked {}, next_sleeper {};
         bool building = false;
+        std::size_t first_box = 0;
         const auto start = [&] (plan_position_t p) {
           origin_p = p;
+          first_box = out.m_boardwalk_boxes.size ();
           walked = next_sleeper = meters_t {};
           dl.clear ();
           deck.clear ();
@@ -2237,8 +2263,10 @@ namespace moppe::game {
           building = false;
           deck.end ();
           dl.end ();
-          if (walked < 2.5f * u::m)
+          if (walked < 2.5f * u::m) {
+            out.m_boardwalk_boxes.resize (first_box);
             return;
+          }
           dl.append (deck);
           const auto centre = into_period (origin_p, out.m_period);
           out.m_boardwalks.push_back (
@@ -2303,29 +2331,47 @@ namespace moppe::game {
               cross (direction_value (side), direction_value (u_sub)));
             const displacement_t mid = between (a, b, 0.5f * blend_weight[one]);
             // Twin weathered Nordic duckboard planks side-by-side.
+            const auto half_run = 0.5f * sub_len - 0.01f * u::m;
+            constexpr auto half_width = .125f * u::m;
+            constexpr auto half_thick = .032f * u::m;
             for (const int pside : { -1, 1 }) {
+              const auto plank_at =
+                mid + along (side, static_cast<float> (pside) * .16f * u::m);
+              out.m_boardwalk_boxes.push_back (roadside_box (origin_p,
+                                                             plank_at,
+                                                             u_sub,
+                                                             side,
+                                                             d_up,
+                                                             half_run,
+                                                             half_width,
+                                                             half_thick,
+                                                             true));
               box (deck,
-                   mid +
-                     along (side, static_cast<float> (pside) * 0.16f * u::m),
+                   plank_at,
                    u_sub,
                    side,
                    d_up,
-                   0.5f * sub_len - 0.01f * u::m,
-                   0.125f * u::m,
-                   0.032f * u::m,
+                   half_run,
+                   half_width,
+                   half_thick,
                    duckboard_pine,
                    shade_of (0.94f, 0.18f, jitter (++seed)),
                    true);
             }
             if (walked >= next_sleeper) {
+              const auto sleeper = a - along (up, .14f * u::m);
+              constexpr auto hx = .09f * u::m, hz = .46f * u::m,
+                             hy = .13f * u::m;
+              out.m_boardwalk_boxes.push_back (roadside_box (
+                origin_p, sleeper, dir, side, up, hx, hz, hy, true));
               box (dl,
-                   a - along (up, 0.14f * u::m),
+                   sleeper,
                    dir,
                    side,
                    up,
-                   0.09f * u::m,
-                   0.46f * u::m,
-                   0.13f * u::m,
+                   hx,
+                   hz,
+                   hy,
                    sleeper_wood,
                    shade_of (0.86f, 0.20f, jitter (++seed)));
               next_sleeper = walked + 2.2f * u::m;
@@ -2546,14 +2592,19 @@ namespace moppe::game {
                 displacement (Vec3 (meters_value (x_of (off)),
                                     meters_value (gy),
                                     meters_value (z_of (off))));
+              const auto block = base + along (up, .36f * u::m);
+              constexpr auto hx = .18f * u::m, hz = .14f * u::m,
+                             hy = .52f * u::m;
+              out.m_roadside_boxes.push_back (
+                roadside_box (chunk_origin, block, dir, side, up, hx, hz, hy));
               box (dl,
-                   base + along (up, 0.36f * u::m),
+                   block,
                    dir,
                    side,
                    up,
-                   0.18f * u::m,
-                   0.14f * u::m,
-                   0.52f * u::m,
+                   hx,
+                   hz,
+                   hy,
                    stone,
                    0.94f * scale_factor[one]);
               box (dl,
@@ -2678,6 +2729,24 @@ namespace moppe::game {
           // Sink only the bottom course so the rest keep their size.
           const auto bed =
             std::min (wall_bot, lowest (origin_p + plan (mid)) - .3f * u::m);
+          // The dark bore closes at the headwall. Join the courses and
+          // the cap joints, but leave the space between the cheeks open.
+          const auto masonry = [&] (displacement_t at,
+                                    meters_t bottom,
+                                    meters_t top,
+                                    meters_t half_run,
+                                    meters_t half_depth) {
+            out.m_roadside_boxes.push_back (
+              roadside_box (centre,
+                            at + along (up, (bottom + top) / 2),
+                            dir,
+                            side,
+                            up,
+                            half_run,
+                            half_depth,
+                            (top - bottom) / 2));
+          };
+          masonry (mid, bed, wall_top, wall_hw, .5f * wall_depth);
           const int courses = 4;
           const meters_t course_h = (wall_top - wall_bot) / courses;
           for (int c_idx = 0; c_idx < courses; ++c_idx) {
@@ -2704,12 +2773,15 @@ namespace moppe::game {
           const auto width = wall_hw + lip;
           const int blocks = diam > 1.2f * u::m ? 5 : 3;
           const auto size = 2.f * width / blocks;
+          const auto cap = along (side, fs * (wall_mid_off + .025f * u::m));
+          meters_t cap_height {};
           for (int k = 0; k < blocks; ++k) {
             const auto variation = jitter (seed * 71u + k);
             const auto thick =
               (.12f + .035f * variation.numerical_value_in (one)) * u::m;
+            cap_height = std::max (cap_height, thick);
             box (dl,
-                 along (side, fs * (wall_mid_off + .025f * u::m)) +
+                 cap +
                    along (dir, (static_cast<float> (k) + .5f) * size - width) +
                    along (up, wall_top + .5f * thick),
                  dir,
@@ -2723,12 +2795,19 @@ namespace moppe::game {
                  false,
                  sheet.concrete);
           }
+          masonry (cap,
+                   wall_top,
+                   wall_top + cap_height,
+                   width,
+                   .5f * wall_depth + lip);
           // Low granite cheek wing-walls framing the stream mouth.
           const meters_t wing_top = local_inv + 0.68f * diam;
           const meters_t wing_hh = 0.5f * (wing_top - bed);
           for (const auto ws : { -1.0f, 1.0f }) {
             const auto wing = along (side, fs * (toe_off + .32f * u::m)) +
                               along (dir, ws * (wall_hw - .1f * u::m));
+            masonry (
+              wing, bed, wing_top + .08f * u::m, .16f * u::m, .36f * u::m);
             footing (centre,
                      wing + along (up, wing_top),
                      side,
@@ -2773,6 +2852,30 @@ namespace moppe::game {
           const displacement_t c_bore =
             along (side, fs * (toe_off + 0.01f * u::m)) +
             along (up, pipe_mid_y);
+          // Only the projecting 31 cm of pipe is exposed. A short ring
+          // of tangents keeps the recess without a hull per mesh face.
+          const auto throat = (c_front + c_bore) / 2;
+          const auto depth = (c_front - c_bore).magnitude () / 2;
+          constexpr int facets = 8;
+          const auto sector = mesh_primitives::tau / facets;
+          const auto outside = pipe_r * libm::cos (sector / 2);
+          const auto half_chord = pipe_r * libm::sin (sector / 2);
+          for (int i = 0; i < facets; ++i) {
+            const auto c = libm::cos (i * sector), s = libm::sin (i * sector);
+            const auto radial = unit_direction (direction_value (up) * c +
+                                                direction_value (dir) * s);
+            const auto tangent = unit_direction (direction_value (dir) * c -
+                                                 direction_value (up) * s);
+            out.m_roadside_boxes.push_back (
+              roadside_box (centre,
+                            throat + along (radial, (outside + bore_r) / 2),
+                            tangent,
+                            side,
+                            radial,
+                            half_chord,
+                            depth,
+                            (outside - bore_r) / 2));
+          }
           for (int k = 0; k < sides; ++k) {
             const radians_t a0 =
               6.2831853f * static_cast<float> (k) / sides * u::rad;
@@ -3063,6 +3166,8 @@ namespace moppe::game {
                                 std::span<const terrain::DownhillRun> runs,
                                 std::vector<TrailBlaze>* later) {
     m_bridges.clear ();
+    m_roadside_boxes.clear ();
+    m_boardwalk_boxes.clear ();
     m_footings.clear ();
     m_footing_reach = {};
     m_lanterns.clear ();
@@ -3176,11 +3281,11 @@ namespace moppe::game {
       }
       const auto foot = base.at - at_height (*origin, {});
       radius = std::max (radius, length (plan (foot)));
+      const auto r = (post ? .108f : .075f) * m;
       const auto band = [&] (meters_t bottom,
                              meters_t top,
                              DisplayColor colour,
                              scale_factor_t shade = 1.f * scale_factor[one]) {
-        const auto r = (post ? .108f : .075f) * m;
         box (dl,
              foot + along (up, (top + bottom) / 2),
              base.forward,
@@ -3200,9 +3305,21 @@ namespace moppe::game {
         band (1.10f * m, 1.19f * m, snow_pole_white);
         band (1.19f * m, 1.39f * m, trail_blaze_red);
       } else {
-        band (-.30f * m, 1.20f * m, rail, mark.shade);
+        // A painted arcade column already has its own solid. Only an
+        // independent stake needs one, shared by all three paint bands.
+        constexpr auto bottom = -.30f * m, top = 1.80f * m;
+        m_roadside_boxes.push_back (
+          roadside_box (*origin,
+                        foot + along (up, (top + bottom) / 2),
+                        base.forward,
+                        -base.across (),
+                        up,
+                        r,
+                        r,
+                        (top - bottom) / 2));
+        band (bottom, 1.20f * m, rail, mark.shade);
         band (1.20f * m, 1.40f * m, mark.kept ? snow_pole_white : rail);
-        band (1.40f * m, 1.80f * m, mark.kept ? trail_blaze_red : heartwood);
+        band (1.40f * m, top, mark.kept ? trail_blaze_red : heartwood);
       }
     }
     flush ();
@@ -3214,6 +3331,7 @@ namespace moppe::game {
                                       const TrailTest& is_bog,
                                       const TrailTest& cleared) {
     m_boardwalks.clear ();
+    m_boardwalk_boxes.clear ();
     if (!m_road_surface || !is_bog)
       return;
     Builder builder { *this, renderer, surface, *m_road_surface, {} };
@@ -3354,10 +3472,10 @@ namespace moppe::game {
       const displacement_t mid = p + along (away, 2.0f * u::m) +
                                  along (o, 0.15f * u::m) +
                                  along (up, 0.6f * (buried - p_y));
-      const Vec3 reach = displacement_value (p + along (away, 4.0f * u::m) +
-                                             along (o, 0.45f * u::m));
+      const displacement_t reach =
+        p + along (away, 4.0f * u::m) + along (o, 0.45f * u::m);
       const displacement_t tip =
-        displacement (Vec3 (reach[0], meters_value (buried), reach[2]));
+        displacement (x_of (reach), buried, z_of (reach));
       beam_span (dl, p, o, mid, o, 0.92f * scale_factor[one]);
       beam_span (dl, mid, o, tip, o, 0.92f * scale_factor[one]);
     }
@@ -3371,10 +3489,9 @@ namespace moppe::game {
         terrain::surface_elevation_value (run.posts[i].foot) * u::m -
         0.4f * u::m;
       const meters_t top = displacement_value (p)[1] * u::m + 0.12f * u::m;
-      const Vec3 base = displacement_value (p + along (o, 0.17f * u::m));
+      const displacement_t base = p + along (o, 0.17f * u::m);
       box (dl,
-           displacement (
-             Vec3 (base[0], meters_value (0.5f * (foot + top)), base[2])),
+           displacement (x_of (base), .5f * (foot + top), z_of (base)),
            o,
            t,
            up,
@@ -3402,9 +3519,16 @@ namespace moppe::game {
     return renderer.create_mesh (dl);
   }
 
+  void BridgeSurface::append_obstacles (mov::TrunkField& field) const {
+    field.append_boxes (m_roadside_boxes);
+    field.append_boxes (m_boardwalk_boxes);
+  }
+
   void BridgeSurface::clear () {
     m_trails.reset ();
     m_bridges.clear ();
+    m_roadside_boxes.clear ();
+    m_boardwalk_boxes.clear ();
     m_footings.clear ();
     m_footing_reach = {};
     m_boardwalks.clear ();

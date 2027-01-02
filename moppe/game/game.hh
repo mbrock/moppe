@@ -221,6 +221,8 @@ namespace moppe {
       // stop the rider alike, so all feed the one streamed collision
       // field.
       void settle_obstacles (bool with_places);
+      void settle_signposts ();
+      void sync_yard_obstacles ();
 
       // -- camp and the HUD ----------------------------------------------
 
@@ -496,6 +498,8 @@ namespace moppe {
       // What stands at the ends of the roads, and what lives there.
       WorldPlaces m_places;
       std::optional<Toboggan> m_run;
+      std::optional<RunState::Works> m_built_run;
+      std::optional<position_t> m_cable_site;
       void visit_run ();
       void run_menu (Toboggan::Action page);
       // Slow results of setting this world out, kept between launches.

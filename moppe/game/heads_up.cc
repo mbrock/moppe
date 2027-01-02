@@ -23,6 +23,7 @@
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/game/range_obstacles.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/scan.hh>
@@ -3256,9 +3257,7 @@ namespace moppe::game {
         gallery.clear[i] =
           gallery.near && !gallery.down[i] &&
           lens.project (centre).has_value () &&
-          w.ground.trunks.cast_mover (
-            gallery.eye, {}, {}, .02f * u::m, centre - gallery.eye) >=
-            1.f * proportion[one];
+          range_visible (w.ground.trunks, gallery.eye, centre, i >= 5);
         if (gallery.clear[i]) {
           // A rise in the ground can hide the range from a nearby trail.
           for (int step = 1; step < 12; ++step) {

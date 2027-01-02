@@ -11,6 +11,7 @@
 #include <moppe/game/long_john_render.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
+#include <moppe/game/places.hh>
 #include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/showroom.hh>
@@ -284,6 +285,36 @@ namespace moppe::game {
 
   using namespace fleet_drawing;
 
+  namespace collection_shelf {
+    constexpr auto bottom = 1.18f * u::m, top = 1.28f * u::m;
+    constexpr auto back = -4.48f * u::m, front = -3.54f * u::m;
+    constexpr auto half = .498f * u::m;
+    constexpr meters_t centre (int index) {
+      return (index - 9.5f) * u::m;
+    }
+  }
+
+  void
+  building_solids::add_collection_shelves (const Mat4& frame,
+                                           std::vector<mov::SolidBox>& out) {
+    // Only 4 mm between displays: one continuous board, not a wall
+    // down to the floor or twenty separate miniature vehicles.
+    int count = 0;
+    for_each_machine_across (
+      [&] (Machine m) { count += !retired_vehicle (m); });
+    using namespace collection_shelf;
+    if (count)
+      add_local_box (frame,
+                     centre (0) - half,
+                     bottom,
+                     back,
+                     centre (count - 1) + half,
+                     top,
+                     front,
+                     false,
+                     out);
+  }
+
   void draw_collection (const FleetScene& s,
                         position_t at,
                         direction_t heading,
@@ -293,29 +324,37 @@ namespace moppe::game {
       model_mesh::body_frame (at, heading, mesh_primitives::world_up);
     auto& dl = s.dl;
     const auto mm = .001f * u::m;
-    auto box = [&] (int x, int y, int z, int w, int h, int d, DisplayColor c) {
-      mesh_primitives::emit_box (dl,
-                                 (x - w / 2) * mm,
-                                 y * mm,
-                                 (z - d / 2) * mm,
-                                 (x + w / 2) * mm,
-                                 (y + h) * mm,
-                                 (z + d / 2) * mm,
-                                 c);
-    };
+    auto box =
+      [&] (meters_t x, int y, int z, int w, int h, int d, DisplayColor c) {
+        mesh_primitives::emit_box (dl,
+                                   x - (w / 2) * mm,
+                                   y * mm,
+                                   (z - d / 2) * mm,
+                                   x + (w / 2) * mm,
+                                   (y + h) * mm,
+                                   (z + d / 2) * mm,
+                                   c);
+      };
     int index = 0;
     for_each_machine (display, [&] (Machine m, auto& pose) {
       if (retired_vehicle (m))
         return;
-      const int x = (2 * index++ - 19) * 500;
+      const auto centre = collection_shelf::centre (index++);
       {
         render::DrawList::Object shelf (dl);
         dl.mult (frame);
         dl.lit (true);
-        box (x, 1180, -4010, 996, 100, 940, { .08f, .13f, .19f });
+        mesh_primitives::emit_box (dl,
+                                   centre - collection_shelf::half,
+                                   collection_shelf::bottom,
+                                   collection_shelf::back,
+                                   centre + collection_shelf::half,
+                                   collection_shelf::top,
+                                   collection_shelf::front,
+                                   { .08f, .13f, .19f });
         dl.lit (false);
         const int n = unlock_badges (m);
-        box (x,
+        box (centre,
              1200,
              -3530,
              820,
@@ -324,7 +363,13 @@ namespace moppe::game {
              n <= badges ? DisplayColor { .04f, 1.8f, 1.2f }
                          : DisplayColor { .44f, .14f, .06f });
         for (int j = 0; j < n; j++)
-          box (x - 150 + 100 * j, 1110, -3540, 60, 55, 26, { 1, .62f, .1f });
+          box (centre + (100 * j - 150) * mm,
+               1110,
+               -3540,
+               60,
+               55,
+               26,
+               { 1, .62f, .1f });
       }
       const scale_factor_t k =
         (unlock_badges (m) == 4 ? .023f
@@ -336,8 +381,8 @@ namespace moppe::game {
            ? .27f
            : .14f) *
         scale_factor[one];
-      pose.position =
-        position (frame.transform_point (Vec3 (x * .001f, 1.30f, -4.f)));
+      pose.position = position (
+        frame.transform_point (Vec3 (meters_value (centre), 1.30f, -4.f)));
       const auto sideways = spatial::left_of (heading);
       if constexpr (requires { pose.render_orientation; }) {
         pose.render_orientation = sideways;

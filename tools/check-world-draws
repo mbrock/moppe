@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Compare game submissions and world-list producers with docs/world-draws.md."""
+
+from collections import defaultdict
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / 'docs/world-draws.md'
+SOURCE = ROOT / 'moppe'
+
+# Dispatchers which take a world list by reference rather than opening a
+# batch themselves. Stop at object boundaries, not individual vertex calls.
+DISPATCH = {
+    'world_places.cc': ['WorldPlaces::draw'],
+    'places.cc': ['PlacesLandscape::rebuild'],
+    'player_render.cc': ['draw_player'],
+    'companionship.cc': ['Companionship::draw'],
+    'market_render.cc': ['draw_visits', 'furnish'],
+    'riga_fx.cc': ['furnishings', 'props'],
+    'alpine_city.cc': ['AlpineCity::draw_streets'],
+    'lift_bridge.cc': ['LiftBridge::draw_company'],
+    'flock_render.cc': ['draw'],
+    'air_mail.cc': ['AirMail::draw'],
+    'bus_render.cc': ['BusView::draw'],
+    'shared/irrigation_draw.cc': ['draw'],
+    'shared/sand_play_draw.cc': ['draw'],
+}
+
+
+def source(path):
+    # Keep offsets for diagnostics. Don't count commented-out calls.
+    return re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"',
+                  lambda m: re.sub(r'[^\n]', ' ', m[0]), path.read_text())
+
+
+def compact(s):
+    return re.sub(r'\s+', '', s)
+
+
+def body(text, name):
+    match = re.search(r'\bvoid\s+' + re.escape(name) + r'\s*\([^;{]*\{', text)
+    if match:
+        depth = 1
+        for brace in re.finditer('[{}]', text[match.end():]):
+            depth += 1 if brace[0] == '{' else -1
+            if not depth:
+                return match.end(), text[match.end():match.end() + brace.start()]
+    sys.exit(f'Cannot find world dispatcher {name}; update check-world-draws')
+
+
+def sites(file, text):
+    for m in re.finditer(r'\bdraw_(mesh_at|mesh|list)\s*\(', text):
+        depth = 0
+        for token in re.finditer(r'[][(){},;]', text[m.end():]):
+            if not depth and token[0] in ',)':
+                arg = compact(text[m.end():m.end() + token.start()])
+                yield m.start(), m[1] + ':' + arg.lstrip('*')
+                break
+            if token[0] == ';':
+                sys.exit(f'{file}: cannot read first argument of {m[0]}')
+            depth += 1 if token[0] in '[({' else -1 if token[0] in '])}' else 0
+        else:
+            sys.exit(f'{file}: unterminated {m[0]}')
+
+    # BridgeSurface packs several independent object classes into bridge.mesh.
+    if file == 'bridge_render.cc':
+        for m in re.finditer(r'\b(?:void|BuildSteps)\s+(?:BridgeSurface::)?'
+                             r'((?:add|paint)_\w+)\s*\(', text):
+            yield m.start(), 'builder:' + m[1]
+
+    # Calls passing the live list, including FleetScene designated initializers.
+    # Match the callee, not the common m_world_dl.next() expression.
+    regions = [body(text, name) for name in DISPATCH.get(file, [])]
+    if file == 'fleet_render.cc' or 'm_world_dl' in text or 'm_caster_dl' in text:
+        regions = [(0, text)]
+    for offset, region in regions:
+        world = r'm_world_dl\s*\.\s*(?:next|list)\s*\(\s*\)'
+        args = world + r'|m_caster_dl|m_occupants|(?:scene\.|s\.)?dl'
+        if file == 'places.cc':
+            args += r'|pier\.dl|street'
+        # Fail closed on new aliases and argument shapes we cannot classify.
+        opened = {m.start() for m in re.finditer(world, region)
+                  if compact(m[0]).endswith('.next()')}
+        for alias in re.finditer(r'\bdl\s*=\s*(' + world + r')\s*;', region):
+            opened.discard(alias.start(1))
+        if file in ('fleet_render.cc', 'air_mail.cc'):
+            args += r'|scene|s'
+        for m in re.finditer(
+                r'\b(\w+(?:\s*(?:\.|::|->)\s*\w+)*)\s*\(\s*'
+                r'(?:[\w.]+\s*,\s*)*(?:\{[^{};()]*\.dl\s*=\s*)?'
+                rf'({args})\s*(?=[,)}}])', region):
+            call = compact(m[1])
+            opened.discard(m.start(2))
+            if region[:m.start()].rstrip().endswith('DrawList::Object'):
+                continue  # transform scope, not a producer
+            if file == 'places.cc' and call in (
+                    'record_lit', 'timber', 'renderer.create_mesh'):
+                continue  # material setup and upload
+            if m[2] in ('scene', 's') and call in (
+                    'contacts', 'contact_weight', 'tyre', 'draw'):
+                continue  # fleet dispatch and shadow helpers
+            if not call.endswith(('.draw_list', '->draw_list', '.apply')):
+                yield offset + m.start(), 'batch:' + call
+        for m in re.finditer(r'\b(?:dl|m_caster_dl|m_occupants|' + world + r')'
+                             r'\s*\.\s*(append|append_triangles|cube|sphere|'
+                             r'cone|torus|begin|line)\s*\(', region):
+            opened.discard(m.start())
+            yield offset + m.start(), 'batch:dl.' + m[1]
+        for pos in opened:
+            line = text.count('\n', 0, offset + pos) + 1
+            sys.exit(f'{file}:{line}: unrecognized world list producer; '
+                     'extend tools/check-world-draws')
+
+
+def main():
+    actual = defaultdict(list)
+    errors = []
+    for area in ('game', 'shared'):
+        for path in sorted((SOURCE / area).rglob('*')):
+            if path.suffix not in {'.cc', '.hh', '.cpp', '.hpp', '.h', '.inl', '.inc'}:
+                continue
+            file = str(path.relative_to(SOURCE / 'game') if area == 'game'
+                       else path.relative_to(SOURCE))
+            text = source(path)
+            for pos, key in sites(file, text):
+                actual[file, key].append(text.count('\n', 0, pos) + 1)
+
+    for number, line in enumerate(DOC.read_text().splitlines(), 1):
+        if not line.startswith('| `'):
+            continue
+        where = f'{DOC.name}:{number}'
+        fields = [s.strip() for s in line[1:-1].split('|')]
+        if len(fields) != 4 or not line.endswith('|'):
+            sys.exit(f'{where}: expected file, kind, sites and policy')
+        file, kind, keys, policy = fields
+        file = file.strip('`')
+        owner = re.fullmatch(r'`([\w./]+):([\w:]+)` (.+)', policy)
+        if owner:
+            path = SOURCE / owner[1]
+            if not path.is_file() or not re.search(
+                    r'\b' + re.escape(owner[2]) + r'\b', source(path)):
+                errors.append(f'{where}: missing contact owner {owner[1]}:{owner[2]}')
+        elif not re.fullmatch(r'(Exception|Gap): \S.+', policy):
+            errors.append(f'{where}: give a contact owner or an explicit reason')
+        for name in keys.strip('`').split():
+            key = kind + ':' + name
+            if actual[file, key]:
+                actual[file, key].pop(0)
+            else:
+                errors.append(f'{where}: stale entry {file} {key}')
+    for (file, key), lines in actual.items():
+        for line in lines:
+            errors.append(f'{file}:{line}: no collision policy for {key}')
+    if errors:
+        sys.exit('\n'.join(errors + ['Review docs/world-draws.md.']))
+    print('World draw collision policies match game submissions.')
+
+
+if __name__ == '__main__':
+    main()

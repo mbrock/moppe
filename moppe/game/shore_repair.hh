@@ -17,6 +17,7 @@ namespace moppe::game {
   struct Boatyard;
   struct Jetty;
   struct Surroundings;
+  struct WalkerPose;
 
   // One board, in one place. A loose board rests across the old treads.
   // A fastened board closes the last bay, flush with the rest of the deck.
@@ -26,6 +27,9 @@ namespace moppe::game {
     Place from = Place::loose;
     meters_t station {};
     seconds_t age {};
+    scale_factor_t stature = 1.f * scale_factor[one];
+    std::optional<position_t> last_top;
+    position_t carried_top (const WalkerPose&, const Jetty&) const;
     static constexpr seconds_t touch = .39f * u::s;
     struct Rest {
       meters_t station {};

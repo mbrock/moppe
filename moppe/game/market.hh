@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/harbor.hh>
+#include <moppe/game/market_company.hh>
 #include <moppe/game/market_freight.hh>
 #include <moppe/game/market_hall.hh>
 #include <moppe/game/market_routes.hh>
@@ -12,6 +13,10 @@
 #include <span>
 #include <string_view>
 #include <vector>
+
+namespace moppe::mov {
+  class TrunkField;
+}
 
 namespace moppe::game {
   struct ConvivialPlacesPlan;
@@ -56,6 +61,28 @@ namespace moppe::game {
   };
 
   namespace market {
+    // One per settled world. Reset with the trunk field, not the clock:
+    // waiting, rewinding and a new round all resample the same timetable.
+    class Obstacles {
+    public:
+      void sync (mov::TrunkField&,
+                 std::uint64_t key,
+                 const MarketDay&,
+                 const WorldGround&,
+                 play_time_t);
+      void sync (mov::TrunkField&,
+                 std::uint64_t key,
+                 const MarketDay&,
+                 plan_extent_t,
+                 const GroundLevel&,
+                 play_time_t);
+
+    private:
+      bool m_settled = false;
+      std::vector<std::optional<SiteFrame>> m_sources;
+      std::vector<SiteFrame> m_published, m_cargo;
+    };
+
     struct GuestBook;
     std::optional<Arcade> arcade_for (std::size_t hall,
                                       const MarketDay&,

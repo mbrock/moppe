@@ -539,6 +539,13 @@ namespace moppe::game {
     constexpr meters_t k_board_step = k_board_height + 0.05f * u::m;
     constexpr meters_t k_post_half = 0.085f * u::m;
     constexpr meters_t k_post_top = FingerpostSigns::Timber::top;
+    constexpr meters_t k_buried = 0.3f * u::m;
+
+    direction_t timber_axis (const Fingerpost& post) {
+      return post.arms.empty () ? unit_direction (Vec3 (1, 0, 0))
+                                : unit_direction (lift (
+                                    plan_value (post.arms.front ().direction)));
+    }
     constexpr int k_most_boards = 6;
     // The lettering's em, the room it keeps from either end (the back of
     // the board reads the other way along it, so both ends are a tip's
@@ -947,10 +954,7 @@ namespace moppe::game {
     };
     for (std::size_t i = 0; i < posts.size (); ++i) {
       const auto& post = posts[i];
-      const direction_t e =
-        post.arms.empty ()
-          ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
-          : unit_direction (lift (plan_value (post.arms.front ().direction)));
+      const direction_t e = timber_axis (post);
       dl.push ();
       dl.mult (Mat4::basis (direction_value (e),
                             direction_value (up),
@@ -987,6 +991,7 @@ namespace moppe::game {
                         plan_extent_t period,
                         const terrain::RouteGraph* routes) {
     m_posts = plan_fingerposts (network, period, routes, &m_graph);
+    m_shafts.clear ();
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_timber.clear ();
     m_height_revision.reset ();
@@ -1082,6 +1087,59 @@ namespace moppe::game {
     return {};
   }
 
+  void RoadSigns::settle_shafts (mov::TrunkField& field,
+                                 std::uint64_t key,
+                                 const terrain::ElevationField& ground,
+                                 std::uint64_t revision) {
+    const auto made = m_shafts.size ();
+    bool changed = made != m_posts.size ();
+    if (!changed && revision == m_shaft_revision)
+      return;
+    m_shaft_revision = revision;
+    m_shafts.resize (m_posts.size ());
+    for (std::size_t i = 0; i < m_posts.size (); ++i) {
+      const auto& post = m_posts[i];
+      auto& shaft = m_shafts[i];
+      const auto center = terrain::at_elevation (
+        post.at, ground (post.at) + (k_post_top - k_buried) / 2);
+      if (i < made && abs (y_of (center) - y_of (shaft.center)) <= .05f * u::m)
+        continue;
+      shaft.center = center;
+      shaft.x_axis = timber_axis (post);
+      const auto x = direction_value (shaft.x_axis);
+      shaft.z_axis = unit_direction (Vec3 (-x[2], 0, x[0]));
+      shaft.half_extents = spatial_extent_in_metres (
+        Vec3 (meters_value (k_post_half),
+              meters_value ((k_post_top + k_buried) / 2),
+              meters_value (k_post_half)));
+      changed = true;
+    }
+    if (!changed)
+      return;
+    auto boxes = m_shafts;
+    for (const auto& timber : m_timber) {
+      for (const auto& board : timber.arms) {
+        // End halfway into the tapered nose rather than adding a square tip.
+        const auto half =
+          (reach_of (board.reach) - k_post_half - k_board_tip / 2) / 2;
+        const auto x = normalized (Vec3 (meters_value (x_of (board.reach)),
+                                         0,
+                                         meters_value (z_of (board.reach))));
+        auto& box = boxes.emplace_back ();
+        box.x_axis = unit_direction (x);
+        box.z_axis = unit_direction (Vec3 (-x[2], 0, x[0]));
+        box.center = moved (timber.foot,
+                            along (box.y_axis, board.height) +
+                              along (box.x_axis, k_post_half + half));
+        box.half_extents = spatial_extent_in_metres (
+          Vec3 (meters_value (half),
+                meters_value (k_board_height / 2),
+                meters_value (k_board_thickness / 2)));
+      }
+    }
+    field.set_tile_boxes (key, boxes);
+  }
+
   void RoadSigns::settle (render::Renderer& r,
                           const render::Font* hud_font,
                           std::span<const std::string> names,
@@ -1094,6 +1152,10 @@ namespace moppe::game {
       !height_revision || height_revision != m_height_revision;
     if (!changed && made == m_posts.size ())
       return;
+    // First layout supplies the measured board lengths for collision, even
+    // if the shafts were already planted at this same terrain revision.
+    if (made != m_posts.size ())
+      m_shafts.clear ();
     if (!m_font)
       m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
 

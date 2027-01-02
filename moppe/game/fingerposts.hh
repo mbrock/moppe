@@ -2,6 +2,7 @@
 #define MOPPE_GAME_FINGERPOSTS_HH
 
 #include <moppe/gfx/math.hh>
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 #include <moppe/terrain/domain.hh>
@@ -209,6 +210,12 @@ namespace moppe::game {
       return m_timber;
     }
 
+    // Install before the first step, independently of fonts and visibility.
+    void settle_shafts (mov::TrunkField& field,
+                        std::uint64_t key,
+                        const terrain::ElevationField& ground,
+                        std::uint64_t revision);
+
     // Settle timber, letters and click targets together before either
     // the sun or the camera sees the posts. When supplied, the revision
     // covers every change to ground since plan(). Without one, read the
@@ -227,6 +234,8 @@ namespace moppe::game {
   private:
     PostGraph m_graph;
     std::vector<Fingerpost> m_posts;
+    std::vector<mov::SolidBox> m_shafts;
+    std::uint64_t m_shaft_revision = 0;
     std::vector<FingerpostSigns::Timber> m_timber;
     // Each group owns the boards and the ink of one map square.
     // Indices stay in planner order for the picker and route graph.

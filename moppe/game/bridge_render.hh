@@ -5,6 +5,7 @@
 #include <moppe/game/trail_bridges.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/terrain/roads.hh>
@@ -68,6 +69,9 @@ namespace moppe::game {
                          const terrain::RoadNetwork& roads,
                          const TrailTest& is_bog,
                          const TrailTest& cleared);
+    // Append once to the new field after paint_trails and lay_boardwalks.
+    // Road decks and guardrails are already owned by GroundPatch.
+    void append_obstacles (mov::TrunkField& field) const;
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
     void ground_contacts (std::vector<render::GroundContact>& contacts,
@@ -125,6 +129,7 @@ namespace moppe::game {
     std::shared_ptr<TrailBridges> m_trails;
     std::vector<Bridge> m_bridges;
     std::vector<Bridge> m_boardwalks;
+    std::vector<mov::SolidBox> m_roadside_boxes, m_boardwalk_boxes;
     std::vector<GuardrailChunk> m_guardrail_chunks;
     std::vector<position_t> m_lanterns;
     std::vector<render::GroundContact> m_footings;

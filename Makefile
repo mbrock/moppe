@@ -86,7 +86,12 @@ check-generation-math:
 	  echo 'Use correctly rounded generation math' >&2; exit 1; \
 	else test $$? = 1; fi
 
-check-push: check-generation-math check-format
+.PHONY: check-collision
+check-collision:
+	python3 -B tools/figure/collision.py
+	tools/check-world-draws
+
+check-push: check-generation-math check-format check-collision
 	tools/units-report --check
 	$(MAKE) check-world
 

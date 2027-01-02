@@ -8,12 +8,24 @@
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/shared/walker_pose.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
 
 namespace moppe::game {
+  position_t ShoreRepair::carried_top (const WalkerPose& walker,
+                                       const Jetty& pier) const {
+    // Scale the reach to the near edge, never the timber beyond it.
+    const auto size = stature.numerical_value_in (one);
+    const auto lip = (pier.fitted->pitch () - carpentry::Brygga::joint) / 2;
+    return SiteFrame { walker.position, spatial::level_dir (walker.heading) }
+      .world (displacement ({},
+                            1.031f * size * u::m + carpentry::Brygga::plank / 2,
+                            .37f * size * u::m + lip));
+  }
+
   bool ShoreRepair::deliver (const Jetty& pier) {
     if (place != Place::absent || !pier.fitted || !pier.fitted->missing_end ())
       return false;
@@ -51,6 +63,49 @@ namespace moppe::game {
     namespace {
       using Place = ShoreRepair::Place;
       using Verb = Affordance::Verb;
+
+      bool carry_clear (ShoreRepair& board,
+                        const WalkerPose& walker,
+                        const mov::MoverScene& scene,
+                        const Surroundings& here) {
+        if (board.age < WalkerPose::pick_time)
+          return true;
+        const auto top = board.carried_top (walker, *here.pier);
+        const auto start = terrain::nearest_image (
+          board.last_top.value_or (top), top, here.places->period);
+        const displacement_t travel = top - start;
+        const auto& fit = *here.pier->fitted;
+        const auto radius = fit.plank / 2;
+        const auto lip = (fit.pitch () - fit.joint) / 2;
+        const auto forward = spatial::level_dir (walker.heading);
+        const auto end =
+          along (spatial::left_of (forward), fit.half_width - radius);
+        // Sweep out from the carrier, then along both halves of the
+        // timber. A turn or a fresh pickup can put an end deep inside a
+        // wall, where an overlap query no longer gives a mover plane.
+        const auto mid = displacement ({}, -radius, {});
+        const auto edge = along (forward, lip - radius);
+        const auto reach = top - walker.position;
+        const auto back = displacement (x_of (reach), {}, z_of (reach));
+        const auto blocked =
+          [&] (displacement_t a, displacement_t b, displacement_t travel) {
+            return scene.cast_mover (top, a, b, radius, travel) <
+                   1.f * proportion[one];
+          };
+        if (blocked (mid - back, mid - back, back + edge) ||
+            blocked (mid - edge, mid + edge, end) ||
+            blocked (mid - edge, mid + edge, -end))
+          return false;
+        if (travel != displacement_t {})
+          for (int i = -2; i <= 2; ++i) {
+            const auto row = mid + edge * i / 2;
+            if (scene.cast_mover (start, row - end, row + end, radius, travel) <
+                1.f * proportion[one])
+              return false;
+          }
+        board.last_top = top;
+        return true;
+      }
 
       bool free_hands (const GameSession& session) {
         const auto& logic = session.logic ();
@@ -208,6 +263,8 @@ namespace moppe::game {
       if (action (session, here) != a.verb)
         return;
       auto& board = session.logic ().m_shore_repair;
+      board.stature = session.logic ().m_customization.avatar.scale ();
+      board.last_top.reset ();
       if (a.verb == Verb::lift_plank || a.verb == Verb::unload_plank) {
         board.from = board.place;
         board.place = Place::carried;
@@ -233,9 +290,14 @@ namespace moppe::game {
       board.age = std::min (board.age + dt, WalkerPose::pick_time);
       if (board.place != Place::carried)
         return;
+      board.stature = session.logic ().m_customization.avatar.scale ();
       // Remember the last support while carrying. An interrupted lift
       // must never create a spare across the lake or drop one in it.
-      if (free_hands (session) && here.places && here.pier) {
+      const mov::MoverScene scene (here.trunks, session.physics ().id ());
+      if (free_hands (session) && here.places && here.pier &&
+          here.pier->fitted &&
+          carry_clear (
+            board, walker_pose (session.walker (), {}), scene, here)) {
         const auto feet = session.walker ().position ();
         const auto period = here.places->period;
         if (const auto p = on_deck (*here.pier, feet, period)) {

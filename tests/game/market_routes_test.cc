@@ -6,6 +6,7 @@
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/market_routes.hh>
 #include <moppe/game/weather_roofs.hh>
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -401,6 +402,27 @@ MOPPE_TEST (market_people_can_miss_each_other_but_never_their_own_box) {
   auto at = [&] (int i, seconds_t t) {
     return visit (day, day.errands[i], t, period, contact);
   };
+  mov::TrunkField field;
+  field.set_trunks ({}, period);
+  Obstacles cargo;
+  const auto blocked = [&] (double time, const SiteFrame& box) {
+    cargo.sync (field, 73, day, period, contact, play_time (time));
+    field.focus (box.at);
+    const auto start =
+      box.world (displacement ({}, crate_height / 2, -.5f * m));
+    return field.cast_mover (
+             start, {}, {}, .03f * m, along (box.forward, .7f * m)) <
+           1.f * proportion[one];
+  };
+  const auto source = *at (0, {}).box;
+  const SiteFrame counter { day.errands[0].shelf, face };
+  MOPPE_CHECK (blocked (0, source));
+  const auto revision = field.box_revision ();
+  MOPPE_CHECK (!blocked (1, counter) && field.box_revision () == revision);
+  MOPPE_CHECK (!blocked (13, source) && !blocked (13, counter));
+  MOPPE_CHECK (blocked (32, counter));
+  MOPPE_CHECK (!blocked (215, counter));
+  MOPPE_CHECK (blocked (4500, source) && !blocked (4500, counter));
   auto hands = at (0, 13.f * s);
   MOPPE_CHECK (hands.support == Support::hands && hands.walker.lift);
   MOPPE_CHECK (hands.box && hands.walker.stride_speed > 1.f * m / s);
@@ -518,6 +540,22 @@ MOPPE_TEST (market_one_driver_can_follow_both_boxes_over_the_seam) {
                middle.box[1].by == Custody::truck);
   MOPPE_CHECK (length (plan (middle.box[0].frame.at) -
                        plan (middle.box[1].frame.at)) > .57f * m);
+  mov::TrunkField field;
+  field.set_trunks ({}, land.period);
+  Obstacles cargo;
+  const auto received = [&] (seconds_t time) {
+    cargo.sync (
+      field, 73, day, land.period, contact, play_time (seconds_value (time)));
+    const auto& hall = day.halls[job.unload.hall];
+    const auto nearby = field.gather_boxes (hall.frame.at, 15.f * m);
+    return std::ranges::count_if (nearby, [&] (const mov::SolidBox& box) {
+      return extent_value (box.half_extents)[1] * m == crate_height / 2;
+    });
+  };
+  MOPPE_CHECK (received ((run.depart + run.arrive) / 2) == 0);
+  MOPPE_CHECK (received (job.unload.release (0)) == 1);
+  MOPPE_CHECK (received (job.unload.release (1)) == 2);
+  MOPPE_CHECK (received (job.unload.out) == 0);
   for (const auto* stop : { &job.load, &job.unload }) {
     MOPPE_CHECK (stop->legs.size () == 5);
     for (const auto& leg : stop->legs) {
@@ -668,6 +706,21 @@ MOPPE_TEST (market_keeper_travels_both_ways_even_when_nobody_watches) {
   const auto homebody = at ({});
   MOPPE_CHECK (homebody.sitting == 1.f * proportion[one]);
   MOPPE_CHECK (!homebody.parcel && !homebody.laid && !homebody.guest);
+  mov::TrunkField field;
+  field.set_trunks ({}, period);
+  home.day.suppers = rounds;
+  Obstacles stands;
+  stands.sync (field, 73, home.day, period, ground, game::play_time (0));
+  field.focus (homebody.stool.at);
+  for (const auto& top : { homebody.stool, homebody.tray }) {
+    const auto start = top.world (displacement ({}, .2f * m, {}));
+    const auto down = displacement ({}, -.6f * m, {});
+    MOPPE_CHECK (field.cast_mover (start, {}, {}, .03f * m, down) <
+                 .4f * proportion[one]);
+    const auto outside = top.world (displacement (.5f * m, .2f * m, {}));
+    MOPPE_CHECK (field.cast_mover (outside, {}, {}, .03f * m, down) ==
+                 1.f * proportion[one]);
+  }
   MOPPE_CHECK (at (p.at_table).at_counter);
   MOPPE_CHECK (at (p.at_table).parcel->at == p.table.at);
   MOPPE_CHECK (away (at (p.at_table).walker.position, p.walk.points.front ()) <

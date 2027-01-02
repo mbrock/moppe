@@ -39,6 +39,7 @@ import pyarrow as pa
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from surface_detail import surface_detail  # noqa: E402
+import collision  # noqa: E402
 
 # Static, symmetric model-space assemblies that may occlude one another
 # during AO baking (chassis + seats + cage).
@@ -433,6 +434,7 @@ def main():
     out_dir = os.path.join(ROOT, "data", "models", model)
     blend = os.path.basename(bpy.data.filepath)
     graph = bpy.context.evaluated_depsgraph_get()
+    collision.export(model, bpy.data.objects)
 
     palette, meshes = [], []
     receiver_grids = {}

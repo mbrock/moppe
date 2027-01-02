@@ -2,6 +2,7 @@
 
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/bus_shelter_model.hh>
+#include <moppe/game/bus_shelter_solids.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
@@ -56,15 +57,21 @@ namespace moppe::game {
       }
 
       // The yellow plate and green H of a Swedish hållplats.
+      const ModelSolid sign_parts[] {
+        { displacement ({ 0, 1.2f, 0 }),
+          spatial_extent_in_metres ({ .035f, 1.3f, .035f }) },
+        { displacement ({ 0, 2.25f, 0 }),
+          spatial_extent_in_metres ({ .25f, .3f, .015f }) },
+      };
+
       void record_sign (render::DrawList& dl) {
-        dl.color (0.55f, 0.56f, 0.57f);
-        box (dl,
-             displacement (Vec3 (0, 1.2f, 0)),
-             spatial_extent_in_metres (Vec3 (0.07f, 2.6f, 0.07f)));
-        dl.color (0.97f, 0.80f, 0.12f);
-        box (dl,
-             displacement (Vec3 (0, 2.25f, 0)),
-             spatial_extent_in_metres (Vec3 (0.5f, 0.6f, 0.03f)));
+        for (const auto& part : sign_parts) {
+          if (&part == sign_parts)
+            dl.color (0.55f, 0.56f, 0.57f);
+          else
+            dl.color (0.97f, 0.80f, 0.12f);
+          box (dl, part.center, part.half * 2.f);
+        }
         dl.color (0.06f, 0.42f, 0.22f);
         for (const int side : { 1, -1 }) {
           // The H on each face of the plate, standing just proud of it.
@@ -81,8 +88,7 @@ namespace moppe::game {
         }
       }
 
-      constexpr meters_t shelter_half_width = 1.6f * u::m,
-                         shelter_half_depth = 0.8f * u::m;
+      constexpr meters_t shelter_half_depth = 0.8f * u::m;
 
       void draw_stops (render::Renderer& renderer,
                        const BusLine& line,
@@ -197,33 +203,16 @@ namespace moppe::game {
            " min";
   }
 
-  std::vector<mov::Trunk> bus_stop_colliders (const BusLine& line) {
+  std::vector<mov::SolidBox> bus_stop_colliders (const BusLine& line) {
     using namespace bus_render_parts;
-    std::vector<mov::Trunk> colliders;
+    std::vector<mov::SolidBox> colliders;
     for (const BusStop& stop : line.stops ()) {
-      colliders.push_back (
-        { .root = position (terrain::torus_position_value (stop.sign) +
-                            Vec3 (0, -0.2f, 0)),
-          .axis = up,
-          .height = 2.8f * u::m,
-          .radius = 0.12f * u::m });
-      if (!stop.shelter)
-        continue;
-      const Mat4 frame = facing_road (*stop.shelter, stop.forward);
-      const auto post = [&] (meters_t x, meters_t z) {
-        colliders.push_back ({ .root = position (frame.transform_point (Vec3 (
-                                 meters_value (x), -0.3f, meters_value (z)))),
-                               .axis = up,
-                               .height = 2.6f * u::m,
-                               .radius = 0.3f * u::m });
-      };
-      for (meters_t x = -shelter_half_width + 0.3f * u::m;
-           x <= shelter_half_width;
-           x += 0.6f * u::m)
-        post (x, -shelter_half_depth + 0.3f * u::m);
-      for (const meters_t x : { -shelter_half_width + 0.3f * u::m,
-                                shelter_half_width - 0.3f * u::m })
-        post (x, 0.2f * u::m);
+      place_solids (
+        sign_parts, facing_road (stop.sign, stop.forward), colliders);
+      if (stop.shelter)
+        place_solids (bus_shelter_model::shelter_solids,
+                      facing_road (*stop.shelter, stop.forward),
+                      colliders);
     }
     return colliders;
   }

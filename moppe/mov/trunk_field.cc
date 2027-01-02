@@ -68,10 +68,6 @@ namespace moppe {
 
       b3WorldId world = b3_nullWorldId;
       std::vector<Trunk> trunks;
-      std::vector<SolidBox> boxes;
-      // The key each box was published under, `appended` for append_boxes.
-      static constexpr std::uint64_t appended = ~std::uint64_t { 0 };
-      std::vector<std::uint64_t> box_tiles;
       std::uint64_t box_revision = 0;
       std::uint64_t revision = 0, reset = 0;
       // Keep the stamp when the last obstacle leaves a cell: patches may
@@ -79,8 +75,16 @@ namespace moppe {
       std::unordered_map<std::int64_t, std::uint64_t> changed;
       // Wrapped cell -> indices of static trunks rooted in it.
       std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
-      // Wrapped cell -> indices of static solid boxes rooted in it.
-      std::unordered_map<std::int64_t, std::vector<std::uint32_t>> box_cells;
+      // Keep boxes in publication order in each cell. Map entries have
+      // stable addresses across rehashes; nullptr marks appended boxes
+      // without reserving any caller's tile key.
+      using BoxFootprint = std::vector<std::int64_t>;
+      struct CellBox {
+        SolidBox box;
+        const BoxFootprint* owner;
+      };
+      std::unordered_map<std::uint64_t, BoxFootprint> box_footprints;
+      std::unordered_map<std::int64_t, std::vector<CellBox>> box_cells;
       // Wrapped cell -> streamed tile buckets rooted in it.
       std::unordered_map<std::int64_t, std::vector<TileCellBucket>> tile_cells;
       // Streamed tile key -> wrapped cell keys touched by that tile.
@@ -214,8 +218,8 @@ namespace moppe {
             for (const Trunk& trunk : bucket.trunks)
               add_capsule (trunk);
         if (has_boxes) {
-          for (const std::uint32_t index : bfound->second) {
-            const SolidBox& box = boxes[index];
+          for (const CellBox& entry : bfound->second) {
+            const SolidBox& box = entry.box;
             const Vec3 he = extent_value (box.half_extents);
             if (!(he[0] > 0.0f && he[1] > 0.0f && he[2] > 0.0f) ||
                 !finite_b3 (to_b3 (box.center)) || !finite_b3 (to_b3 (he)))
@@ -300,14 +304,13 @@ namespace moppe {
       m.clear_resident ();
       m.cells.clear ();
       m.box_cells.clear ();
+      m.box_footprints.clear ();
       m.tile_cells.clear ();
       m.tile_footprint.clear ();
       m.dynamic_tree_cell.clear ();
       m.dynamic_trunk_count = 0;
       m.trunks = std::move (trunks);
       m.period = period;
-      m.boxes.clear ();
-      m.box_tiles.clear ();
       ++m.box_revision;
       m.changed.clear ();
       m.reset = ++m.revision;
@@ -349,14 +352,11 @@ namespace moppe {
         return;
       Impl& m = *m_impl;
       m.clear_resident ();
-      const auto first = static_cast<std::uint32_t> (m.boxes.size ());
-      m.boxes.insert (m.boxes.end (), extra.begin (), extra.end ());
-      m.box_tiles.resize (m.boxes.size (), Impl::appended);
       ++m.revision;
-      for (std::uint32_t i = first; i < m.boxes.size (); ++i) {
-        m.canonicalize (m.boxes[i].center);
-        const auto key = m.wrapped_cell_key (m.boxes[i]);
-        m.box_cells[key].push_back (i);
+      for (SolidBox box : extra) {
+        m.canonicalize (box.center);
+        const auto key = m.wrapped_cell_key (box);
+        m.box_cells[key].push_back ({ box, nullptr });
         m.changed[key] = m.revision;
       }
       ++m.box_revision;
@@ -365,36 +365,35 @@ namespace moppe {
     void TrunkField::set_tile_boxes (std::uint64_t tile_key,
                                      std::span<const SolidBox> tile_boxes) {
       Impl& m = *m_impl;
-      std::vector<std::int64_t> touched;
-      std::vector<SolidBox> boxes;
-      std::vector<std::uint64_t> box_tiles;
-      boxes.reserve (m.boxes.size () + tile_boxes.size ());
-      box_tiles.reserve (boxes.capacity ());
-      for (std::size_t i = 0; i < m.boxes.size (); ++i) {
-        if (m.box_tiles[i] == tile_key) {
-          touched.push_back (m.wrapped_cell_key (m.boxes[i]));
-          continue;
-        }
-        boxes.push_back (m.boxes[i]);
-        box_tiles.push_back (m.box_tiles[i]);
+      if (tile_boxes.empty () && !m.box_footprints.contains (tile_key))
+        return;
+      auto& footprint = m.box_footprints[tile_key];
+      Impl::BoxFootprint touched;
+      touched.reserve (footprint.size () + tile_boxes.size ());
+      for (const auto key : footprint) {
+        touched.push_back (key);
+        std::erase_if (m.box_cells.at (key), [&] (const Impl::CellBox& entry) {
+          return entry.owner == &footprint;
+        });
       }
+      footprint.clear ();
       for (SolidBox box : tile_boxes) {
         m.canonicalize (box.center);
-        touched.push_back (m.wrapped_cell_key (box));
-        boxes.push_back (box);
-        box_tiles.push_back (tile_key);
+        const auto key = m.wrapped_cell_key (box);
+        m.box_cells[key].push_back ({ box, &footprint });
+        footprint.push_back (key);
       }
-      if (touched.empty ())
-        return;
-      m.boxes = std::move (boxes);
-      m.box_tiles = std::move (box_tiles);
-      m.box_cells.clear ();
-      for (std::uint32_t i = 0; i < m.boxes.size (); ++i)
-        m.box_cells[m.wrapped_cell_key (m.boxes[i])].push_back (i);
+      // Reuse cell storage when a moving box stays in the same cell.
+      for (const auto key : touched)
+        if (const auto it = m.box_cells.find (key); it->second.empty ())
+          m.box_cells.erase (it);
+      std::ranges::sort (footprint);
+      footprint.erase (std::unique (footprint.begin (), footprint.end ()),
+                       footprint.end ());
+      touched.insert (touched.end (), footprint.begin (), footprint.end ());
+      if (footprint.empty ())
+        m.box_footprints.erase (tile_key);
       ++m.box_revision;
-      std::ranges::sort (touched);
-      touched.erase (std::unique (touched.begin (), touched.end ()),
-                     touched.end ());
       m.refresh_wrapped_cells (touched);
     }
 
@@ -511,7 +510,8 @@ namespace moppe {
 
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
-      if (m.trunks.empty () && m.dynamic_trunk_count == 0 && m.boxes.empty ())
+      if (m.trunks.empty () && m.dynamic_trunk_count == 0 &&
+          m.box_cells.empty ())
         return;
       const plan_position_t at = plan (centre);
       if (!std::isfinite (meters_value (x_of (at))) ||
@@ -640,7 +640,7 @@ namespace moppe {
                                                     meters_t reach) const {
       const Impl& m = *m_impl;
       std::vector<SolidBox> gathered;
-      if (m.boxes.empty () || reach < 0.0f * u::m ||
+      if (m.box_cells.empty () || reach < 0.0f * u::m ||
           !std::isfinite (meters_value (reach)))
         return gathered;
       const plan_position_t at = plan (centre);
@@ -662,8 +662,8 @@ namespace moppe {
             displacement (Vec3 (meters_value ((x - wx) * m.cell_x),
                                 0.0f,
                                 meters_value ((z - wz) * m.cell_z)));
-          for (const std::uint32_t index : found->second) {
-            SolidBox box = m.boxes[index];
+          for (const Impl::CellBox& entry : found->second) {
+            SolidBox box = entry.box;
             box.center += quantity_cast<isq::position_vector> (offset);
             gathered.push_back (box);
           }

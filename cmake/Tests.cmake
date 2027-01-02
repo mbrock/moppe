@@ -98,6 +98,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/hens_test.cc
     tests/game/camp_test.cc
     tests/game/places_test.cc
+    tests/game/bridge_render_test.cc
     tests/game/bus_test.cc
     tests/game/fishing_test.cc
     tests/game/companion_test.cc
@@ -168,6 +169,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/neighbours_test.cc
     tests/game/tunnel_render_test.cc
     tests/game/snapshot_note_test.cc
+    tests/game/convivial_places_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

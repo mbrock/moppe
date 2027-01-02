@@ -1,4 +1,5 @@
 #include <moppe/game/frame_view.hh>
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/riga_sites.hh>
@@ -62,6 +63,52 @@ namespace moppe::test {
         MOPPE_CHECK (abs (p.digger.bearing - yaw) < .04f * u::rad);
       }
     };
+  }
+
+  MOPPE_TEST (sand_tray_and_dismounted_digger_support_the_walker) {
+    SandRide v;
+    mov::TrunkField field;
+    const auto tray = sand::frame (v.site);
+    field.set_trunks ({}, {});
+    const auto probe = [&] (plan_position_t at) {
+      return field.cast_down (
+        tray.world (displacement (x_of (at), 1.2f * u::m, z_of (at))),
+        .02f * u::m,
+        1.3f * u::m);
+    };
+    const auto height = [&] (plan_position_t at) {
+      const auto hit = probe (at);
+      MOPPE_CHECK (hit.hit);
+      return y_of (hit.point) - y_of (tray.at);
+    };
+    using enum sand::ObstacleState;
+    MOPPE_CHECK (sand::obstacle_state (v.p) == playing);
+    sand::begin (v.p);
+    MOPPE_CHECK (sand::obstacle_state (v.p) == playing);
+    sand::obstacles (field, 12, v.site, v.p);
+    field.focus (tray.at);
+    MOPPE_CHECK (abs (height (dig::axle) - dig::datum) < .01f * u::m);
+    MOPPE_CHECK (height (plan_position (1.03f, 0)) > .16f * u::m);
+    MOPPE_CHECK (!probe (plan_position (0, -.99f)).hit);
+    sand::mount (v.p);
+    v.tap (SandLever::scoop);
+    sand::end (v.p);
+    MOPPE_CHECK (sand::obstacle_state (v.p) == finishing);
+    sand::obstacles (field, 12, v.site, v.p);
+    MOPPE_CHECK (height (dig::axle) > .4f * u::m);
+    v.wait (2);
+    MOPPE_CHECK (sand::obstacle_state (v.p) == parked);
+    sand::obstacles (field, 12, v.site, v.p);
+    const auto arm = dig::mechanism (v.p.digger.boom, v.p.digger.curl);
+    const auto scoop = dig::swing (v.p.digger.yaw, arm.bearing.x);
+    MOPPE_CHECK (height (scoop) > dig::spindle (v.p) + arm.bearing.y);
+    sand::begin (v.p);
+    sand::obstacles (field, 12, v.site, v.p);
+    MOPPE_CHECK (height (scoop) < .16f * u::m);
+    MOPPE_CHECK (height (dig::axle) < .16f * u::m);
+    SandRide patch (true);
+    sand::obstacles (field, 12, patch.site, patch.p);
+    MOPPE_CHECK (!probe (dig::axle).hit);
   }
 
   MOPPE_TEST (sand_digger_scoops_carries_and_tips_real_sand) {

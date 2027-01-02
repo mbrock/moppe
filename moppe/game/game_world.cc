@@ -6,6 +6,7 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/outing_obstacles.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/game/world_rasters.hh>
@@ -586,8 +587,36 @@ namespace moppe {
       }
     }
 
+    void MoppeGame::settle_signposts () {
+      m_signs.settle_shafts (
+        m_trunk_field,
+        WorldPlaces::sign_obstacles,
+        [this] (const plan_position_t& at) {
+          return generated_world ().road_surface ().ground (
+            at, world_ground ().elevation (at));
+        },
+        m_fine_terrain ? m_fine_terrain->revision () : 0);
+    }
+
+    void MoppeGame::sync_yard_obstacles () {
+      if (const auto& plot = m_places.riga.kalna) {
+        m_places.riga_walk.sync (m_trunk_field,
+                                 WorldPlaces::garden_obstacles,
+                                 m_places.riga,
+                                 logic ().m_riga.yard,
+                                 places_period ());
+        const auto& play = logic ().m_sand;
+        const auto state = sand::obstacle_state (play);
+        if (m_places.published_sand != state) {
+          sand::obstacles (m_trunk_field, WorldPlaces::sand_site, *plot, play);
+          m_places.published_sand = state;
+        }
+      }
+    }
+
     void MoppeGame::settle_obstacles (bool with_places) {
       if (with_places) {
+        settle_signposts ();
         m_trunk_field.set_tile_trunks (WorldPlaces::landscape_trunks,
                                        m_places.landscape.colliders ());
         m_trunk_field.append_boxes (m_places.landscape.floors ());
@@ -596,23 +625,32 @@ namespace moppe {
         m_places.published_plank.reset ();
         m_trunk_field.append_trunks (m_places.base_landscape.colliders ());
         m_trunk_field.append_boxes (m_places.base_landscape.box_colliders ());
+        m_places.published_door.reset ();
+        m_places.market_obstacles = {};
+        if (const auto& day = m_places.layout.market)
+          m_places.market_obstacles.sync (m_trunk_field,
+                                          WorldPlaces::market_site,
+                                          *day,
+                                          world_ground (),
+                                          bus_time (logic ()));
         m_places.convivial_landscape.publish_colliders (
           m_trunk_field, WorldPlaces::site_trunks);
-        m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
+        m_trunk_field.append_boxes (bus_stop_colliders (m_places.bus));
+        m_bridges.append_obstacles (m_trunk_field);
+        outing_obstacles (m_trunk_field, world_ground ());
         m_trunk_field.append_trunks (m_places.city.colliders ());
         m_trunk_field.append_boxes (m_places.city.rooms ());
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
         m_trunk_field.append_boxes (m_places.riga_walk.boxes);
-        m_places.riga_walk.sync (m_trunk_field,
-                                 WorldPlaces::garden_obstacles,
-                                 m_places.riga,
-                                 logic ().m_riga.yard,
-                                 places_period ());
+        m_places.published_sand.reset ();
+        sync_yard_obstacles ();
         m_places.sauna_obstacles (m_trunk_field);
         m_places.sauna_doors (m_trunk_field, true, true);
         return;
       }
+      m_built_run.reset ();
+      m_cable_site.reset ();
       std::vector<mov::Trunk> obstacles;
       obstacles.reserve (m_boulders.colliders ().size ());
       obstacles.insert (obstacles.end (),

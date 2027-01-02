@@ -183,6 +183,29 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
   game::RoadSigns signs;
   signs.plan (network, plan_extent (25000.f * u::m, 25000.f * u::m));
   MOPPE_CHECK (signs.posts ().size () == 2);
+  mov::TrunkField obstacles;
+  obstacles.set_trunks ({}, plan_extent (25000.f * u::m, 25000.f * u::m));
+  const auto post = signs.posts ().front ().at;
+  const auto hit = [&] (meters_t height) {
+    return obstacles.cast_mover (
+             at_height (post, height) - as_move (displacement (Vec3 (1, 0, 0))),
+             {},
+             {},
+             .04f * u::m,
+             displacement (Vec3 (2, 0, 0))) < 1.f * proportion[one];
+  };
+  for (int level : { 1, 5 }) {
+    signs.settle_shafts (
+      obstacles,
+      1,
+      [level] (plan_position_t) {
+        return terrain::surface_elevation_point (level * (1.f * u::m));
+      },
+      level);
+    obstacles.focus (at_height (post, {}));
+    MOPPE_CHECK (hit (1.1f * u::m) == (level == 1));
+    MOPPE_CHECK (hit (5.1f * u::m) == (level == 5));
+  }
   render::Font font (render::TrueTypeFont::load (
     std::string (MOPPE_TEST_SOURCE_DIR) + "/fonts/Geomini-SemiBold.ttf"));
   font.upload (display);
@@ -209,6 +232,27 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
   MOPPE_CHECK (display.meshes_drawn == 1 && display.text_draws == 1);
   MOPPE_CHECK (display.baked_vertex_counts.size () == 2);
   MOPPE_CHECK (signs.timber ().size () == 2);
+  signs.settle_shafts (
+    obstacles,
+    1,
+    [local] (plan_position_t) {
+      return terrain::surface_elevation_point (local);
+    },
+    revision);
+  obstacles.focus (at_height (post, local));
+  // A vertical throw away from the shaft hits the west board, but
+  // another well beyond the tip is free.
+  const auto overhead = [&] (meters_t west) {
+    return obstacles.cast_mover (
+             at_height (post, local) -
+               as_move (displacement (Vec3 (meters_value (west), 0, 0))),
+             {},
+             {},
+             .04f * u::m,
+             displacement (Vec3 (0, 4, 0))) < 1.f * proportion[one];
+  };
+  MOPPE_CHECK (overhead (.5f * u::m));
+  MOPPE_CHECK (!overhead (3.f * u::m));
   for (std::size_t i = 0; i != signs.posts ().size (); ++i) {
     MOPPE_CHECK (x_of (signs.timber ()[i].foot) == x_of (signs.posts ()[i].at));
     MOPPE_CHECK (!signs.timber ()[i].arms.empty ());

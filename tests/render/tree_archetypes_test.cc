@@ -1,3 +1,4 @@
+#include <moppe/gfx/math.hh>
 #include <moppe/render/apple.hh>
 #include <moppe/render/canopy_visibility.hh>
 #include <moppe/render/crown_atlas.hh>

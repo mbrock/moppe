@@ -18,6 +18,7 @@
 #include <moppe/game/hens.hh>
 #include <moppe/game/lake_route.hh>
 #include <moppe/game/lift_bridge.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/orchard_coast.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
@@ -29,6 +30,7 @@
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/shared/riga_walk.hh>
+#include <moppe/shared/sand_play.hh>
 
 #include <cstdint>
 #include <functional>
@@ -113,6 +115,17 @@ namespace moppe::game {
     // The bathhouse door occupies landscape_trunks + 1.
     static constexpr std::uint64_t garden_obstacles = landscape_trunks + 2;
     static constexpr std::uint64_t repair_obstacle = landscape_trunks + 3;
+    static constexpr std::uint64_t sign_obstacles = landscape_trunks + 4;
+    static constexpr std::uint64_t cable_site = landscape_trunks + 5;
+    static constexpr std::uint64_t run_site = landscape_trunks + 6;
+    static constexpr std::uint64_t range_site = landscape_trunks + 7;
+    static constexpr std::uint64_t garage_door = landscape_trunks + 8;
+    static constexpr std::uint64_t market_site = landscape_trunks + 9;
+    static constexpr std::uint64_t sand_site = landscape_trunks + 10;
+    std::optional<sand::ObstacleState> published_sand;
+    market::Obstacles market_obstacles;
+    std::optional<proportion_t> published_door;
+    std::array<bool, 8> fallen_targets {};
     std::optional<ShoreRepair::Rest> published_plank;
 
     // The barns of the farms still lived in, in the plan's order.

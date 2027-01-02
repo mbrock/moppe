@@ -561,10 +561,7 @@ namespace moppe::game {
     const auto heading = unit_direction (
       normalized (direction_value (out) * lift +
                   direction_value (rest.forward) * (1.f - lift)));
-    const auto hands =
-      moved (moved (walker->position, walker->heading, .46f * m),
-             world_up,
-             1.055f * m);
+    const auto hands = state.carried_top (*walker, pier);
     const displacement_t delta = hands - on_wood;
     const auto at = moved (on_wood, delta * lift);
     const auto reach = raising ? ease (.30f * u::s, seconds_t {})
@@ -573,12 +570,16 @@ namespace moppe::game {
     const auto lip = (pier.fitted->pitch () - Brygga::joint) / 2;
     // Seat the palm just under the near edge in flight. As it lands
     // bring the fingers up onto the bevel, clear of the old tread.
-    const auto hand = (.024f - .048f * lift) * m;
-    walker->lift =
-      WalkerPose::Lift { .centre = grip + along (world_up, hand) -
-                                   along (walker->heading, lip + .014f * m),
-                         .age = state.age,
-                         .span = .27f * m };
+    const auto size = state.stature.numerical_value_in (one);
+    const auto hand = Brygga::plank * (.5f - lift);
+    // The skeleton is solved at unit stature, then scaled for drawing.
+    walker->lift = WalkerPose::Lift {
+      .centre =
+        (grip + along (world_up, hand) - along (walker->heading, lip)) / size -
+        along (walker->heading, .014f * m),
+      .age = state.age,
+      .span = std::min (.27f * m, (pier.fitted->half_width - .04f * m) / size)
+    };
     return SiteFrame { at, heading };
   }
 

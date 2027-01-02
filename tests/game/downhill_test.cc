@@ -1,5 +1,6 @@
 #include <moppe/game/downhill_clock.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/outing_obstacles.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -11,6 +12,95 @@
 #include <algorithm>
 #include <utility>
 #include <vector>
+
+namespace {
+  void check_course_gate (moppe::test::RoadFixture& hill,
+                          const moppe::terrain::DownhillRun& run,
+                          std::size_t i) {
+    using namespace moppe;
+    const auto& points = run.points;
+    const auto d = plan_value (direction_of (points[i + 1] - points[i - 1]));
+    const auto across = plan_unit_direction ({ -d.z (), d.x () });
+    hill.trunks.focus (at_height (points[i], {}));
+    const auto hit = [&] (meters_t offset) {
+      const auto p = points[i] + along (across, offset);
+      const auto base = i == terrain::downhill_start_gate ? points[i] : p;
+      const auto y = hill.generated.road_surface ().ground (
+        base, hill.ground ().elevation (base));
+      const auto probe =
+        at_height (p, meters_t (y.delta_from_zero ()) + .4f * u::m);
+      return hill.trunks.collide (probe, probe, .25f * u::m).hit;
+    };
+    MOPPE_CHECK (hit (run.half_width - .15f * u::m));
+    MOPPE_CHECK (hit (-run.half_width + .15f * u::m));
+    MOPPE_CHECK (!hit ({}));
+  }
+}
+
+MOPPE_TEST (downhill_outing_tiles_keep_the_lane_open_on_rebuild) {
+  using namespace moppe;
+  test::RoadFixture hill ([] (float, float) { return 2.f * u::m; },
+                          512.f * u::m,
+                          32,
+                          {},
+                          20.f * u::m);
+  auto& field = hill.trunks;
+  field.set_trunks ({}, hill.ground ().period ());
+  game::Toboggan run;
+  run.site = { position ({ 128, 2, 128 }), unit_direction ({ 1, 0, 0 }) };
+  const auto at = [&] (Vec3 local) {
+    return run.site.world (displacement (local));
+  };
+  const auto solid = [&] (position_t p) {
+    field.focus (p);
+    return field.collide (p, p, .2f * u::m).hit;
+  };
+  run.works.queue = run.works.kiosk = true;
+  game::toboggan_obstacles (field, 1, run);
+  const auto station = [&] (Vec3 offset) {
+    return at (offset + Vec3 (0, meters_value (run.bed (run.start)), 0));
+  };
+  MOPPE_CHECK (solid (station ({ -11.45f, .6f, -67 })));
+  MOPPE_CHECK (!solid (station ({ -12, .6f, -67 })));
+  MOPPE_CHECK (solid (station ({ -8, 1, -67 })));
+  run.works = {};
+  game::toboggan_obstacles (field, 1, run);
+  MOPPE_CHECK (!solid (station ({ -8, 1, -67 })));
+  MOPPE_CHECK (!solid (station ({ -11.45f, .6f, -67 })));
+
+  game::CableCar car;
+  car.line.outing = 1;
+  car.forward = run.site.forward;
+  car.right = run.site.across ();
+  car.start = run.site.at;
+  car.top = at ({ 0, 0, 24 });
+  car.bottom = at ({ 0, 0, 184 });
+  car.span = 160.f * u::m;
+  car.rise = 12.f * u::m;
+  car.tower = at ({ 0, 0, 104 });
+  car.generator = at ({ 0, 0, 96 });
+  car.path = at ({ 9, 0, 60 });
+  game::cable_obstacles (field, 2, car, hill.ground ());
+  MOPPE_CHECK (solid (at ({ -2.3f, 1, 104 })));
+  MOPPE_CHECK (!solid (at ({ 0, 1, 104 })));
+  MOPPE_CHECK (!solid (at ({ 0, 1, 24 })));
+  MOPPE_CHECK (solid (at ({ -4.4f, 1, 16 })));
+  MOPPE_CHECK (solid (at ({ -6.2f, 1, 27 }))); // keeper's hut
+  // The blue house turns its back corner into the lane, unlike a box
+  // aligned with the cable. The gap to the next house stays clear.
+  MOPPE_CHECK (solid (at ({ 9.4f, 1, 201.55f })));
+  MOPPE_CHECK (!solid (at ({ 9.4f, 1, 203 })));
+  // The lower clock booth stands .76 m further forward.
+  MOPPE_CHECK (solid (at ({ -3.89f, 2, 21.6f })));
+  MOPPE_CHECK (!solid (at ({ -3.89f, 2, 181.6f })));
+  MOPPE_CHECK (solid (at ({ -3.89f, 2, 185.2f })));
+  MOPPE_CHECK (!solid (at ({ 0, 1, 184 })));
+  car.line.outing = 0;
+  game::cable_obstacles (field, 2, car, hill.ground ());
+  MOPPE_CHECK (!solid (at ({ -2.3f, 1, 104 })));
+  MOPPE_CHECK (!solid (at ({ 9.4f, 1, 201.55f })));
+  MOPPE_CHECK (solid (station ({ -10.8f, .5f, -64 })));
+}
 
 // Start at the map marker, ride with the throttle alone and count
 // actual wheel departures and touchdowns on the finished surface.
@@ -32,6 +122,13 @@ MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
   const auto& run = runs.front ();
   MOPPE_CHECK (!run.name.empty () &&
                run.approach.back () == run.points[run.start]);
+  hill.trunks.set_trunks ({}, hill.ground ().period ());
+  game::outing_obstacles (hill.trunks, hill.ground ());
+  check_course_gate (hill, run, terrain::downhill_start_gate);
+  for (const auto& jump : run.jumps) {
+    check_course_gate (hill, run, jump.lip);
+    check_course_gate (hill, run, jump.landing);
+  }
   const auto here = plan_position (310, 500);
   const auto arc =
     terrain::circuit_to_start (hill.generated.trails (),
@@ -228,6 +325,10 @@ MOPPE_TEST (rally_grid_and_two_laps_on_throttle_alone) {
   const auto& runs = hill.generated.trails ().downhills;
   MOPPE_CHECK (!runs.empty () && runs.back ().rally);
   MOPPE_CHECK (runs.back ().jumps.empty ());
+  hill.trunks.set_trunks ({}, hill.ground ().period ());
+  game::outing_obstacles (hill.trunks, hill.ground ());
+  check_course_gate (hill, runs.back (), terrain::downhill_start_gate);
+  check_course_gate (hill, runs.back (), 21);
   const auto& surface = hill.generated.surface ();
   const auto& roads = hill.generated.road_surface ();
   mov::attach_roads (surface, &roads);

@@ -11,6 +11,10 @@
 #include <string_view>
 #include <vector>
 
+namespace moppe::mov {
+  class TrunkField;
+}
+
 namespace moppe::render {
   class DrawList;
 }
@@ -111,6 +115,14 @@ namespace moppe::game {
 
   namespace sand {
     RigaFrame frame (const KalnaSite&);
+    // Publish once on load and when this state changes. An automatic stroke
+    // can finish after dismount, changing the final position of the boom.
+    enum class ObstacleState { playing, finishing, parked };
+    ObstacleState obstacle_state (const SandPlay&);
+    void obstacles (mov::TrunkField&,
+                    std::uint64_t key,
+                    const KalnaSite&,
+                    const SandPlay&);
     FrameCameraReading camera (const KalnaSite&, aspect_ratio_t aspect);
     void survey (SandPlay&,
                  const KalnaSite&,

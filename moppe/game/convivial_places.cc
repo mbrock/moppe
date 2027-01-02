@@ -24,6 +24,7 @@
 #include <cmath>
 #include <iostream>
 #include <numbers>
+#include <type_traits>
 
 namespace moppe::game {
   namespace {
@@ -210,6 +211,13 @@ namespace moppe::game {
         meters_t x {};
         meters_t z {};
         radians_t yaw {};
+
+        Mat4 at (const Mat4& frame, meters_t lift) const {
+          return Mat4::translation (Vec3 (0, meters_value (lift), 0)) * frame *
+                 Mat4::translation (
+                   Vec3 (meters_value (x), 0, meters_value (z))) *
+                 Mat4::rotation (yaw, direction_value (k_up));
+        }
       };
 
       // Local offsets of the two flanking lantern posts around a square's
@@ -297,11 +305,6 @@ namespace moppe::game {
       inline constexpr LanternOffset k_shelter_woodpile { -2.02f * u::m,
                                                           -2.55f * u::m,
                                                           1.57f * u::rad };
-
-      // Cantilevered Nordic weathered-timber viewing deck and two-rail
-      // balustrade placed under Waterfall overlook benches.
-      render::MeshPtr bake_overlook_deck (render::Renderer& renderer,
-                                          const render::Texture* wood);
 
       // Snow-capped timber summit/pass elevation plaque beside a granite cairn.
       render::MeshPtr bake_summit_plaque (render::Renderer& renderer);
@@ -520,23 +523,52 @@ namespace moppe::game {
         return renderer.create_mesh (dl);
       }
 
-      // Classic Nordic weathered-timber picnic table (rastplatsbord) with four
-      // tabletop planks, integrated bench seats, and stout timber trestle legs.
-      render::MeshPtr bake_picnic_table (render::Renderer& renderer,
-                                         const render::Texture* wood) {
-        constexpr DisplayColor top_col { 0.84f, 0.86f, 0.72f };
-        constexpr DisplayColor seat_col { 0.80f, 0.82f, 0.68f };
-        constexpr DisplayColor frame_col { 0.56f, 0.56f, 0.48f };
+      // Run the same joinery through the mesh and contact builders.
+      struct Joinery {
+        Mat4 frame;
+        std::vector<mov::SolidBox>& boxes;
 
+        void box (meters_t x0,
+                  meters_t y0,
+                  meters_t z0,
+                  meters_t x1,
+                  meters_t y1,
+                  meters_t z1,
+                  bool floor = false) const;
+      };
+
+      void emit_textured_box (const Joinery& contact,
+                              meters_t x0,
+                              meters_t y0,
+                              meters_t z0,
+                              meters_t x1,
+                              meters_t y1,
+                              meters_t z1,
+                              DisplayColor,
+                              meters_t) {
+        contact.box (x0, y0, z0, x1, y1, z1);
+      }
+
+      render::MeshPtr bake_joinery (render::Renderer& renderer,
+                                    const render::Texture* wood,
+                                    void (*build) (render::DrawList&),
+                                    proportion_t metallic,
+                                    proportion_t roughness) {
         render::DrawList dl;
         dl.lit (true);
         dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.88f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
+        dl.material (
+          metallic, roughness, 0.0f * proportion[one], 0.0f * proportion[one]);
         if (wood)
           dl.set_texture (wood);
+        build (dl);
+        return renderer.create_mesh (dl);
+      }
+
+      void picnic_table (auto& dl) {
+        constexpr DisplayColor top_col { 0.84f, 0.86f, 0.72f };
+        constexpr DisplayColor seat_col { 0.80f, 0.82f, 0.68f };
+        constexpr DisplayColor frame_col { 0.56f, 0.56f, 0.48f };
         // Four broad tabletop planks (1.88 m x 0.78 m) at y = 0.74 m.
         for (int i = 0; i < 4; ++i) {
           const meters_t z0 = (-0.38f + static_cast<float> (i) * 0.195f) * u::m;
@@ -608,7 +640,6 @@ namespace moppe::game {
                            0.04f * u::m,
                            frame_col,
                            1.4f * u::m);
-        return renderer.create_mesh (dl);
       }
 
       render::MeshPtr bake_trail_entry (render::Renderer& renderer,
@@ -636,22 +667,12 @@ namespace moppe::game {
       // Traditional Scandinavian coastal fishing-net drying rack (nätställning)
       // draped with dark tarred netting and cork floats, plus two stacked
       // weathered-pine fish crates underneath.
-      render::MeshPtr bake_harbor_rack (render::Renderer& renderer,
-                                        const render::Texture* wood) {
+      void harbor_rack (auto& dl) {
         constexpr DisplayColor pole_col { 0.60f, 0.62f, 0.53f };
         constexpr DisplayColor net_col { 0.19f, 0.21f, 0.22f };
         constexpr DisplayColor cork_col { 0.82f, 0.68f, 0.44f };
         constexpr DisplayColor crate_col { 0.78f, 0.78f, 0.64f };
 
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.90f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
         // Twin stout timber upright posts & horizontal drying poles.
         for (const meters_t px : { -1.24f * u::m, 1.24f * u::m }) {
           emit_textured_box (dl,
@@ -690,44 +711,61 @@ namespace moppe::game {
         constexpr meters_t net_r = 1.08f * u::m;
         constexpr meters_t net_top = 1.64f * u::m;
         constexpr meters_t net_bot = 0.72f * u::m;
-        for (int v = 0; v <= 12; ++v) {
-          const auto f = static_cast<float> (v) / 12.0f;
-          const meters_t x = net_l + f * (net_r - net_l);
-          const meters_t sag = (0.12f * std::sin (f * 3.14159f)) * u::m;
-          emit_textured_box (dl,
-                             x - 0.011f * u::m,
-                             net_bot - sag,
-                             -0.011f * u::m,
-                             x + 0.011f * u::m,
-                             net_top,
-                             0.011f * u::m,
-                             net_col,
-                             0.6f * u::m);
-        }
-        for (int r = 0; r <= 5; ++r) {
-          const auto f = static_cast<float> (r) / 5.0f;
-          const meters_t y = net_bot + f * (net_top - net_bot);
-          emit_textured_box (dl,
-                             net_l,
-                             y - 0.011f * u::m,
-                             -0.012f * u::m,
-                             net_r,
-                             y + 0.011f * u::m,
-                             0.012f * u::m,
-                             net_col,
-                             0.6f * u::m);
-        }
-        for (int c = 0; c < 6; ++c) {
-          const meters_t cx = (-0.92f + static_cast<float> (c) * 0.368f) * u::m;
-          emit_textured_box (dl,
-                             cx - 0.050f * u::m,
-                             1.60f * u::m,
-                             -0.048f * u::m,
-                             cx + 0.050f * u::m,
-                             1.70f * u::m,
-                             0.048f * u::m,
-                             cork_col,
-                             1.0f * u::m);
+        if constexpr (std::is_same_v<decltype (dl), Joinery&>) {
+          // Treat the net between the poles as a thin sheet.
+          dl.box (net_l,
+                  net_bot - .12f * u::m,
+                  -.011f * u::m,
+                  net_r,
+                  1.04f * u::m,
+                  .011f * u::m);
+          dl.box (net_l,
+                  1.12f * u::m,
+                  -.011f * u::m,
+                  net_r,
+                  1.62f * u::m,
+                  .011f * u::m);
+        } else {
+          for (int v = 0; v <= 12; ++v) {
+            const auto f = static_cast<float> (v) / 12.0f;
+            const meters_t x = net_l + f * (net_r - net_l);
+            const meters_t sag = (0.12f * std::sin (f * 3.14159f)) * u::m;
+            emit_textured_box (dl,
+                               x - 0.011f * u::m,
+                               net_bot - sag,
+                               -0.011f * u::m,
+                               x + 0.011f * u::m,
+                               net_top,
+                               0.011f * u::m,
+                               net_col,
+                               0.6f * u::m);
+          }
+          for (int r = 0; r <= 5; ++r) {
+            const auto f = static_cast<float> (r) / 5.0f;
+            const meters_t y = net_bot + f * (net_top - net_bot);
+            emit_textured_box (dl,
+                               net_l,
+                               y - 0.011f * u::m,
+                               -0.012f * u::m,
+                               net_r,
+                               y + 0.011f * u::m,
+                               0.012f * u::m,
+                               net_col,
+                               0.6f * u::m);
+          }
+          for (int c = 0; c < 6; ++c) {
+            const meters_t cx =
+              (-0.92f + static_cast<float> (c) * 0.368f) * u::m;
+            emit_textured_box (dl,
+                               cx - 0.050f * u::m,
+                               1.60f * u::m,
+                               -0.048f * u::m,
+                               cx + 0.050f * u::m,
+                               1.70f * u::m,
+                               0.048f * u::m,
+                               cork_col,
+                               1.0f * u::m);
+          }
         }
         // Two weathered-pine fish crates resting neatly underneath.
         emit_textured_box (dl,
@@ -757,14 +795,12 @@ namespace moppe::game {
                            0.56f * u::m,
                            crate_col,
                            1.2f * u::m);
-        return renderer.create_mesh (dl);
       }
 
       // Classic Swedish rural roadside mailbox stand (postlådeställ): four
       // painted letterboxes (royal blue, Posten yellow, Falu red, pine green)
       // mounted side by side beneath a little pitched weathered-timber rooflet.
-      render::MeshPtr bake_mailbox_stand (render::Renderer& renderer,
-                                          const render::Texture* wood) {
+      void mailbox_stand (auto& dl) {
         constexpr DisplayColor frame_col { 0.56f, 0.56f, 0.48f };
         constexpr DisplayColor roof_col { 0.28f, 0.25f, 0.22f };
         constexpr DisplayColor lid_dark { 0.14f, 0.15f, 0.16f };
@@ -775,15 +811,6 @@ namespace moppe::game {
           { 0.16f, 0.36f, 0.22f },
         } };
 
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.04f * proportion[one],
-                     0.78f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
         // Twin deeply grounded timber end posts & cross-bar mounting shelf.
         for (const meters_t px : { -0.74f * u::m, 0.74f * u::m })
           emit_textured_box (dl,
@@ -854,7 +881,6 @@ namespace moppe::game {
                              lid_dark,
                              1.0f * u::m);
         }
-        return renderer.create_mesh (dl);
       }
 
       // Weathered-timber Nordic square planter box (blomlåda) filled with dark
@@ -958,23 +984,12 @@ namespace moppe::game {
         return renderer.create_mesh (dl);
       }
 
-      render::MeshPtr bake_overlook_deck (render::Renderer& renderer,
-                                          const render::Texture* wood) {
-        namespace mp = mesh_primitives;
+      void overlook_deck (auto& dl) {
         constexpr DisplayColor plank_col { 0.78f, 0.72f, 0.63f };
         constexpr DisplayColor beam_col { 0.50f, 0.45f, 0.39f };
         constexpr DisplayColor rail_col { 0.72f, 0.67f, 0.58f };
         constexpr DisplayColor cap_col { 0.44f, 0.39f, 0.34f };
 
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.88f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
         // Six deep timber pier posts reaching -2.2 m down rocky cascade banks.
         for (const meters_t px : { -1.46f * u::m, 1.46f * u::m }) {
           for (const meters_t pz :
@@ -1015,35 +1030,53 @@ namespace moppe::game {
         constexpr int planks = 11;
         constexpr meters_t z_start = -1.05f * u::m;
         constexpr meters_t z_end = 1.52f * u::m;
-        const meters_t step = (z_end - z_start) / static_cast<float> (planks);
-        std::uint32_t h = 0xfa115u;
-        for (int i = 0; i < planks; ++i) {
-          advance_lcg (h);
-          const auto shade =
-            (0.86f + 0.22f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
-            scale_factor[one];
-          const meters_t pz0 = z_start + static_cast<float> (i) * step;
-          const meters_t pz1 = pz0 + step - 0.016f * u::m;
+        if constexpr (std::is_same_v<decltype (dl), Joinery&>) {
+          // A continuous surface keeps tyres off the plank seams.
+          dl.box (-1.66f * u::m,
+                  {},
+                  z_start,
+                  1.66f * u::m,
+                  .06f * u::m,
+                  z_end - .016f * u::m,
+                  true);
+          dl.box (-1.30f * u::m,
+                  -.16f * u::m,
+                  -1.26f * u::m,
+                  1.30f * u::m,
+                  -.02f * u::m,
+                  -1.03f * u::m,
+                  true);
+        } else {
+          const meters_t step = (z_end - z_start) / static_cast<float> (planks);
+          std::uint32_t h = 0xfa115u;
+          for (int i = 0; i < planks; ++i) {
+            advance_lcg (h);
+            const auto shade =
+              (0.86f + 0.22f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
+              scale_factor[one];
+            const meters_t pz0 = z_start + static_cast<float> (i) * step;
+            const meters_t pz1 = pz0 + step - 0.016f * u::m;
+            emit_textured_box (dl,
+                               -1.66f * u::m,
+                               0.00f * u::m,
+                               pz0,
+                               1.66f * u::m,
+                               0.06f * u::m,
+                               pz1,
+                               scale_display (plank_col, shade),
+                               1.6f * u::m);
+          }
+          // Rear trail entry step board bridging smoothly onto the deck.
           emit_textured_box (dl,
-                             -1.66f * u::m,
-                             0.00f * u::m,
-                             pz0,
-                             1.66f * u::m,
-                             0.06f * u::m,
-                             pz1,
-                             scale_display (plank_col, shade),
-                             1.6f * u::m);
+                             -1.30f * u::m,
+                             -0.16f * u::m,
+                             -1.26f * u::m,
+                             1.30f * u::m,
+                             -0.02f * u::m,
+                             -1.03f * u::m,
+                             beam_col,
+                             1.4f * u::m);
         }
-        // Rear trail entry step board bridging smoothly onto the deck.
-        emit_textured_box (dl,
-                           -1.30f * u::m,
-                           -0.16f * u::m,
-                           -1.26f * u::m,
-                           1.30f * u::m,
-                           -0.02f * u::m,
-                           -1.03f * u::m,
-                           beam_col,
-                           1.4f * u::m);
         // Front & short side-wing rustic wooden viewing balustrade posts.
         const std::array<std::pair<meters_t, meters_t>, 5> rail_posts = { {
           { -1.56f * u::m, 1.42f * u::m },
@@ -1121,7 +1154,6 @@ namespace moppe::game {
                              rail_col,
                              1.6f * u::m);
         }
-        return renderer.create_mesh (dl);
       }
 
       render::MeshPtr bake_summit_plaque (render::Renderer& renderer) {
@@ -1262,6 +1294,13 @@ namespace moppe::game {
           { -.05f * u::m, 2.1f * u::m },
           { 0 * u::m, 3.16f * u::m } }
       };
+
+      LanternOffset garden_part (std::size_t j) {
+        const auto& p = garden_sites[j];
+        return { p[0],
+                 p[1],
+                 (j < 4 ? (j / 2) * 3.14159f : j * 0.47f) * u::rad };
+      }
 
       render::MeshPtr bake_cairn (render::Renderer& renderer,
                                   const render::Texture* granite) {
@@ -1463,15 +1502,13 @@ namespace moppe::game {
         return {};
       }
 
-      void add_local_box (const Mat4& frame,
-                          meters_t x0,
-                          meters_t y0,
-                          meters_t z0,
-                          meters_t x1,
-                          meters_t y1,
-                          meters_t z1,
-                          bool walkable_floor,
-                          std::vector<mov::SolidBox>& out) {
+      void Joinery::box (meters_t x0,
+                         meters_t y0,
+                         meters_t z0,
+                         meters_t x1,
+                         meters_t y1,
+                         meters_t z1,
+                         bool walkable_floor) const {
         const meters_t hx = 0.5f * abs (x1 - x0);
         const meters_t hy = 0.5f * abs (y1 - y0);
         const meters_t hz = 0.5f * abs (z1 - z0);
@@ -1485,296 +1522,240 @@ namespace moppe::game {
           unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
         const direction_t az =
           unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
-        out.push_back ({
+        const auto scale = length (frame.transform_vector (Vec3 (1, 0, 0)));
+        boxes.push_back ({
           .center = position (frame.transform_point (displacement_value (mid))),
           .x_axis = ax,
           .y_axis = ay,
           .z_axis = az,
           .half_extents = spatial_extent_in_metres (
-            Vec3 (meters_value (hx), meters_value (hy), meters_value (hz))),
+            Vec3 (meters_value (hx), meters_value (hy), meters_value (hz)) *
+            scale),
           .walkable_floor = walkable_floor,
         });
       }
 
-      void add_prop_box_colliders (const ConvivialProp& prop,
-                                   bool bunker,
-                                   const Mat4& frame,
-                                   meters_t seat_lift,
-                                   std::vector<mov::SolidBox>& out) {
-        switch (prop.kind) {
-        case ConvivialPropKind::ViewBench:
-          add_local_box (frame,
-                         -0.98f * u::m,
-                         0.0f * u::m,
-                         -0.24f * u::m,
-                         0.98f * u::m,
-                         0.48f * u::m,
-                         0.24f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -0.98f * u::m,
-                         0.46f * u::m,
-                         -0.34f * u::m,
-                         0.98f * u::m,
-                         0.92f * u::m,
-                         -0.18f * u::m,
-                         false,
-                         out);
-          break;
-        case ConvivialPropKind::Campsite: {
-          // Walkable elevated timber sleeping deck inside the vindskydd.
-          add_local_box (frame,
-                         -1.66f * u::m,
-                         0.16f * u::m,
-                         -3.68f * u::m,
-                         1.66f * u::m,
-                         0.30f * u::m,
-                         -1.44f * u::m,
-                         true,
-                         out);
-          // Timber back wall & side windbreak baffles.
-          add_local_box (frame,
-                         -1.66f * u::m,
-                         0.26f * u::m,
-                         -3.68f * u::m,
-                         1.66f * u::m,
-                         1.68f * u::m,
-                         -3.52f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -1.62f * u::m,
-                         0.26f * u::m,
-                         -3.66f * u::m,
-                         -1.46f * u::m,
-                         1.58f * u::m,
-                         -1.56f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         1.46f * u::m,
-                         0.26f * u::m,
-                         -3.66f * u::m,
-                         1.62f * u::m,
-                         1.58f * u::m,
-                         -1.56f * u::m,
-                         false,
-                         out);
-          if (bunker) {
-            for (int x : { -1800, 706 }) {
-              constexpr auto mm = .001f * u::m;
-              add_local_box (frame,
-                             x * mm,
-                             {},
-                             -1590 * mm,
-                             (x + 1094) * mm,
-                             2470 * mm,
-                             -1145 * mm,
-                             false,
-                             out);
-            }
-            add_local_box (frame,
-                           -1.88f * u::m,
-                           2.47f * u::m,
-                           -3.94f * u::m,
-                           1.88f * u::m,
-                           2.88f * u::m,
-                           -1.1f * u::m,
-                           false,
-                           out);
-            add_local_box (frame,
-                           -1.26f * u::m,
-                           .3f * u::m,
-                           -3.5f * u::m,
-                           1.26f * u::m,
-                           .92f * u::m,
-                           -3.17f * u::m,
-                           false,
-                           out);
-            add_local_box (frame,
-                           -.7f * u::m,
-                           {},
-                           -1.44f * u::m,
-                           .7f * u::m,
-                           .15f * u::m,
-                           -1.13f * u::m,
-                           true,
-                           out);
-          } else {
-            // Pitched cedar-shake roof slab (pitch = 0.29 rise/run along +Z).
-            const direction_t ax = unit_direction (
-              normalized (frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-            const direction_t roof_z = unit_direction (
-              normalized (frame.transform_vector (Vec3 (0.0f, 0.29f, 1.0f))));
-            const direction_t roof_y = unit_direction (
-              normalized (frame.transform_vector (Vec3 (0.0f, 1.0f, -0.29f))));
-            out.push_back ({
-              .center =
-                position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
-              .x_axis = ax,
-              .y_axis = roof_y,
-              .z_axis = roof_z,
-              .half_extents =
-                spatial_extent_in_metres (Vec3 (1.92f, 0.12f, 1.58f)),
-              .walkable_floor = false,
-            });
+      // Dimensions in millimetres from the boards in tools/figure/wayside.py.
+      constexpr auto mm = .001f * u::m;
+
+      void seat_contacts (const Joinery& seat, bool camp) {
+        const auto end = (camp ? 985 : 1060) * mm;
+        seat.box (-end, 408 * mm, -226 * mm, end, 484 * mm, 226 * mm);
+        seat.box (-810 * mm, 172 * mm, -45 * mm, 810 * mm, 268 * mm, 45 * mm);
+        for (const auto x : { -720 * mm, 720 * mm }) {
+          seat.box (
+            x - 80 * mm, 310 * mm, -260 * mm, x + 80 * mm, 408 * mm, 260 * mm);
+          for (int side : { -1, 1 }) {
+            const Joinery leg { seat.frame *
+                                  Mat4::translation (Vec3 (
+                                    meters_value (x), -.195f, side * .205f)) *
+                                  Mat4::rotation (-side * .132f * u::rad,
+                                                  Vec3 (1, 0, 0)),
+                                seat.boxes };
+            leg.box (-58 * mm, -570 * mm, -60 * mm, 58 * mm, 570 * mm, 60 * mm);
           }
-          // Fireside log bench on +Z side of the hearth.
-          add_local_box (frame,
-                         -0.96f * u::m,
-                         seat_lift,
-                         1.54f * u::m,
-                         0.96f * u::m,
-                         seat_lift + 0.48f * u::m,
-                         1.96f * u::m,
-                         false,
-                         out);
-          break;
+          if (!camp) {
+            seat.box (
+              x - 32 * mm, 484 * mm, 117 * mm, x + 32 * mm, 656 * mm, 183 * mm);
+            seat.box (x - 49 * mm,
+                      656 * mm,
+                      -310 * mm,
+                      x + 49 * mm,
+                      705 * mm,
+                      200 * mm);
+          }
         }
-        case ConvivialPropKind::Fountain:
-          add_local_box (frame,
-                         -1.36f * u::m,
-                         0.0f * u::m,
-                         -1.36f * u::m,
-                         1.36f * u::m,
-                         0.68f * u::m,
-                         1.36f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -0.36f * u::m,
-                         0.66f * u::m,
-                         -0.36f * u::m,
-                         0.36f * u::m,
-                         1.52f * u::m,
-                         0.36f * u::m,
-                         false,
-                         out);
-          break;
-        case ConvivialPropKind::Garden:
-          // Back rail, side rails, and front wings leaving the +Z gate open.
-          add_local_box (frame,
-                         -3.68f * u::m,
-                         0.0f * u::m,
-                         -3.70f * u::m,
-                         3.68f * u::m,
-                         1.05f * u::m,
-                         -3.50f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -3.70f * u::m,
-                         0.0f * u::m,
-                         -3.68f * u::m,
-                         -3.50f * u::m,
-                         1.05f * u::m,
-                         3.68f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         3.50f * u::m,
-                         0.0f * u::m,
-                         -3.68f * u::m,
-                         3.70f * u::m,
-                         1.05f * u::m,
-                         3.68f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -3.68f * u::m,
-                         0.0f * u::m,
-                         3.50f * u::m,
-                         -1.15f * u::m,
-                         1.05f * u::m,
-                         3.70f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         1.15f * u::m,
-                         0.0f * u::m,
-                         3.50f * u::m,
-                         3.68f * u::m,
-                         1.05f * u::m,
-                         3.70f * u::m,
-                         false,
-                         out);
-          break;
-        case ConvivialPropKind::Trailhead:
-          add_local_box (frame,
-                         -1.06f * u::m,
-                         0.0f * u::m,
-                         -0.14f * u::m,
-                         1.06f * u::m,
-                         2.10f * u::m,
-                         0.14f * u::m,
-                         false,
-                         out);
-          add_local_box (frame,
-                         -1.28f * u::m,
-                         2.10f * u::m,
-                         -0.52f * u::m,
-                         1.28f * u::m,
-                         2.52f * u::m,
-                         0.52f * u::m,
-                         false,
-                         out);
-          break;
-        case ConvivialPropKind::Cairn:
-        case ConvivialPropKind::Count:
-          break;
+        if (!camp) {
+          const Joinery back {
+            seat.frame * Mat4::translation (Vec3 (0, .793f, -.269f)) *
+              Mat4::rotation (-.224f * u::rad, Vec3 (1, 0, 0)),
+            seat.boxes
+          };
+          back.box (-end, -215 * mm, -27 * mm, end, 215 * mm, 27 * mm);
+          for (const auto x : { -720 * mm, 720 * mm })
+            back.box (x - 45 * mm,
+                      -640 * mm,
+                      -100 * mm,
+                      x + 45 * mm,
+                      210 * mm,
+                      -27 * mm);
         }
       }
 
-      void add_prop_colliders (const ConvivialProp& prop,
-                               const Mat4& frame,
-                               meters_t seat_lift,
-                               std::vector<mov::Trunk>& out) {
-        const auto add_post =
-          [&] (meters_t lx, meters_t lz, meters_t radius, meters_t height) {
-            mov::Trunk t;
-            t.root = position (frame.transform_point (
-              Vec3 (meters_value (lx), -0.35f, meters_value (lz))));
-            t.axis = k_up;
-            t.height = height;
-            t.radius = radius;
-            out.push_back (t);
-          };
-        switch (prop.kind) {
-        case ConvivialPropKind::ViewBench:
-          add_post (-0.65f * u::m, 0.0f * u::m, 0.42f * u::m, 1.0f * u::m);
-          add_post (0.65f * u::m, 0.0f * u::m, 0.42f * u::m, 1.0f * u::m);
-          break;
-        case ConvivialPropKind::Campsite:
-          add_post (-1.45f * u::m, -1.6f * u::m, 0.25f * u::m, 2.3f * u::m);
-          add_post (1.45f * u::m, -1.6f * u::m, 0.25f * u::m, 2.3f * u::m);
-          add_post (-1.45f * u::m, -3.5f * u::m, 0.25f * u::m, 1.9f * u::m);
-          add_post (0.0f * u::m, -3.5f * u::m, 0.45f * u::m, 1.9f * u::m);
-          add_post (1.45f * u::m, -3.5f * u::m, 0.25f * u::m, 1.9f * u::m);
-          for (meters_t x : { -0.72f * u::m, 0.72f * u::m }) {
-            add_post (x, 1.75f * u::m, 0.29f * u::m, 0.79f * u::m);
-            out.back ().root = at_height (plan (out.back ().root),
-                                          y_of (out.back ().root) + seat_lift);
+      void shelter_contacts (const Joinery& shelter, bool bunker) {
+        if (bunker) {
+          shelter.box (-1670 * mm,
+                       -750 * mm,
+                       -3690 * mm,
+                       1670 * mm,
+                       300 * mm,
+                       -1440 * mm,
+                       true);
+          shelter.box (
+            -1800 * mm, 300 * mm, -3850 * mm, 1800 * mm, 2470 * mm, -3520 * mm);
+          for (int side : { -1, 1 }) {
+            shelter.box (side * 1460 * mm,
+                         300 * mm,
+                         -3520 * mm,
+                         side * 1800 * mm,
+                         2470 * mm,
+                         -1510 * mm);
+            shelter.box (side * 706 * mm,
+                         230 * mm,
+                         -1590 * mm,
+                         side * 944 * mm,
+                         2260 * mm,
+                         -1145 * mm);
+            shelter.box (side * 944 * mm,
+                         300 * mm,
+                         -1510 * mm,
+                         side * 1800 * mm,
+                         2470 * mm,
+                         -1250 * mm);
           }
-          break;
-        case ConvivialPropKind::Fountain:
-          add_post (0.0f * u::m, 0.0f * u::m, 1.62f * u::m, 1.4f * u::m);
-          break;
-        case ConvivialPropKind::Garden:
-          for (const meters_t gx : { -3.6f * u::m, 3.6f * u::m })
-            for (const meters_t gz : { -3.6f * u::m, 3.6f * u::m })
-              add_post (gx, gz, 0.25f * u::m, 1.2f * u::m);
-          break;
-        case ConvivialPropKind::Trailhead:
-          add_post (-0.95f * u::m, 0.0f * u::m, 0.22f * u::m, 2.4f * u::m);
-          add_post (0.95f * u::m, 0.0f * u::m, 0.22f * u::m, 2.4f * u::m);
-          break;
-        case ConvivialPropKind::Cairn:
-          add_post (0.0f * u::m, 0.0f * u::m, 0.60f * u::m, 1.3f * u::m);
-          break;
-        case ConvivialPropKind::Count:
-          break;
+          shelter.box (
+            -990 * mm, 2260 * mm, -1590 * mm, 990 * mm, 2470 * mm, -1145 * mm);
+          shelter.box (-1880 * mm,
+                       2470 * mm,
+                       -3940 * mm,
+                       1880 * mm,
+                       2875 * mm,
+                       -1100 * mm);
+          shelter.box (
+            -1260 * mm, 300 * mm, -3500 * mm, 1260 * mm, 920 * mm, -3170 * mm);
+          shelter.box (
+            -700 * mm, {}, -1440 * mm, 700 * mm, 150 * mm, -1130 * mm, true);
+          return;
         }
+        shelter.box (-1660 * mm,
+                     232 * mm,
+                     -3685 * mm,
+                     1660 * mm,
+                     302 * mm,
+                     -1435 * mm,
+                     true);
+        shelter.box (
+          -1430 * mm, 302 * mm, -3655 * mm, 1430 * mm, 1606 * mm, -3565 * mm);
+        for (const auto z : { -3580 * mm, -1600 * mm }) {
+          shelter.box (
+            -1690 * mm, 55 * mm, z - 85 * mm, 1690 * mm, 232 * mm, z + 85 * mm);
+          for (const auto x : { -1520 * mm, 1520 * mm }) {
+            shelter.box (x - 175 * mm,
+                         -995 * mm,
+                         z - 180 * mm,
+                         x + 175 * mm,
+                         175 * mm,
+                         z + 180 * mm);
+            const auto top = z < -2.f * u::m ? 1540 * mm : 2106 * mm;
+            shelter.box (x - 90 * mm,
+                         302 * mm,
+                         z - 90 * mm,
+                         x + 90 * mm,
+                         top,
+                         z + 90 * mm);
+          }
+        }
+        for (const auto x : { -1540 * mm, 1540 * mm }) {
+          shelter.box (x - 48 * mm,
+                       302 * mm,
+                       -3490 * mm,
+                       x + 48 * mm,
+                       1036 * mm,
+                       -1690 * mm);
+          for (int i = 0; i < 4; ++i)
+            shelter.box (x - 48 * mm,
+                         (1036 + i * 143) * mm,
+                         -3490 * mm,
+                         x + 48 * mm,
+                         (1179 + i * 143) * mm,
+                         (-1775 - i * 205) * mm);
+        }
+        const Joinery roof {
+          shelter.frame * Mat4::translation (Vec3 (0, 1.98f, -2.55f)) *
+            Mat4::rotation (-.28226f * u::rad, Vec3 (1, 0, 0)),
+          shelter.boxes
+        };
+        roof.box (
+          -1920 * mm, -120 * mm, -1580 * mm, 1920 * mm, 120 * mm, 1580 * mm);
+      }
+
+      void garden_contacts (const Joinery& fence) {
+        for (int side : { -1, 1 }) {
+          const auto x = side * 3600 * mm;
+          const auto gate = side * 1160 * mm;
+          for (const auto z : { -3600 * mm, 0 * mm, 3600 * mm })
+            fence.box (x - 65 * mm,
+                       -720 * mm,
+                       z - 70 * mm,
+                       x + 65 * mm,
+                       1090 * mm,
+                       z + 70 * mm);
+          fence.box (gate - 65 * mm,
+                     -720 * mm,
+                     3530 * mm,
+                     gate + 65 * mm,
+                     1090 * mm,
+                     3670 * mm);
+          for (const auto y : { 480 * mm, 820 * mm }) {
+            fence.box (x - 30 * mm,
+                       y - 46 * mm,
+                       -3530 * mm,
+                       x + 30 * mm,
+                       y + 46 * mm,
+                       3530 * mm);
+            fence.box (side * 65 * mm,
+                       y - 46 * mm,
+                       -3630 * mm,
+                       side * 3535 * mm,
+                       y + 46 * mm,
+                       -3570 * mm);
+            fence.box (side * 1225 * mm,
+                       y - 46 * mm,
+                       3570 * mm,
+                       side * 3535 * mm,
+                       y + 46 * mm,
+                       3630 * mm);
+          }
+          const Joinery brace {
+            fence.frame *
+              Mat4::translation (Vec3 (side * 2.38f, .65f, 3.546f)) *
+              Mat4::rotation (-.17046f * u::rad, Vec3 (0, 0, 1)),
+            fence.boxes
+          };
+          brace.box (
+            -1238 * mm, -42 * mm, -28 * mm, 1238 * mm, 42 * mm, 28 * mm);
+        }
+        fence.box (
+          -65 * mm, -720 * mm, -3670 * mm, 65 * mm, 1090 * mm, -3530 * mm);
+      }
+
+      void fountain_contacts (const Joinery& stone) {
+        // Sixteen coping stones around an open pool, not a solid drum.
+        // Split the foundation into chords under the water surface.
+        for (int i = 0; i < 16; ++i) {
+          const auto yaw = mesh_primitives::tau * (i / 16.f);
+          const Joinery course {
+            stone.frame * Mat4::rotation (yaw, Vec3 (0, 1, 0)), stone.boxes
+          };
+          course.box (
+            -310 * mm, 85 * mm, 1280 * mm, 310 * mm, 655 * mm, 1599 * mm);
+          course.box (-370 * mm,
+                      -430 * mm,
+                      1520 * mm,
+                      370 * mm,
+                      85 * mm,
+                      1952 * mm,
+                      true);
+        }
+        for (int i = -5; i <= 5; ++i) {
+          const auto z = i * 280 * mm;
+          constexpr auto radius = 1550 * mm;
+          const meters_t half = sqrt (radius * radius - z * z);
+          stone.box (
+            -half, -720 * mm, z - 140 * mm, half, 130 * mm, z + 140 * mm, true);
+        }
+        stone.box (
+          -400 * mm, 130 * mm, -400 * mm, 400 * mm, 670 * mm, 400 * mm);
       }
 
       square_meters_t dist2 (const position_t& a, const position_t& b) {
@@ -2992,13 +2973,16 @@ namespace moppe::game {
       }
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
           !m_overlook_deck)
-        m_overlook_deck = cp::bake_overlook_deck (renderer, m_wood.get ());
+        m_overlook_deck = bake_joinery (
+          renderer, m_wood.get (), overlook_deck, {}, .88f * proportion[one]);
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_picnic_table &&
           !m_picnic_table)
-        m_picnic_table = cp::bake_picnic_table (renderer, m_wood.get ());
+        m_picnic_table = bake_joinery (
+          renderer, m_wood.get (), picnic_table, {}, .88f * proportion[one]);
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_harbor_rack &&
           !m_harbor_rack)
-        m_harbor_rack = cp::bake_harbor_rack (renderer, m_wood.get ());
+        m_harbor_rack = bake_joinery (
+          renderer, m_wood.get (), harbor_rack, {}, .90f * proportion[one]);
       if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
           !m_summit_plaque)
         m_summit_plaque = cp::bake_summit_plaque (renderer);
@@ -3016,7 +3000,11 @@ namespace moppe::game {
         if (!prop.title.empty () && !m_village_sign)
           m_village_sign = cp::bake_village_sign (renderer);
         if (!prop.title.empty () && !m_mailbox_stand)
-          m_mailbox_stand = cp::bake_mailbox_stand (renderer, m_wood.get ());
+          m_mailbox_stand = bake_joinery (renderer,
+                                          m_wood.get (),
+                                          mailbox_stand,
+                                          .04f * proportion[one],
+                                          .78f * proportion[one]);
         if (!m_flower_box)
           m_flower_box = cp::bake_flower_box (renderer, m_wood.get ());
         if (!m_gardesgard)
@@ -3365,282 +3353,276 @@ namespace moppe::game {
       changed = true;
     }
     if (changed) {
+      using cp::mm;
       m_colliders.clear ();
       m_box_colliders.clear ();
       m_lantern_bulbs.clear ();
       m_camp_hearths.clear ();
       for (const auto& inst : m_instances) {
         const meters_t seat_lift = inst.seat_floor - inst.floor;
-        add_prop_colliders (inst.prop, inst.frame, seat_lift, m_colliders);
-        add_prop_box_colliders (
-          inst.prop, bool (inst.panel), inst.frame, seat_lift, m_box_colliders);
+        Joinery main { inst.frame, m_box_colliders };
+        const auto paving = [&] (const auto& offsets, const auto& floors) {
+          for (std::size_t j = 0; j < offsets.size (); ++j) {
+            const Joinery slab { offsets[j].at (inst.frame,
+                                                floors[j] - inst.floor),
+                                 m_box_colliders };
+            slab.box (-540 * mm,
+                      -140 * mm,
+                      -620 * mm,
+                      540 * mm,
+                      32 * mm,
+                      620 * mm,
+                      true);
+          }
+        };
+        const auto post = [&] (const Mat4& frame,
+                               meters_t x,
+                               meters_t z,
+                               meters_t base,
+                               meters_t top,
+                               meters_t radius) {
+          const auto scale = length (frame.transform_vector (Vec3 (0, 1, 0)));
+          m_colliders.push_back ({
+            .root = position (frame.transform_point (
+              displacement_value (displacement (x, base, z)))),
+            .axis = cp::k_up,
+            .height = (top - base - radius) * scale,
+            .radius = radius * scale,
+          });
+        };
+        if (inst.prop.kind == ConvivialPropKind::ViewBench ||
+            inst.prop.kind == ConvivialPropKind::Campsite) {
+          const bool camp = inst.prop.kind == ConvivialPropKind::Campsite;
+          const auto seat =
+            Mat4::translation (Vec3 (0, meters_value (seat_lift), 0)) *
+            inst.frame * Mat4::translation (Vec3 (0, 0, camp ? 1.75f : 0.f));
+          seat_contacts ({ seat, m_box_colliders }, camp);
+        }
+        if (inst.prop.kind == ConvivialPropKind::Garden) {
+          garden_contacts (main);
+          for (std::size_t j = 0; j < garden_sites.size (); ++j) {
+            const auto lift = inst.garden_floor[j] - inst.floor;
+            const Joinery part { garden_part (j).at (inst.frame, lift),
+                                 m_box_colliders };
+            if (j < 4)
+              part.box (-1155 * mm,
+                        -370 * mm,
+                        -705 * mm,
+                        1155 * mm,
+                        428 * mm,
+                        705 * mm);
+            else
+              part.box (-365 * mm,
+                        -150 * mm,
+                        -320 * mm,
+                        365 * mm,
+                        65 * mm,
+                        320 * mm,
+                        true);
+          }
+        }
+        if (inst.prop.kind == ConvivialPropKind::Cairn)
+          post (inst.frame, {}, {}, -160 * mm, 1420 * mm, 500 * mm);
         if (inst.prop.kind == ConvivialPropKind::Fountain) {
+          fountain_contacts (main);
+          paving (k_fountain_flagstones, inst.plaza_floor);
+          post (inst.frame, {}, {}, 670 * mm, 1520 * mm, 285 * mm);
+          post (inst.frame, {}, {}, 1520 * mm, 1840 * mm, 134 * mm);
+          for (std::size_t j = 0; j < k_fountain_planters.size (); ++j) {
+            const auto& p = k_fountain_planters[j];
+            const auto lift = inst.planter_floor[j] - inst.floor;
+            const Joinery planter { p.at (inst.frame, lift), m_box_colliders };
+            planter.box (
+              -610 * mm, -250 * mm, -320 * mm, 610 * mm, 480 * mm, 320 * mm);
+          }
           for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
             const auto& lp = cp::k_fountain_lanterns[j];
             const meters_t lift = inst.lantern_floor[j] - inst.floor;
-            const Mat4 lmat =
-              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (lp.x), 0.0f, meters_value (lp.z))) *
-              Mat4::rotation (lp.yaw, direction_value (cp::k_up));
+            const Mat4 lmat = lp.at (inst.frame, lift);
             m_lantern_bulbs.push_back (
               position (lmat.transform_point (Vec3 (0.0f, 2.24f, 0.44f))));
-            m_colliders.push_back (mov::Trunk {
-              .root = position (lmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
-              .height = 2.65f * u::m,
-              .radius = 0.14f * u::m,
-            });
+            const Joinery lamp { lmat, m_box_colliders };
+            lamp.box (
+              -140 * mm, -300 * mm, -140 * mm, 140 * mm, 240 * mm, 140 * mm);
+            post (lmat, {}, {}, 240 * mm, 2680 * mm, 65 * mm);
+            lamp.box (
+              -115 * mm, 2070 * mm, 325 * mm, 115 * mm, 2470 * mm, 555 * mm);
           }
           for (std::size_t j = 0; j < cp::k_fountain_walls.size (); ++j) {
             const auto& wp = cp::k_fountain_walls[j];
             const meters_t lift = inst.wall_floor[j] - inst.floor;
-            const Mat4 wmat =
-              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (wp.x), 0.0f, meters_value (wp.z))) *
-              Mat4::rotation (wp.yaw, direction_value (cp::k_up));
-            const direction_t ax = unit_direction (
-              normalized (wmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-            const direction_t az = unit_direction (
-              normalized (wmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-            m_box_colliders.push_back (mov::SolidBox {
-              .center =
-                position (wmat.transform_point (Vec3 (0.0f, 0.30f, 0.0f))),
-              .x_axis = ax,
-              .y_axis = cp::k_up,
-              .z_axis = az,
-              .half_extents =
-                spatial_extent_in_metres (Vec3 (1.62f, 0.34f, 0.28f)),
-            });
+            const Mat4 wmat = wp.at (inst.frame, lift);
+            Joinery { wmat, m_box_colliders }.box (
+              -1585 * mm, -180 * mm, -255 * mm, 1585 * mm, 620 * mm, 255 * mm);
           }
           const meters_t flag_lift = inst.flag_floor - inst.floor;
-          const Mat4 fmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (flag_lift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_fountain_flagpole.x),
-                                     0.0f,
-                                     meters_value (cp::k_fountain_flagpole.z)));
-          m_colliders.push_back (mov::Trunk {
-            .root = position (fmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
-            .height = 7.70f * u::m,
-            .radius = 0.16f * u::m,
-          });
+          const Mat4 fmat = k_fountain_flagpole.at (inst.frame, flag_lift);
+          Joinery { fmat, m_box_colliders }.box (
+            -160 * mm, -300 * mm, -160 * mm, 160 * mm, 240 * mm, 160 * mm);
+          post (fmat, {}, {}, 240 * mm, 6530 * mm, 60 * mm);
           {
             const meters_t glift = inst.fence_floor - inst.floor;
-            const Mat4 gmat =
-              Mat4::translation (Vec3 (0.0f, meters_value (glift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (Vec3 (meters_value (cp::k_fountain_fence.x),
-                                       0.0f,
-                                       meters_value (cp::k_fountain_fence.z))) *
-              Mat4::rotation (cp::k_fountain_fence.yaw,
-                              direction_value (cp::k_up));
-            const direction_t gx = unit_direction (
-              normalized (gmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-            const direction_t gz = unit_direction (
-              normalized (gmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-            m_box_colliders.push_back (mov::SolidBox {
-              .center =
-                position (gmat.transform_point (Vec3 (0.0f, 0.62f, 0.0f))),
-              .x_axis = gx,
-              .y_axis = cp::k_up,
-              .z_axis = gz,
-              .half_extents =
-                spatial_extent_in_metres (Vec3 (2.10f, 0.65f, 0.14f)),
-            });
+            const Mat4 gmat = k_fountain_fence.at (inst.frame, glift);
+            for (int i = -2; i <= 2; ++i)
+              for (const auto z : { -70 * mm, 70 * mm })
+                post (gmat, i * 900 * mm, z, -550 * mm, 1350 * mm, 40 * mm);
+            const auto slope = Mat4::rotation (.291f * u::rad, Vec3 (0, 0, 1));
+            for (int i = -1; i <= 1; ++i) {
+              const Joinery rail {
+                gmat * Mat4::translation (Vec3 (i * .9f - .01f, .665f, 0)) *
+                  slope,
+                m_box_colliders
+              };
+              rail.box (
+                -1137 * mm, -47 * mm, -34 * mm, 1137 * mm, 47 * mm, 34 * mm);
+            }
+            for (int side : { -1, 1 }) {
+              const Joinery rail {
+                gmat *
+                  Mat4::translation (
+                    Vec3 (side * 1.35f + .02f, .676f - side * .135f, 0)) *
+                  slope,
+                m_box_colliders
+              };
+              rail.box (
+                -658 * mm, -43 * mm, -31 * mm, 658 * mm, 43 * mm, 31 * mm);
+            }
           }
           if (!inst.prop.title.empty ()) {
             const meters_t slift = inst.sign_floor - inst.floor;
-            const Mat4 smat =
-              Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (Vec3 (meters_value (cp::k_fountain_sign.x),
-                                       0.0f,
-                                       meters_value (cp::k_fountain_sign.z))) *
-              Mat4::rotation (cp::k_fountain_sign.yaw,
-                              direction_value (cp::k_up));
-            for (const meters_t sx : { -0.62f * u::m, 0.62f * u::m })
-              m_colliders.push_back (mov::Trunk {
-                .root = position (
-                  smat.transform_point (Vec3 (meters_value (sx), 0.0f, 0.0f))),
-                .height = 1.85f * u::m,
-                .radius = 0.10f * u::m,
-              });
+            const Mat4 smat = k_fountain_sign.at (inst.frame, slift);
+            for (const auto x : { -770 * mm, 770 * mm })
+              post (smat, x, {}, -650 * mm, 1800 * mm, 42 * mm);
+            Joinery { smat, m_box_colliders }.box (
+              -730 * mm, 1260 * mm, -26 * mm, 730 * mm, 1780 * mm, 26 * mm);
             const meters_t mlift = inst.mailbox_floor - inst.floor;
-            const Mat4 mmat =
-              Mat4::translation (Vec3 (0.0f, meters_value (mlift), 0.0f)) *
-              inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (cp::k_fountain_mailboxes.x),
-                      0.0f,
-                      meters_value (cp::k_fountain_mailboxes.z))) *
-              Mat4::rotation (cp::k_fountain_mailboxes.yaw,
-                              direction_value (cp::k_up));
-            const direction_t mx = unit_direction (
-              normalized (mmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-            const direction_t mz = unit_direction (
-              normalized (mmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-            m_box_colliders.push_back (mov::SolidBox {
-              .center =
-                position (mmat.transform_point (Vec3 (0.0f, 0.84f, 0.0f))),
-              .x_axis = mx,
-              .y_axis = cp::k_up,
-              .z_axis = mz,
-              .half_extents =
-                spatial_extent_in_metres (Vec3 (0.90f, 0.85f, 0.28f)),
-            });
+            const Mat4 mmat = k_fountain_mailboxes.at (inst.frame, mlift);
+            Joinery mail { mmat, m_box_colliders };
+            mailbox_stand (mail);
           }
-        } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
-                   inst.prop.has_overlook_deck) {
-          const direction_t ax = unit_direction (
-            normalized (inst.frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t az = unit_direction (
-            normalized (inst.frame.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-          // Front viewing balustrade & side wings keep hikers safe on the deck.
-          m_box_colliders.push_back (mov::SolidBox {
-            .center =
-              position (inst.frame.transform_point (Vec3 (0.0f, 0.55f, 1.42f))),
-            .x_axis = ax,
-            .y_axis = cp::k_up,
-            .z_axis = az,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (1.62f, 0.55f, 0.10f)),
-          });
-          for (const auto sx : { -1.56f, 1.56f })
-            m_box_colliders.push_back (mov::SolidBox {
-              .center =
-                position (inst.frame.transform_point (Vec3 (sx, 0.55f, 0.84f))),
-              .x_axis = ax,
-              .y_axis = cp::k_up,
-              .z_axis = az,
-              .half_extents =
-                spatial_extent_in_metres (Vec3 (0.09f, 0.55f, 0.62f)),
-            });
-        } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
-                   inst.prop.has_picnic_table) {
+        }
+        if (inst.prop.kind == ConvivialPropKind::ViewBench &&
+            inst.prop.has_overlook_deck)
+          overlook_deck (main);
+        if (inst.prop.kind == ConvivialPropKind::ViewBench &&
+            inst.prop.has_picnic_table) {
           const meters_t tlift = inst.table_floor - inst.floor;
-          const Mat4 tmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (tlift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_meadow_table.x),
-                                     0.0f,
-                                     meters_value (cp::k_meadow_table.z))) *
-            Mat4::rotation (cp::k_meadow_table.yaw, direction_value (cp::k_up));
-          const direction_t tx = unit_direction (
-            normalized (tmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t tz = unit_direction (
-            normalized (tmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-          m_box_colliders.push_back (mov::SolidBox {
-            .center =
-              position (tmat.transform_point (Vec3 (0.0f, 0.38f, 0.0f))),
-            .x_axis = tx,
-            .y_axis = cp::k_up,
-            .z_axis = tz,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (0.96f, 0.40f, 0.78f)),
-          });
-        } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
-                   inst.prop.has_harbor_rack) {
+          const Mat4 tmat = k_meadow_table.at (inst.frame, tlift);
+          Joinery table { tmat, m_box_colliders };
+          picnic_table (table);
+        }
+        if (inst.prop.kind == ConvivialPropKind::ViewBench &&
+            inst.prop.has_harbor_rack) {
           const meters_t rlift = inst.rack_floor - inst.floor;
-          const Mat4 rmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_harbor_rack.x),
-                                     0.0f,
-                                     meters_value (cp::k_harbor_rack.z))) *
-            Mat4::rotation (cp::k_harbor_rack.yaw, direction_value (cp::k_up));
-          const direction_t rx = unit_direction (
-            normalized (rmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t rz = unit_direction (
-            normalized (rmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-          m_box_colliders.push_back (mov::SolidBox {
-            .center =
-              position (rmat.transform_point (Vec3 (0.0f, 0.85f, 0.16f))),
-            .x_axis = rx,
-            .y_axis = cp::k_up,
-            .z_axis = rz,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (1.35f, 0.90f, 0.45f)),
-          });
+          const Mat4 rmat = k_harbor_rack.at (inst.frame, rlift);
+          Joinery rack { rmat, m_box_colliders };
+          harbor_rack (rack);
         } else if (inst.prop.kind == ConvivialPropKind::Cairn &&
                    !inst.prop.title.empty ()) {
           const meters_t plift = inst.plaque_floor - inst.floor;
-          const Mat4 pmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_cairn_plaque.x),
-                                     0.0f,
-                                     meters_value (cp::k_cairn_plaque.z))) *
-            Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
-          m_colliders.push_back (mov::Trunk {
-            .root = position (pmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
-            .height = 1.40f * u::m,
-            .radius = 0.36f * u::m,
-          });
+          const Mat4 pmat = k_cairn_plaque.at (inst.frame, plift);
+          for (const auto x : { -520 * mm, 520 * mm })
+            post (pmat, x, {}, -650 * mm, 1300 * mm, 45 * mm);
+          const Joinery plaque { pmat, m_box_colliders };
+          plaque.box (
+            -480 * mm, 740 * mm, -30 * mm, 480 * mm, 1280 * mm, 30 * mm);
+          plaque.box (
+            -580 * mm, 1280 * mm, -120 * mm, 580 * mm, 1390 * mm, 120 * mm);
         } else if (inst.prop.kind == ConvivialPropKind::Trailhead) {
+          paving (k_kiosk_steps, inst.kiosk_step_floor);
+          main.box (
+            -905 * mm, 698 * mm, -39 * mm, 905 * mm, 2081 * mm, 77 * mm);
+          for (int side : { -1, 1 }) {
+            post (
+              inst.frame, side * 980 * mm, {}, -760 * mm, 2340 * mm, 75 * mm);
+            const Joinery roof {
+              inst.frame * Mat4::translation (Vec3 (0, 2.31f, side * .27f)) *
+                Mat4::rotation (side * .47f * u::rad, Vec3 (1, 0, 0)),
+              m_box_colliders
+            };
+            roof.box (
+              -1260 * mm, -38 * mm, -305 * mm, 1260 * mm, 38 * mm, 305 * mm);
+          }
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_kiosk_eave_mount) +
             Vec3 (0.0f, -0.15f, 0.0f))));
           const meters_t rlift = inst.rack_floor - inst.floor;
-          const Mat4 rmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_kiosk_rack.x),
-                                     0.0f,
-                                     meters_value (cp::k_kiosk_rack.z))) *
-            Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
-          const direction_t rx = unit_direction (
-            normalized (rmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t rz = unit_direction (
-            normalized (rmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-          m_box_colliders.push_back (mov::SolidBox {
-            .center =
-              position (rmat.transform_point (Vec3 (0.0f, 0.42f, 0.0f))),
-            .x_axis = rx,
-            .y_axis = cp::k_up,
-            .z_axis = rz,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (1.06f, 0.42f, 0.32f)),
-          });
+          const Mat4 rmat = k_kiosk_rack.at (inst.frame, rlift);
+          const Joinery rack { rmat, m_box_colliders };
+          rack.box (
+            -1040 * mm, 700 * mm, -60 * mm, 1040 * mm, 790 * mm, 60 * mm);
+          for (int side : { -1, 1 }) {
+            const auto z = side * 240 * mm;
+            const auto x = side * 920 * mm;
+            rack.box (-1020 * mm,
+                      -250 * mm,
+                      z - 70 * mm,
+                      1020 * mm,
+                      70 * mm,
+                      z + 70 * mm,
+                      true);
+            rack.box (
+              x - 58 * mm, -400 * mm, -55 * mm, x + 58 * mm, 700 * mm, 55 * mm);
+            rack.box (
+              x - 65 * mm, 70 * mm, -310 * mm, x + 65 * mm, 143 * mm, 310 * mm);
+            for (const auto slot :
+                 { -630 * mm, -210 * mm, 210 * mm, 630 * mm }) {
+              const auto bow = slot + side * 55 * mm;
+              rack.box (bow - 18 * mm,
+                        70 * mm,
+                        -258 * mm,
+                        bow + 18 * mm,
+                        455 * mm,
+                        -222 * mm);
+              const Joinery guide {
+                rmat * Mat4::translation (Vec3 (meters_value (bow), .28f, 0)) *
+                  Mat4::rotation (.7f * u::rad, Vec3 (1, 0, 0)),
+                m_box_colliders
+              };
+              guide.box (
+                -18 * mm, -18 * mm, -280 * mm, 18 * mm, 18 * mm, 280 * mm);
+            }
+          }
           if (inst.prop.trail_arch) {
+            const Joinery arch { inst.arch_frame, m_box_colliders };
+            arch.box (
+              -1460 * mm, 2240 * mm, -95 * mm, 1460 * mm, 2440 * mm, 95 * mm);
+            arch.box (
+              -1560 * mm, 2440 * mm, -300 * mm, 1560 * mm, 2600 * mm, 300 * mm);
             for (const meters_t px : { -arch_half_span, arch_half_span })
-              m_colliders.push_back (mov::Trunk {
-                .root = position (inst.arch_frame.transform_point (
-                  Vec3 (meters_value (px), 0.0f, 0.0f))),
-                .height = 2.55f * u::m,
-                .radius = post_radius,
-              });
+              post (inst.arch_frame, px, {}, -600 * mm, 2240 * mm, 90 * mm);
           }
         } else if (inst.prop.kind == ConvivialPropKind::Campsite) {
+          shelter_contacts (main, bool (inst.panel));
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_shelter_eave_mount) +
             Vec3 (0.0f, -0.15f, 0.0f))));
           m_camp_hearths.push_back (
             at_height (plan (inst.prop.at), inst.hearth_floor + 0.14f * u::m));
           const meters_t wlift = inst.wood_floor - inst.floor;
-          const Mat4 wmat =
-            Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
-            inst.frame *
-            Mat4::translation (Vec3 (meters_value (cp::k_shelter_woodpile.x),
-                                     0.0f,
-                                     meters_value (cp::k_shelter_woodpile.z))) *
-            Mat4::rotation (cp::k_shelter_woodpile.yaw,
-                            direction_value (cp::k_up));
-          const direction_t ax = unit_direction (
-            normalized (wmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-          const direction_t az = unit_direction (
-            normalized (wmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-          m_box_colliders.push_back (mov::SolidBox {
-            .center =
-              position (wmat.transform_point (Vec3 (0.0f, 0.38f, 0.0f))),
-            .x_axis = ax,
-            .y_axis = cp::k_up,
-            .z_axis = az,
-            .half_extents =
-              spatial_extent_in_metres (Vec3 (0.58f, 0.38f, 0.28f)),
-          });
+          const Joinery stack { k_shelter_woodpile.at (inst.frame, wlift),
+                                m_box_colliders };
+          stack.box (
+            -560 * mm, -120 * mm, -245 * mm, 560 * mm, 780 * mm, 245 * mm);
+          const auto lift = inst.hearth_floor - inst.floor;
+          const auto hearth =
+            Mat4::translation (Vec3 (0, meters_value (lift), 0)) * inst.frame;
+          post (hearth, -510 * mm, 10 * mm, -420 * mm, 760 * mm, 26 * mm);
+          Joinery { hearth, m_box_colliders }.box (
+            -510 * mm, 447 * mm, -183 * mm, -37 * mm, 476 * mm, 203 * mm);
+          // Only the rear semicircle is stone; the front opens to the seat.
+          for (int i = -3; i <= 3; ++i) {
+            const auto yaw = i * .43633f * u::rad;
+            const Joinery stone { hearth * Mat4::rotation (yaw, Vec3 (0, 1, 0)),
+                                  m_box_colliders };
+            stone.box (-125 * mm,
+                       -65 * mm,
+                       -715 * mm,
+                       125 * mm,
+                       (std::abs (i) == 3 ? 185 : 309) * mm,
+                       -445 * mm,
+                       true);
+          }
         }
       }
     }
@@ -3749,20 +3731,13 @@ namespace moppe::game {
       }
       if (prop.kind == ConvivialPropKind::Garden) {
         for (std::size_t j = 0; j < cp::garden_sites.size (); ++j) {
-          const auto& p = cp::garden_sites[j];
           const auto lift = inst.garden_floor[j] - inst.floor;
-          const auto location =
-            Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model *
-            Mat4::translation (
-              Vec3 (meters_value (p[0]), 0, meters_value (p[1])));
           const auto index = j < 4 ? (j == 0 || j == 3 ? 0 : 1) : 2;
           if (!m_garden_meshes[index])
             continue;
-          const auto turn = (j < 4 ? (j / 2) * 3.14159f : j * 0.47f) * u::rad;
-          renderer.draw_mesh (
-            *m_garden_meshes[index],
-            location * Mat4::rotation (turn, direction_value (cp::k_up)),
-            shadow ? 0 : id + j + 1);
+          renderer.draw_mesh (*m_garden_meshes[index],
+                              cp::garden_part (j).at (model, lift),
+                              shadow ? 0 : id + j + 1);
         }
       }
       if (prop.kind == ConvivialPropKind::Fountain) {
@@ -3770,12 +3745,7 @@ namespace moppe::game {
           for (std::size_t j = 0; j < cp::k_fountain_flagstones.size (); ++j) {
             const auto& sp = cp::k_fountain_flagstones[j];
             const meters_t lift = inst.plaza_floor[j] - inst.floor;
-            const Mat4 smat =
-              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
-              model *
-              Mat4::translation (
-                Vec3 (meters_value (sp.x), 0.0f, meters_value (sp.z))) *
-              Mat4::rotation (sp.yaw, direction_value (cp::k_up));
+            const Mat4 smat = sp.at (model, lift);
             renderer.draw_mesh (*m_flagstone_slab, smat, id + 16 + j);
           }
         }
@@ -3959,12 +3929,7 @@ namespace moppe::game {
           for (std::size_t j = 0; j < cp::k_kiosk_steps.size (); ++j) {
             const auto& ks = cp::k_kiosk_steps[j];
             const meters_t slift = inst.kiosk_step_floor[j] - inst.floor;
-            const Mat4 smat =
-              Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
-              model *
-              Mat4::translation (
-                Vec3 (meters_value (ks.x), 0.0f, meters_value (ks.z))) *
-              Mat4::rotation (ks.yaw, direction_value (cp::k_up));
+            const Mat4 smat = ks.at (model, slift);
             renderer.draw_mesh (*m_flagstone_slab, smat, id + 12 + j);
           }
         }

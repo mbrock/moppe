@@ -21,6 +21,7 @@
 namespace moppe::game {
   namespace {
     namespace trailhead_render_parts {
+      using namespace building_solids;
       using namespace mesh_primitives;
 
       using spatial::level_dir;
@@ -249,126 +250,6 @@ namespace moppe::game {
                         .035f * u::m,
                         6,
                         DisplayColor (.47f, .51f, .51f));
-      }
-
-      // Emits one axis-aligned solid box in `frame`'s local space into `out`.
-      void add_local_box (const Mat4& frame,
-                          meters_t x0,
-                          meters_t y0,
-                          meters_t z0,
-                          meters_t x1,
-                          meters_t y1,
-                          meters_t z1,
-                          bool walkable_floor,
-                          std::vector<mov::SolidBox>& out) {
-        const meters_t hx = 0.5f * abs (x1 - x0);
-        const meters_t hy = 0.5f * abs (y1 - y0);
-        const meters_t hz = 0.5f * abs (z1 - z0);
-        if (hx <= 1e-3f * u::m || hy <= 1e-3f * u::m || hz <= 1e-3f * u::m)
-          return;
-        const displacement_t mid =
-          displacement (0.5f * (x0 + x1), 0.5f * (y0 + y1), 0.5f * (z0 + z1));
-        const direction_t ax =
-          unit_direction (normalized (frame.transform_vector (Vec3 (1, 0, 0))));
-        const direction_t ay =
-          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
-        const direction_t az =
-          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
-        out.push_back ({
-          .center = position (frame.transform_point (displacement_value (mid))),
-          .x_axis = ax,
-          .y_axis = ay,
-          .z_axis = az,
-          .half_extents = spatial_extent_in_metres (
-            Vec3 (meters_value (hx), meters_value (hy), meters_value (hz))),
-          .walkable_floor = walkable_floor,
-        });
-      }
-
-      // Emits two pitched solid roof slabs meeting at the ridge so vehicles,
-      // helicopters, planes, and jumped bikes collide solidly with every roof.
-      void add_pitched_roof_boxes (const Mat4& frame,
-                                   meters_t x_lo,
-                                   meters_t x_hi,
-                                   meters_t z_lo,
-                                   meters_t z_hi,
-                                   meters_t eave_y,
-                                   meters_t ridge_y,
-                                   bool ridge_along_z,
-                                   meters_t thickness,
-                                   std::vector<mov::SolidBox>& out) {
-        const meters_t rise = ridge_y - eave_y;
-        const meters_t half_th = 0.5f * thickness;
-        const meters_t cx = 0.5f * (x_lo + x_hi);
-        const meters_t cz = 0.5f * (z_lo + z_hi);
-        const meters_t cy = 0.5f * (eave_y + ridge_y);
-        if (ridge_along_z) {
-          const meters_t run = 0.5f * (x_hi - x_lo);
-          const meters_t slope_len = hypot (run, rise);
-          const meters_t len_z = z_hi - z_lo;
-          for (const int side : { -1, 1 }) {
-            const radians_t angle =
-              -static_cast<float> (side) *
-              std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
-            const direction_t lx = unit_direction (
-              Vec3 (libm::cos (angle), libm::sin (angle), 0.0f));
-            const direction_t ly = unit_direction (
-              Vec3 (-libm::sin (angle), libm::cos (angle), 0.0f));
-            const direction_t lz = axis_z;
-            const displacement_t mid =
-              displacement (
-                cx + 0.5f * static_cast<float> (side) * run, cy, cz) +
-              along (ly, half_th);
-            out.push_back ({
-              .center =
-                position (frame.transform_point (displacement_value (mid))),
-              .x_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (lx)))),
-              .y_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (ly)))),
-              .z_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (lz)))),
-              .half_extents = spatial_extent_in_metres (
-                Vec3 (0.5f * meters_value (slope_len) + 0.08f,
-                      meters_value (half_th),
-                      0.5f * meters_value (len_z))),
-              .walkable_floor = false,
-            });
-          }
-        } else {
-          const meters_t run = 0.5f * (z_hi - z_lo);
-          const meters_t slope_len = hypot (run, rise);
-          const meters_t len_x = x_hi - x_lo;
-          for (const int side : { -1, 1 }) {
-            const radians_t angle =
-              static_cast<float> (side) *
-              std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
-            const direction_t lx = axis_x;
-            const direction_t ly = unit_direction (
-              Vec3 (0.0f, libm::cos (angle), libm::sin (angle)));
-            const direction_t lz = unit_direction (
-              Vec3 (0.0f, -libm::sin (angle), libm::cos (angle)));
-            const displacement_t mid =
-              displacement (
-                cx, cy, cz + 0.5f * static_cast<float> (side) * run) +
-              along (ly, half_th);
-            out.push_back ({
-              .center =
-                position (frame.transform_point (displacement_value (mid))),
-              .x_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (lx)))),
-              .y_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (ly)))),
-              .z_axis = unit_direction (
-                normalized (frame.transform_vector (direction_value (lz)))),
-              .half_extents = spatial_extent_in_metres (
-                Vec3 (0.5f * meters_value (len_x),
-                      meters_value (half_th),
-                      0.5f * meters_value (slope_len) + 0.08f)),
-              .walkable_floor = false,
-            });
-          }
-        }
       }
 
       // Rectangular 3D structural strut between two local-space points `a` and
@@ -1308,6 +1189,7 @@ namespace moppe::game {
         const DisplayColor stair_tread (0.56f, 0.44f, 0.30f);
 
         const Mat4 frame = structure_frame (vg.at, vg.forward);
+        add_collection_shelves (frame, box_colliders);
         const auto land = [&] (meters_t x, meters_t z) {
           const position_t p = position (frame.transform_point (
             Vec3 (meters_value (x), 0.0f, meters_value (z))));
@@ -4197,14 +4079,31 @@ namespace moppe::game {
 
       // Builds the little house's cozy yard fittings (low white garden rail
       // fence and stacked birch firewood rack).
-      void record_house_yard (render::DrawList& dl) {
+      void record_house_yard (render::DrawList& dl,
+                              const Mat4& frame,
+                              std::vector<mov::SolidBox>& boxes) {
         const DisplayColor bark_birch (0.78f, 0.76f, 0.71f);
         const DisplayColor cut_wood (0.89f, 0.78f, 0.56f);
         const DisplayColor dark_steel (0.16f, 0.17f, 0.19f);
 
         dl.material (0.0f, 0.75f, 0.0f);
-        emit_fence (dl, -4.8f * u::m, -2.2f * u::m, 4.6f * u::m);
-        emit_fence (dl, 0.6f * u::m, 4.8f * u::m, 4.6f * u::m);
+        const auto fence = [&] (meters_t x0, meters_t x1) {
+          const RailFence rail;
+          const auto r = rail.depth / 2;
+          constexpr auto z = 4.6f * u::m;
+          emit_fence (dl, x0, x1, z, rail);
+          add_local_box (frame,
+                         x0 - r,
+                         0.f * u::m,
+                         z - r,
+                         x1 + r,
+                         rail.height,
+                         z + r,
+                         false,
+                         boxes);
+        };
+        fence (-4.8f * u::m, -2.2f * u::m);
+        fence (0.6f * u::m, 4.8f * u::m);
 
         // Low granite shoulder across the driveway from the gate.
         dl.push ();
@@ -4214,8 +4113,27 @@ namespace moppe::game {
         dl.color (.44f, .425f, .39f);
         dl.sphere (1.f, 9, 6);
         dl.pop ();
+        const auto& stone = LittleHousePlan::gate_stone;
+        add_local_box (frame,
+                       x_of (stone) - .57f * u::m,
+                       y_of (stone) - .7f * u::m,
+                       z_of (stone) - .41f * u::m,
+                       x_of (stone) + .57f * u::m,
+                       y_of (stone),
+                       z_of (stone) + .41f * u::m,
+                       false,
+                       boxes);
 
         // Stacked birch firewood pile beside the right side wall (+X).
+        add_local_box (frame,
+                       3.58f * u::m,
+                       .08f * u::m,
+                       -1.42f * u::m,
+                       4.28f * u::m,
+                       .91f * u::m,
+                       -.05f * u::m,
+                       false,
+                       boxes);
         for (int row = 0; row < 4; ++row) {
           const meters_t y =
             0.08f * u::m + static_cast<float> (row) * 0.16f * u::m;
@@ -4343,103 +4261,6 @@ namespace moppe::game {
           bollard.radius = 0.16f * u::m;
           out.push_back (bollard);
         }
-      }
-
-      // Exact walkable house colliders matching places.cc's Building::house,
-      // plus solid pitched roof slabs so aircraft cannot pass through the roof.
-      void add_house_colliders (const Building& b,
-                                std::vector<mov::Trunk>& out,
-                                std::vector<mov::SolidBox>& boxes) {
-        const Mat4 frame = building_frame (b);
-        add_pitched_roof_boxes (frame,
-                                -3.98f * u::m,
-                                3.98f * u::m,
-                                -3.17f * u::m,
-                                3.17f * u::m,
-                                2.92f * u::m,
-                                5.26f * u::m,
-                                false,
-                                0.22f * u::m,
-                                boxes);
-        add_pitched_roof_boxes (frame,
-                                -2.43f * u::m,
-                                .63f * u::m,
-                                .11f * u::m,
-                                3.96f * u::m,
-                                2.98f * u::m,
-                                5.12f * u::m,
-                                true,
-                                0.22f * u::m,
-                                boxes);
-        const auto lying = [&] (const displacement_t& a,
-                                const displacement_t& c,
-                                meters_t radius) {
-          const position_t wa =
-            position (frame.transform_point (displacement_value (a)));
-          const position_t wc =
-            position (frame.transform_point (displacement_value (c)));
-          const displacement_t span =
-            quantity_cast<isq::displacement> (wc - wa);
-          const meters_t len = span.magnitude ();
-          if (len < 1e-4f * u::m)
-            return;
-          mov::Trunk seg;
-          seg.root = wa;
-          seg.axis = direction_of (span);
-          seg.height = len;
-          seg.radius = radius;
-          out.push_back (seg);
-        };
-        const auto local_pt = [] (meters_t x, meters_t y, meters_t z) {
-          return displacement (
-            Vec3 (meters_value (x), meters_value (y), meters_value (z)));
-        };
-        constexpr meters_t wall = 0.16f * u::m;
-        for (const meters_t y : { 0.85f * u::m, 1.75f * u::m, 2.65f * u::m }) {
-          lying (local_pt (-3.44f * u::m, y, -2.44f * u::m),
-                 local_pt (3.44f * u::m, y, -2.44f * u::m),
-                 wall);
-          for (const meters_t x : { -3.44f * u::m, 3.44f * u::m })
-            lying (local_pt (x, y, -2.44f * u::m),
-                   local_pt (x, y, 2.44f * u::m),
-                   wall);
-          lying (local_pt (-3.44f * u::m, y, 2.44f * u::m),
-                 local_pt (-1.35f * u::m - wall, y, 2.44f * u::m),
-                 wall);
-          lying (local_pt (-0.45f * u::m + wall, y, 2.44f * u::m),
-                 local_pt (3.44f * u::m, y, 2.44f * u::m),
-                 wall);
-        }
-        lying (local_pt (-3.05f * u::m, .14f * u::m, 3.14f * u::m),
-               local_pt (-3.05f * u::m, 1.65f * u::m, 3.14f * u::m),
-               .34f * u::m);
-        lying (local_pt (.56f * u::m, .46f * u::m, 2.82f * u::m),
-               local_pt (2.75f * u::m, .46f * u::m, 2.82f * u::m),
-               .34f * u::m);
-        lying (local_pt (-3.f * u::m, .95f * u::m, -1.5f * u::m),
-               local_pt (-1.6f * u::m, .95f * u::m, -1.5f * u::m),
-               .39f * u::m);
-        for (auto x : { -1.84f * u::m, .04f * u::m })
-          lying (local_pt (x, .38f * u::m, 3.205f * u::m),
-                 local_pt (x, 2.71f * u::m, 3.205f * u::m),
-                 .12f * u::m);
-        constexpr meters_t deck = 0.3f * u::m;
-        for (meters_t z = -2.1f * u::m; z <= 2.15f * u::m; z += 0.4f * u::m)
-          lying (local_pt (-3.1f * u::m, 0.64f * u::m - deck, z),
-                 local_pt (3.1f * u::m, 0.64f * u::m - deck, z),
-                 deck);
-        lying (local_pt (-1.3f * u::m, 0.64f * u::m - deck, 2.6f * u::m),
-               local_pt (-0.5f * u::m, 0.64f * u::m - deck, 2.6f * u::m),
-               deck);
-        lying (local_pt (-1.4f * u::m, 0.42f * u::m - deck, 3.0f * u::m),
-               local_pt (-0.4f * u::m, 0.42f * u::m - deck, 3.0f * u::m),
-               deck);
-        lying (local_pt (-1.45f * u::m, 0.2f * u::m - deck, 3.45f * u::m),
-               local_pt (-0.35f * u::m, 0.2f * u::m - deck, 3.45f * u::m),
-               deck);
-        lying (local_pt (0.6f * u::m, 0.6f * u::m, -0.3f * u::m),
-               local_pt (0.6f * u::m, 3.0f * u::m, -0.3f * u::m),
-               0.45f * u::m);
       }
 
       void add_helipad_colliders (const HelipadPlan& pad,
@@ -4787,11 +4608,11 @@ namespace moppe::game {
       record_lit (yard);
       yard.push ();
       yard.mult (frame);
-      record_house_yard (yard);
+      record_house_yard (yard, frame, m_box_colliders);
       yard.pop ();
       yard.state (render::DrawState ());
       m_house_yard_mesh = renderer.create_mesh (yard);
-      add_house_colliders (m_plan.house.building, m_colliders, m_box_colliders);
+      building_solids::add_farmhouse_solids (frame, m_box_colliders);
     }
 
     if (m_plan.helipad.valid) {
@@ -4920,6 +4741,74 @@ namespace moppe::game {
     }
   }
 
+  namespace {
+    namespace trailhead_render_parts {
+      constexpr int door_panels = 6;
+      struct DoorPanel {
+        Mat4 frame;
+        bool overhead;
+        meters_t edge, back, clipped_top;
+      };
+
+      // The header hides a rising panel until it turns onto the tracks.
+      DoorPanel door_panel (meters_t floor, proportion_t open, int i) {
+        const auto bh = garage_bay_height, hd = garage_half_depth;
+        const auto height = bh - floor;
+        const auto panel = height / door_panels;
+        const auto lift =
+          height * std::clamp (open, p0, p1).numerical_value_in (one);
+        const auto base = floor + i * panel + lift;
+        const auto travel = base - (bh - .04f * u::m);
+        if (travel >= m0)
+          return { Mat4::translation (displacement_value (displacement (
+                     m0, bh + .02f * u::m, hd - .32f * u::m - travel))) *
+                     Mat4::rotation (-90.f * u::deg, Vec3 (1, 0, 0)),
+                   true,
+                   garage_bay_half_width - .04f * u::m,
+                   -.08f * u::m,
+                   panel - .03f * u::m };
+        return { Mat4::translation (displacement_value (
+                   displacement (m0, base, hd - .09f * u::m))),
+                 false,
+                 garage_bay_half_width - .02f * u::m,
+                 -.11f * u::m,
+                 std::min (panel - .025f * u::m, bh - base) };
+      }
+    }
+  }
+
+  void sync_garage_door (mov::TrunkField& field,
+                         std::uint64_t key,
+                         const GaragePlan& garage,
+                         proportion_t open,
+                         std::optional<proportion_t> previous) {
+    using namespace trailhead_render_parts;
+    if (!garage.valid) {
+      field.set_tile_boxes (key, {});
+      return;
+    }
+    // A box revision makes vehicles refresh their ground patches. Publish
+    // at quarter-panel intervals, never for a stationary leaf.
+    constexpr int stops = door_panels * 4;
+    const auto stop = [] (proportion_t p) {
+      return std::round (std::clamp (p, p0, p1).numerical_value_in (one) *
+                         stops);
+    };
+    if (previous && stop (*previous) == stop (open))
+      return;
+    const auto frame = structure_frame (garage.at, garage.forward);
+    std::vector<mov::SolidBox> boxes;
+    boxes.reserve (door_panels);
+    for (int i = 0; i < door_panels; ++i) {
+      const auto [local, overhead, edge, back, top] = door_panel (
+        garage.floor_height, (stop (open) / stops) * proportion[one], i);
+      const auto seal = i == 0 && !overhead ? -.04f * u::m : m0;
+      add_local_box (
+        frame * local, -edge, seal, back, edge, top, m0, false, boxes);
+    }
+    field.set_tile_boxes (key, boxes);
+  }
+
   void
   TrailheadBaseLandscape::draw_dynamic (render::DrawList& dl,
                                         const position_t& camera,
@@ -4938,16 +4827,6 @@ namespace moppe::game {
     if (m_plan.garage.valid) {
       const position_t at = near_copy (m_plan.garage.at, camera);
       if (flat_dist (at, camera) < 420.0f * u::m) {
-        const proportion_t open = std::clamp (door_open, p0, p1);
-        const meters_t fl = m_plan.garage.floor_height;
-        const meters_t bhw = garage_bay_half_width;
-        const meters_t bh = garage_bay_height;
-        const meters_t hd = garage_half_depth;
-        const meters_t total_h = bh - fl;
-        constexpr int panels = 6;
-        const meters_t panel_h = total_h / static_cast<float> (panels);
-        const meters_t lift = total_h * open.numerical_value_in (one);
-
         const DisplayColor panel_white (0.90f, 0.89f, 0.85f);
         const DisplayColor panel_red (0.70f, 0.15f, 0.12f);
         const DisplayColor rubber_seal (0.14f, 0.14f, 0.15f);
@@ -4956,25 +4835,11 @@ namespace moppe::game {
         dl.push ();
         dl.mult (structure_frame (at, m_plan.garage.forward));
         dl.material (0.25f, 0.36f, 0.22f);
-        for (int i = 0; i < panels; ++i) {
-          const meters_t base_y = fl + static_cast<float> (i) * panel_h + lift;
-          // Turn the same leaf onto the ceiling tracks so the lights
-          // remain glazed from below when the truck is parked inside.
-          const auto travel = base_y - (bh - .04f * u::m);
-          const bool overhead = travel >= m0;
-          const auto edge = bhw - (overhead ? .04f : .02f) * u::m;
-          const auto back = overhead ? -.08f * u::m : -.11f * u::m;
-          const auto clipped_top =
-            overhead ? panel_h - .03f * u::m
-                     : std::min (panel_h - .025f * u::m, bh - base_y);
+        for (int i = 0; i < door_panels; ++i) {
+          const auto [local, overhead, edge, back, clipped_top] =
+            door_panel (m_plan.garage.floor_height, door_open, i);
           dl.push ();
-          if (overhead) {
-            dl.translate (
-              displacement (m0, bh + .02f * u::m, hd - .32f * u::m - travel));
-            dl.rotate (-90.f * u::deg, Vec3 (1, 0, 0));
-          } else {
-            dl.translate (displacement (m0, base_y, hd - .09f * u::m));
-          }
+          dl.mult (local);
           const DisplayColor col = i == 0 ? panel_red : panel_white;
           // The header hides the section progressively as it rises.
           // Keep the glass and its rails on the same travel as the leaf.

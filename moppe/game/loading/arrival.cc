@@ -10,6 +10,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/pier_ledger.hh>
+#include <moppe/game/range_obstacles.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/seed_memory.hh>
@@ -838,6 +839,8 @@ namespace moppe {
         range.props[i] =
           field.on_ground (site + plan_displacement (x, z), lift);
       }
+      range_obstacles (m_trunk_field, WorldPlaces::range_site, range);
+      m_places.fallen_targets = range.down;
       std::cerr << "moppe: shooting range " << meters_value (x_of (site)) << " "
                 << meters_value (z_of (site)) << '\n';
       m_ready = true;

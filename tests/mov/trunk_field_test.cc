@@ -95,6 +95,54 @@ MOPPE_TEST (builders_can_carry_a_site_frame_across_either_seam) {
     MOPPE_CHECK ((trunk.root - eye).magnitude () < 7.f * u::m);
 }
 
+MOPPE_TEST (trunk_field_replaces_tile_boxes_across_resident_seam_cells) {
+  mov::TrunkField field;
+  field.set_trunks ({}, plan_extent (512.f * u::m, 512.f * u::m));
+  const auto post = [] (float x) {
+    mov::SolidBox box;
+    box.center = position (Vec3 (x, 1, 4));
+    box.half_extents = spatial_extent_in_metres (Vec3 (.25f, 1, .25f));
+    return box;
+  };
+  const auto key = std::numeric_limits<std::uint64_t>::max ();
+  field.append_boxes (std::array { post (2) });
+  field.set_tile_boxes (key, std::array { post (508), post (6), post (8) });
+  field.set_tile_boxes (7, std::array { post (10) });
+  const auto eye = position (Vec3 (0, 1, 4));
+  field.focus (eye);
+  MOPPE_CHECK (probe (field, -3.5f, 4).hit);
+  const auto revision = field.box_revision ();
+  const auto stamp = field.revision ();
+
+  field.set_tile_boxes (key, std::array { post (526), post (12) });
+  MOPPE_CHECK (field.box_revision () == revision + 1);
+  MOPPE_CHECK (
+    field.changed_since (stamp, plan (post (508).center), 1.f * u::m));
+  MOPPE_CHECK (
+    field.changed_since (stamp, plan (post (14).center), 1.f * u::m));
+  MOPPE_CHECK (
+    !field.changed_since (stamp, plan (post (160).center), 1.f * u::m));
+  MOPPE_CHECK (field.resident_cells () == 1);
+  MOPPE_CHECK (!probe (field, -3.5f, 4).hit);
+  MOPPE_CHECK (!probe (field, 6.5f, 4).hit);
+  MOPPE_CHECK (probe (field, 14.5f, 4).hit);
+  const auto boxes = field.gather_boxes (eye, 16.f * u::m);
+  MOPPE_CHECK (boxes.size () == 4);
+  MOPPE_CHECK (x_of (boxes[0].center) == 2.f * u::m);
+  MOPPE_CHECK (x_of (boxes[1].center) == 10.f * u::m);
+  MOPPE_CHECK (x_of (boxes[2].center) == 14.f * u::m);
+  MOPPE_CHECK (x_of (boxes[3].center) == 12.f * u::m);
+
+  field.set_tile_boxes (key, {});
+  field.set_tile_boxes (key, {});
+  MOPPE_CHECK (field.box_revision () == revision + 2);
+  MOPPE_CHECK (
+    !field.changed_since (stamp, plan (post (160).center), 1.f * u::m));
+  MOPPE_CHECK (!probe (field, 14.5f, 4).hit);
+  MOPPE_CHECK (probe (field, 2.5f, 4).hit);
+  MOPPE_CHECK (probe (field, 10.5f, 4).hit);
+}
+
 MOPPE_TEST (trunk_field_removes_empty_dynamic_cell_body_on_harvest) {
   mov::TrunkField field;
   field.set_trunks ({}, plan_extent (1000.0f * u::m, 1000.0f * u::m));

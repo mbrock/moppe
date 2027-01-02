@@ -1,5 +1,6 @@
 #include <moppe/shared/sand_digger.hh>
 
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/shared/atmosphere.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/riga_sites.hh>
@@ -498,6 +499,74 @@ namespace moppe::game::sand {
     return { tray.world (
                displacement (x_of (axle), spindle (p) + saddle, z_of (axle))),
              unit_direction (f) };
+  }
+
+  ObstacleState obstacle_state (const SandPlay& p) {
+    // Hand tools hide the digger. While riding it the walker is absent too.
+    if (p.active)
+      return ObstacleState::playing;
+    return p.digger.stroke == DigStroke::idle ? ObstacleState::parked
+                                              : ObstacleState::finishing;
+  }
+
+  void obstacles (mov::TrunkField& field,
+                  std::uint64_t key,
+                  const KalnaSite& k,
+                  const SandPlay& p) {
+    using namespace detail;
+    std::vector<mov::SolidBox> boxes;
+    if (!p.natural) {
+      // The four 80 mm boards in k5_wood surround a walkable mean surface,
+      // not the individual columns moved by the spoon and shovel.
+      const auto tray = frame (k);
+      const auto slab =
+        [&] (meters_t x, meters_t z, meters_t w, meters_t d, meters_t top) {
+          boxes.push_back (
+            { .center = tray.world (displacement (x, top / 2, z)),
+              .x_axis = tray.across (),
+              .z_axis = tray.forward,
+              .half_extents = spatial_extent_in_metres (
+                { meters_value (w), meters_value (top / 2), meters_value (d) }),
+              .walkable_floor = true });
+        };
+      slab ({}, {}, half_x, half_z, datum);
+      constexpr auto edge = .04f * m, top = .175f * m;
+      for (int s : { -1, 1 }) {
+        slab (s * (half_x + edge), {}, edge, half_z, top);
+        slab ({}, s * (half_z + edge), half_x + 2 * edge, edge, top);
+      }
+    }
+    if (!p.active) {
+      const auto pivot = seat (p, k);
+      const auto arm = mechanism (p.digger.boom, p.digger.curl);
+      // Link x runs along the seat's forward axis. Rotate the boom and
+      // scoop in that vertical plane rather than blocking their sweep.
+      const auto part =
+        [&] (Link at, spatial_extent_t half, radians_t tilt = {}) {
+          const auto f = direction_value (pivot.forward), up = Vec3 (0, 1, 0);
+          const auto c = libm::cos (tilt), s = libm::sin (tilt);
+          boxes.push_back ({
+            .center = pivot.world (displacement ({}, at.y - saddle, at.x)),
+            .x_axis = pivot.across (),
+            .y_axis = unit_direction (up * c - f * s),
+            .z_axis = unit_direction (f * c + up * s),
+            .half_extents = half,
+          });
+        };
+      part ({ -.015f * m, .17f * m },
+            spatial_extent_in_metres ({ .14f, .17f, .14f }));
+      const auto grip = std::max (arm.grip[0].y, arm.grip[1].y);
+      part ({ .315f * m, (grip + .15f * m) / 2 },
+            spatial_extent_in_metres (
+              { .112f, meters_value ((grip - .15f * m) / 2), .16f }));
+      part (arm.pin + Link { .24f * m, .05f * m }.rotated (p.digger.boom),
+            spatial_extent_in_metres ({ .045f, .08f, .24f }),
+            p.digger.boom);
+      part (arm.bearing,
+            spatial_extent_in_metres ({ .08f, .08f, .095f }),
+            arm.curl);
+    }
+    field.set_tile_boxes (key, boxes);
   }
 
   std::array<position_t, 4> detail::targets (const SandPlay& p,

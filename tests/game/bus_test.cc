@@ -1143,6 +1143,29 @@ MOPPE_TEST (bus_line_stitches_route_graph_highway_cycle_and_shelter_lanterns) {
   BusView view;
   view.rebuild (renderer, line, ground.period);
   MOPPE_CHECK (!view.shelter_lanterns ().empty ());
+  mov::TrunkField field;
+  field.set_trunks ({}, ground.period);
+  field.append_boxes (bus_stop_colliders (line));
+  for (const auto& stop : line.stops ()) {
+    if (!stop.shelter)
+      continue;
+    const auto foot = position (terrain::torus_position_value (*stop.shelter));
+    field.focus (foot);
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const auto road = unit_direction (
+      cross (direction_value (up), direction_value (stop.forward)));
+    const auto hits = [&] (meters_t height, displacement_t ray) {
+      return field.cast_mover (
+               foot + as_move (along (up, height)), {}, {}, .04f * u::m, ray) <
+             1.f * proportion[one];
+    };
+    // Through the open front and side light, but not the apron, back or roof.
+    MOPPE_CHECK (!hits (1.4f * u::m, along (road, 1.f * u::m)));
+    MOPPE_CHECK (!hits (1.4f * u::m, along (stop.forward, 2.f * u::m)));
+    MOPPE_CHECK (hits (.6f * u::m, along (stop.forward, 2.f * u::m)));
+    MOPPE_CHECK (hits (1.4f * u::m, along (road, -1.f * u::m)));
+    MOPPE_CHECK (hits (1.4f * u::m, along (up, 1.2f * u::m)));
+  }
   view.draw_glows (renderer,
                    position (Vec3 (200.0f, 52.0f, 210.0f)),
                    0.18f * proportion[one],

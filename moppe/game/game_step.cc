@@ -5,7 +5,9 @@
 #include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_ride.hh>
+#include <moppe/game/outing_obstacles.hh>
 #include <moppe/game/pier_ledger.hh>
+#include <moppe/game/range_obstacles.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
@@ -238,6 +240,12 @@ namespace moppe::game {
     if (logic ().m_game_over)
       return;
 
+    if (m_places.fallen_targets != m_heads_up.gallery.down) {
+      range_obstacles (
+        m_trunk_field, WorldPlaces::range_site, m_heads_up.gallery);
+      m_places.fallen_targets = m_heads_up.gallery.down;
+    }
+
     if (m_first_play && play_plan ().in_field () && !overlay_open ()) {
       m_first_play = false;
       if (environment ("MOPPE_SHOW_CONTROLS") ||
@@ -394,11 +402,23 @@ namespace moppe::game {
 
     tick_communications (dt);
     tick_chimney (dt, total_time);
+    const auto publish_door = [&] {
+      const auto open = logic ().m_garage_door_open;
+      if (m_places.base.garage.valid && m_places.published_door != open) {
+        sync_garage_door (m_trunk_field,
+                          WorldPlaces::garage_door,
+                          m_places.base.garage,
+                          open,
+                          m_places.published_door);
+        m_places.published_door = open;
+      }
+    };
     if (plan.scene == PlayScene::rescue) {
       m_trunk_field.focus (session ().fire_truck ().position ());
       const bool ended =
         m_rescue_cutscene.step (dt, session (), world_ground (), m_trunk_field);
       logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
+      publish_door ();
       if (ended)
         m_teleport_cut = true;
       return;
@@ -411,6 +431,7 @@ namespace moppe::game {
       step_moon (input, dt);
     else {
       tick_garage (dt);
+      publish_door ();
       step_field (plan, input, dt, total_time, looking);
     }
     check_lunar_transfer (input, dt);
@@ -603,6 +624,12 @@ namespace moppe::game {
                               seconds_t dt,
                               seconds_t total_time,
                               bool looking) {
+    if (const auto& day = m_places.layout.market)
+      m_places.market_obstacles.sync (m_trunk_field,
+                                      WorldPlaces::market_site,
+                                      *day,
+                                      world_ground (),
+                                      bus_time (logic ()));
     m_trunk_field.focus (session ().subject_position ());
     if (plan.scene == PlayScene::return_trip) {
       input = {};
@@ -625,7 +652,16 @@ namespace moppe::game {
     }
     m_company.ride_along (session (), input);
     m_company.keep_time (session ());
-    if (step_cable (input, dt))
+    const bool riding_cable = step_cable (input, dt);
+    const auto& cable = logic ().m_cable;
+    const auto site =
+      cable.line.outing ? std::optional (cable.top) : std::nullopt;
+    if (site != m_cable_site) {
+      cable_obstacles (
+        m_trunk_field, WorldPlaces::cable_site, cable, world_ground ());
+      m_cable_site = site;
+    }
+    if (riding_cable)
       return;
     // The ground shows what the basket holds, a restored one too.
     m_mushrooms.follow (logic ().m_basket);
@@ -647,6 +683,16 @@ namespace moppe::game {
         m_run->direct (dt);
       else
         m_run->step (dt, m_heads_up.wheel.open () ? InputFrame {} : input);
+    }
+    if (m_run) {
+      const auto& works = m_run->works;
+      if (!m_built_run || works.bank != m_built_run->bank ||
+          works.ramp != m_built_run->ramp || works.lift != m_built_run->lift ||
+          works.kiosk != m_built_run->kiosk ||
+          works.queue != m_built_run->queue) {
+        toboggan_obstacles (m_trunk_field, WorldPlaces::run_site, *m_run);
+        m_built_run = works;
+      }
     }
     if (m_run && m_run->active ()) {
       input = {};
@@ -791,11 +837,7 @@ namespace moppe::game {
       focus_sand (true);
     if (const auto& plot = m_places.riga.kalna) {
       yard::follow (session (), floor, *plot);
-      m_places.riga_walk.sync (m_trunk_field,
-                               WorldPlaces::garden_obstacles,
-                               m_places.riga,
-                               logic ().m_riga.yard,
-                               places_period ());
+      sync_yard_obstacles ();
     }
     if (around.pier) {
       auto& published = m_places.published_plank;

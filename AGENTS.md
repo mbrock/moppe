@@ -5,6 +5,8 @@ For changes to what players see or feel, read the relevant part of
 Compare the result with the strongest in-game frame as well as the target.
 The opening storyboards are experiments, not requirements.
 
+- Give every world object collision at placement, using the same frame as the mesh. Test a hit and a clear passage. For a non-solid effect such as grass or spray, record why in [the collision inventory](docs/world-collision.md). Run `make check-collision` before pushing.
+
 ## Disk budget for recordings and experiments
 
 - On a Mac with `~/.config/moppe/media-root`, keep the main checkout,
