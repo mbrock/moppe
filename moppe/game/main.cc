@@ -111,6 +111,25 @@ int main (int argc, char** argv) {
     options.seed =
       game::remembered_seed (options.world, options.generation_profile);
 
+  // A desktop package can accelerate the default without selecting it
+  // over a player's remembered seed, landscape edits or command line.
+  if (const char* output = environment ("MOPPE_BAKE_WORLD");
+      output && *output) {
+    try {
+      game::WorldLoading::bake (
+        options.world, game::make_launch_recipe (options), output);
+      return 0;
+    } catch (const std::exception& e) {
+      std::cerr << "World bake failed: " << e.what () << '\n';
+      return -1;
+    }
+  }
+  if (!environment ("MOPPE_BAKED_WORLD") && !environment ("MOPPE_MAPCACHE") &&
+      !environment ("MOPPE_OROGENY") &&
+      platform::has_asset ("worlds/default/topology.bin"))
+    set_environment ("MOPPE_BAKED_WORLD",
+                     platform::asset_path ("worlds/default").c_str ());
+
   std::unique_ptr<platform::Game> game =
     game::make_moppe_game (options, game::make_launch_recipe (options));
 

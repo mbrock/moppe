@@ -316,6 +316,7 @@ namespace moppe::game {
       std::shared_ptr<WorldLoadingState> state;
       WorldParams params;
       terrain::WorldRecipe recipe;
+      std::string bake_directory {};
     };
 
     enum class Turn { proceed };
@@ -689,7 +690,9 @@ namespace moppe::game {
                                           std::move (forest),
                                           std::move (route_graph));
       world->set_evolution_backend (backend);
-      if (!world_cache.empty ()) {
+      if (!job.bake_directory.empty ()) {
+        save_world_cache (*world, job.bake_directory);
+      } else if (!world_cache.empty ()) {
         state.report ("Saving the finished world",
                       state.cache_config.key.empty ()
                         ? "Keeping every generated artifact across builds"
@@ -751,6 +754,22 @@ namespace moppe::game {
           recipe, std::move (cache_config))) {}
 
   WorldLoading::~WorldLoading () = default;
+
+  void WorldLoading::bake (const WorldParams& world,
+                           const terrain::WorldRecipe& recipe,
+                           const std::string& directory) {
+    WorldCacheConfig config { .mode = WorldCacheMode::Disabled };
+    {
+      Build build ({ std::make_shared<WorldLoadingState> (recipe, config),
+                     world,
+                     recipe,
+                     directory });
+      while (build.advance ()) {}
+    }
+    if (!try_load_world_cache (
+          world, recipe, directory, WorldCacheLoadMode::Play))
+      throw std::runtime_error ("packaged world did not validate");
+  }
 
   void WorldLoading::start (const WorldParams& world,
                             terrain::WorldRecipe recipe,

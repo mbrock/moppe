@@ -166,6 +166,13 @@ pkgs.runCommand "moppe-steamdeck"
     cp -r ${game}/bin staging/moppe/
     chmod -R u+w staging
     strip staging/moppe/bin/moppe
+    # Run the packaged CPU generator against its embedded land. Load the
+    # portable executable with the builder's glibc, without patching its ABI.
+    mkdir -p staging/moppe/bin/worlds
+    MOPPE_CACHE_DIR="$TMPDIR/cache" MOPPE_OROGENY=cpu \
+      MOPPE_BAKE_WORLD="$PWD/staging/moppe/bin/worlds/default" \
+      ${pkgs.glibc}/lib/ld-linux-x86-64.so.2 --library-path ${pkgs.glibc}/lib \
+      staging/moppe/bin/moppe --seed 123
     install -m755 ${./steamdeck-launcher} staging/moppe/moppe
     mkdir -p staging/moppe/licenses
     cp ${pkgs.sdl3.src}/LICENSE.txt staging/moppe/licenses/SDL.txt

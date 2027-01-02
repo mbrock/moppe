@@ -26,12 +26,16 @@ tar -xzf ~/Downloads/moppe-steamdeck.tar.gz -C ~/Games
 ~/Games/moppe/moppe
 ```
 
-Run once in Desktop Mode and let the world finish loading before adding
-it to Steam. The executable carries fonts, textures, opening data,
-SPIR-V shaders, and the published default land from `lands.json` inside
-it, unpacked into `~/.cache/moppe/assets/` on first use. Derived
-worlds are cached under `~/.cache/moppe/`; a world without published land
-is generated on first launch. Keep the entire unpacked directory together.
+Keep the entire unpacked directory together. `bin/worlds/default` contains
+the finished 80 km world (4096 samples, seed 123), including the roads.
+The package build runs the game's own loader against the published land
+and reads the result back before archiving it. A fresh Deck reads it in
+place. Vulkan compiles the scene in the background during loading.
+
+The executable still carries fonts, textures, opening data, SPIR-V shaders
+and the published land from `lands.json`. It unpacks assets on demand into
+`~/.cache/moppe/assets/`. Other seeds and edited landscapes still use the
+local generator and cache under `~/.cache/moppe/`.
 No shader compiler or other build tools are needed on the Deck.
 
 In Steam, choose **Games → Add a Non-Steam Game → Browse**, select
@@ -174,8 +178,10 @@ MOPPE_OPENING=none MOPPE_DEMO=1 MOPPE_CLOCK=11 MOPPE_WEATHER=fair \
   `VK_ICD_FILENAMES` overrides. Do not point it at a Nix Mesa driver.
 - A black screen or no Game Mode window: try
   `SDL_VIDEO_DRIVER=x11 %command% --fullscreen` (gamescope has Xwayland).
-- A slow first load: finish it once in Desktop Mode. Fresh generation can
-  take minutes; subsequent launches use the cache.
+- A slow first load: look for `moppe: world cache: bundled=` in
+  `~/.steam/steam/logs/console-linux.txt`. If the default world instead
+  logs a cache miss, check that you unpacked `bin/worlds/default` next
+  to the executable. Other worlds can take minutes on first generation.
 - A missing `libvulkan.so.1` error means the host/runtime graphics stack
   is absent or hidden; installing Nix on the Deck is not the remedy.
 

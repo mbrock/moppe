@@ -58,6 +58,10 @@ namespace moppe::game {
     void start (const WorldParams& world,
                 terrain::WorldRecipe recipe,
                 bool show_survey = false);
+    // Run the same build synchronously without a window for packaging.
+    static void bake (const WorldParams& world,
+                      const terrain::WorldRecipe& recipe,
+                      const std::string& directory);
     bool surveying () const {
       return m_surveying;
     }
