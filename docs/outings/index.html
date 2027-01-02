@@ -33,7 +33,7 @@
   section + section { border-top: 1px solid var(--rule); margin-top: 60px }
   .notes { padding-top: 36px }
   .notes .spread { margin-top: 34px }
-  .frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
+  .frames { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px }
   h3 { font-size: 1.6rem; margin: .4em 0 }
   p a { display: inline-block; text-decoration: underline }
   figure img { aspect-ratio: 16/9 }
@@ -43,7 +43,7 @@
   @media (max-width: 780px) {
     .wrap { width: 90% }
     .spread { grid-template-columns: 1fr; gap: 18px }
-    .frames { grid-template-columns: 1fr }
+    .frames { grid-auto-flow: row }
     .cover { margin-inline: -5vw }
     .cover img { height: 72vw; object-fit: cover; object-position: 92% }
     .title { inset: auto 0 0; padding: 16vw 5% 4vw;
@@ -106,7 +106,7 @@
       <div><p class="lead">We fixed the first bend. That’s how we found the lake.</p>
         <p>The first run ends in the blueberries. Bank that corner in timber and stand inside the curve while a friend tries it. The turn works so well that the next one barely slows them down. Splash.</p>
         <p>Make a jump of it. How fast do you have to go to reach the raft? How fast to miss it on the far side? On opening day the yellow bus pulls up and a queue forms for ice cream.</p>
-        <p><a href="#gate">See the starting gate in Moppe ↓</a></p></div>
+        <p><a href="#opening-day">Opening day</a> · <a href="#gate">Work the gate</a></p></div>
     </div>
     <a href="run.webp"><img loading="lazy" src="run.webp" width="2172" height="724" alt="A wheeled toboggan on dirt, on the wooden bank, then airborne above the lake in three concept panels."></a>
   </section>
@@ -120,6 +120,19 @@
   </section>
   <section class="notes" id="journal">
     <h2>Field notes</h2>
+    <article id="opening-day">
+      <div class="spread">
+        <div><time datetime="2027-01-02">2 January 2027</time>
+          <h3>The first ice cream queue</h3>
+          <p>Places → Summer toboggan<br>Run → Open calls the shuttle.</p></div>
+        <div><p>Up to six people can now take turns on one device. Pull the lever to send a friend down the <a href="#run">summer run</a>. They decide when to brake. You can try two angles of banking and put the raft at three different distances from shore.</p>
+          <p>The first picture shows the new start in the default 80 km world. The second comes from the 10 km test hill. The yellow bus has just pulled in beside the ice cream stand.</p></div>
+      </div>
+      <div class="frames">
+        <a href="forest-gate.webp"><img loading="lazy" width="960" height="540" src="forest-gate.webp" alt="In the 80 km world, the sled waits at a wooden gate in a sunny forest clearing."></a>
+        <a href="ice-cream.webp"><img loading="lazy" width="960" height="540" src="ice-cream.webp" alt="On the 10 km hill, visitors queue beside a yellow bus and a striped ice cream kiosk."></a>
+      </div>
+    </article>
     <article id="grading">
       <div class="spread">
         <div><time datetime="2027-01-02">2 January 2027</time>
