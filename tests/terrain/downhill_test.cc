@@ -130,6 +130,15 @@ namespace moppe::terrain {
     MOPPE_CHECK (plan ([] (plan_position_t) {
                    return club_hill (plan_position (1500.f * u::m, 0.f * u::m));
                  }).runs.empty ());
+    const auto coast = plan ([] (plan_position_t p) {
+      return RidingGround { surface_elevation_point (120.f * u::m -
+                                                     .02f * x_of (p)),
+                            surface_elevation_point (50.f * u::m) };
+    });
+    MOPPE_CHECK (!coast.runs.empty ());
+    MOPPE_CHECK (!coast.runs.front ().rally);
+    MOPPE_CHECK (coast.runs.front ().jumps.size () >= 6);
+    MOPPE_CHECK (coast.spent <= coast.budget);
     MOPPE_CHECK (plan ([] (plan_position_t p) {
                    auto wet = club_hill (p);
                    wet.water = wet.ground + .5f * u::m;

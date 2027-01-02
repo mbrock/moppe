@@ -383,7 +383,7 @@ namespace moppe::terrain {
       proportion_t bow;
       bool rally;
     };
-    std::vector<Proposal> proposals;
+    std::vector<Proposal> proposals, gentle;
     meters_t next {};
     for (std::size_t i = 0; i + 1 < circuit.size (); ++i) {
       next -= hypot (circuit[i + 1] - circuit[i]);
@@ -410,28 +410,37 @@ namespace moppe::terrain {
             proposals.push_back ({ a, b, bend, true });
           }
         }
-        if (abs (drop) < .045f * span || abs (drop) > .18f * span)
+        if (abs (drop) < .01f * span || abs (drop) > .18f * span)
           continue;
+        auto& sites = abs (drop) < .045f * span ? gentle : proposals;
         const bool forward = drop > meters_t {};
         for (float bow : { -.055f, .055f, -.032f, .032f }) {
-          proposals.push_back (
+          sites.push_back (
             { forward ? a : b, forward ? b : a, bow * proportion[one], false });
         }
       }
     }
-    std::vector<Bid> offers (proposals.size ());
-    parallel_chunks (
-      offers.size (), 8, [&] (std::size_t begin, std::size_t end) {
-        for (auto i = begin; i < end; ++i) {
-          const auto& p = proposals[i];
-          offers[i] = bid (p.a, p.b, p.bow, roads, survey, p.rally);
-        }
-      });
     std::vector<Bid> bids, stages;
-    for (auto& offer : offers)
-      if (offer.merit > meters_t {} &&
-          (offer.run.rally || offer.work <= club.budget))
-        (offer.run.rally ? stages : bids).push_back (std::move (offer));
+    const auto price = [&] (std::span<const Proposal> sites) {
+      std::vector<Bid> offers (sites.size ());
+      parallel_chunks (
+        offers.size (), 8, [&] (std::size_t begin, std::size_t end) {
+          for (auto i = begin; i < end; ++i) {
+            const auto& p = sites[i];
+            offers[i] = bid (p.a, p.b, p.bow, roads, survey, p.rally);
+          }
+        });
+      for (auto& offer : offers)
+        if (offer.merit > meters_t {} &&
+            (offer.run.rally || offer.work <= club.budget))
+          (offer.run.rally ? stages : bids).push_back (std::move (offer));
+    };
+    price (proposals);
+    // Keep established courses. On low coastal ground a gentler descent
+    // can still pass the same flight, earthwork and clearance tests.
+    const bool fallback = bids.empty ();
+    if (fallback)
+      price (gentle);
     std::stable_sort (
       bids.begin (), bids.end (), [] (const Bid& a, const Bid& b) {
         return a.merit > b.merit;
@@ -440,6 +449,7 @@ namespace moppe::terrain {
     std::stable_sort (stages.begin (), stages.end (), [] (auto& a, auto& b) {
       return a.merit > b.merit;
     });
+    const auto first_stage = bids.size ();
     for (auto& stage : stages)
       bids.push_back (std::move (stage));
     for (auto& offer : bids) {
@@ -453,6 +463,10 @@ namespace moppe::terrain {
               return true;
         return false;
       };
+      // A new lowland loop must not displace the existing rally.
+      if (fallback && !offer.run.rally && first_stage < bids.size () &&
+          overlaps (bids[first_stage].run))
+        continue;
       if (std::ranges::any_of (club.runs, overlaps))
         continue;
       offer.run.approach = approach (offer.run, circuit, period, [&] (auto p) {
