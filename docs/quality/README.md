@@ -1,12 +1,26 @@
 # Materials and models
 
-Start with the everyday ride. The bike, the road and its moving verge share
-the frame for minutes. A new bolt matters less than a stable wheel, a tyre
-that reads as rubber and gravel that stays put. Compare with the
-[autumn cover and Chapel frames](../direction/index.html) and keep a clear
-subject against a quieter distance.
+**Buildings and structures come first.** A red gable should draw the eye
+across the valley. At the door, there should be a sill, joints and a reason
+for wear where hands and boots touch. Check both against the
+[lake study and Chapel frames](../direction/index.html).
 
-## Campaign board
+## Structures in progress
+
+| Family | What to inspect |
+|---|---|
+| [Farmhouses, barns and mill](https://ampcode.com/threads/T-01a2d6e4-a55f-7686-8ab0-5df38afecf6e) | Look across the yard, then under the eaves. Check winter roofs, tier changes and ruins. |
+| [Programming House](https://ampcode.com/threads/T-01a2d6e4-ae62-74fc-b7d0-5ae485b1d051) | Garage approach, slate cladding, balcony, radar towers and cutaway interior. |
+| [Sauna](https://ampcode.com/threads/T-01a2d6e4-bbc1-7416-943b-de9ffceb682f) | Porch, glazing, end grain and the threshold into the hot room. |
+| [Bridges and lift towers](https://ampcode.com/threads/T-01a2d6e4-c4a7-7614-8a5b-7c1e0520910c) | Read the supports from below and check rail shimmer from the deck. |
+| [Piers and boatyards](https://ampcode.com/threads/T-01a2d6e4-ce54-7348-a0e1-bccb6a05451a) | Wet line, pilings and fittings at the water and repair bench. |
+| [Fences and shelters](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07) | Grain follows rails; light through gaps stays steady on approach. |
+| [Cable stations and towers](https://ampcode.com/threads/T-01a2d6e4-e633-7140-8107-62a49b477fb9) | Inspect platform joins, lattice and fasteners against snow during arrival. |
+
+Next built families: city streets and shop fronts, market vaults, rail and
+tunnel approaches, then the smaller depots and outbuildings.
+
+## Parallel ride and renderer work
 
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|
@@ -15,9 +29,8 @@ subject against a quieter distance.
 | 3 | Investigating | [Road and shoulder](https://ampcode.com/threads/T-01a2d6d8-892b-7318-8749-9da5f6648d8d), world surface shaders | `guidance`: hold ruts at grazing incidence and keep the edge still against grass. |
 | 4 | Investigating | [Roadside vegetation](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a), spruce filtering | Same path: check for sparkling needles and a density step into the stand. |
 | 5 | In progress | [Route bus](https://ampcode.com/threads/T-01a2d6d3-fe5d-77d3-8d47-b0dddbea7110), bus export and boarding meshes | `bus`: read rubber seals, painted panels, glass and seats at the door. |
-| 6 | Open | Farm, wayside and bridge | `arrival`, `pull-over`: break up repeat, keep board grain aligned and roof size stable. |
-| 7 | Open | Water and shore | `upstream`: separate moving reflection, submerged stones and shoreline foam at low sun. |
-| 8 | Open | Animals and secondary fleet | Check coats in silhouette and choose the next frequently ridden machine from the register. |
+| 6 | Open | Water and shore | `upstream`: separate moving reflection, submerged stones and shoreline foam at low sun. |
+| 7 | Open | Animals and secondary fleet | Check coats in silhouette and choose the next frequently ridden machine from the register. |
 
 Exposure estimates use default play, proximity, screen area, repeated
 placement and duration, not telemetry. A = core or persistent close view,

@@ -1,9 +1,9 @@
 # Blender and texture register
 
-Baseline: [2 January 2027](https://github.com/mbrock/moppe/commit/726ee19b6f9408be6a6d72e1da4c659ec2e57977).
+2 January 2027, including the trail bike and route bus.
 The [inventory](README.md#where-to-find-an-item) found **79** Blender
-sources, **4,595,023** stored triangles and **640 of 2,057** paint slots
-with detail tags across **39** palettes. All 79 bundles have vertex normals
+sources, **4,618,487** stored triangles and **659 of 2,060** paint slots
+with detail tags across **40** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
 defects. A is everyday exposure, B local or recurring, C occasional.
@@ -35,10 +35,10 @@ means no `_far` alternative found, not proof of no runtime simplification.
 
 | Tier | Blender source | Tagged/total | LOD | Finish and first moving check |
 |---|---|---|---|---|
-| A | `bike` | 3/26 | – | Metal and leather only. Check spinning spokes, tread and enamel glints behind the rider. |
+| A | `bike` | 13/25 | F | Enamel wear film, metal and leather grain (also on rubber). Wheel pair drops from 18,188 to 2,600 triangles. Check tread transition and glints on the rack. |
 | A | `hiker` | 26/42 | – | Film, contact and optics. Watch skin under cap, moving harness shadow and weave at grazing angles. |
 | B | `cecilia`, `marcel`, `mbrock`, `gardener` | 28/43, 29/44, 31/45, 33/68 | – | Skinned film, skin, hair, garments and metal. Test lashes, thin straps and seams through portrait pullback. |
-| B | `bus` | 0/22 | – | Glass and doors separate. Check window bars, rubber and hub flashes at boarding. |
+| B | `bus` | 9/26 | M | Steel, brass, upholstery, lining, wood and canvas. Near and mid doors articulate; far shell includes wheels. Check window bars and the change to opaque glass. |
 | B | `snowmobile` | 0/16 | – | Track, cleats and skis. Watch repeating teeth against snow. Keep the Ripa lamp and cargo work. |
 | B | `boat` | 0/22 | – | Film wear on hull. Test chipped paint and propeller against water. |
 | B | `ferry`, `jet_ski` | 0/27, 0/12 | – | Test rail silhouettes against the lake and glossy fairing against spray. |
