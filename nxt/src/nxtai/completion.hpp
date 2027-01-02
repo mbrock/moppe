@@ -7,9 +7,11 @@
 
 #include <cstdio>
 #include <fcntl.h>
+#include <functional>
 #include <memory>
 #include <spawn.h>
-#include <sstream>
+#include <stop_token>
+#include <thread>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -47,7 +49,8 @@ inline completion_result complete(completion turn, chatgpt::session& account)
 
 // Keep prompts and recordings out of argv. Anonymous files also avoid pipe
 // deadlocks if the program writes before it finishes reading its input.
-inline std::string run_filter(std::vector<std::string> args, std::string_view input)
+inline std::string run_filter(std::vector<std::string> args, std::string_view input,
+    std::function<void(std::string_view)> on_line = {}, std::stop_token stop = {})
 {
     using file = std::unique_ptr<FILE, decltype(&fclose)>;
     file in(tmpfile(), fclose), out(tmpfile(), fclose);
@@ -70,11 +73,38 @@ inline std::string run_filter(std::vector<std::string> args, std::string_view in
     if (failed)
         throw std::runtime_error("filter launch");
     int status;
-    while (waitpid(pid, &status, 0) < 0)
-        if (errno != EINTR)
+    off_t offset = 0;
+    std::string pending;
+    for (;;) {
+        auto done = waitpid(pid, &status, on_line ? WNOHANG : 0);
+        if (done < 0) {
+            if (errno == EINTR) continue;
             throw std::runtime_error("filter wait");
+        }
+        if (on_line) {
+            // pread leaves the child's shared write position untouched.
+            char buf[16384];
+            for (;;) {
+                auto n = pread(fileno(out.get()), buf, sizeof buf, offset);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                offset += n;
+                pending.append(buf, n);
+                for (auto end = pending.find('\n'); end != std::string::npos; end = pending.find('\n')) {
+                    on_line(std::string_view(pending).substr(0, end));
+                    pending.erase(0, end + 1);
+                }
+            }
+            if (done && !pending.empty()) on_line(pending);
+        }
+        if (done) break;
+        if (stop.stop_requested()) kill(pid, SIGTERM);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
     if (!WIFEXITED(status) || WEXITSTATUS(status) || fseek(out.get(), 0, SEEK_END))
-        throw std::runtime_error("filter failed");
+        throw std::runtime_error("filter failed (" + std::to_string(
+            WIFEXITED(status) ? WEXITSTATUS(status) : -1) + ")");
+    if (on_line) return {};
     auto size = ftell(out.get());
     if (size < 0 || size > 8 * 1024 * 1024)
         throw std::runtime_error("filter output size");
@@ -86,29 +116,42 @@ inline std::string run_filter(std::vector<std::string> args, std::string_view in
 }
 
 struct amp_cli {
-    std::filesystem::path settings;
-    std::filesystem::path attachment{};
+    std::string project, thread;
+    std::vector<std::filesystem::path> attachments;
+    std::function<void(const nlohmann::json&)> progress;
+    std::stop_token stop;
 };
 
 inline completion_result complete(completion turn, const amp_cli& amp)
 {
-    std::vector<std::string> args{"timeout", "120", "amp",
-        "--visibility", "private", "--no-archive-after-execute",
-        "--stream-json"};
-    if (amp.attachment.empty())
-        args.insert(args.end(), {"--settings-file", amp.settings.string()});
+    std::vector<std::string> args{"timeout", "-k", "5", "3600", "amp"};
+    if (amp.thread.empty())
+        args.insert(args.end(), {"--visibility", "private", "--project", amp.project});
     else
-        args.insert(args.end(), {"--attach", amp.attachment.string()});
-    if (!turn.model.empty())
+        args.insert(args.end(), {"threads", "continue", amp.thread});
+    for (const auto& path : amp.attachments)
+        args.insert(args.end(), {"--attach", path.string()});
+    if (!turn.model.empty() && amp.thread.empty())
         args.insert(args.end(), {"--model", turn.model});
-    args.push_back(amp.attachment.empty() ? "-x" : "-ox");
-    std::istringstream stream(run_filter(args, turn.instructions + "\n\n" + turn.input));
-    for (std::string line; std::getline(stream, line);) {
-        auto event = nlohmann::json::parse(line);
-        if (event.at("type") == "result" && !event.at("is_error").get<bool>())
-            return {event.at("result").get<std::string>(), event.value("session_id", "")};
-    }
-    throw std::runtime_error("missing Amp result");
+    args.insert(args.end(), {"--no-archive-after-execute", "-ox", "--stream-json"});
+    completion_result result;
+    run_filter(args, turn.instructions + "\n\n" + turn.input, [&](std::string_view line) {
+        auto event = nlohmann::json::parse(line, nullptr, false);
+        if (!event.is_object()) return;
+        try {
+            if (event.value("type", "") == "system" && event.value("subtype", "") == "init")
+                result.thread = event.value("session_id", "");
+            if (event.value("type", "") == "result" && !event.value("is_error", true)) {
+                result.text = event.value("result", "");
+                if (result.thread.empty()) result.thread = event.value("session_id", "");
+            }
+            if (amp.progress) amp.progress(event);
+        } catch (const nlohmann::json::exception&) {
+            // Ignore malformed events, but keep draining and reap the CLI.
+        }
+    }, amp.stop);
+    if (result.text.empty()) throw std::runtime_error("missing Amp result");
+    return result;
 }
 
 }

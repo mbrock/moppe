@@ -146,16 +146,17 @@ namespace moppe::game {
       return;
     }
     if (auto* edit = platform::live_edit) {
-      const auto now = std::chrono::steady_clock::now ();
-      if (now >= edit->sample) {
-        edit->sample = now + std::chrono::seconds (1);
-        const auto p = position_value (session ().subject_position ());
-        edit->trail.push_back (travel_label (logic ().m_doing) + " at " +
-                               std::to_string (std::lround (p[0])) + "," +
-                               std::to_string (std::lround (p[1])) + "," +
-                               std::to_string (std::lround (p[2])));
-        if (edit->trail.size () > 10)
-          edit->trail.pop_front ();
+      if (!edit->query.empty ()) {
+        edit->answer = m_studio.inspect (*this, edit->query);
+        edit->query.clear ();
+      }
+      if (edit->sample <= std::chrono::steady_clock::now () &&
+          (edit->phase == platform::LiveEdit::recording ||
+           edit->phase == platform::LiveEdit::listening)) {
+        edit->scene =
+          m_studio.inspect (*this, R"({"cmd":"state"})") + "\nNearby: " +
+          m_studio.inspect (*this,
+                            R"({"cmd":"find","kind":"places","limit":5})");
       }
     }
     // Stop the bike where the report was made. An online world keeps

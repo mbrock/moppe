@@ -32,6 +32,9 @@ namespace moppe::game {
     // Non-blocking accept and command dispatch; safe to call every tick/frame.
     void poll (MoppeGame& game);
 
+    // A voice thread may inspect the game but never direct it.
+    std::string inspect (MoppeGame& game, const std::string& line);
+
     // Applies any active director camera, HUD visibility, or DoF override.
     void apply_view (FrameViewInput& input) const;
 

@@ -808,6 +808,31 @@ namespace moppe::game {
 #endif
   }
 
+  std::string StudioControl::inspect (MoppeGame& game,
+                                      const std::string& line) {
+    using namespace studio;
+    const auto req = parse_object (line);
+    if (!req)
+      return R"({"error":"expected one Studio command"})";
+    for (const auto& [key, v] : *req) {
+      if (v.kind == JsonValue::Kind::Number &&
+          (!std::isfinite (v.n) || std::abs (v.n) > 1000000))
+        return R"({"error":"invalid measurement"})";
+    }
+    const auto cmd = get_str (*req, "cmd").value_or ("");
+    const auto kind = get_str (*req, "kind").value_or ("");
+    // Bound work on the game thread. In particular, never dispatch the
+    // whole-world scenic search, file exports or camera commands.
+    if (cmd != "state" && cmd != "sample" &&
+        !(cmd == "grid" && get_num (*req, "samples").value_or (11) <= 7) &&
+        !(cmd == "stand" && get_num (*req, "reach").value_or (100) <= 40) &&
+        !(cmd == "find" &&
+          (kind == "places" || kind == "summits" || kind == "waterfalls")))
+      return R"({"error":"unsupported or oversized inspection"})";
+    bool defer = false;
+    return handle_command (game, line, -1, defer);
+  }
+
   std::string StudioControl::handle_command (MoppeGame& game,
                                              const std::string& line,
                                              int client_fd,

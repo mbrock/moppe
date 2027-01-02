@@ -23,13 +23,13 @@ separate Ninja tree, fetches the pinned Filnix fork, verifies its upstream
 bootstrap and builds the compiler and shaders. Allow a few minutes.
 `make run` and the ordinary Clang build are unchanged.
 
-## Speak a colour edit on Linux
+## Talk to Moppe on Linux
 
 Try “make the landscape black and white”, then “mix half the colour
-back in”. This experiment edits the final `float3` expression of
-`present.cc`. It cannot change gameplay, geometry or the HUD. It uses
-the existing shader watcher below. The game handles audio, the agent,
-undo and checkpoints in C++.
+back in”. Or ask “what was the last place I passed?” The Deck applies
+only final colour changes (`present.cc`) live through the shader watcher.
+Amp can work on other code in its own project checkout. A “New build
+needed” reply means review that thread. Nothing installs or restarts.
 
 In `nix develop`, configure and build the native `moppe` and `moppe-login`
 targets. Put `whisper-cli` from whisper.cpp on PATH and set
@@ -38,10 +38,10 @@ Choose one backend:
 
 - Run `build/moppe-login` and sign in through the browser for
   `MOPPE_EDIT=chatgpt`. This uses the same session as Freja.
-- Run `amp login` for `MOPPE_EDIT=amp`. Each request starts a private,
-  unarchived thread in the Amp app. The game sends stdin to `amp -x`
-  and reads the final JSON result. It requests only the `read_thread`
-  tool. Set `MOPPE_EDIT_MODEL` to a provider/model ID for Amp or a
+- Run `amp login` for `MOPPE_EDIT=amp`. The first request starts a private
+  remote thread on `mbrock/moppe`. Later requests in the same game continue
+  it. The thread stays in the app. The HUD shows activity from `--stream-json`.
+  Set `MOPPE_EDIT_MODEL` to a provider/model ID for Amp or a
   ChatGPT model name for the direct path.
 - `MOPPE_EDIT=amp-video` opts into sending gameplay and microphone audio
   to a private **remote** Amp thread (`amp -ox --attach`, default model
@@ -60,18 +60,35 @@ saves the current expression in `~/.config/moppe/present.expr` for the
 next scratch session. Undo changes the preview; save again to keep it.
 No paddle mapping is needed: hold View (two rectangles), then hold A to
 talk, press B to undo, X to change mode or Y to save. Tapping View alone
-still switches the camera. F6/F7/F8/F9 also work. Losing focus or holding for
-30 seconds (15 for video) cancels capture. Both modes send ten recent
-travel samples and the current expression. Transcript mode runs Whisper
-locally and sends text only. A rejected shader leaves the last pipeline running.
+still switches the camera. F6/F7/F8/F9 also work. Losing focus cancels
+capture. Wait for the current job to finish before starting another.
+Both modes send the current expression, nearby places, world state and
+recent timestamped positions, speeds and camera directions. Amp can ask
+for four read-only Studio observations per turn: state, up to 240 history
+samples at 2 Hz, a terrain point or grid, roadside trees or nearby places,
+summits and waterfalls. No network listener is needed. Transcript mode
+runs Whisper locally and sends text only. A rejected shader leaves the
+last pipeline running.
 
 Video mode keeps up to two seconds of the focused game, including its HUD,
 in memory before the press. The microphone opens only during the hold.
-Release encodes a 640×400, 10 fps MP4 on a worker. It pads the lead-in
-with silence and repeats frames across stalls using render timestamps.
-The local clip is removed after the request. The upload stays with the
+An encoder compresses 640×400 frames at 10 fps during the hold. Release
+adds microphone audio, pads the lead-in with silence and sends roughly
+50-second segments with a local transcript when available. There is no
+hold timer cutoff. Memory for audio, scratch space, upload and model
+limits still apply. Local clips are removed after the request. Uploads stay with the
 thread. Do not combine with `MOPPE_VIDEO`, which owns the same readback.
 Use transcript mode for lower overhead, private audio or long requests.
+
+For spoken replies, set `MOPPE_PIPER_DIR` when building the private kit to
+the extracted `piper` folder from [Piper for x86-64 Linux](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2),
+with [LJ Speech medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium)
+(`.onnx` and `.onnx.json`) beside the executable. The kit runs that voice
+locally. Pressing talk cuts playback. `MOPPE_SILENT=1` keeps captions only.
+Optional ElevenLabs Flash sends short reply text to ElevenLabs and uses
+credits. It requires `curl`, `MOPPE_ELEVEN_VOICE` set to your voice ID and
+a private mode-600 `~/.config/moppe/elevenlabs.header` containing your
+`xi-api-key` HTTP header outside the kit. Amp's MCP login is separate.
 
 This is a recording, not a simulation rewind. [GameState](../../docs/game-state.md)
 and `advance_game_session` are a starting point for rendering a second

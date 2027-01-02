@@ -17,6 +17,13 @@ cp build/nhal-world/present.{json,vertex.spv,fragment.spv} "$out/build/nhal-worl
 cp "$compiler/build/ftlc" "$out/compiler/build/"
 cp "$compiler/examples/fragment/gpu.hh" "$out/compiler/examples/fragment/"
 cp "$model" "$out/speech.bin"
+if [[ -n ${MOPPE_PIPER_DIR:-} ]]; then
+  test -x "$MOPPE_PIPER_DIR/piper"
+  test -s "$MOPPE_PIPER_DIR/en_US-ljspeech-medium.onnx"
+  test -s "$MOPPE_PIPER_DIR/en_US-ljspeech-medium.onnx.json"
+  mkdir "$out/piper"
+  cp -a "$MOPPE_PIPER_DIR"/{piper,espeak-ng-data,lib*.so*,en_US-ljspeech-medium.onnx{,.json}} "$out/piper/"
+fi
 
 # Run each native tool with the development shell's own loader. Never export
 # its library path to Steam, system Python, Amp, or the player's other apps.

@@ -223,6 +223,27 @@ namespace moppe {
           frame.actors.fleet.caddy.door = door;
         }
       }
+      if (auto* edit = platform::live_edit) {
+        const auto now = std::chrono::steady_clock::now ();
+        if (now >= edit->sample) {
+          edit->sample = now + std::chrono::milliseconds (500);
+          const auto p = position_value (frame.hud.subject_position);
+          const auto eye = position_value (frame.camera.position);
+          const auto f = direction_value (frame.camera.frame_forward);
+          std::ostringstream row;
+          row << std::chrono::duration_cast<std::chrono::milliseconds> (
+                   now.time_since_epoch ())
+                   .count ()
+              << ' ' << travel_label (logic ().m_doing) << " at " << std::fixed
+              << std::setprecision (2) << p[0] << ' ' << p[1] << ' ' << p[2]
+              << ' ' << eye[0] << ' ' << eye[1] << ' ' << eye[2] << ' '
+              << std::setprecision (4) << f[0] << ' ' << f[1] << ' ' << f[2]
+              << ' ' << frame.hud.speed.numerical_value_in (u::km / u::h);
+          edit->trail.push_back (row.str ());
+          if (edit->trail.size () > 240)
+            edit->trail.pop_front ();
+        }
+      }
       const auto audio = on_moon ? Soundscape {} : soundscape (frame);
       m_atmosphere.listen (audio);
       if (on_moon) {
@@ -913,11 +934,30 @@ namespace moppe {
         }
       }
       using Edit = platform::LiveEdit;
-      if (auto* edit = platform::live_edit; edit && edit->phase != Edit::idle) {
+      if (auto* edit = platform::live_edit;
+          edit && edit->phase != Edit::idle && m_heads_up.hud.font ()) {
         constexpr const char* labels[] = {
-          "",       "Listening", "Speech", "Editing", "FTLC",   "Live",
-          "Undone", "Saved",     "Failed", "Video",   "Speech", "Recording"
+          "",          "Listening", "Working", "Compiling",       "Live",
+          "Undone",    "Saved",     "Failed",  "Video",           "Speech",
+          "Recording", "Measuring", "Reply",   "New build needed"
         };
+        std::string label = labels[edit->phase];
+        if (edit->phase == Edit::recording || edit->phase == Edit::listening) {
+          const auto elapsed =
+            std::chrono::steady_clock::now () - edit->started;
+          const auto seconds = elapsed / std::chrono::seconds (1);
+          label += "   " + std::to_string (seconds / 60) +
+                   (seconds % 60 < 10 ? ":0" : ":") +
+                   std::to_string (seconds % 60);
+        }
+        if (!edit->detail.empty ()) {
+          label += "   /   " + edit->detail.substr (0, 256);
+          std::replace_if (
+            label.begin (),
+            label.end (),
+            [] (unsigned char c) { return c < 32; },
+            ' ');
+        }
         auto& ink = m_heads_up.curves;
         ink.clear ();
         const auto x = .5f * r.width_pts ();
@@ -926,10 +966,30 @@ namespace moppe {
                                         edit->phase == Edit::recording
                                       ? DisplayColor (1.f, .32f, .21f)
                                       : DisplayColor (.46f, 1.f, .68f);
-        ink.add_line (x - 50, 40, x + 50, 40, 18, { .025f, .07f, .08f }, .95f);
+        auto* font = m_heads_up.hud.font ();
+        const render::TextStyle style { .size = 16.f };
+        const auto available = std::max (80.f, 2 * x - 90);
+        if (font->measure (label, style) > available) {
+          while (!label.empty () &&
+                 font->measure (label, style) > available - 16) {
+            auto i = label.size () - 1;
+            while (i && (label[i] & 0xc0) == 0x80)
+              --i;
+            label.resize (i);
+          }
+          label += "...";
+        }
+        const auto half = font->measure (label, style) / 2 + 15;
+        ink.add_line (
+          x - half, 40, x + half, 40, 18, { .025f, .07f, .08f }, .95f);
         auto line = [&] (int a, int b, int c, int d) {
-          ink.add_line (
-            x - 42 + a, 40 + b, x - 42 + c, 40 + d, 1.6f, accent, 1.f);
+          ink.add_line (x - half + 3 + a,
+                        40 + b,
+                        x - half + 3 + c,
+                        40 + d,
+                        1.6f,
+                        accent,
+                        1.f);
         };
         if (edit->phase == Edit::failed) {
           line (-5, -5, 5, 5);
@@ -944,17 +1004,11 @@ namespace moppe {
           }
         }
         r.draw_hud_curves (ink);
-        if (auto* font = m_heads_up.hud.font ()) {
-          m_heads_up.text.clear ();
-          font->draw (m_heads_up.text,
-                      x + 12,
-                      45,
-                      labels[edit->phase],
-                      { .size = 16.f },
-                      render::TextAlign::Center);
-          r.draw_hud_text (m_heads_up.text);
-          r.draw_hud ({});
-        }
+        m_heads_up.text.clear ();
+        font->draw (
+          m_heads_up.text, x + 12, 45, label, style, render::TextAlign::Center);
+        r.draw_hud_text (m_heads_up.text);
+        r.draw_hud ({});
       }
       if (editing_note && m_heads_up.hud.font ())
         m_capture.draw_note (r, *m_heads_up.hud.font ());

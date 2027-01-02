@@ -10,7 +10,6 @@ namespace moppe::platform {
     enum Phase {
       idle,
       listening,
-      transcribing,
       thinking,
       compiling,
       applied,
@@ -19,9 +18,14 @@ namespace moppe::platform {
       failed,
       video,
       transcript,
-      recording
+      recording,
+      inspecting,
+      reply,
+      rebuild
     } phase = idle;
     bool talk = false, undo = false, toggle = false, save = false;
+    std::string detail, query, answer, scene;
+    std::chrono::steady_clock::time_point started {};
     std::deque<std::string> trail;
     std::chrono::steady_clock::time_point sample {};
   };
