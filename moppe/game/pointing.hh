@@ -11,16 +11,25 @@
 namespace moppe::game {
   struct WorldGround;
   struct HammockTree;
+  struct Doing;
+  struct AvatarCustomization;
 }
 
 namespace moppe::game::pointing_detail {
+  struct Travel {
+    Travel (Doing mode, const AvatarCustomization& avatar);
+    scale_factor_t size;
+    meters_t radius, horizon, ray_limit, spacing;
+  };
+
   meters_t gap (position_t a, position_t b);
   position_t offset (position_t a, displacement_t d);
   bool clear (const WorldGround&,
               position_t a,
               position_t b,
               meters_t radius,
-              grade_t limit = .77f * grade[one]);
+              grade_t limit = .77f * grade[one],
+              scale_factor_t size = 1.f * scale_factor[one]);
 
   // The unjittered projection shared by picking, HUD strokes and the
   // scripted pointer. Layout and hits are in logical display points.

@@ -4,6 +4,7 @@
 #include <moppe/game/crane_truck.hh>
 #include <moppe/game/crane_truck_model.hh>
 #include <moppe/game/demo_pilot.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <charconv>
@@ -27,11 +28,15 @@ namespace moppe::game {
                                   position_t at,
                                   direction_t heading,
                                   control_signal_t turn,
+                                  scale_factor_t size,
                                   meters_t radius,
                                   std::initializer_list<meters_t> probes) {
-      const auto top = as_move (displacement ({}, 1.5f * u::m, {}));
+      const auto top =
+        as_move (displacement ({}, scaled_by (1.5f * u::m, size), {}));
+      radius = scaled_by (radius, size);
       for (const meters_t ahead : probes) {
-        const position_t probe = at + as_move (along (heading, ahead));
+        const position_t probe =
+          at + as_move (along (heading, scaled_by (ahead, size)));
         const auto contact = ground.trunks.collide (probe, probe + top, radius);
         if (contact.hit) {
           const direction_t right = safe_right_of (heading);
@@ -165,6 +170,8 @@ namespace moppe::game {
     }
     const std::optional<Machine> driven =
       driven_machine (session.logic ().m_doing);
+    const auto& avatar = session.logic ().m_customization.avatar;
+    const auto size = driven ? avatar.vehicle_scale (*driven) : avatar.scale ();
     if (demo == "tunnel" || demo == "tunnel_alpine") {
       if (driven != Machine::rally_car)
         return input;
@@ -432,6 +439,7 @@ namespace moppe::game {
                              pos,
                              heading,
                              turn,
+                             size,
                              2.2f * u::m,
                              { 5.f * u::m, 11.f * u::m, 18.f * u::m }),
         .drive = (abs (best_angle) > 0.9f * u::rad ? 0.65f : 1.0f) *
@@ -468,6 +476,7 @@ namespace moppe::game {
                                 session.subject_position (),
                                 session.subject_heading (),
                                 input.turn,
+                                size,
                                 1.8f * u::m,
                                 { 4.f * u::m, 9.f * u::m });
     }

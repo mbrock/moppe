@@ -20,8 +20,8 @@ namespace moppe::game {
     // Leave room for detours inside the 64 m grid and the rider's
     // nearby guardrails. Refresh both before following the next leg.
     static constexpr auto stride = .8f * u::m;
-    static constexpr auto local_range = 70 * stride;
-    static constexpr auto leg = 50 * stride;
+    static constexpr int range_steps = 70, leg_steps = 50;
+    static constexpr auto local_range = range_steps * stride;
 
     // Try a few broad bends before the obstacle search. Rotate the fan
     // with the click so a gentle line needn't follow the A* grid axes.
@@ -154,8 +154,9 @@ namespace moppe::game {
       // The planner can walk a coarser grid before trees and rocks exist.
       // Keep the same space for detours and the same bounded work.
       m_spacing = spacing;
-      m_remaining =
-        distance > 70 * spacing ? distance - 50 * spacing : meters_t {};
+      m_remaining = distance > range_steps * spacing
+                      ? distance - leg_steps * spacing
+                      : meters_t {};
       m_radius = radius;
       m_reach = reach;
       m_steps = 0;

@@ -213,7 +213,7 @@ namespace moppe::game {
     static meters_t clearance (Machine machine);
     plan_position_t aim (const RoadRide& ride,
                          const RoadLead& lead,
-                         Machine machine,
+                         meters_t margin,
                          bool deck) const;
     bool
     slow (InputFrame& input, speed_t forward, seconds_t dt, bool obstructed);
@@ -239,7 +239,8 @@ namespace moppe::game {
     bool continuing (PointTap tap, bool touch) const {
       return dragging || lifted.repeated (tap, touch);
     }
-    speed_t speed_for (RidePace style, meters_t reach) const;
+    speed_t
+    speed_for (RidePace style, meters_t reach, scale_factor_t size) const;
     void release ();
     void update (points_t px, points_t py, bool road, seconds_t dt);
     bool plan_due (bool searching);
@@ -258,6 +259,7 @@ namespace moppe::game {
     bool road = false;
     bool guided = false;
     bool rolling_back = false;
+    scale_factor_t size = 1.f * scale_factor[one];
     bool arrived (speed_t speed) const;
     speed_t stopping_speed () const;
   };

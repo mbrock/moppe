@@ -6,6 +6,7 @@
 #include <moppe/game/point/point_play.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/trail_drive.hh>
+#include <moppe/shared/customization.hh>
 #include <moppe/shared/local_route.hh>
 #include <moppe/shared/walker.hh>
 
@@ -523,6 +524,40 @@ MOPPE_TEST (only_a_double_tap_after_travel_locks_the_pull) {
   MOPPE_CHECK (pull.aim_x == x && pull.aim_y == y);
   play.cancel_route ();
   MOPPE_CHECK (!pull.held && !pull.locked && !pull.dragging);
+}
+
+MOPPE_TEST (holding_the_pointer_reaches_a_run_at_every_size) {
+  using namespace moppe::tests::ride;
+  for (auto size :
+       { AvatarSize::Tiny, AvatarSize::Normal, AvatarSize::Colossal }) {
+    AvatarCustomization avatar { .size = size };
+    const auto factor = avatar.scale ().numerical_value_in (one);
+    const pointing_detail::Travel foot (Doing::on_foot (), avatar);
+    RidePull pull;
+    pull.press ({}, {});
+    pull.update ({}, {}, false, .4f * u::s);
+    InputFrame input;
+    const auto reach =
+      std::min (foot.ray_limit - 8.f * u::m * factor, foot.horizon);
+    pull.walk (input, reach / factor, {}, false);
+    MOPPE_CHECK (input.run);
+    const pointing_detail::Travel bike (Doing::driving (Machine::bike), avatar);
+    pull.course = plan_displacement (bike.horizon, meters_t {});
+    constexpr auto cruise = RidePace::cruise;
+    MOPPE_CHECK (pull.speed_for (cruise, {}, bike.size) ==
+                 ride_style (cruise).drag);
+    pull.course = plan_displacement (1.f * u::m * factor, meters_t {});
+    MOPPE_CHECK (pull.speed_for (cruise, {}, bike.size) == speed_t {});
+    RideAim pin { .range = 1.f * u::m * factor,
+                  .stopping = true,
+                  .size = bike.size };
+    MOPPE_CHECK (pin.arrived ({}) && pin.stopping_speed () == speed_t {});
+    pin.range *= 2;
+    MOPPE_CHECK (!pin.arrived ({}) && pin.stopping_speed () > speed_t {});
+    const pointing_detail::Travel bus (Doing::driving (Machine::school_bus),
+                                       avatar);
+    MOPPE_CHECK (bus.radius == 1.55f * u::m);
+  }
 }
 
 MOPPE_TEST (holding_and_sweeping_the_pointer_can_run_then_walk) {
@@ -1365,24 +1400,25 @@ MOPPE_TEST (pulling_over_reserves_room_for_the_whole_machine) {
                                .lateral = road.lane };
   RideStop stop { .initial = pace };
   for (const auto m : { Machine::bike, Machine::jeep, Machine::tractor }) {
-    const auto aim = stop.aim (road, lane, m, false);
+    const auto margin = RideStop::clearance (m);
+    const auto aim = stop.aim (road, lane, margin, false);
     const auto to_edge = z_of (aim - lane.aim) + road.lane;
     MOPPE_CHECK (to_edge > road.lane);
-    MOPPE_CHECK (to_edge + RideStop::clearance (m) <=
-                 road.half_width + .001f * u::m);
-    MOPPE_CHECK (length (stop.aim (road, lane, m, true) - lane.aim) ==
+    MOPPE_CHECK (to_edge + margin <= road.half_width + .001f * u::m);
+    MOPPE_CHECK (length (stop.aim (road, lane, margin, true) - lane.aim) ==
                  meters_t {});
     auto west = lane;
     west.aim = place (10);
-    MOPPE_CHECK (z_of (stop.aim (road, west, m, false)) < z_of (west.aim));
+    MOPPE_CHECK (z_of (stop.aim (road, west, margin, false)) < z_of (west.aim));
     auto other = lane;
     other.lateral = -1.f * u::m;
-    MOPPE_CHECK (z_of (stop.aim (road, other, m, false)) <
+    MOPPE_CHECK (z_of (stop.aim (road, other, margin, false)) <
                  z_of (lane.aim) - road.lane);
   }
   stop.can_shift = false;
-  MOPPE_CHECK (length (stop.aim (road, lane, Machine::bike, false) -
-                       lane.aim) == meters_t {});
+  MOPPE_CHECK (
+    length (stop.aim (road, lane, RideStop::clearance (Machine::bike), false) -
+            lane.aim) == meters_t {});
 }
 
 MOPPE_TEST (a_stop_feathers_both_brakes_and_never_asks_for_reverse) {
@@ -1589,6 +1625,58 @@ MOPPE_TEST (a_rider_goes_round_a_bank_the_walker_can_scramble_over) {
     answer->pop_back ();
   }
   MOPPE_CHECK (length (plan (b) - plan (previous)) < .25f * u::m);
+}
+
+MOPPE_TEST (local_routes_fit_under_shelters_and_detour_around_posts) {
+  using namespace moppe::tests::ride;
+  test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                          64.f * u::m,
+                          128,
+                          meters_t {},
+                          14.f * u::m);
+  const auto ground = yard.ground ();
+  yard.trunks.set_trunks ({}, ground.period ());
+  const mov::SolidBox boxes[] = {
+    { .center = position (Vec3 (32, 11.5f, 32)),
+      .half_extents = spatial_extent_in_metres (Vec3 (.12f, 1.5f, .12f)) },
+    { .center = position (Vec3 (32, 13, 45)),
+      .half_extents = spatial_extent_in_metres (Vec3 (1, .1f, 2)) },
+  };
+  yard.trunks.append_boxes (boxes);
+  const auto sample = [&] (plan_position_t p) { return ground.on_ground (p); };
+  yard.trunks.focus (sample (place (32, 32)));
+  for (auto size :
+       { AvatarSize::Tiny, AvatarSize::Normal, AvatarSize::Colossal }) {
+    AvatarCustomization avatar { .size = size };
+    const pointing_detail::Travel foot (Doing::on_foot (), avatar);
+    const auto clear = [&] (position_t from, position_t to, meters_t radius) {
+      return pointing_detail::clear (
+        ground, from, to, radius, .77f * grade[one], foot.size);
+    };
+    const auto half = size == AvatarSize::Tiny ? 2 : 10;
+    const auto start = sample (place (32 - half, 32));
+    const auto end = sample (place (32 + half, 32));
+    MOPPE_CHECK (!clear (start, end, foot.radius));
+    MOPPE_CHECK (clear (sample (place (22, 45)),
+                        sample (place (42, 45)),
+                        foot.radius) == (size != AvatarSize::Colossal));
+    const auto offset = plan_displacement (meters_t {}, .3f * u::m);
+    MOPPE_CHECK (clear (sample (plan (start) + offset),
+                        sample (plan (end) + offset),
+                        foot.radius) == (size == AvatarSize::Tiny));
+    LocalRoute route;
+    route.begin (start, end, foot.radius, .03f * u::m, foot.spacing);
+    std::optional<LocalRoute::Path> path;
+    for (int i = 0; i < 160 && !path; ++i)
+      path = route.advance (sample, clear);
+    MOPPE_CHECK (path && path->size () > 1);
+    auto previous = start;
+    for (auto it = path->rbegin (); it != path->rend (); ++it) {
+      MOPPE_CHECK (clear (previous, *it, foot.radius));
+      previous = *it;
+    }
+    MOPPE_CHECK (length (plan (end) - plan (previous)) <= .03f * u::m);
+  }
 }
 
 MOPPE_TEST (a_tender_leaving_the_garage_clears_the_slab_but_not_its_walls) {

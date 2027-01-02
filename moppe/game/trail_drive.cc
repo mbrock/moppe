@@ -666,7 +666,7 @@ namespace moppe::game {
 
   plan_position_t RideStop::aim (const RoadRide& ride,
                                  const RoadLead& lead,
-                                 Machine machine,
+                                 meters_t margin,
                                  bool deck) const {
     // Stay on the hard surface. A narrow bridge, a rail, a blocked
     // shoulder or a very short stop calls for braking in the lane.
@@ -678,8 +678,7 @@ namespace moppe::game {
     if (can_shift && !deck) {
       // Prefer the right as in RoadRide::follow. When we're already
       // well to the left never swerve across the opposite lane.
-      const auto room =
-        std::max (meters_t {}, ride.half_width - clearance (machine));
+      const auto room = std::max (meters_t {}, ride.half_width - margin);
       const auto edge = lead.lateral < -.65f * u::m ? -room : room;
       const auto reach = look * .16f;
       target += std::clamp (edge - target, -reach, reach);
@@ -739,13 +738,16 @@ namespace moppe::game {
     return true;
   }
 
-  speed_t RidePull::speed_for (RidePace style, meters_t reach) const {
+  speed_t RidePull::speed_for (RidePace style,
+                               meters_t reach,
+                               scale_factor_t size) const {
     // Keep a walking-speed band close by, then open up before the
     // pointer needs to reach the skyline in a low chase view.
     constexpr auto slack = 1.2f * u::m;
     constexpr auto full = 13.f * u::m;
     if (course)
       reach = length (*course);
+    reach /= size.numerical_value_in (one);
     return ride_style (style).drag * smoothstep (meters_value (slack),
                                                  meters_value (full),
                                                  meters_value (reach));
@@ -1152,12 +1154,14 @@ namespace moppe::game {
   }
 
   bool RideAim::arrived (speed_t speed) const {
-    return stopping && range < 1.2f * u::m && speed < 1.5f * u::m / u::s;
+    return stopping && range < scaled_by (1.2f * u::m, size) &&
+           speed < 1.5f * u::m / u::s;
   }
 
   speed_t RideAim::stopping_speed () const {
     constexpr auto braking = 3.25f * u::m / u::s / u::s;
-    return sqrt (2.f * braking * std::max (meters_t {}, range - 1.2f * u::m));
+    return sqrt (2.f * braking *
+                 std::max (meters_t {}, range - scaled_by (1.2f * u::m, size)));
   }
 
   bool RideSteering::drive (InputFrame& input,

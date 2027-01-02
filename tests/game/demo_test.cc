@@ -2,11 +2,48 @@
 #include <moppe/game/staging_lane.hh>
 #include <moppe/terrain/roads.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
 
 #include <limits>
 
 namespace moppe::game {
+  MOPPE_TEST (demo_jeep_steers_clear_in_vehicle_lengths) {
+    test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                            256.f * u::m,
+                            128,
+                            meters_t {},
+                            14.f * u::m);
+    GameSession session (yard.params, yard.generated.surface ());
+    session.set_mode (Doing::driving (Machine::jeep));
+    DemoPilot pilot;
+    Parking parking;
+    const auto ground = yard.ground ();
+    const auto start = position (Vec3 (80, 10, 80));
+    for (auto size :
+         { AvatarSize::Tiny, AvatarSize::Normal, AvatarSize::Colossal }) {
+      auto& avatar = session.logic ().m_customization.avatar;
+      avatar.size = size;
+      session.apply_avatar_scale ();
+      session.jeep ().place (start, unit_direction (Vec3 (1, 0, 0)));
+      const auto factor = avatar.scale ().numerical_value_in (one);
+      const auto steer = [&] (float side) {
+        yard.trunks.set_trunks ({}, ground.period ());
+        const mov::SolidBox post[] = {
+          { .center = position (Vec3 (80 + 4 * factor, 10, 80 + side * factor)),
+            .half_extents = spatial_extent_in_metres (Vec3 (.04f, 2, .04f)) }
+        };
+        yard.trunks.append_boxes (post);
+        yard.trunks.focus (start);
+        return pilot.steer ({}, session, parking, ground, {}, .016f * u::s)
+          .turn;
+      };
+      MOPPE_CHECK (abs (steer (1.f)) == 1.f * control_signal[one]);
+      MOPPE_CHECK (steer (-1.f) == -steer (1.f));
+      MOPPE_CHECK (steer (3.f) == control_signal_t {});
+    }
+  }
+
   MOPPE_TEST (demo_options_belong_to_one_game_and_keep_the_selected_road) {
     DemoPilot a (DemoOptions::parse ("jeep", "auto", false));
     DemoPilot b (DemoOptions::parse ("wheelie", "82.5", true));
