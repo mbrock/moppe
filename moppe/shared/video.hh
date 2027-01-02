@@ -37,6 +37,8 @@ namespace moppe::game {
     // One more frame of it, the one being drawn. A frame of another size
     // than the first ends the recording.
     void request (render::Renderer&, const Soundscape&);
+    // Silent recording from already captured pixels, on the caller's clock.
+    void append (render::FramePixels pixels);
     // Ends the recording. The file is complete once the frames asked for
     // have arrived, which Renderer::finish_frames makes sure of.
     void finish ();

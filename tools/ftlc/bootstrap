@@ -47,6 +47,8 @@ elif [[ -n ${FTLC_LIVE:-} && $FTLC_LIVE != 0 ]]; then
 elif [[ -n ${FTLC_EDIT:-} ]]; then
   export FTLC_NATIVE=1
   set -- --edit "$FTLC_EDIT" "$@"
+elif [[ ${1:-} == --gameplay-compiler ]]; then
+  : # Use the same compiler as the project-wide native editor.
 elif [[ $FTLC_NATIVE == 1 ]]; then
   set -- --cache "$@"
 fi
@@ -84,7 +86,15 @@ if [[ -z ${FTLC_ROOT:-} ]]; then
     )
   fi
 fi
+if [[ ${1:-} == --gameplay-compiler ]]; then
+  printf '%s\n' "$FTLC_ROOT"
+  exit 0
+fi
 if $shaders; then
+  if [[ ${1:-} == --compiler-path ]]; then
+    printf '%s\n' "$FTLC_ROOT"
+    exit 0
+  fi
   exec python3 -B tools/ftlc/shaders.py --compiler "$FTLC_ROOT" --build "$build" "$@"
 elif [[ $target == x64-linux ]]; then
   exec python3 -B "$FTLC_ROOT/examples/moppe/dev.py" "$build" "$@"

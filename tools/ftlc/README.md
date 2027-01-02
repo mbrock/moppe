@@ -25,6 +25,148 @@ separate Ninja tree, fetches the pinned Filnix fork, verifies its upstream
 bootstrap and builds the compiler and shaders. Allow a few minutes.
 `make run` and the ordinary Clang build are unchanged.
 
+## Talk to Moppe
+
+Try “make the landscape black and white”, then “mix half the colour
+back in”. Or ask “what was the last place I passed?” The scratch watcher
+applies final colour changes (`present.cc`) live. The Deck voice kit also
+supports native gameplay changes. Try “double my walking speed” or “let
+me fall slowly, but keep the way I jump up”.
+For other changes the kit shows a proposal. **Hold View + Y for a second**
+to request a build in Amp. Keep playing while it builds. When the preview
+is ready, release and hold again to restart into it, or press View + B to
+skip. On keyboard use F9 and F7. Restart starts a new game session. It
+doesn't copy unsaved edits or player state. The preview lasts one launch;
+the installed executable stays untouched. Only run previews you trust:
+the checksum verifies the transfer, not the behaviour of the new code.
+
+In `nix develop`, configure and build the native `moppe` and `moppe-login`
+targets. Put `whisper-cli` from whisper.cpp on PATH and set
+`MOPPE_WHISPER_MODEL` to an absolute path to its `ggml-tiny.en.bin`.
+Choose one backend:
+
+- Run `build/moppe-login` and sign in through the browser for
+  `MOPPE_EDIT=chatgpt`. This uses the same session as Freja.
+- Run `amp login` for `MOPPE_EDIT=amp`. The first request starts a private
+  remote thread on `mbrock/moppe`. Later requests in the same game continue
+  it. The thread stays in the app. The HUD shows activity from `--stream-json`.
+  Set `MOPPE_EDIT_MODEL` to a provider/model ID for Amp or a
+  ChatGPT model name for the direct path.
+- `MOPPE_EDIT=amp-video` opts into sending gameplay and microphone audio
+  to a private **remote** Amp thread (`amp -ox --attach`, default model
+  `openai/gpt-6.3-astra`). It needs FFmpeg with libx264, not Whisper.
+  With a Whisper model configured, tap L5 (F8) while idle to switch
+  between video and transcript requests. The other backends never record
+  frames. The kit includes both tools.
+
+```sh
+MOPPE_EDIT=chatgpt bash tools/ftlc/bootstrap build --shaders \
+  --watch --only present --scratch -- --windowed
+```
+
+Tap L4 to record, then tap again or pause to send. R4 cancels a recording
+or undoes one applied edit. R5
+saves the current expression in `~/.config/moppe/present.expr` and, in the
+kit, the rules in `gameplay.json` beside it. Undo changes the preview;
+save again to keep it.
+No paddle mapping is needed: hold View (two rectangles), then tap A to
+start or send, B to undo, X to change mode or Y to save. Tapping View alone
+still switches the camera. F6/F7/F8/F9 also work. Losing focus cancels
+capture. Wait for the current job to finish before starting another.
+By default both modes send the current expression, nearby places, world
+state and recent timestamped positions, speeds and camera directions. Amp can ask
+for four read-only Studio observations per turn: state, up to 240 history
+samples at 2 Hz, a terrain point or grid, roadside trees or nearby places,
+summits and waterfalls. No network listener is needed. Transcript mode
+runs Whisper locally and sends text only. A rejected shader leaves the
+last pipeline running.
+
+Normal Linux and macOS desktop builds with nlohmann/json use the same
+controls without a kit. Start one local Amp runner and sign in to Amp.
+F6 records microphone audio, then F6 sends it in ordered 50-second WAV
+parts with recent game context. No screen recording or Whisper is needed.
+The desktop evaluates the same validated movement rules directly. Shader
+compilation and one-session binary previews require the Linux kit.
+To route new sessions to your Space, put its thread ID alone in
+`~/.config/moppe/voice-space`. Recordings go to the selected thread.
+
+Use `tools/moppe-studio checkpoint` before an experiment and
+`tools/moppe-studio restore` to try the same jump with different rules.
+This saves one single-player GameSession in memory on the current world.
+It does not rewind the weather, override live rules, capture input or survive
+a restart. The radio's read-only QUERY interface cannot restore a session.
+
+The kit keeps a separate FTLC `--live` session for a small native function
+inside the optimized game. Both agents can send `PLAY` with up to 12
+ordered rules, for example `PLAY [{"when":"falling","gravity":0.25}]`.
+The first match per channel wins. Multipliers from 0.1 to 3 affect foot
+speed, ground acceleration and braking, jump takeoff speed, late and early
+jump windows (`coyote`, `buffer`), gravity, air steering, swimming speed or
+bike jet acceleration.
+Conditions are grounded, rising, falling, airborne or crouching. `PLAY []`
+resets gameplay. The game generates C++ from validated values only. It
+swaps the matching revision before a tick and records undo after rendering.
+A failed update keeps the last working code. The world and player stay in
+memory. Other native changes still need a build.
+
+Video mode keeps up to two seconds of the focused game, including its HUD,
+in memory before the press. The microphone opens only during the hold.
+An encoder compresses 640×400 frames at 10 fps during the hold. Release
+adds microphone audio, pads the lead-in with silence and sends roughly
+50-second segments with a local transcript when available. There is no
+hold timer cutoff. Memory for audio, scratch space, upload and model
+limits still apply. Local clips are removed after the request. Uploads stay with the
+thread. Do not combine with `MOPPE_VIDEO`, which owns the same readback.
+Use transcript mode for lower overhead, private audio or long requests.
+
+For spoken replies, set `MOPPE_PIPER_DIR` when building the private kit to
+the extracted `piper` folder from [Piper for x86-64 Linux](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2),
+with [LJ Speech medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium)
+(`.onnx` and `.onnx.json`) beside the executable. The kit runs that voice
+locally. Pressing talk cuts playback. `MOPPE_SILENT=1` keeps captions only.
+Optional ElevenLabs Flash sends short reply text to ElevenLabs and uses
+credits. It requires `curl`, `MOPPE_ELEVEN_VOICE` set to your voice ID and
+a private mode-600 `~/.config/moppe/elevenlabs.header` containing your
+`xi-api-key` HTTP header outside the kit. Amp's MCP login is separate.
+
+This is a recording, not a simulation rewind. [GameState](../../docs/game-state.md)
+and `advance_game_session` are a starting point for rendering a second
+take from a checkpoint. That needs the tick durations, inputs and outside
+events, the same world and code, and a check for divergence. Bike solver
+history, camera and temporal rendering state can change the result. Keep
+the original frames for visual bugs even if a replay is available.
+
+For a private SteamOS test build, run `tools/ftlc/voice-kit build/voice`
+in the same build shell with the flake's `whisper-cpp` package on PATH
+(`nix shell --inputs-from . nixpkgs#whisper-cpp`). Copy that directory
+as a unit, separately from the installed game. It needs SteamOS Python 3,
+`timeout`, and a user login on the Deck. Run `bin/moppe-login` there for
+the default backend. For Amp, sign in with `amp login` and add the kit's
+`Moppe Voice` launcher to Steam. It starts fullscreen in video mode, uses
+the Deck preset and looks for precomputed land in the sibling installation
+`moppe/bin/worlds/default`. The kit contains the local model,
+compiler and assets, with no baked land or account files. Allow time for
+world generation on a machine without cached land.
+
+To use the player's own Amp Space and Deck runner, put the Space ID in
+`voice-space` and the runner ID (without `runner:`) in `voice-runner`,
+one line each beside `play`. Leave these personal files out of git. The
+runner must be online and able to read the kit directory. The Space's
+sharing rules apply to the thread and its recordings. The first request
+uses `--executor runner:<id> -x --space <id> --stream-json`. Follow-ups
+continue that thread. The HUD shows the transcript, latest assistant
+comment and current milestone, not a percentage estimate.
+
+The runner gets speech, position and a path to a private session directory.
+`radio.md` describes the current response protocol. `scene.txt` holds the
+snapshot and history. For a fresh reading from that directory run
+`../tools/moppe-studio --socket studio.sock state`. This is the full Studio
+socket, so only enable this on a trusted machine. The agent is instructed
+to observe, not direct, the session. The runner delegates approved builds
+to a Moppe orb at `voice-base`. `tools/ftlc/voice-preview` builds and tests
+there. Changes to assets, dependencies or the launcher need a new kit.
+Preview sessions can still use live edits but cannot chain another rebuild.
+
 ## Change the running game
 
 Use a live session instead of `FTLC_EDIT` when you want to keep playing

@@ -68,6 +68,8 @@ def main():
 
   sub.add_parser("ping", help="Check if Moppe is listening and world is ready")
   sub.add_parser("state", help="Inspect live camera, player, sun, and site")
+  sub.add_parser("checkpoint", help="Keep the single-player session in memory")
+  sub.add_parser("restore", help="Restore the session on the same world")
   p_ride = sub.add_parser("ride", help="Use the atlas from the current seat")
   p_ride.add_argument("place", help="Atlas search, e.g. Fukušima")
   p_ride.add_argument("--preview", action="store_true", help="Mark the pin only")
@@ -255,7 +257,7 @@ def main():
 
   if args.subcmd == "raw":
     payload = json.loads(args.json_str)
-  elif args.subcmd in ("ping", "state", "quit"):
+  elif args.subcmd in ("ping", "state", "checkpoint", "restore", "quit"):
     payload = {"cmd": args.subcmd}
   elif args.subcmd == "sample":
     payload = {"cmd": "sample", "x": args.x, "z": args.z}

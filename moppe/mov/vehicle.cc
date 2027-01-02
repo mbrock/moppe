@@ -1,4 +1,5 @@
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/live_rules.hh>
 #include <moppe/mov/vehicle.hh>
 
 #include <algorithm>
@@ -292,9 +293,17 @@ namespace moppe {
       RigidBikeControls controls;
       controls.throttle = m_thrust;
       controls.steer = m_yaw;
+      const auto boost =
+        live::evaluate
+          ? live::scale (live::boost,
+                         m_rigid->grounded ()          ? live::grounded
+                         : m_rigid->velocity ()[1] > 0 ? live::rising
+                                                       : live::falling)
+          : 1.f * scale_factor[one];
       controls.boost_acceleration = quantity_cast<isq::acceleration> (
         boost_direction * (vehicle_rig::boost_acceleration *
-                           m_boost_level.numerical_value_in (one)));
+                           m_boost_level.numerical_value_in (one) *
+                           boost.numerical_value_in (one)));
       controls.skid = m_skid;
       controls.wheelie = m_wheelie;
       controls.soil = soil;

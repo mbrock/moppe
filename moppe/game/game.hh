@@ -427,6 +427,7 @@ namespace moppe {
       // Declared after its world so session-held terrain and surface borrows
       // release first during normal teardown.
       std::unique_ptr<GameSession> m_session;
+      std::unique_ptr<GameSession::State> m_studio_checkpoint;
       WorldLoading m_loading;
       std::shared_ptr<Arrival> m_arrival;
       std::uint32_t m_company_world_tag = 0;
