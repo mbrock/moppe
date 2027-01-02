@@ -192,6 +192,10 @@ namespace moppe {
         return TouchMode::dialog;
       if (m_heads_up.map.open () || m_heads_up.map.expanded ())
         return TouchMode::chart;
+      if (m_run && (m_run->view == Toboggan::View::bus ||
+                    m_run->view == Toboggan::View::boat ||
+                    m_run->view == Toboggan::View::ride))
+        return TouchMode::direct;
       return pointing () ? TouchMode::adventure : TouchMode::direct;
     }
 
@@ -577,6 +581,13 @@ namespace moppe {
         }
         return;
       }
+      if (m_ready && m_run && m_run->active () && !overlay_open ()) {
+        if (down && button == platform::PointerButton::Primary &&
+            (!pointing () || (m_heads_up.adventure_button &&
+                              m_heads_up.adventure_button->contains (x, y))))
+          run_menu (Toboggan::ride);
+        return;
+      }
       if (m_ready && m_heads_up.map.open ())
         m_heads_up.map_pointer = std::pair { x, y };
       if (m_ready && play_plan ().scene == PlayScene::customizer &&
@@ -841,6 +852,32 @@ namespace moppe {
       m_teleport_cut = true;
       std::cerr << "moppe: map: teleported to " << meters_value (x_of (target))
                 << ", " << meters_value (z_of (target)) << '\n';
+    }
+
+    void MoppeGame::run_menu (Toboggan::Action page) {
+      m_heads_up.wheel.offer (m_run->menu (page), m_heads_up.using_gamepad);
+      m_live_input.clear ();
+      sync_pointer_capture ();
+    }
+
+    void MoppeGame::visit_run () {
+      if (!m_run)
+        return;
+      if (logic ().m_on_moon)
+        return_to_earth ();
+      m_point.cancel_route ();
+      m_point.target.reset ();
+      m_point.pan = {};
+      session ().set_mode (Doing::on_foot ());
+      auto p = m_run->site.ground ().world (-15.f * u::m, Toboggan::start);
+      session ().clear_controls ();
+      m_teleport_cut = true;
+      m_first_play = false;
+      session ().walker ().spawn (destination_ground (p).on_ground (p),
+                                  m_run->site.forward);
+      session ().settle_camera (surface ());
+      m_run->view = Toboggan::View::gate;
+      run_menu (Toboggan::ride);
     }
 
     void MoppeGame::visit_riga (WheelAction::Kind place) {
@@ -1174,6 +1211,19 @@ namespace moppe {
     }
 
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
+      if (m_run && m_run->active () && m_heads_up.wheel.sheet ()) {
+        const int i = m_heads_up.wheel.index ();
+        dismiss_wheel ();
+        sync_pointer_capture ();
+        if (action && i >= 0 && i < int (m_run->choices.size ())) {
+          const auto choice = m_run->choices[i];
+          if (choice == Toboggan::build || choice == Toboggan::operate)
+            run_menu (choice);
+          else
+            m_run->act (choice);
+        }
+        return;
+      }
       if (m_heads_up.wheel.sheet ()) {
         finish_interaction (action.has_value ());
         return;
@@ -1311,6 +1361,8 @@ namespace moppe {
       if ((destination && action->kind != WheelAction::cable_car) ||
           action->kind == WheelAction::vehicle)
         logic ().m_cable = {};
+      if (action->kind == WheelAction::toboggan)
+        return visit_run ();
       if (swap && action->kind != WheelAction::cable_car &&
           (action->kind == WheelAction::vehicle ||
            driven_machine (logic ().m_doing)))
@@ -1325,6 +1377,13 @@ namespace moppe {
       case WheelAction::downhill_start:
         return sandbox_visit (*action, false);
       case WheelAction::mushroom:
+      case WheelAction::toboggan:
+      case WheelAction::bank:
+      case WheelAction::jump_ramp:
+      case WheelAction::raft:
+      case WheelAction::kiosk:
+      case WheelAction::queue:
+      case WheelAction::dispatch:
       case WheelAction::egg:
       case WheelAction::inspect:
       case WheelAction::approach:
@@ -1988,6 +2047,15 @@ namespace moppe {
         return;
       }
 
+      if (m_run && m_run->active () && !overlay_open () &&
+          k != Key::Screenshot && k != Key::Record) {
+        if (down && (k == Key::Space || k == Key::E || k == Key::Mount ||
+                     k == Key::I || k == Key::Escape || k == Key::Cheat))
+          run_menu (Toboggan::ride);
+        else
+          m_live_input.key (k, down);
+        return;
+      }
       if (down && !overlay_open () && sauna_key (k, pad))
         return;
       if (down && m_interaction.trees ()) {
@@ -2284,6 +2352,7 @@ namespace moppe {
             { .ferry = !m_places.lift.ferry ().empty (),
               .lake = m_heads_up.skating_lake.has_value (),
               .ski_run = m_heads_up.ski_run.has_value (),
+              .toboggan = m_run.has_value (),
               .sauna = m_places.sauna.has_value (),
               .fukusima = m_places.riga.fukusima.has_value (),
               .kalna = m_places.riga.kalna.has_value (),
@@ -2661,6 +2730,8 @@ namespace moppe {
       if (logic ().m_cable.line.outing && !logic ().m_on_moon &&
           (selected == PlayScene::field || selected == PlayScene::point))
         logic ().m_cable.compose (input);
+      if (m_run && m_run->active ())
+        m_run->frame (input);
       m_studio.apply_view (input);
       return input;
     }

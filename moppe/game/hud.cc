@@ -234,6 +234,69 @@ namespace moppe {
           outlines.push_back (pen.close ());
         };
         switch (kind) {
+        case WheelAction::toboggan:
+          add ({ { -11, 6 },
+                 { 8, 0 },
+                 { 11, 2 },
+                 { 12, -1 },
+                 { 9, -4 },
+                 { -11, 2 } });
+          for (int i : { -1, 1 }) {
+            Pen wheel ({ 6.f * i + 2.5f, -4.f - 2 * i });
+            wheel.arc (6.f * i, -4.f - 2 * i, 2.5f, {}, full_turn);
+            outlines.push_back (wheel.close ());
+          }
+          break;
+        case WheelAction::bank:
+          add ({ { -11, 9 },
+                 { -5, 2 },
+                 { 1, -2 },
+                 { 11, -4 },
+                 { 11, -8 },
+                 { -11, -8 } });
+          break;
+        case WheelAction::jump_ramp:
+          add ({ { -11, -7 },
+                 { -11, -4 },
+                 { 0, -2 },
+                 { 11, 7 },
+                 { 11, 3 },
+                 { 2, -5 } });
+          add ({ { 7, -2 }, { 10, 0 }, { 10, -8 }, { 7, -8 } });
+          break;
+        case WheelAction::raft:
+          add ({ { -11, -2 }, { 11, -2 }, { 11, -6 }, { -11, -6 } });
+          add ({ { -9, -2 }, { -9, 10 }, { 3, 7 }, { -6, 4 }, { -6, -2 } });
+          add ({ { -11, -8 }, { 11, -8 }, { 11, -10 }, { -11, -10 } });
+          break;
+        case WheelAction::kiosk: {
+          Pen scoop ({ 6, 4 });
+          scoop.arc (0, 4, 6, {}, full_turn);
+          outlines.push_back (scoop.close ());
+          add ({ { -5, -3 }, { 5, -3 }, { 0, -12 } });
+          break;
+        }
+        case WheelAction::queue:
+          for (int i : { -7, 0, 7 }) {
+            Pen head ({ i + 2.5f, 5 });
+            head.arc (i, 5, 2.5f, {}, full_turn);
+            outlines.push_back (head.close ());
+            add ({ { i - 2.5f, 1 },
+                   { i + 2.5f, 1 },
+                   { i + 2.f, -8 },
+                   { i - 2.f, -8 } });
+          }
+          break;
+        case WheelAction::dispatch:
+          add ({ { -10, -9 },
+                 { 10, -9 },
+                 { 10, -5 },
+                 { 1, -5 },
+                 { 8, 7 },
+                 { 5, 9 },
+                 { -3, -5 },
+                 { -10, -5 } });
+          break;
         case WheelAction::rides:
           return shared::outline (shared::Icon::steering);
         case WheelAction::chart:
@@ -4338,7 +4401,8 @@ namespace moppe {
     HudBox Hud::draw_adventure_button (render::DrawList& dl,
                                        render::TextList& text,
                                        points_t width,
-                                       bool packing) const {
+                                       bool packing,
+                                       bool toboggan) const {
       if (!m_shape)
         return {};
       const auto x = width - 38.f * u::pt, y = 38.f * u::pt;
@@ -4354,8 +4418,15 @@ namespace moppe {
       }
       place_shape (text, m_shape->shade, x, y, 25.f * u::pt, {}, gold, opaque);
       place_shape (text, m_shape->shade, x, y, 23.f * u::pt, {}, pine, opaque);
-      place_shape (
-        text, m_shape->skyline, x, y, 1.28f * u::pt, {}, gold, opaque);
+      place_shape (text,
+                   toboggan ? m_shape->actions[WheelAction::toboggan]
+                            : m_shape->skyline,
+                   x,
+                   y,
+                   1.28f * u::pt,
+                   {},
+                   gold,
+                   opaque);
       const auto hit = 28.f * u::pt;
       return { x - hit, y - hit, x + hit, y + hit };
     }

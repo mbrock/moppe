@@ -344,6 +344,8 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/market_outing.cc
   moppe/game/game_cable.cc
   moppe/game/cable_render.cc
+  moppe/game/toboggan.cc
+  moppe/game/toboggan_render.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES

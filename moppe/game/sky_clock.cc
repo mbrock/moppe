@@ -90,6 +90,8 @@ namespace moppe::game {
   }
 
   GameDate SkyClock::date_at (clock_time_t at) const {
+    if (summer_outing)
+      return GameDate::from_month_day (7, 15);
     return m_start_date.after (
       int (std::floor (hours_since_midnight (at) / 24.)));
   }

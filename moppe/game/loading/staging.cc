@@ -26,6 +26,9 @@ namespace moppe {
                                    const char* walk_name,
                                    bool show_opening) {
       const std::string_view demo_name = m_demo.options ().name;
+      auto summer = world_ground ();
+      summer.winter = false;
+      m_run = Toboggan::find (summer);
       m_heads_up.skating_lake = world_ground ().skating_lake ();
       m_heads_up.ski_run =
         world_ground ().ski_run (session ().snowmobile ().position ());
@@ -105,6 +108,29 @@ namespace moppe {
       auto stage = script_stage ();
       stage.spawn = script_origin ();
       m_walk.stage (stage);
+      if (const char* run = environment ("MOPPE_TOBOGGAN"); run && m_run) {
+        visit_run ();
+        std::cerr << "moppe: summer run " << position_value (m_run->site.at)
+                  << " rise " << meters_value (m_run->rise) << '\n';
+        const bool public_day = std::string_view (run) == "public";
+        if (std::string_view (run) == "film" || public_day) {
+          dismiss_wheel ();
+          for (auto a : { Toboggan::bank,
+                          Toboggan::ramp,
+                          Toboggan::raft,
+                          Toboggan::queue,
+                          Toboggan::kiosk,
+                          Toboggan::lift,
+                          Toboggan::invite })
+            m_run->act (a);
+          if (public_day) {
+            m_run->act (Toboggan::lever);
+            for (int i = 0; i < 15 * 60; ++i)
+              m_run->step (1.f * u::s / 60, {});
+          } else
+            m_run->act (Toboggan::ride);
+        }
+      }
       if (const char* walk = environment ("MOPPE_WALK");
           walk && std::string_view (walk) == "sauna")
         visit_sauna (!environment ("MOPPE_WALK_START_ONLY"));

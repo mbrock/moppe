@@ -43,6 +43,7 @@
 #include <moppe/game/studio_control.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
+#include <moppe/game/toboggan.hh>
 #include <moppe/game/tunnel_render.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/way_back.hh>
@@ -482,6 +483,9 @@ namespace moppe {
       BoulderLandscape m_boulders;
       // What stands at the ends of the roads, and what lives there.
       WorldPlaces m_places;
+      std::optional<Toboggan> m_run;
+      void visit_run ();
+      void run_menu (Toboggan::Action page);
       // Slow results of setting this world out, kept between launches.
       WorkCache m_work;
       void visit_riga (WheelAction::Kind place);

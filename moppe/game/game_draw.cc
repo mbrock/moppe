@@ -310,6 +310,13 @@ namespace moppe {
         m_caster_dl.clear ();
       }
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
+      if (m_run && length (plan (frame.camera.position) -
+                           plan (m_run->site.at)) < 190.f * u::m) {
+        m_caster_dl.clear (frame.camera.position);
+        m_run->draw (m_caster_dl);
+        r.draw_list (m_caster_dl);
+        m_caster_dl.clear ();
+      }
       m_places.riga_landscape.draw (
         r, frame, true, m_places.riga, logic ().m_riga.yard);
       m_places.draw_sauna (
@@ -953,6 +960,9 @@ namespace moppe {
                               0xb05000,
                               m_bus_riders);
       const auto ground = world_ground ();
+      if (m_run && length (plan (frame.camera.position) -
+                           plan (m_run->site.at)) < 190.f * u::m)
+        m_run->draw (m_world_dl.next ());
       sky::draw (m_world_dl.next (),
                  logic ().m_flocks,
                  frame.camera,

@@ -1170,6 +1170,21 @@ build, test, and change the code; read this when working on a feature.
 - **Moon patrol.** Step off the NASA shuttle on the Moon. Face the
   scouts and hold the left mouse button or tap R to fire. Two pulses
   clear a scout. Three contacts restart the wave after three seconds.
+- **The Summer Toboggan Run.** In the vehicle wheel below, choose Places →
+  Summer toboggan on a world with a suitable bank above open water. Ride
+  without braking first. After the berries, press Space or use the corner
+  adventure button, choose Build → Bank, then Send another! Watch from the
+  bend or switch to Lake. Hold S to brake. Try a ramp and a raft, then raise
+  the ramp again. The ring shows the last splash. Each build icon cycles
+  through its variants and removal. Undo restores the previous build.
+  Run → Open calls the shuttle. The kiosk adds a stop for ice cream and
+  the fenced queue doubles capacity. Hold gate leaves dispatch to you.
+  In Bus, hold W to bring the shuttle to the stop. In Rescue, use W/S
+  to meet a swimmer. Player changes the local rider for up to six taking
+  turns on one device. Walk returns to ordinary play; the run keeps going
+  in this world session. `MOPPE_OPENING=none MOPPE_TOBOGGAN=1` starts on
+  the wheel. `MOPPE_TOBOGGAN=public` starts on the first busload with the
+  gate held. Record a built run with `tools/record outing.mp4 toboggan`.
 - Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
   Work, Air & sea and Places. Use `W` and `S` or the arrow keys to pick a silhouette.

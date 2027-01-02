@@ -153,6 +153,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/sand_digger_test.cc
     tests/game/demo_test.cc
     tests/game/downhill_test.cc
+    tests/game/toboggan_test.cc
     tests/game/water_spray_test.cc
     tests/file_output_test.cc
     tests/work_cache_test.cc

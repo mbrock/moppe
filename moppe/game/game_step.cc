@@ -191,7 +191,7 @@ namespace moppe::game {
     auto& wheel = m_heads_up.wheel;
     if (!wheel.open ())
       return;
-    if (wheel.sheet () &&
+    if (wheel.sheet () && !(m_run && m_run->active ()) &&
         !keep_sheet (Interaction::Presence { interaction_present () }))
       return;
     if (wheel.page () == ActionWheel::gear &&
@@ -299,6 +299,7 @@ namespace moppe::game {
   }
 
   void MoppeGame::update_sky (seconds_t total_time) {
+    m_sky.summer_outing = m_run && m_run->active ();
     m_sky.update (logic (), total_time);
     const auto before = play_date ();
     const auto today = m_sky.date_at (logic ().m_day_hours);
@@ -594,7 +595,11 @@ namespace moppe::game {
       (m_point.road || m_point.stopping || m_point.pull.held ||
        !m_point.path.empty () || m_point.search.pending ());
     const auto nearby = traffic (steering);
-    if (m_point.enabled && logic ().m_riga.yard.sliding) {
+    if (m_run && (!m_run->active () || !m_heads_up.wheel.open ()))
+      m_run->step (dt, input);
+    if (m_run && m_run->active ()) {
+      input = {};
+    } else if (m_point.enabled && logic ().m_riga.yard.sliding) {
       // The arrival at the bottom owns a fresh camera anchor. An
       // earlier click pointed at the landing, a storey above us.
       m_point.cancel_route ();

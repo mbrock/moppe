@@ -45,6 +45,7 @@ namespace moppe::game {
     void begin (GameLogicState& logic, std::uint32_t seed);
     void next_season (const GameLogicState& logic);
     GameDate date_at (clock_time_t at) const;
+    bool summer_outing = false;
 
     // The clouds, the weather, the sky, and the fog at `total_time` into
     // play, written into the logic. Weather remains part of the world

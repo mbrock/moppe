@@ -102,6 +102,20 @@ namespace moppe::game {
       return "Ski run";
     case cable_car:
       return "Cable car";
+    case toboggan:
+      return "Summer toboggan";
+    case bank:
+      return "Bank";
+    case jump_ramp:
+      return "Ramp";
+    case raft:
+      return "Raft";
+    case kiosk:
+      return "Ice cream";
+    case queue:
+      return "Queue";
+    case dispatch:
+      return "Dispatch";
     case boots:
       return "Hiking boots";
     case pogo:
@@ -374,6 +388,7 @@ namespace moppe::game {
     add (available.fukusima, WheelAction::fukusima);
     add (available.kalna, WheelAction::kalna);
     add (available.hola, WheelAction::hola);
+    add (available.toboggan, WheelAction::toboggan);
     add (available.sauna, WheelAction::sauna);
     add (available.rally, WheelAction::rally_start);
     add (available.downhill, WheelAction::downhill_start);

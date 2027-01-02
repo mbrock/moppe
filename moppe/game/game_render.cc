@@ -725,6 +725,7 @@ namespace moppe {
            (frame.visibility.game_hud && !scan_visible ()));
         const auto top = letter ? platform::safe_insets ().top : points_t {};
         auto hud = hud_world ();
+        hud.toboggan = m_run && m_run->active ();
         if (letter)
           hud.caption_top = letter_margin (r);
         m_heads_up.draw (r, hud, m_opening, frame);

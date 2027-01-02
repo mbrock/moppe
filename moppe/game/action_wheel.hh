@@ -35,6 +35,13 @@ namespace moppe::game {
       lake,
       ski_run,
       cable_car,
+      toboggan,
+      bank,
+      jump_ramp,
+      raft,
+      kiosk,
+      queue,
+      dispatch,
       resume,
       controls,
       quit,
@@ -241,6 +248,7 @@ namespace moppe::game {
       bool ferry = false;
       bool lake = false;
       bool ski_run = false;
+      bool toboggan = false;
       bool sauna = false;
       bool fukusima = false;
       bool kalna = false;

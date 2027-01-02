@@ -20,6 +20,7 @@
 #   hola-cove   the new common, the baths and the walk from the Caddy
 #   hola-scout, hola-trailer, hola-close  Scouting and earlier rolls
 #   play      on foot at the trailhead, no opening (the default)
+#   toboggan  the banked turn and the jump onto the lake
 #   rally     drive the gravel circuit with throttle alone
 #   downhill  ride the club run without jets (MOPPE_DOWNHILL=1, 2, ...)
 #   downhill-approach  follow the signed route from the road to the grid
@@ -296,6 +297,11 @@ case $scene in
   hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival|hola-cove)
     exec bash "$root/film/hola" "$output" "${scene#hola-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
+  toboggan)
+    stage MOPPE_TOBOGGAN=film MOPPE_SEASON=summer MOPPE_OPENING=none MOPPE_HUD=none \
+      MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5 MOPPE_WEATHER=clear
+    set -- --world-size 10 "$@"
+    : "${seconds:=12}" ;;
   rally) stage MOPPE_DEMO=rally; : "${seconds:=18}" ;;
   downhill) stage MOPPE_DEMO=downhill; : "${seconds:=18}" ;;
   downhill-approach) stage MOPPE_DEMO=downhill-approach; : "${seconds:=18}" ;;

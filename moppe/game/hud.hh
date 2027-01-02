@@ -473,7 +473,8 @@ namespace moppe {
       HudBox draw_adventure_button (render::DrawList&,
                                     render::TextList&,
                                     points_t width,
-                                    bool packing) const;
+                                    bool packing,
+                                    bool toboggan = false) const;
 
       // A centred key-and-action prompt at the bottom of the frame, as
       // used in play; the cinematic reuses it for its ride prompt.

@@ -79,6 +79,7 @@ namespace moppe::game {
     TerminalContext terminal_context {};
     seconds_t fire_notice_age = 100.0f * u::s;
     points_t caption_top {};
+    bool toboggan = false;
     const RoadRide* ride = nullptr;
     const RoadLead* lead = nullptr;
     Navigator::RideState ride_state = Navigator::RideState::normal;
