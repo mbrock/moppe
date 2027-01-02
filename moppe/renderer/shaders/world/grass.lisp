@@ -111,6 +111,7 @@
                                 (swizzle heath :y) up))
          (exposure (exposed-granite (swizzle bedrock :x) pocket up))
          (soil (* (- 1.0 (smoothstep 0.30 0.48 exposure))
+                  (- 1.0 (swizzle bedrock :w))
                   (- 1.0 (smoothstep 0.39 0.57 (swizzle scars :z)))))
          (rooted (* smothered light damp standable cleared variation alpine
                     (- 1.0 snow) ashore))

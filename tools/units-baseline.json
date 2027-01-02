@@ -43,8 +43,8 @@
     },
     "Game logic": {
       "share": 98.8,
-      "files": 360,
-      "typed": 11059,
+      "files": 361,
+      "typed": 11065,
       "raw_float": 50,
       "raw_vector": 79,
       "escapes": 4696
@@ -103,7 +103,7 @@
       "typed": 5624,
       "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2696
+      "escapes": 2698
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -122,12 +122,12 @@
       "escapes": 529
     },
     "Terrain & world generation": {
-      "share": 94.3,
+      "share": 94.4,
       "files": 82,
-      "typed": 3070,
+      "typed": 3083,
       "raw_float": 140,
       "raw_vector": 44,
-      "escapes": 908
+      "escapes": 910
     },
     "Tests": {
       "share": 72.0,
