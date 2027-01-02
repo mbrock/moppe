@@ -127,30 +127,43 @@ namespace moppe::game {
       dl.push ();
       dl.translate (displacement (x, h, z));
       dl.mult (Mat4::basis ({ 1, 0, 0 }, { -slope, 1, 0 }, { 0, 0, 1 }));
-      const auto line =
-        std::clamp (.052f * m - p.underside (), -tall + .001f * m, -.01f * m);
-      dl.material (0.f, .33f, .31f);
-      building_box (dl,
-                    -r,
-                    -tall,
-                    -r,
-                    r,
-                    line,
-                    r,
-                    { .16f, .15f, .085f },
-                    mat.timber,
-                    .005f * m);
-      dl.material (0.f, .74f, .03f);
-      building_box (dl,
-                    -r,
-                    line,
-                    -r,
-                    r,
-                    {},
-                    r,
-                    p.tended () ? tar : silver,
-                    mat.timber,
-                    .005f * m);
+      // The stain climbs the fibres unevenly. Share the cut between
+      // courses so there's no bevel or second end cap at the waterline.
+      const auto a = r - .009f * m;
+      const std::array rim {
+        displacement (-a, {}, -r), displacement (a, {}, -r),
+        displacement (r, {}, -a),  displacement (r, {}, a),
+        displacement (a, {}, r),   displacement (-a, {}, r),
+        displacement (-r, {}, a),  displacement (-r, {}, -a)
+      };
+      const auto tide = [&] (int i) {
+        const auto phase = scalar_value ((z + x * 3) / (1.f * m)) * u::rad;
+        const auto ripple = moppe::sin (phase + i * tau * 3 / 8);
+        return std::clamp ((.056f + .028f * ripple) * m - p.underside (),
+                           -tall + .002f * m,
+                           -.006f * m);
+      };
+      dl.set_texture (mat.timber, true);
+      for (int i = 0; i < 8; ++i) {
+        const auto k = (i + 1) % 8;
+        const auto n = direction_of (rim[i] + rim[k]);
+        const auto low = rim[i] + along (world_up, tide (i));
+        const auto high = rim[k] + along (world_up, tide (k));
+        dl.material (0.f, .38f, .14f);
+        dl.color (.19f, .16f, .09f);
+        mesh_primitives::building_face<4> (dl,
+                                           { rim[i] - along (world_up, tall),
+                                             low,
+                                             high,
+                                             rim[k] - along (world_up, tall) },
+                                           n);
+        dl.material (0.f, .76f, 0.f);
+        dl.color (p.tended () ? tar : silver);
+        mesh_primitives::building_face<4> (
+          dl, { low, rim[i], rim[k], high }, n);
+        mesh_primitives::building_face<3> (
+          dl, { rim[i], {}, rim[k] }, world_up);
+      }
       dl.pop ();
     }
 
@@ -225,19 +238,20 @@ namespace moppe::game {
       // is sawn across the pier. Stagger the knot pattern by cut.
       dl.push ();
       dl.mult (Mat4::basis ({ 0, 0, -1 },
-                            { 0, 1, 0 },
                             { 1, 0, 0 },
+                            { 0, -1, 0 },
                             { -meters_value (shift), 0, 0 }));
       building_box (dl,
                     -z - half,
-                    -Brygga::plank,
                     -w + end + shift,
-                    -z + half,
                     {},
+                    -z + half,
                     w + end * .61f + shift,
+                    Brygga::plank,
                     fresh ? DisplayColor (.84f, .64f, .37f) : color,
                     timber,
-                    fresh ? .006f * m : .004f * m);
+                    fresh ? .006f * m : .005f * m,
+                    fastened ? .42f * m : meters_t {});
       dl.pop ();
       if (!fastened)
         return;
@@ -263,26 +277,30 @@ namespace moppe::game {
       const auto half = (p.pitch () - Brygga::joint) / 2;
       const auto care = p.care.numerical_value_in (one);
       const auto worn =
-        mix_display (silver, { .47f, .35f, .25f }, care * blend_weight[one]);
+        mix_display (silver, { .54f, .43f, .31f }, care * blend_weight[one]);
       dl.material (0.f, .79f, 0.f);
+      dl.push ();
+      dl.mult (Mat4::basis ({ 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 }));
       for (const auto x : { -beam, beam })
         building_box (dl,
                       x - .064f * m,
-                      p.underside () - p.deck,
                       {},
+                      Brygga::plank,
                       x + .064f * m,
-                      -Brygga::plank,
                       p.length - .119f * m,
+                      p.deck - p.underside (),
                       p.tended () ? tar : worn,
                       mat.timber,
                       .004f * m);
+      dl.pop ();
       const int n = p.boards - int (p.missing_end ());
       for (int i = 0; i < n; ++i) {
         const auto z = (i + .5f) * p.pitch ();
         const auto fresh = p.tended () && i == p.boards - 1;
         const auto tooth = ((i * 13 + 19) % 37 - 18) * .001f * m;
         const auto end = tooth * (1.f - care);
-        const auto tone = (.92f + .013f * ((i * 7) % 13)) * scale_factor[one];
+        const auto tone =
+          (.85f + .025f * ((i * 5 + i / 3) % 13)) * scale_factor[one];
         const auto shift = ((i * 17) % 31) * .063f * m;
         plank (dl,
                p,
@@ -308,7 +326,33 @@ namespace moppe::game {
       };
       dl.material (.5f, .8f, 0.f);
       dl.color (rust);
-      const int count = 27;
+      // Stay interlocked even on wider stages. The eyes pass through
+      // iron washers into the face of the outer bearer.
+      for (auto x : { -spread, spread }) {
+        mesh_primitives::emit_cyl_z (dl,
+                                     x,
+                                     -.11f * m,
+                                     p.length - .006f * m,
+                                     end - .012f * m,
+                                     .046f * m,
+                                     .04f * m,
+                                     10,
+                                     rust,
+                                     iron);
+        mesh_primitives::emit_cyl_z (dl,
+                                     x,
+                                     -.11f * m,
+                                     end - .012f * m,
+                                     end + .014f * m,
+                                     .012f * m,
+                                     .012f * m,
+                                     8,
+                                     iron,
+                                     rust);
+      }
+      const int count =
+        2 *
+        int (std::ceil (scalar_value (hypot (spread, hang * 2) / (.066f * m))));
       for (int j = 0; j <= count; ++j) {
         const auto t = (2.f * j) / count - 1.f;
         const auto c = center (t);
@@ -333,19 +377,49 @@ namespace moppe::game {
       const auto x = p.half_width - .16f * m;
       const auto z = p.length - .50f * m;
       dl.material (0.f, .77f, 0.f);
+      dl.push ();
+      dl.mult (Mat4::basis ({ 0, 0, -1 }, { 1, 0, 0 }, { 0, -1, 0 }));
       building_box (dl,
+                    -p.length,
                     -p.half_width,
-                    -.18f * m,
-                    p.length - .119f * m,
+                    Brygga::plank,
+                    .119f * m - p.length,
                     p.half_width,
-                    -Brygga::plank,
-                    p.length,
-                    tar,
+                    .18f * m,
+                    p.tended () ? oak : silver,
                     mat.timber,
-                    .005f * m);
+                    .007f * m,
+                    .31f * m);
+      dl.pop ();
       if (!p.tended ()) {
         chain (dl, p);
         return;
+      }
+
+      // Through bolts fasten the header to the ends of both stringers.
+      dl.material (.48f, .62f, 0.f);
+      for (int s : { -1, 1 }) {
+        const auto bolt = s * (p.half_width - Brygga::inset);
+        mesh_primitives::emit_cyl_z (dl,
+                                     bolt,
+                                     -.112f * m,
+                                     p.length - .002f * m,
+                                     p.length + .006f * m,
+                                     .038f * m,
+                                     .037f * m,
+                                     12,
+                                     iron,
+                                     rust);
+        mesh_primitives::emit_cyl_z (dl,
+                                     bolt,
+                                     -.112f * m,
+                                     p.length + .006f * m,
+                                     p.length + .024f * m,
+                                     .023f * m,
+                                     .021f * m,
+                                     6,
+                                     iron,
+                                     iron);
       }
 
       // The tie of the moored boat comes to the lower bollard.
@@ -355,19 +429,35 @@ namespace moppe::game {
         dl, -x, z, .03f * m, .33f * m, .092f * m, .087f * m, 16, iron);
       emit_cyl_y (
         dl, -x, z, .33f * m, .38f * m, .124f * m, .115f * m, 16, iron);
+      for (int i = 0; i < 4; ++i) {
+        const auto a = (2 * i + 1) * tau / 8;
+        emit_cyl_y (dl,
+                    -x + .117f * m * moppe::cos (a),
+                    z + .117f * m * moppe::sin (a),
+                    .034f * m,
+                    .046f * m,
+                    .014f * m,
+                    .012f * m,
+                    6,
+                    rust);
+      }
       obstacles.push_back ({ .root = world (j, -x, {}, z),
                              .height = .38f * m,
                              .radius = .13f * m });
       dl.material (0.f, .91f, 0.f);
       dl.color (cord);
-      render::cord (dl, { .014f * m, 7 }, 129, [&] (std::size_t k) {
-        const auto a = k * tau / 32;
-        return displacement (-x + .106f * m * moppe::cos (a),
-                             .055f * m + k * .0009f * m,
-                             z + .106f * m * moppe::sin (a));
-      });
+      render::cord (dl,
+                    { .014f * m, 7, DisplayColor { .49f, .36f, .21f } },
+                    129,
+                    [&] (std::size_t k) {
+                      const auto a = k * tau / 32;
+                      return displacement (-x + .106f * m * moppe::cos (a),
+                                           .062f * m + k * .0009f * m,
+                                           z + .106f * m * moppe::sin (a));
+                    });
 
       // Copper rain cap and four cage bars around a small harbour light.
+      dl.material (0.f, .74f, 0.f);
       building_box (dl,
                     x - .082f * m,
                     {},
