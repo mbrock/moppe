@@ -735,7 +735,7 @@ namespace moppe::game::sand {
     case DigStroke::idle:
       if (!p.natural && p.castle.towers < 3) {
         if (p.bucket.load >= SandCastle::mould)
-          return p.crew.paired ? "Pail ready!  ·  Dig the next load"
+          return p.crew.paired ? "Pail ready!  ·  Your friend builds"
                                : "Pail ready!  ·  R to build a tower";
         if (p.digger.load > cubic_meters_t {}) {
           if (p.crew.paired)
