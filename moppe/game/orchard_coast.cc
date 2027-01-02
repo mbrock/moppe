@@ -245,9 +245,7 @@ namespace moppe::game {
         visits.push_back (
           { alpine ? "Blåisen glacier" : "Ochre desert", *arrival });
     }
-    // A projecting chalk bed against the steep bank. Intersect a wave
-    // ellipse with each fractured column. Only add rock outside the
-    // height surface: no buried terrain triangles across the opening.
+    // The fine terrain stream owns the projecting bed and its wave notch.
     const auto toe = plan_position (19273.f * m, 9590.f * m);
     const meters_t sea (world.params ().water_level);
     const auto strand = toe + plan_displacement ({}, -25.f * m);
@@ -258,74 +256,9 @@ namespace moppe::game {
       cliff = height (p + plan_displacement ({}, 15.f * m)) > sea + 22.f * m &&
               free (p) && free (p + plan_displacement ({}, -10.f * m));
     }
-    if (cliff) {
-      render::DrawList rock;
-      rock.lit (true);
-      rock.fogged (true);
-      const auto base = at_height (toe, sea);
-      // Loft the face through shared samples. Both shoulders and the
-      // crown disappear into the bank rather than ending in flat caps.
-      constexpr auto step = .25f * m;
-      const auto depth = [&] (int i, int j) -> meters_t {
-        const auto x = i * step, y = j * step;
-        const auto joint = (.22f * i + .034f * j) * u::rad;
-        const auto layer =
-          (.65f * j - .041f * i + .36f * libm::sin (joint)) * u::rad;
-        const auto lip = (1.3f + .49f * libm::sin (joint) - .025f * i) * m;
-        const auto cut = length (plan_displacement (x, 1.74f * (y - lip)));
-        const auto hollow = std::max (meters_t {}, 7.f * m - cut);
-        // Flutes follow the joints, interrupted by harder sloping beds.
-        const auto flute =
-          libm::sin (joint + .19f * libm::cos (layer) * u::rad);
-        const auto relief =
-          .88f * flute + .53f * std::abs (libm::sin (2.7f * joint)) +
-          .22f * libm::sin (layer) + .11f * libm::cos (4.3f * joint + layer) +
-          .057f * libm::sin ((i * 3.71f + j * 7.53f + i * j * .93f) * u::rad);
-        return (-11.f + relief + .000009f * i * i * i * i) * m +
-               1.43f * hollow + .038f * y * j * .25f +
-               1.45f * std::max (meters_t {}, y - 11.f * m);
-      };
-      rock.begin (render::Prim::Triangles);
-      for (int i = -40; i < 40; ++i) {
-        for (int j = -8; j < 76; ++j) {
-          const auto a = depth (i, j), b = depth (i + 1, j);
-          const auto c = depth (i, j + 1), d = depth (i + 1, j + 1);
-          const auto face = (a + b + c + d) * .25f;
-          if (face < 14.f * m)
-            collider (base,
-                      i * step,
-                      j * step,
-                      face,
-                      (i + 1) * step,
-                      (j + 1) * step,
-                      14.f * m);
-          const auto p = panel_point (i * step, j * step, a);
-          const auto q = panel_point ((i + 1) * step, j * step, b);
-          const auto r = panel_point (i * step, (j + 1) * step, c);
-          const auto s = panel_point ((i + 1) * step, (j + 1) * step, d);
-          for (auto tri : { std::array { p, r, q }, std::array { q, r, s } }) {
-            const auto n =
-              normalized (cross (displacement_value (tri[1] - tri[0]),
-                                 displacement_value (tri[2] - tri[0])));
-            const auto stain =
-              .069f * libm::sin ((.42f * j - .038f * i) * u::rad) +
-              .045f *
-                libm::cos ((1.89f * j + .91f * i + i * j * .47f) * u::rad);
-            const auto shade = stain + .23f * std::min (0.f, n[1]) -
-                               .24f * std::clamp (1.f - .32f * j, 0.f, 1.f);
-            rock.color (
-              DisplayColor (.66f + shade, .64f + shade, .59f + shade));
-            rock.normal (n);
-            for (const auto& v : tri)
-              rock.vertex (v);
-          }
-        }
-      }
-      rock.end ();
-      banks.push_back ({ renderer.create_mesh (rock), base });
+    if (cliff)
       visits.push_back (
         { "Chalk cliffs", toe + plan_displacement ({}, 60.f * m) });
-    }
 
     // The river cuts into a much steeper flank than the orchard. Stagger
     // the lanes across the fall line. Keep a stair-width gap between homes.

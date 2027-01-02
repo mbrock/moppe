@@ -270,6 +270,7 @@ namespace moppe {
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_tunnels.draw (r, frame.camera.position, true);
+      m_places.cliffs.draw (r, frame.camera.position);
       m_places.orchard.draw (r, frame.camera.position);
       m_places.city.draw (
         r, frame.camera.position, m_phone.preview (logic ().m_city_style));
@@ -507,6 +508,7 @@ namespace moppe {
       // Fill depth from nearby vaults before shading the hillside above
       // them. Portal cutouts in that hillside need fragment tests.
       m_tunnels.draw (r, frame.camera.position);
+      m_places.cliffs.draw (r, frame.camera.position);
       m_places.orchard.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,

@@ -16,7 +16,8 @@ tools/record biomes.mp4 biomes --size 1920x1080 --sheet
 
 The road survey now runs on the uplifted coastline. The original land
 still works, but old routes, starting points and outing coordinates can
-move. Smaller maps keep their original landscape. The recording presets
+move. Smaller maps keep their climate and can grow local rock ledges too.
+The recording presets
 use cinematic lighting at full scale. On Chapel look for `traced ...
 lighting rays against ... triangles` in the log. A terrain fallback is
 not a hardware trace.
@@ -109,13 +110,23 @@ edits against a cove's escape clearance. Compare both signs of the
 original and proposed shore with [the shore survey](shore-centers.md)
 before promoting any edit. Reject a lost mouth or navigable passage.
 
-The second use is solid geometry. At (19.273, 9.590) km the wave notch
-is in a projecting bed. Each sample recedes by its distance inside the
-cut. The scene and shadows use a continuous mesh. Box3D and the walker
-use solid spans averaged from each 25 cm patch of the same face. This
-leaves the underlying earth intact. To cut deeper into the bank would
-require replacing the height surface in that tile and pinning the new
-mesh to its rim. Reserve [rock relief](rock-relief.md) for small joints.
+The second use is solid geometry. Look inland from (19.262, 9.569) km
+at water level. The sea has eaten into the foot of a projecting chalk
+bed. The top of the notch can stand above open water. The old colliders
+approximated the face with thousands of small boxes. Now the walker,
+vehicle ground patch, scene and shadow passes share the triangles.
+
+[Cliff tiles](../moppe/game/cliff_tiles.cc) follow the rider and the
+camera separately. On the published land each spans eight fine cells,
+39.0625 m. Steep banks expose rock, the tidal band cuts a recess, and
+shallow water near the chalk shore can hold a detached stack. A road
+below the face can set the direction of successive blasted benches.
+Workers sample a signed field only where needed. [Dual Contouring](../moppe/terrain/dual_contour.hh)
+fits the local tangent planes in each crossing cell. The outside ring
+returns to the fine height samples. The underlying heightfield stays in
+place under the ledges, so this can undercut a projection but cannot
+bore through the original bank. Existing tunnel portals use their own
+heightfield cutouts. See also [rock relief](rock-relief.md).
 
 ## The next ride should follow the water
 

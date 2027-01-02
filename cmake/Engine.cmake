@@ -349,6 +349,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/toboggan.cc
   moppe/game/toboggan_render.cc
   moppe/game/orchard_coast.cc
+  moppe/game/cliff_tiles.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES

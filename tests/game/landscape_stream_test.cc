@@ -1,11 +1,56 @@
+#include <moppe/game/cliff_tiles.hh>
 #include <moppe/game/landscape_stream.hh>
+#include <moppe/game/places.hh>
 
+#include <tests/game/road_fixture.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <atomic>
 #include <map>
 #include <stdexcept>
 #include <thread>
+
+MOPPE_TEST (cliff_stream_publishes_and_retires_a_solid_ledge) {
+  using namespace moppe;
+  constexpr auto m = u::m;
+  test::RoadFixture site (
+    [] (float, float z) {
+      return (100.f + std::clamp (2.f * (z - 300.f), -60.f, 60.f)) * u::m;
+    },
+    1280.f * m,
+    64,
+    0.f * m,
+    200.f * m);
+  const auto& surface = site.generated.surface ();
+  terrain::FineTerrainCache fine (
+    surface.domain (),
+    spatial::get<terrain::surface_elevation> (surface),
+    { .steps = terrain::iteration_count (0) });
+  const auto eye = position ({ 335, 100, 288 });
+  fine.prime_around (plan (eye));
+  site.trunks.set_trunks ({}, plan_extent (1280.f * m, 1280.f * m));
+  site.trunks.focus (eye);
+  test::RecordingRenderer renderer;
+  game::CliffTiles cliffs;
+  FrameWorkers workers;
+  FrameWorkers::Batch batch (workers);
+  const auto stream = [&] (position_t at) {
+    cliffs.stream (
+      renderer, site.trunks, site.generated, {}, fine, at, at, batch, true);
+  };
+  // Stop just short of the bank. Only the projecting rock can hit.
+  const auto sweep = [&] {
+    const displacement_t point[] = { displacement ({ 0, 0, 0 }) };
+    return site.trunks.cast_solid (
+      eye, point, .2f * m, displacement ({ 0, 0, 11 }));
+  };
+  stream (eye);
+  MOPPE_CHECK (!renderer.baked_vertex_counts.empty ());
+  MOPPE_CHECK (sweep () < 1.f * proportion[one]);
+  stream (position ({ 335, 100, 800 }));
+  MOPPE_CHECK (sweep () == 1.f * proportion[one]);
+}
 
 MOPPE_TEST (a_frame_joins_all_tile_jobs_on_exit_and_reports_worker_errors) {
   moppe::FrameWorkers workers;

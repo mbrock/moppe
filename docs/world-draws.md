@@ -40,6 +40,7 @@ pass. No source line numbers belong in this file.
 | `places.cc` | mesh | `m_rowboat m_rowboat` | `game/places.cc:moored_hull` Five sections at resting water level, ignoring wave bob. |
 | `places.cc` | list | `rope_dl` | Exception: mooring line flexes between boat and pier. |
 | `orchard_coast.cc` | mesh_at | `bank.mesh grove` | `game/game_world.cc:MoppeGame::settle_obstacles` Coastal terraces and trees register as boxes and trunks. |
+| `cliff_tiles.cc` | mesh_at | `tile.mesh` | `game/cliff_tiles.cc:CliffTiles::stream` The same indexed rock faces feed the walker and vehicles via set_tile_rock. |
 | `alpine_city.cc` | mesh | `d<detail?*facade.near:*facade.far m_items[item]` | `game/alpine_city.cc:AlpineCity::plan` Building rooms and street fixture obstacles share the plot frame. |
 | `alpine_city.cc` | mesh | `plot.paving` | Exception: surface finish on the street, no extra step. |
 | `alpine_city.cc` | mesh | `m_items[planter] m_items[leaf]` | Exception: upper façade flowers and loose leaves, not ground planters. |

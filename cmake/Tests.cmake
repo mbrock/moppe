@@ -29,6 +29,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/spatial/footprint_test.cc
     tests/spatial/search_test.cc
     tests/terrain/domain_test.cc
+    tests/terrain/dual_contour_test.cc
     tests/terrain/geological_test.cc
     tests/terrain/lithology_test.cc
     tests/terrain/lowest_ready_test.cc

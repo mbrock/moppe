@@ -657,6 +657,7 @@ namespace moppe {
                         m_boulders.colliders ().begin (),
                         m_boulders.colliders ().end ());
       const terrain::TerrainDomain& domain = surface ().domain ();
+      m_places.cliffs = {};
       m_trunk_field.set_trunks (
         std::move (obstacles),
         plan_extent (domain.period_x (), domain.period_z ()));

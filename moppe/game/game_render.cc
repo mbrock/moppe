@@ -355,6 +355,15 @@ namespace moppe {
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
           const auto revision = upload_fine_terrain (r, prime_ground);
+          m_places.cliffs.stream (r,
+                                  m_trunk_field,
+                                  generated_world (),
+                                  m_places.layout,
+                                  *m_fine_terrain,
+                                  frame.camera.position,
+                                  session ().subject_position (),
+                                  batch,
+                                  prime_ground || m_capture.taking_still ());
           std::optional<PlacesLandscape::Stream> stream;
           if (!prime && !m_capture.taking_still () && batch.parallel ())
             stream.emplace (

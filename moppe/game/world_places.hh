@@ -12,6 +12,7 @@
 #include <moppe/game/build_steps.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
+#include <moppe/game/cliff_tiles.hh>
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
@@ -179,6 +180,7 @@ namespace moppe::game {
     RigaWalkways riga_walk;
     RigaLandscape riga_landscape;
     OrchardCoast orchard;
+    CliffTiles cliffs;
     BusView bus_view;
     Railway railway;
     SaunaModel sauna_model;

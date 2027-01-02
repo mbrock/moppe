@@ -43,6 +43,8 @@ namespace moppe::terrain {
     struct Fit {
       Grid cell;
       std::array<std::array<double, 4>, 3> rows {};
+      displacement_t sum {};
+      int crossings = 0;
 
       void add (displacement_t offset, meters_t spacing, direction_t n) {
         const auto p = displacement_value (offset) / meters_value (spacing);
@@ -51,6 +53,8 @@ namespace moppe::terrain {
         const auto distance = double (p[0]) * normal[0] +
                               double (p[1]) * normal[1] +
                               double (p[2]) * normal[2];
+        sum += offset;
+        ++crossings;
         for (int i = 0; i < 3; ++i) {
           for (int j = 0; j < 3; ++j)
             rows[i][j] += double (normal[i]) * normal[j];
@@ -68,9 +72,16 @@ namespace moppe::terrain {
               for (int j = i + 1; j < 4; ++j)
                 rows[k][j] -= rows[k][i] * rows[i][j];
         }
+        // On curved beds the tangent planes can meet far outside the
+        // cell. Clamping each axis separately folds neighbouring faces
+        // onto a corner. Fall back to a point on the crossing polygon.
+        const bool outside = std::ranges::any_of (
+          rows, [] (const auto& row) { return row[3] < 0.0 || row[3] > 1.0; });
         auto coordinate = [&] (int i) {
-          return (cell[i] + float (std::clamp (rows[i][3], 0.0, 1.0))) *
-                 spacing;
+          if (outside)
+            return cell[i] * spacing +
+                   displacement_value (sum)[i] * u::m / float (crossings);
+          return (cell[i] + float (rows[i][3])) * spacing;
         };
         return displacement (coordinate (0), coordinate (1), coordinate (2));
       }
