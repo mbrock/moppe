@@ -691,6 +691,10 @@ namespace moppe::game {
                             nearby.visitors (),
                             &around);
     m_company.carry_along (session (), input, dt, m_trunk_field);
+    // A crossed grab can turn us into the passenger this tick. Releasing
+    // our old grip must not clear the passenger's acknowledgement.
+    if (session ().carry.load == Load::none)
+      m_point.gripping = false;
     const auto& hiker = session ().walker ();
     if (logic ().m_doing == Doing::on_foot () && hiker.grounded () &&
         !session ().carry.carried_by && !logic ().m_camp.resting &&

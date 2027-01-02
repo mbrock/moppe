@@ -781,6 +781,13 @@ namespace moppe::game {
       walker.heading = mix_direction (a.walker->heading, b.walker->heading, t);
       walker.ground_normal =
         mix_direction (a.walker->ground_normal, b.walker->ground_normal, t);
+      // The hands and the load share a feet-relative grip. Never sweep
+      // from one object to another, or from empty hands on pickup.
+      if (walker.carry.load != Load::none &&
+          a.walker->carry.load == walker.carry.load &&
+          a.walker->carry.peer == walker.carry.peer)
+        walker.carry.centre =
+          mix (a.walker->carry.centre, b.walker->carry.centre, within);
       walker.velocity = mix (a.walker->velocity, b.walker->velocity, within);
       walker.stride_speed =
         mix (a.walker->stride_speed, b.walker->stride_speed, within);

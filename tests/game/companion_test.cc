@@ -2851,6 +2851,90 @@ MOPPE_TEST (companions_see_the_same_ski_carve_and_tuck) {
     mid.walker->runners.brake.numerical_value_in (one), .2f, .01f);
 }
 
+MOPPE_TEST (two_friends_reaching_together_settle_on_one_carrier) {
+  test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                          256.f * u::m,
+                          17,
+                          1.f * u::m,
+                          20.f * u::m);
+  const WorldSummary world {
+    .tag = world_tag ("lift"), .seed = 123, .resolution = 17, .extent_hm = 3
+  };
+  MemoryHub hub ({ .latency = .035 * si::second });
+  MushroomPatch mushrooms;
+  mov::TrunkField trunks;
+  std::array<Companionship, 2> friends;
+  std::array<std::unique_ptr<GameSession>, 2> sessions;
+  for (int i = 0; i < 2; ++i) {
+    sessions[i] =
+      std::make_unique<GameSession> (yard.params, yard.generated.surface ());
+    sessions[i]->start_on_foot ();
+    friends[i].link = CompanionLink::attach (
+      hub.join ("peer-" + std::to_string (i)),
+      [&] { return hub.now (); },
+      12 - i);
+    friends[i].link->set_world (world);
+  }
+  const auto play = [&] {
+    constexpr auto dt = 1.f / 60 * u::s;
+    for (int tick = 0; tick < 36; ++tick) {
+      hub.advance (1.0 / 60 * si::second);
+      for (int i = 0; i < 2; ++i) {
+        auto& s = *sessions[i];
+        friends[i].hear (mushrooms, world);
+        friends[i].carry_along (s, {}, dt, trunks);
+        friends[i].follow (s, world, yard.ground (), false, dt);
+      }
+    }
+  };
+  play ();
+  auto& a = sessions[0]->carry;
+  auto& b = sessions[1]->carry;
+  a = { Load::log, 0, displacement (Vec3 (.2f, 1.f, .4f)) };
+  b = { Load::pail, 0, displacement (Vec3 (0, .8f, .6f)) };
+  play ();
+  for (int i = 0; i < 2; ++i) {
+    const auto remote = friends[i].snapshots ();
+    MOPPE_CHECK (remote.size () == 1 && remote.front ().walker);
+    const auto& held = remote.front ().walker->carry;
+    const auto& sent = sessions[1 - i]->carry;
+    MOPPE_CHECK (held.load == sent.load);
+    MOPPE_CHECK ((held.centre - sent.centre).magnitude () < .001f * u::m);
+  }
+  a = b = {};
+  play ();
+  MOPPE_CHECK (friends[1].snapshots ().front ().walker->carry.load ==
+               Load::none);
+  a = { Load::companion, 11 };
+  b = { Load::companion, 12 };
+  play ();
+  MOPPE_CHECK (a.load == Load::none && a.carried_by == 11);
+  MOPPE_CHECK (b.peer == 12 && !b.carried_by);
+  MOPPE_CHECK (friends[1].snapshots ().front ().walker->carry.carried_by == 11);
+  b = {};
+  play ();
+  MOPPE_CHECK (!a.carried_by);
+  a = { Load::companion, 11 };
+  play ();
+  MOPPE_CHECK (b.carried_by == 12);
+}
+
+MOPPE_TEST (held_gear_moves_with_the_interpolated_hands) {
+  auto a = companion_test_walker (1.f, 0.);
+  a.walker->carry = { Load::log, 0, displacement (Vec3 (0, .2f, .6f)) };
+  auto b = a;
+  b.walker->carry.centre = displacement (Vec3 (.4f, 1.f, .2f));
+  const auto sample = [&] {
+    return blend (a, decode (encode (b)).value (), .25f * blend_weight[one])
+      .walker->carry;
+  };
+  MOPPE_CHECK_NEAR (meters_value (y_of (sample ().centre)), .4f, .001f);
+  b.walker->carry.load = Load::pail;
+  MOPPE_CHECK_NEAR (meters_value (y_of (sample ().centre)), 1.f, .001f);
+  b.walker->carry = {};
+  MOPPE_CHECK (sample ().load == Load::none);
+}
+
 MOPPE_TEST (wriggling_free_vetoes_the_same_held_grab) {
   map::SurfaceGeometry surface (terrain::TerrainDomain (
     17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
@@ -2874,6 +2958,18 @@ MOPPE_TEST (wriggling_free_vetoes_the_same_held_grab) {
   };
   MOPPE_CHECK (tick () == 15);
   MOPPE_CHECK (tick ({ .boost = 1.f * proportion[one] }) == 0);
+  MOPPE_CHECK (tick () == 0);
+  // Don't miss the carrier letting go while our hands are full.
+  s.carry = { Load::pail };
+  company.active.clear ();
+  tick ();
+  MOPPE_CHECK (s.carry.load == Load::pail);
+  s.carry = {};
+  company.active.push_back (host);
+  MOPPE_CHECK (tick () == 15);
+  s.logic ().m_holding_phone = true;
+  MOPPE_CHECK (tick () == 0);
+  s.logic ().m_holding_phone = false;
   MOPPE_CHECK (tick () == 0);
   company.active.clear ();
   tick ();

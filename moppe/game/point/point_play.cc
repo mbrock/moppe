@@ -784,6 +784,7 @@ namespace moppe::game {
         logic ().m_doing != Doing::on_foot () || s.carry.carried_by ||
         s.carry.load != Load::none || logic ().m_camp.resting ||
         logic ().m_sauna.busy () || logic ().m_sand.active ||
+        logic ().m_camp.pan.on || line_out (logic ().m_fishing.line) ||
         logic ().m_fire_hose || s.hauling () || s.walker ().on_runners () ||
         s.walker ().swimming () || logic ().m_riga.water.armed ())
       return {};
@@ -824,7 +825,11 @@ namespace moppe::game {
     for (const auto& peer : m_company.snapshots ()) {
       if (!peer.walker || peer.mode != Doing::on_foot () ||
           peer.lying_down () || peer.place_rest_load > proportion_t {} ||
-          peer.walker->swimming || peer.walker->carry.load != Load::none ||
+          peer.pan_on || peer.walker->rod || peer.walker->hose ||
+          peer.walker->rope_end || peer.walker->runners.equipped () ||
+          peer.walker->sitting > proportion_t {} ||
+          peer.walker->holding_phone || peer.walker->swimming ||
+          peer.walker->carry.load != Load::none ||
           peer.walker->carry.carried_by)
         continue;
       for (const auto height : { .55f * u::m, 1.f * u::m, 1.43f * u::m })
@@ -895,6 +900,9 @@ namespace moppe::game {
       const auto it =
         std::ranges::find (peers, c.peer, &CompanionSnapshot::player);
       if (!m_company.link || it == peers.end () || !it->walker ||
+          it->mode != Doing::on_foot () ||
+          (it->walker->carry.load != Load::none &&
+           it->walker->carry.peer != m_company.link->player ()) ||
           (it->walker->position - s.walker ().position ()).magnitude () >
             2.5f * u::m) {
         drop ();

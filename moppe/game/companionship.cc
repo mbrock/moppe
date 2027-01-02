@@ -569,12 +569,11 @@ namespace moppe::game {
                                    seconds_t dt,
                                    const mov::TrunkField& trunks) {
     auto& c = session.carry;
-    if (c.load != Load::none)
-      return;
     auto& walker = session.walker ();
     const auto& state = session.logic ();
     const auto requesting = [&] (const CompanionSnapshot& peer) {
       return link && peer.walker && peer.mode == Doing::on_foot () &&
+             peer.walker->carry.load == Load::companion &&
              peer.walker->carry.peer == link->player ();
     };
     if (refused_lift && !std::ranges::any_of (active, [&] (const auto& peer) {
@@ -582,13 +581,20 @@ namespace moppe::game {
         }))
       refused_lift = 0;
     const auto host = std::ranges::find_if (active, [&] (const auto& peer) {
-      return requesting (peer) && peer.player != refused_lift &&
-             (!c.carried_by || peer.player == c.carried_by);
+      if (!requesting (peer) || peer.player == refused_lift)
+        return false;
+      // Crossed grabs: the lower player ID keeps the grip. Never give
+      // up a loose object or a different passenger to accept a lift.
+      if (c.load != Load::none)
+        return c.peer == peer.player && peer.player < link->player ();
+      return !c.carried_by || peer.player == c.carried_by;
     });
     if (host == active.end ()) {
       c.carried_by = 0;
       return;
     }
+    if (c.peer)
+      c = {};
     // Each player owns their own motion. Check the invitation against
     // our feet, never accept a destination supplied by a remote player.
     const auto& arms = *host->walker;
@@ -600,8 +606,10 @@ namespace moppe::game {
     const auto high = displacement (meters_t {}, 1.32f * u::m, meters_t {});
     if (std::abs (direction_value (arms.heading)[1]) > .5f ||
         state.m_doing != Doing::on_foot () || state.m_camp.resting ||
-        state.m_sand.active || state.m_sauna.busy () || state.m_fire_hose ||
-        walker.on_runners () || walker.swimming () || session.hauling () ||
+        state.m_sitting || state.m_holding_phone || state.m_camp.pan.on ||
+        line_out (state.m_fishing.line) || state.m_sand.active ||
+        state.m_sauna.busy () || state.m_fire_hose || walker.on_runners () ||
+        walker.swimming () || session.hauling () ||
         input.boost > .1f * proportion[one] || input.toggle_mount ||
         input.use || abs (input.drive) > .2f * control_signal[one] ||
         abs (input.turn) > .2f * control_signal[one] || input.point_hand[0] ||
