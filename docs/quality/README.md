@@ -13,6 +13,7 @@ pending. The last column records what the next pass must check.
 | Source | Change | Remaining check |
 |---|---|---|
 | [Farm](../../tools/figure/farm.py) | Framed sashes, barn vent, mill door, floor grain and splash wear. | Winter roof and ruin transitions. |
+| [City](../../tools/figure/city.py) | Recessed stonework, fanlights, display glass and fitted canvas. | Check awnings, distant walls and the very angular street trees. |
 | [Programming House](../../moppe/game/trailhead_base_render.cc) | Recessed glazing, shaded soffits, zinc coping and radar feet. | Look through the windows and check the open balcony. |
 | [Piers](../../moppe/game/brygga_render.cc) | Wet piles, fittings, contact shade and a simplified distant deck. | Boat approach, waterline and change of detail. |
 | [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
@@ -33,8 +34,9 @@ pending. The last column records what the next pass must check.
 | [Piers and boatyards](https://ampcode.com/threads/T-01a2d6e4-ce54-7348-a0e1-bccb6a05451a) | Wet line, pilings and fittings at the water and repair bench. |
 | [Fences and shelters](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07) | Grain follows rails; light through gaps stays steady on approach. |
 | [Cable stations and towers](https://ampcode.com/threads/T-01a2d6e4-e633-7140-8107-62a49b477fb9) | Inspect platform joins, lattice and fasteners against snow during arrival. |
+| [Shop fronts](https://ampcode.com/threads/T-01a2d6f4-3b37-7719-8841-8b36315a5669) | Compare the café and hotel at dawn and midmorning. |
 
-The next teams are working on [shop fronts](https://ampcode.com/threads/T-01a2d6f4-3b37-7719-8841-8b36315a5669),
+The next teams are working on
 [market vaults](https://ampcode.com/threads/T-01a2d6f4-4648-71e0-9c04-00e66d3ced00)
 and [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9).
 Railway platforms, depots and smaller outbuildings follow.

@@ -1,9 +1,9 @@
 # Blender and texture register
 
-2 January 2027, including sauna, wayside and cable station exports.
+2 January 2027, including the city shop fronts.
 The [inventory](README.md#where-to-find-an-item) found **79** Blender
-sources, **4,651,299** stored triangles and **671 of 2,076** paint slots
-with detail tags across **40** palettes. All 79 bundles have vertex normals
+sources, **4,680,855** stored triangles and **684 of 2,083** paint slots
+with detail tags across **41** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
 defects. A is everyday exposure, B local or recurring, C occasional.
@@ -57,7 +57,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 |---|---|---|---|---|
 | A | `farm` | 16/53 | M | Framed windows, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Check snow, ruins and lit windows at tier changes. |
 | B | `wayside` | 0/29 | – | Directional timber and stone on benches, fences, shelter and kiosk. Export includes lashed split rails and stacked firewood. Test slat gaps. |
-| B | `city` | 0/44 | F | [Near facade tiles](../../moppe/game/alpine_city.cc) on stone, wood, roofs and copper. Check loss of texture at distant switch. |
+| B | `city` | 13/51 | F | [Near facades](../../moppe/game/alpine_city.cc) use 20 relief bindings and an atlas. Recessed windows and shop glass, stone courses, awning trim and supports. Check the transition to untextured distant walls. |
 | B | `bastu`, `bastu_loft`, `bastu_wood` | 0/61, 0/65, 0/35 | F, M, F | [Tiles](../../moppe/game/sauna_model.cc) on veranda, skids, seats, bark, split faces and end grain. Check veranda handoff, hot highlights and bench gaps. |
 | B | `riga`, `hola` | 142/237, 21/45 | M, F | Fabric, metal and wood. Check awnings, railings and canopy silhouettes across tiers. |
 | B | `cow`, `horse`, `pig`, `sheep` | 0/5, 0/6, 0/5, 0/4 | M | Scalar hide and fleece. Watch limb seams and popping wool profiles. |

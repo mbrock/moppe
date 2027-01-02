@@ -11,6 +11,7 @@
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/render/surface_detail.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/tiled_texture.hh>
 
@@ -2082,20 +2083,37 @@ namespace moppe::game {
     m_materials.load (renderer, true);
     m_asphalt = load_tiled_tga (renderer, "textures/tunnel-road.tga");
     m_pavement = load_tiled_tga (renderer, "textures/apron-concrete.tga");
+    const auto* mineral = m_materials.aggregate.get ();
     const model_mesh::ReliefPaint finishes[] {
-      { city_model::paint_stone, m_materials.aggregate.get () },
-      { city_model::paint_granite, m_materials.aggregate.get () },
+      { city_model::paint_stone, mineral },
+      { city_model::paint_granite, mineral },
+      { city_model::paint_ochre, mineral },
+      { city_model::paint_rose, mineral },
+      { city_model::paint_sea, mineral },
+      { city_model::paint_brick, mineral },
+      { city_model::paint_cream, mineral },
+      { city_model::paint_umber, mineral },
+      { city_model::paint_sage, mineral },
+      { city_model::paint_honey, mineral },
+      { city_model::paint_ivory, mineral },
+      { city_model::paint_peach, mineral },
+      { city_model::paint_stucco, mineral },
+      { city_model::paint_oxblood, mineral },
+      { city_model::paint_sand, mineral },
       { city_model::paint_oak, m_materials.boards.get () },
       { city_model::paint_cane, m_materials.boards.get () },
       { city_model::paint_slate, m_materials.slate.get () },
       { city_model::paint_tile, m_materials.shingle.get () },
       { city_model::paint_copper, m_materials.folded_sheet.get () },
     };
+    const auto* atlas = render::surface_detail (renderer);
     for (const auto& d : quarters::designs) {
       render::DrawList facade;
-      model_mesh::record (facade, d.full, false, nullptr, finishes);
+      model_mesh::record (facade, d.full, false, nullptr, finishes, atlas);
+      auto distant = d.distant;
+      distant.surfaces = nullptr;
       m_designs.push_back ({ renderer.create_mesh (facade),
-                             model_mesh::bake (renderer, d.distant) });
+                             model_mesh::bake (renderer, distant) });
     }
     const model_mesh::Mesh meshes[] = {
       city_model::lamp,        city_model::linden,      city_model::maple,

@@ -47,6 +47,7 @@ def palette():
         'pine': '19554c', 'wine': '852e37', 'navy': '21435c',
         'iron': '212a30', 'slate': '4d5361', 'copper': '48948b',
         'gilt': 'ffc468', 'glass': '355366', 'sky': '658598',
+        'smoke': '23353f', 'display': '779ba6', 'blind': 'e9cda0',
         'amber': 'ffbf6b', 'oak': 'a56439', 'shadow': '212836',
         'umber': '994534', 'sage': 'b8c196', 'honey': 'f0c58d',
         'bark': '594438', 'leaf': '72843b', 'lime': 'a6b941',
@@ -64,11 +65,28 @@ def palette():
         'iron': dict(metallic=.65, roughness=.42),
         'glass': dict(roughness=.1, coat=.85),
         'sky': dict(roughness=.15, coat=.6),
+        'smoke': dict(roughness=.18, coat=.72),
+        'display': dict(roughness=.09, coat=.8, transmission=.94),
         'amber': dict(emit=True, emission=1.6),
         'light': dict(emit=True, emission=1.2),
     }
+    # Keep woven awnings separate from the enamelled joinery they match.
+    for key in ('pine', 'wine', 'navy', 'ivory'):
+        paints['cloth_' + key] = paints[key]
+        finish['cloth_' + key] = dict(roughness=.92, sheen=.36)
+        if key != 'ivory':
+            finish[key] = dict(roughness=.43, coat=.24, coat_roughness=.3)
     result = {key: material(key, tuple(v / 255 for v in bytes.fromhex(rgb)),
                             **finish.get(key, {})) for key, rgb in paints.items()}
+    for key in ('pine', 'wine', 'navy', 'ivory'):
+        result['cloth_' + key]['moppe_surface'] = 'canvas'
+    for key in ('pine', 'wine', 'navy', 'oak', 'cane'):
+        result[key]['moppe_surface'] = 'wood'
+    for key in ('iron', 'gilt', 'copper'):
+        result[key]['moppe_surface'] = 'metal'
+    result['blind']['moppe_surface'] = 'linen'
+    for _, _, wall, *_ in HOUSES:
+        result[wall]['moppe_named_paint'] = True
     for key in ('stone', 'granite', 'oak', 'cane', 'slate', 'copper', 'tile'):
         result[key]['moppe_named_paint'] = True
     return result
@@ -196,8 +214,12 @@ class Block:
                                     (3.8, .4, .4)], 8, x, 5.65)
             self.box('cream', 0, 3.94, 5.4, 12.2, .32, 1.57)
         for x in (-3.3, 3.3):
-            self.pane('glass', x, 1.8, 5.08, 3.95, 2.52)
+            self.pane('glass' if self.far else 'smoke', x, 1.8, 5.025,
+                      4, 2.52)
         if self.far:
+            if canvas:
+                for x in (-3.3, 3.3):
+                    self.box(trim, x, 2.73, 5.66, 4.32, .32, 1.39)
             return
         if marquee:
             self.title(title, 3.45, 6.71, .67)
@@ -206,7 +228,11 @@ class Block:
         else:
             self.title(title)
         self.box('gilt', 0, 3.16, 5.24, 11.9, .045, .05)
+        self.box('copper', 0, 3.85, 5.22, 12.04, .065, .27)
         for x in (-3.3, 3.3):
+            # Put the merchandise behind a continuous pane. The transom
+            # above it borrows the sky except where a lamp is burning.
+            self.pane('display', x, 1.55, 5.215, 4, 1.9)
             self.box(trim, x, -.36, 5.05, 4.3, 1.9, .36)
             self.box('oak', x, .59, 5.16, 4.3, .08, .29)
             for k in (-1.5, -.5, .5, 1.5):
@@ -252,10 +278,12 @@ class Block:
             for k in range(-2, 3):
                 if title.startswith('BIO') and k % 2:
                     continue
-                self.box(trim, x+k, 1.82, 5.1, .105, 2.6, .16)
-            self.box(trim, x, 2.52, 5.14, 4.1, .1, .16)
+                self.box(trim, x+k, 1.82, 5.16, .105, 2.6, .21)
+                self.box('gilt', x+k, 1.57, 5.27, .019, 1.84, .018)
+            self.box(trim, x, 2.52, 5.16, 4.1, .1, .25)
             for k in (-1.5, -.5, .5, 1.5):
-                self.pane('amber', x+k, 2.78, 5.095, .82, .32)
+                self.pane('amber' if x*k < 0 else 'sky', x+k, 2.81,
+                          5.17, .86, .41)
             if not canvas:
                 continue
             # Canvas and its hanging valance, alternately dyed and plain.
@@ -263,17 +291,23 @@ class Block:
             for i in range(9):
                 c = trim if i % 2 == 0 or title == 'KAFÉ' else 'ivory'
                 a = x + (i-4)*.48
-                self.parts[c].append(slab(
+                self.parts['cloth_' + c].append(slab(
                     self.point(a, 2.89, 5.67), (.24, .04, .7),
                     (self.across, slope.cross(self.across).normalized(),
                      slope.normalized())))
-                self.box(c, a, 2.58, 6.31, .48, .23, .08)
+                self.box('cloth_' + c, a, 2.58, 6.31, .48, .23, .08)
+            self.box('cloth_ivory', x, 2.47, 6.35, 4.32, .032, .024)
+            for s in (-1, 1):
+                self.parts['iron'].append(tube(
+                    [self.point(x+s*2, 1.95, 5.22),
+                     self.point(x+s*2, 2.65, 6.28)], .025))
         for x in (-5.62, 5.62):
             self.box(trim, x, 1.12, 5, .44, 4.2, .41)
             self.box('gilt', x, 2.92, 5, .52, .17, .49)
 
     def windows(self, floors, trim, name):
         hotel = name == 'hotel'
+        phase = sum(map(ord, name))
         for side in range(4):
             self.face(side)
             depth = 6 if side % 2 else 5
@@ -284,26 +318,36 @@ class Block:
                     self.box(trim, x, 4+floors*1.5, depth, 1.85, floors*3, .1)
                 for row in range(0 if side else 1, floors+1):
                     y = 2.54 + 3*row if row else 2.05
-                    seed = (i*13 + row*7 + side*3 + floors) % 17
+                    seed = (i*13 + row*7 + side*3 + phase) % 17
                     pane = ('amber' if seed == 0 else
-                            'sky' if seed < 5 else 'glass')
-                    z = depth + .085
+                            'sky' if seed < 5 else
+                            'smoke' if seed > 12 else 'glass')
+                    z = depth + (.065 if hotel else .018)
                     if self.far:
-                        self.pane(pane, x, y, z, 1.39, 1.85)
+                        self.pane('ivory', x, y, z, 1.56, 2.04)
+                        self.pane(pane, x, y, z+.05, 1.39, 1.85)
                         continue
-                    self.pane('shadow', x, y, z, 1.62, 2.1)
-                    self.pane('ivory', x, y, z+.02, 1.52, 2.02)
-                    self.pane(pane, x, y, z+.04, 1.32, 1.82)
+                    # Splayed stone reveals. Only three exposed edges; the
+                    # projecting sill closes the fourth. Keep the glass back
+                    # against the wall, with a separate sky-facing fanlight.
+                    frame = Cage()
+                    for w, h, d in ((.81, 1.06, depth), (.81, 1.06, depth+.2),
+                                    (.71, .96, depth+.2), (.65, .9, z)):
+                        frame.verts.extend(self.point(x+s*w, y+t*h, d)
+                                           for s, t in ((1, -1), (1, 1),
+                                                        (-1, 1), (-1, -1)))
+                    frame.faces = [[j, j+1, j+5, j+4]
+                                   for ring in (0, 4, 8)
+                                   for j in range(ring, ring+3)]
+                    self.parts['ivory'].append(frame)
+                    self.pane(pane, x, y-.33, z, 1.31, 1.3)
+                    self.pane('sky' if pane == 'glass' else pane,
+                              x, y+.61, z, 1.31, .58)
                     if seed in (1, 4, 11):
-                        self.pane('ivory', x, y+.67, z+.05, 1.32, .48)
-                    self.pane('cream', x, y, z+.06, .064, 1.86)
-                    self.pane('cream', x, y+.32, z+.08, 1.4, .065)
-                    if not side and row:
-                        # Projecting jambs cast real shadows onto the sash.
-                        for s in (-1, 1):
-                            self.box('ivory', x+s*.735, y, depth+.12,
-                                     .135, 2.02, .24)
-                        self.box('ivory', x, y+.98, depth+.12, 1.6, .1, .24)
+                        drop = {1: .38, 4: .82, 11: 1.17}[seed]
+                        self.pane('blind', x, y+.9-drop/2, z+.012, 1.31, drop)
+                    self.pane(trim, x, y, z+.03, .064, 1.92)
+                    self.pane(trim, x, y+.32, z+.04, 1.34, .083)
                     self.box('granite', x, y-1.04, depth+.12, 1.8, .14, .34)
                     if not hotel and row == floors:
                         self.box('cream', x, y+1.05, depth+.08, 1.75, .18, .3)
@@ -704,7 +748,12 @@ class Block:
         if not self.far:
             for x in (-5.84, 5.84):
                 for z in (-4.85, 4.85):
-                    self.box('cream', x, h/2+2, z, .52, h-4, .5)
+                    # Alternating long and short quoins, bed joints aligned
+                    # across the return. A dark core shows in the gaps.
+                    self.box('stone', x, h/2+2, z, .42, h-4, .4)
+                    for course in range(floors*4):
+                        w, d = (.54, .46) if course % 2 else (.46, .54)
+                        self.box('cream', x, 4.375+course*.75, z, w, .72, d)
             for x in (-5.42, 5.42):
                 self.box('iron', x, h/2, -5.14, .13, h+.24, .14)
 
