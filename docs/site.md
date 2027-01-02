@@ -10,7 +10,7 @@ To preview the site without compiling the game, run from the repo root:
 ```sh
 python3 -m venv build-web/reader
 build-web/reader/bin/pip install -r moppe/site/pages/requirements.txt
-build-web/reader/bin/python moppe/site/pages/build.py
+build-web/reader/bin/python moppe/site/pages/build.py --with-films
 python3 -m http.server 8080 -d build-web/pages
 ```
 
@@ -19,6 +19,11 @@ release when someone presses Watch trailer. Keep the MP4 out of Git.
 Upload each new cut under a fresh name, then change the video URL and
 description in `moppe/site/pages/home.html`. Keep the release marked as
 a prerelease so it never replaces the desktop download or update feed.
+
+For Outings, use the full `website-media` URL in `docs/outings/index.html`.
+GitHub serves release assets as downloads. `--with-films` copies the referenced
+MP4s into the Pages output and rewrites the journal links so Safari can play
+them inline. Omit the flag for a quick text preview without downloading films.
 
 ## Add a live wiki experiment
 
