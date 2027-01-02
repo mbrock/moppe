@@ -213,6 +213,11 @@ namespace {
     void removed (SDL_JoystickID id) {
       if (!m_pad || SDL_GetGamepadID (m_pad) != id)
         return;
+#ifdef MOPPE_VOICE_EDIT
+      m_view_tap = m_chord = false;
+      if (auto* edit = moppe::platform::live_edit)
+        edit->talk = edit->undo = edit->toggle = edit->save = false;
+#endif
       m_mapper.release ();
       SDL_CloseGamepad (m_pad);
       m_pad = nullptr;
@@ -266,10 +271,30 @@ namespace {
       r.dpad_right = held (SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
       r.dpad_up = held (SDL_GAMEPAD_BUTTON_DPAD_UP);
       r.dpad_down = held (SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+#ifdef MOPPE_VOICE_EDIT
+      if (auto* edit = moppe::platform::live_edit) {
+        // Steam Input may hide the paddles. Defer View until release so
+        // chords don't change camera. Swallow either release order.
+        const bool face = r.a || r.b || r.x || r.y;
+        m_chord = (r.view && face) || (m_chord && (r.view || face));
+        edit->talk = r.view && r.a;
+        edit->undo = r.view && r.b;
+        edit->toggle = r.view && r.x;
+        edit->save = r.view && r.y;
+        if (m_chord)
+          r.a = r.b = r.x = r.y = false;
+        const bool tap = m_view_tap && !r.view;
+        m_view_tap = r.view && !m_chord;
+        r.view = tap;
+      }
+#endif
       return m_mapper.map (r);
     }
 
   private:
+#ifdef MOPPE_VOICE_EDIT
+    bool m_view_tap = false, m_chord = false;
+#endif
     moppe::platform::GamepadMapper m_mapper;
     SDL_Gamepad* m_pad = nullptr;
   };

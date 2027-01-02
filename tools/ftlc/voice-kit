@@ -63,3 +63,14 @@ exec python3 -B "$root/tools/ftlc/shaders.py" --compiler "$root/compiler" \
   --build "$root/build" --watch --only present --scratch -- "$@"
 EOF
 chmod +x "$out/play"
+cat > "$out/Moppe Voice" <<'EOF'
+#!/bin/sh
+root=$(dirname "$(realpath "$0")")
+world="$root/../moppe/bin/worlds/default"
+if [ -d "$world" ]; then
+  export MOPPE_BAKED_WORLD="$world"
+fi
+export MOPPE_EDIT=amp-video
+exec "$root/play" --graphics-quality deck --fullscreen "$@"
+EOF
+chmod +x "$out/Moppe Voice"

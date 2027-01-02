@@ -21,6 +21,7 @@ namespace moppe::platform {
       transcript,
       recording
     } phase = idle;
+    bool talk = false, undo = false, toggle = false, save = false;
     std::deque<std::string> trail;
     std::chrono::steady_clock::time_point sample {};
   };

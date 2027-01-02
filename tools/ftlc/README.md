@@ -58,8 +58,9 @@ MOPPE_EDIT=chatgpt bash tools/ftlc/bootstrap build --shaders \
 Hold L4 to record, release to submit. R4 undoes one applied edit. R5
 saves the current expression in `~/.config/moppe/present.expr` for the
 next scratch session. Undo changes the preview; save again to keep it.
-If Steam Input hides the paddles, bind them to F6, F7 and F9 respectively
-as ordinary keys, without toggle or turbo. Losing focus or holding for
+No paddle mapping is needed: hold View (two rectangles), then hold A to
+talk, press B to undo, X to change mode or Y to save. Tapping View alone
+still switches the camera. F6/F7/F8/F9 also work. Losing focus or holding for
 30 seconds (15 for video) cancels capture. Both modes send ten recent
 travel samples and the current expression. Transcript mode runs Whisper
 locally and sends text only. A rejected shader leaves the last pipeline running.
@@ -84,9 +85,10 @@ in the same build shell with the flake's `whisper-cpp` package on PATH
 (`nix shell --inputs-from . nixpkgs#whisper-cpp`). Copy that directory
 as a unit, separately from the installed game. It needs SteamOS Python 3,
 `timeout`, and a user login on the Deck. Run `bin/moppe-login` there for
-the default backend. Add `play` to Steam as a native game. To use Amp,
-install and sign in to the CLI on the Deck and set launch options to
-`MOPPE_EDIT=amp %command% --fullscreen`. The kit contains the local model,
+the default backend. For Amp, sign in with `amp login` and add the kit's
+`Moppe Voice` launcher to Steam. It starts fullscreen in video mode, uses
+the Deck preset and looks for precomputed land in the sibling installation
+`moppe/bin/worlds/default`. The kit contains the local model,
 compiler and assets, with no baked land or account files. Allow time for
 world generation on a machine without cached land.
 

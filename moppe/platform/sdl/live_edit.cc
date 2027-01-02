@@ -168,17 +168,21 @@ namespace moppe::platform::sdl {
     if (!live_edit)
       return;
     const auto* keys = SDL_GetKeyboardState (nullptr);
-    auto held = [&] (SDL_GamepadButton button, SDL_Scancode key) {
-      return active &&
-             (keys[key] || (pad && SDL_GetGamepadButton (pad, button)));
+    auto held = [&] (SDL_GamepadButton button, SDL_Scancode key, bool chord) {
+      return active && (chord || keys[key] ||
+                        (pad && SDL_GetGamepadButton (pad, button)));
     };
-    const bool talk = held (SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, SDL_SCANCODE_F6);
-    const bool back = held (SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, SDL_SCANCODE_F7);
-    const bool keep = held (SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, SDL_SCANCODE_F9);
+    const bool talk =
+      held (SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, SDL_SCANCODE_F6, this->talk);
+    const bool back =
+      held (SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, SDL_SCANCODE_F7, this->undo);
+    const bool keep =
+      held (SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, SDL_SCANCODE_F9, this->save);
     const bool start = !std::exchange (m_talk, talk) && talk;
     const bool undo = !std::exchange (m_back, back) && back;
     const bool save = !std::exchange (m_keep, keep) && keep;
-    const bool toggle = held (SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, SDL_SCANCODE_F8);
+    const bool toggle =
+      held (SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, SDL_SCANCODE_F8, this->toggle);
     const bool change = !std::exchange (m_switch, toggle) && toggle;
     try {
       using namespace nhal::vulkan;
