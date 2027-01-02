@@ -31,11 +31,14 @@ def has_caps(info, requires):
     return set(requires) <= caps
 
 
-def selectable(info, requires, device=None, *, now=None, allow_paused=True):
-    """Whether a ticket may be placed on this host's queue.
+def selectable(info, requires, device=None, *, now=None, allow_paused=False):
+    """Whether work may be placed on this host now.
 
-    Paused Macs still accept tickets (they wait in place). Stale or
-    capability-mismatched hosts do not. Waiting on yawl never locks chapel.
+    Default: only fresh, capability-matching, accepting hosts. Paused Macs
+    are skipped for generic Metal jobs so another Mac can win when it
+    wakes. Pass allow_paused=True only when the caller pinned --device.
+    Offline hosts (stale heartbeat) never match; chapel stores those
+    tickets as waiting and forwards later.
     """
     if device and info.get("host") != device:
         return False
@@ -51,16 +54,16 @@ def selectable(info, requires, device=None, *, now=None, allow_paused=True):
 
 
 def rank(info):
-    # Prefer an accepting host, then fewer queued jobs, then chapel last when
-    # Metal was not required so personal Macs stay free for kids and travel.
+    # Prefer accepting hosts with shorter queues. Prefer temple over yawl
+    # for generic Metal when both accept (yawl is intermittent).
     paused = 1 if info.get("paused_until") else 0
     accepting = 0 if info.get("accepting") else 1
     jobs = len(info.get("jobs") or [])
-    personal = 0 if info.get("host") == "chapel" else 1
-    return (accepting, paused, jobs, personal)
+    prefer = {"temple": 0, "chapel": 1, "yawl": 2}.get(info.get("host"), 9)
+    return (accepting, paused, jobs, prefer)
 
 
-def pick(inventories, requires, device=None, *, now=None, allow_paused=True):
+def pick(inventories, requires, device=None, *, now=None, allow_paused=False):
     candidates = [
         info
         for info in inventories

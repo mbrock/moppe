@@ -180,9 +180,14 @@ table, a PNG and the log. Live M5 profiling remains unverified.
 ## General GPU jobs over Tailscale
 
 Each machine still has its own queue. Bots SSH only to chapel; the gate
-places chapel jobs on the local socket and temple/yawl jobs into the
-existing relay spool as `.req` files. Waiting for yawl never locks chapel
-or temple.
+resolves the relay spool from the checkout that contains
+`tools/gpu-ssh-gate` (not the SSH cwd), places chapel jobs on the local
+socket, and puts temple/yawl work into `.amp/in/gpu/HOST/` as `.req`
+files. When no matching device is accepting—yawl asleep for days, temple
+paused for kids—chapel stores the ticket under
+`~/.local/state/moppe-gpu/pending/` immediately and forwards it later.
+The bot does not keep an SSH connection open. Waiting for yawl never
+locks chapel or temple.
 
 Capability tags in `queue.json` (and `tools/gpuq hosts`):
 
@@ -194,12 +199,16 @@ Capability tags in `queue.json` (and `tools/gpuq hosts`):
 
 A `run` ticket declares a command argv, input files, output paths, environment
 (`--nix`), and per-job disk/memory limits. Chapel runs them in Bubblewrap.
-Metal hosts run `tools/gpu-run-metal`: stage `source.tar`, optional Nix from
-that tree (`--nix job`) or the login tools (`--nix host`), share
-`record.lock` with Moppe captures, and die with the worker process group on
-pause. There is no Bubblewrap on macOS. Moppe `record` Amp tickets and the
-installed-game rule for recordings are unchanged. Yawl `metal-profile` still
-drives `tools/metal-scene` + `tools/metal-profile`.
+Metal hosts run `tools/gpu-run-metal`: stage `source.tar`, prepare Nix on
+the host when requested, then run under `sandbox-exec` with
+`tools/gpu-metal.sb` (no network; writes limited to the job dir). Share
+`record.lock` with Moppe captures; pause kills the process group. macOS
+has no Bubblewrap; seatbelt is the supported per-job sandbox (deprecated
+but still what App Sandbox-less tools can apply). Metal needs broad
+mach/IOKit lookups, so the profile cannot be as tight as chapel's
+Bubblewrap—see the trust notes below. Moppe `record` Amp tickets and the
+installed-game rule for recordings are unchanged. Yawl `metal-profile`
+still drives `tools/metal-scene` + `tools/metal-profile`.
 
 ```sh
 export GPUQ_HOST=chapel.whale-justice.ts.net   # SSH gateway only
@@ -212,25 +221,27 @@ tools/gpuq hosts
 tools/gpuq submit --require vulkan --nix job --source ./mybench \
   --output results.json --command bash -lc './bench > results.json'
 
-# Prefer Metal; wait if temple is paused or yawl is asleep
-ticket=$(tools/gpuq submit --require metal --wait --nix host --source ./mtl \
+# Metal: returns immediately even if both Macs are paused/offline.
+# Chapel keeps the ticket as "waiting" and forwards when one accepts.
+ticket=$(tools/gpuq submit --require metal --nix host --source ./mtl \
   --output out.bin --command bash -lc 'make && ./probe > out.bin')
-# submit prints the ticket on stdout and the chosen device on stderr
 
-# Target yawl when you have made profiling available (does not clear a pause)
-tools/gpuq submit --device yawl --wait --profile --scene walk
+# Target yawl when you want profiling (does not clear a pause; defers if offline)
+tools/gpuq submit --device yawl --profile --scene walk
 
-tools/gpuq --device temple wait "$ticket" --timeout 1800
-tools/gpuq --device temple logs "$ticket"
-tools/gpuq --device temple fetch "$ticket" "./out-$ticket"
-tools/gpuq --device temple cancel "$ticket"
+# No --device needed for deferred tickets; chapel tracks them.
+tools/gpuq wait "$ticket" --timeout 86400
+tools/gpuq logs "$ticket"
+tools/gpuq fetch "$ticket" "./out-$ticket"
+tools/gpuq cancel "$ticket"
 ```
 
-`--require` selects among fresh inventories. `--wait` polls until a matching
-device appears (or until `--wait-timeout`) instead of failing; a paused Mac
-still accepts the ticket into its own queue so other hosts keep running.
-`--device` pins one host and never overrides `paused_until`. Agents must not
-`release` a person's hold.
+`--require` selects among fresh **accepting** inventories. Generic Metal
+jobs are not pinned to a paused Mac while another may wake; only
+`--device temple|yawl` may target a paused host (the hold still prevents
+start). If nothing is accepting, chapel records `state=waiting` and the
+worker forwards when a match appears—bots reconnect later for
+get/logs/wait/fetch/cancel. Agents must not `release` a person's hold.
 
 `--nix moppe` (chapel only) evaluates the public Moppe flake at `--base`.
 `--nix job` evaluates `flake.nix` / `shell.nix` / `default.nix` from
@@ -256,10 +267,12 @@ command="/home/mbrock/moppe-gpu-worker-chapel/tools/gpu-ssh-gate agent-name",res
 
 `restrict` plus the explicit `no-*` flags block forwarding and PTYs. The
 gate reads `SSH_ORIGINAL_COMMAND` and only allows `hosts`, `list`,
-`status`, `submit`, `get`, `logs`, `wait`, `cancel`, and `fetch`. Chapel
-work uses `queue.sock`. Temple/yawl work uses `.amp/in/gpu/HOST/in/*.req`
-through `tools/gpu-relay` (same path as Amp `.der` files). Ownership is the
-forced client id. Keep the key out of agent forwarding.
+`status`, `submit`, `get`, `logs`, `wait`, `cancel`, and `fetch`. It
+locates `.amp/in/gpu` from the gate script's checkout even when SSH starts
+in `$HOME`. Chapel work uses `queue.sock`. Temple/yawl work uses
+`.amp/in/gpu/HOST/in/*.req` through `tools/gpu-relay` (same path as Amp
+`.der` files). Deferred tickets live in `~/.local/state/moppe-gpu/pending/`.
+Ownership is the forced client id. Keep the key out of agent forwarding.
 
 On the client, install that private key as `GPUQ_SSH_KEY`. `tools/gpuq`
 always uses `BatchMode` SSH to `GPUQ_HOST` (chapel).
@@ -276,7 +289,11 @@ Tailscale clients authenticate with the restricted SSH key above. The gate
 sets the ticket owner to `ssh:CLIENT`. Both transports trust the chapel
 login that runs the worker. Exported results are not encrypted at rest.
 Treat source patches and `run` commands as executable code. Do not enable
-this worker for untrusted submissions.
+this worker for untrusted submissions. On Macs, `sandbox-exec` denies
+network and limits writes, but Metal still requires wide mach/IOKit access;
+it is not equivalent to chapel's Bubblewrap. Operators may set
+`MOPPE_GPU_ALLOW_UNSANDBOXED=1` only while bringing up a host without
+`sandbox-exec`.
 
 ## Operating chapel
 

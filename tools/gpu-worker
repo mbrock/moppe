@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 
 import jwt
+from gpu_paths import spool_root, state_root
+from gpu_pending import Pending
 from gpu_queue import (
     DEFAULT_DISK_MB,
     DEFAULT_MEMORY_MB,
@@ -29,15 +31,17 @@ from gpu_queue import (
 
 ISSUER = "https://ampcode.com/api/workload-identity"
 KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
-STATE = Path.home() / ".local/state/moppe-gpu"
-SPOOL = Path(".amp/in/gpu")
-OUT = SPOOL / "out"
-ID = r"[0-9a-f]{32}"
 HOST = os.environ.get("GPU_HOST", "chapel")
 METAL = HOST in ("temple", "yawl")
+STATE = state_root()
+# Chapel ForceCommand may start outside the checkout; Macs still run from theirs.
+SPOOL = Path(".amp/in/gpu") if METAL else spool_root()
+OUT = SPOOL / "out"
+ID = r"[0-9a-f]{32}"
 MAX_MESSAGE = 48 * 1024 * 1024
 MAX_AMP = 4 * 1024 * 1024
 OWNER_SSH = re.compile(r"ssh:[A-Za-z0-9._-]{1,40}")
+PENDING = None
 
 
 def authenticate(path):
@@ -104,7 +108,7 @@ def capabilities():
 def inventory(queue):
     free = free_bytes(queue.root)
     with queue.changed:
-        return {
+        info = {
             "host": HOST,
             "backend": "Metal 4" if METAL else "Vulkan",
             "device": os.environ["GPU_DEVICE"],
@@ -126,6 +130,9 @@ def inventory(queue):
                 for j in queue.active()
             ],
         }
+    if PENDING is not None:
+        info["pending"] = PENDING.active()
+    return info
 
 
 def decode_files(entries, *, limit=MAX_MESSAGE):
@@ -378,6 +385,42 @@ class Local(socketserver.StreamRequestHandler):
                     if action != "status":
                         queue.changed.notify_all()
                     reply = inventory(queue)
+                elif action == "pending-list":
+                    if PENDING is None:
+                        raise ValueError("pending store unavailable")
+                    reply = {"jobs": PENDING.active()}
+                elif action.startswith("pending-"):
+                    if PENDING is None:
+                        raise ValueError("pending store unavailable")
+                    owner = req.get("owner", "")
+                    if not isinstance(owner, str) or not OWNER_SSH.fullmatch(owner):
+                        raise ValueError("invalid owner")
+                    op = action[len("pending-") :]
+                    if op == "submit":
+                        reply = PENDING.submit(
+                            owner,
+                            req["ticket"],
+                            req.get("requires") or [],
+                            req["request"],
+                            device=req.get("device"),
+                        )
+                        # Opportunistic forward so an accepting Mac is used
+                        # without waiting for the poll interval.
+                        try:
+                            PENDING.forward_once()
+                            reply = PENDING.get(owner, req["ticket"])
+                        except OSError:
+                            pass
+                    elif op == "get":
+                        reply = PENDING.get(owner, req["ticket"])
+                    elif op == "cancel":
+                        reply = PENDING.cancel(owner, req["ticket"])
+                    elif op == "logs":
+                        reply = PENDING.logs(owner, req["ticket"])
+                    elif op == "fetch":
+                        reply = PENDING.fetch(owner, req["ticket"])
+                    else:
+                        raise ValueError("unknown pending request")
                 else:
                     owner = req.get("owner", "local")
                     if framed:
@@ -408,6 +451,7 @@ def publish(path, obj):
 
 
 def main():
+    global PENDING
     os.umask(0o077)
     queue = Queue(
         STATE / "jobs",
@@ -419,6 +463,9 @@ def main():
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
     ).strip()
+    if not METAL:
+        PENDING = Pending(STATE / "pending", SPOOL)
+        threading.Thread(target=PENDING.run, daemon=True).start()
     sock = STATE / "queue.sock"
     sock.unlink(missing_ok=True)
     server = socketserver.ThreadingUnixStreamServer(str(sock), Local)

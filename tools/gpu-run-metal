@@ -3,11 +3,10 @@
 #
 #   tools/gpu-run-metal JOB_DIR
 #
-# Stages source.tar (required), optional inputs/, runs the ticket command
-# under the login environment (nix=host) or a Nix shell from the source
-# (nix=job), and copies declared outputs to JOB_DIR/result/. Shares
-# record.lock with Moppe captures. Pause kills this process group via the
-# worker. No Bubblewrap on macOS; only trusted bot keys should submit.
+# Stages source.tar (required), optional inputs/, prepares the environment on
+# the host, then runs the ticket command under sandbox-exec (seatbelt) when
+# available and record.lock. Pause kills this process group via the worker.
+# See docs/gpu.md for sandbox limits.
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
@@ -43,18 +42,28 @@ chmod 700 "$job/command.sh"
 # shellcheck disable=SC1091
 source "$job/run.env"
 
+# Watch the worker, not this shell after a careless exec. Keep the watcher
+# in this process tree and tear it down on EXIT before replacing the shell.
 worker=$PPID
+watch_pid=
+cleanup() {
+  if [[ -n ${watch_pid:-} ]]; then
+    kill "$watch_pid" 2>/dev/null || true
+    wait "$watch_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 (
   while kill -0 "$worker" 2>/dev/null; do sleep 0.5; done
-  kill -KILL -- "-$$"
+  # Kill this job's process group if the worker vanishes.
+  kill -KILL -- "-$$" 2>/dev/null || true
 ) &
-watch=$!
-trap 'kill "$watch" 2>/dev/null || true' EXIT
+watch_pid=$!
 
 result=$job/result
 work=$job/work
-rm -rf -- "$result" "$work"
-mkdir -m 700 -- "$result" "$work"
+rm -rf "$result" "$work"
+mkdir -m 700 "$result" "$work"
 
 [[ -f $job/source.tar && ! -L $job/source.tar ]] ||
   { echo "gpu-run-metal: source.tar required" >&2; exit 1; }
@@ -64,22 +73,27 @@ if [[ -d $job/inputs && ! -L $job/inputs ]]; then
   cp -a "$job/inputs"/. "$work/inputs"/
 fi
 
-here=$(cd "$(dirname "$0")" && pwd -P)
-cat > "$job/run-all.sh" <<EOF
-#!/bin/bash
-set -euo pipefail
-cd "$work"
-if [[ "$NIX" == job ]]; then
-  if [[ -f flake.nix ]]; then
-    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \\
+# Evaluate Nix on the host (may need the nix daemon). The seatbelt then
+# runs only the build/command with no network.
+if [[ $NIX == job ]]; then
+  if [[ -f $work/flake.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
       "path:$work" > "$job/devenv.sh"
-  elif [[ -f shell.nix || -f default.nix ]]; then
-    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \\
+  elif [[ -f $work/shell.nix || -f $work/default.nix ]]; then
+    nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
       -f "$work" > "$job/devenv.sh"
   else
     echo "gpu-run-metal: job nix needs flake.nix, shell.nix, or default.nix" >&2
     exit 1
   fi
+fi
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+cat > "$job/run-all.sh" <<EOF
+#!/bin/bash
+set -euo pipefail
+cd "$work"
+if [[ -f $job/devenv.sh ]]; then
   # shellcheck disable=SC1091
   source "$job/devenv.sh"
 fi
@@ -95,4 +109,35 @@ chmod 700 "$job/run-all.sh"
 
 export MOPPE_VIDEO_BACKGROUND=1
 echo "gpu-run-metal: nix=$NIX"
-exec "$here/record-slot" bash "$job/run-all.sh"
+
+run=(bash "$job/run-all.sh")
+profile=$here/gpu-metal.sb
+if command -v sandbox-exec >/dev/null && [[ -f $profile ]]; then
+  echo "gpu-run-metal: seatbelt $profile"
+  run=(
+    sandbox-exec
+    -D "JOB_DIR=$job"
+    -D "JOB_WORK=$work"
+    -D "JOB_RESULT=$result"
+    -f "$profile"
+    bash "$job/run-all.sh"
+  )
+else
+  echo "gpu-run-metal: sandbox-exec unavailable; refusing unsandboxed run" >&2
+  # Trusted bots still need a sandbox on personal Macs. Fail closed unless
+  # an operator sets MOPPE_GPU_ALLOW_UNSANDBOXED=1 for bring-up.
+  if [[ ${MOPPE_GPU_ALLOW_UNSANDBOXED:-} != 1 ]]; then
+    exit 1
+  fi
+  echo "gpu-run-metal: MOPPE_GPU_ALLOW_UNSANDBOXED=1; running without seatbelt" >&2
+fi
+
+# Do not exec: keep the EXIT trap so the watcher is reaped, then exit with
+# the job status. record-slot still serializes against Moppe captures.
+set +e
+"$here/record-slot" "${run[@]}"
+status=$?
+set -e
+cleanup
+trap - EXIT
+exit "$status"

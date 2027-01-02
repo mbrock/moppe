@@ -96,9 +96,17 @@ def cmd_hosts(args):
     raw = remote(["hosts"])
     payload = json.loads(raw)
     devices = payload.get("devices", [payload])
+    pending = payload.get("pending") or []
     if args.json:
-        write_json({"devices": devices})
+        write_json({"devices": devices, "pending": pending})
         return
+    if pending:
+        print("pending on chapel:")
+        for job in pending:
+            print(
+                f"  {job['state']}  {job['id']}  requires={','.join(job.get('requires') or [])}"
+                f"  device={job.get('device') or '-'}"
+            )
     for info in devices:
         host = info.get("host", "?")
         if info.get("missing"):
@@ -226,8 +234,7 @@ def cmd_ticket(args):
     action = args.action
     if not ID.fullmatch(args.ticket):
         raise SystemExit("expected a 32-digit hex ticket")
-    if not args.device:
-        raise SystemExit(f"{action} requires --device (from submit stderr or hosts)")
+    # Deferred tickets are looked up on chapel without --device.
     prefix = device_argv(args.device)
     if action == "wait":
         raw = remote(
@@ -339,13 +346,13 @@ def main():
     submit.add_argument(
         "--wait",
         action="store_true",
-        help="wait for a matching device instead of failing if none is ready",
+        help="accepted for compatibility; unavailable devices are always deferred on chapel",
     )
     submit.add_argument(
         "--wait-timeout",
         type=float,
         default=3600,
-        help="seconds to wait for a matching device when --wait is set",
+        help="ignored; chapel keeps deferred tickets until a device accepts",
     )
     submit.set_defaults(func=cmd_submit)
 

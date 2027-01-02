@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from gpu_paths import spool_root
+from gpu_pending import Pending
 from gpu_queue import Queue, result_names, validate_outputs
 from gpu_schedule import pick
 
@@ -350,13 +352,93 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(
             pick([chapel, temple, yawl], ["metal-profile"])["host"], "yawl"
         )
+        # Generic Metal must not pin to a paused Mac while another may wake.
+        self.assertIsNone(pick([chapel, temple], ["metal"]))
         self.assertEqual(
-            pick([chapel, temple], ["metal"], allow_paused=True)["host"], "temple"
+            pick([chapel, temple], ["metal"], device="temple", allow_paused=True)[
+                "host"
+            ],
+            "temple",
         )
         self.assertIsNone(pick([chapel], ["metal-profile"]))
-        self.assertIsNone(
-            pick([dict(yawl, updated=0)], ["metal-profile"])
+        self.assertIsNone(pick([dict(yawl, updated=0)], ["metal-profile"]))
+
+
+class PendingTest(unittest.TestCase):
+    def test_defer_then_forward_when_accepting(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        spool = root / "spool"
+        for name in ("temple", "yawl"):
+            (spool / name / "in").mkdir(parents=True)
+            (spool / name / "out").mkdir(parents=True)
+        pending = Pending(root / "pending", spool)
+        self.addCleanup(pending.lock.close)
+        ticket = "a" * 32
+        req = {
+            "action": "run",
+            "ticket": ticket,
+            "nonce": ticket,
+            "command": ["true"],
+            "outputs": ["out.txt"],
+            "nix": "host",
+        }
+        job = pending.submit("ssh:bot", ticket, ["run", "metal"], req)
+        self.assertEqual(job["state"], "waiting")
+        # Offline yawl / paused temple: still waiting.
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["state"], "waiting")
+        (spool / "temple" / "queue.json").write_text(
+            json.dumps(
+                {
+                    "host": "temple",
+                    "capabilities": ["run", "metal"],
+                    "accepting": True,
+                    "updated": time.time(),
+                    "jobs": [],
+                    "base": "b" * 40,
+                }
+            )
         )
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["state"], "forwarded")
+        self.assertEqual(pending.jobs[ticket]["forwarded_to"], "temple")
+        self.assertTrue((spool / "temple" / "in" / f"{ticket}.req").exists())
+        self.assertEqual(pending.cancel("ssh:bot", ticket)["state"], "cancelling")
+
+
+class MetalRunnerTest(unittest.TestCase):
+    def test_watcher_survives_without_outer_exec(self):
+        text = Path(__file__).with_name("gpu-run-metal").read_text()
+        self.assertIn("cleanup()", text)
+        self.assertIn("sandbox-exec", text)
+        self.assertIn("gpu-metal.sb", text)
+        self.assertNotIn('exec "$here/record-slot"', text)
+        self.assertIn('"$here/record-slot"', text)
+
+
+class SpoolPathTest(unittest.TestCase):
+    def test_spool_follows_checkout_not_cwd(self):
+        expected = (Path(__file__).resolve().parent.parent / ".amp/in/gpu").resolve()
+        self.assertEqual(spool_root(), expected)
+        gate = Path(__file__).with_name("gpu-ssh-gate")
+        script = f"""
+import runpy, os, sys
+from pathlib import Path
+os.chdir("/")
+sys.path.insert(0, {str(gate.parent)!r})
+mod = runpy.run_path({str(gate)!r})
+assert Path(mod["SPOOL"]).resolve() == Path({str(expected)!r}).resolve(), mod["SPOOL"]
+print("ok")
+"""
+        out = subprocess.check_output(
+            [sys.executable, "-c", script],
+            text=True,
+            env=dict(os.environ, PYTHONPATH=str(gate.parent)),
+            cwd="/tmp",
+        )
+        self.assertIn("ok", out)
 
 
 if __name__ == "__main__":
