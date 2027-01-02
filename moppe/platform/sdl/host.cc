@@ -31,6 +31,10 @@
 
 #include <SDL3/SDL.h>
 
+#ifdef FTLC_LIVE_DIR
+#include <live/host.hh>
+#endif
+
 #ifdef MOPPE_PROFILE_ALLOCATIONS
 #include <nxtrt/alloc_trace.hpp>
 #endif
@@ -567,6 +571,9 @@ namespace moppe::platform {
       // One turn of the loop: the events since the last, a step of the
       // game, and a frame.
       void turn () {
+#ifdef FTLC_LIVE_DIR
+        ftl::live::poll ();
+#endif
         ++profile::turn;
         profile::SlowZone turn_zone ("host.turn");
         ControlState held_controls;

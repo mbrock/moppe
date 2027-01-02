@@ -23,6 +23,44 @@ separate Ninja tree, fetches the pinned Filnix fork, verifies its upstream
 bootstrap and builds the compiler and shaders. Allow a few minutes.
 `make run` and the ordinary Clang build are unchanged.
 
+## Change the running game
+
+Use a live session instead of `FTLC_EDIT` when you want to keep playing
+in the same world while you change a function. In the first terminal:
+
+```sh
+make ftlc FTLC_LIVE=moppe/game/game_step.cc
+```
+
+Wait for `Live host ready`, then run the path it prints in another
+terminal from this checkout:
+
+```sh
+./build-ftlc/moppe-live             # macOS, Metal 4
+./build-ftlc/ftlc-linux/moppe-live  # Linux, Vulkan
+```
+
+For example, change the lifetime of chimney smoke in `game_step.cc`
+from `3.2f * u::s` to `8.f * u::s`. Save the file. The first terminal
+reports when FTLC publishes a revision. The game reports when it applies
+it between frames. New wisps get the new lifetime. Existing wisps keep
+theirs. Try `8.f * u::m` to see a type error without stopping play, then
+undo the edit. Type `quit` in the first terminal when you're done.
+
+This experimental mode uses `-O0` and watches one C++ source. It keeps
+the startup executable, recompiles changed bodies and any helpers they
+newly reach, and links a small module. It doesn't restart the game or
+migrate objects. Stick to ordinary function bodies. Changes to headers,
+declarations, templates, local statics or exception handling can require
+restarting **both** processes. Old code stays mapped until the game exits.
+The [compiler example](https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live)
+explains the protocol and includes a standalone terminal demo.
+
+On a six-core virtual Apple M6, the median of 12 changes to `game_step.cc`
+was 577 ms to rebuild a warm `FTLC_EDIT` executable and 86 ms to publish a
+live revision (99 ms including detection). The first live build took 2.47 s.
+These timings exclude waiting for the game to draw the result.
+
 ## What a save checks
 
 A check sees only the focused file and its headers. Use `build` to refresh
