@@ -1,0 +1,507 @@
+#include <moppe/game/game.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
+namespace moppe::game {
+  namespace cable {
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    constexpr auto clearance = 5.f * u::m;
+    constexpr auto hanger = 3.4f * u::m;
+    constexpr auto reach = 10.f * u::m;
+  }
+
+  const char* CableCar::label () const {
+    constexpr const char* names[] = {
+      nullptr,    "Meet Oskars", "Wind",  "Start motor", "Tension", "Tow up",
+      "Climb in", "Brake",       "Board", "Step out",    "Supper",  "Stand up"
+    };
+    return names[action];
+  }
+
+  const char* CableCar::cue () const {
+    if (supper > seconds_t {})
+      return supper < 6.f * u::s ? "Oskars: I kept a bowl for each of you."
+                                 : nullptr;
+    if (line.boarded)
+      return line.crossing == seconds_t {} && waiting == seconds_t {}
+               ? "Waiting for the others at the upper station"
+               : nullptr;
+    if (line.repaired ())
+      return "Three green lamps. All aboard!";
+    if (meeting > seconds_t {})
+      return "Oskars: The last car broke down. Can you get me home?";
+    if (!(line.latched & CableSignal::met))
+      return "The Last Cable Car   /   Red flags to the hut";
+    if (action == steady)
+      return "Brake as the cradle swings through green";
+    if (action == tighten)
+      return "Catch the needle in the green";
+    if (line.cradle) {
+      if (line.pulls <= line.catches)
+        return "Call up to the hut for another turn";
+      if (line.trims <= line.catches)
+        return "Ask the lower station for tension";
+      return nullptr;
+    }
+    if (!(line.latched & CableSignal::drive))
+      return "Wind the drum at the hut";
+    if (!line.running ())
+      return "Red flags to the motor. Yellow to the cradle.";
+    if (action == wind)
+      return "The brake caught. Wind another turn.";
+    if (line.travel > seconds_t {})
+      return "Watch the lamps for the next pull";
+    return "One rider to the cradle by the yellow flags";
+  }
+
+  position_t CableCar::cable (proportion_t at) const {
+    const auto t = at.numerical_value_in (one);
+    const auto tent = 1.f - std::abs (2.f * t - 1.f);
+    const auto sag = tent * (1.f - tent) * span * .033f;
+    return top + (bottom - top) * t +
+           as_move (along (cable::up, cable::clearance + rise * tent - sag));
+  }
+
+  radians_t CableCar::tilt () const {
+    if (line.repaired ())
+      return {};
+    const auto amplitude = (.46f - .075f * line.catches) * u::rad;
+    return amplitude * libm::sin (swing * (2.4f * u::rad / u::s));
+  }
+
+  position_t CableCar::trolley () const {
+    const auto t = seconds_value (line.travel) / seconds_value (line.approach);
+    return cable ((.476f + .036f * t) * proportion[one]) +
+           as_move (
+             along (right, 1.85f * u::m + cable::hanger * libm::sin (tilt ())) -
+             along (cable::up, cable::hanger * libm::cos (tilt ())));
+  }
+
+  position_t CableCar::cabin () const {
+    const auto t =
+      seconds_value (line.crossing) / seconds_value (line.duration);
+    return cable ((t * t * (3.f - 2.f * t)) * proportion[one]) -
+           as_move (along (cable::up, cable::hanger));
+  }
+
+  void MoppeGame::start_cable (std::string_view shot) {
+    if (!m_heads_up.ski_run) {
+      std::cerr << "moppe: no snowy cable route here\n";
+      return;
+    }
+    if (logic ().m_on_moon)
+      return_to_earth ();
+    const auto& run = *m_heads_up.ski_run;
+    session ().set_mode (Doing::on_foot ());
+    m_point.cancel_route ();
+    m_point.target.reset ();
+    if (m_ready)
+      teleport_from_map (plan (run.start));
+    auto& car = logic ().m_cable;
+    // A fresh visit joins the party still working on this day's line.
+    // A completed crossing belongs to yesterday, never to the replay.
+    auto outing = car.line.outing + unsigned (car.line.arrived ());
+    for (const auto& peer : m_company.peers)
+      if (peer.snapshot) {
+        const auto& s = peer.snapshot->cable;
+        outing = std::max (outing, s.outing + unsigned (s.arrived ()));
+      }
+    car = {};
+    auto& line = car.line;
+    line.outing = std::max (1u, outing);
+    car.start = run.start;
+    car.forward = run.downhill;
+    car.right =
+      unit_direction (cross (Vec3 (0, 1, 0), direction_value (car.forward)));
+    const auto ground = world_ground ();
+    const auto foot = [&] (meters_t d, meters_t side = {}) {
+      return ground.on_ground (
+        plan (run.start +
+              as_move (along (car.forward, d) + along (car.right, side))));
+    };
+    auto hut = .25f * run.length;
+    // Keep the entire approach to the keeper clear of trunks.
+    for (int i = 0; i < 32; ++i) {
+      const auto d = hut + (i % 2 ? -1 : 1) * ((i + 1) / 2) * 3.f * u::m;
+      if (d >= 18.f * u::m && d < run.length * .45f &&
+          ground.open (plan (foot (d - 2.f * u::m, -1.f * u::m)),
+                       4.f * u::m,
+                       3.f * u::m)) {
+        hut = d;
+        break;
+      }
+    }
+    line.hut = hut;
+    car.top = foot (hut);
+    car.generator = foot (run.length);
+    car.path = foot (.62f * run.length, 9.f * u::m);
+    // Look for a far bank beyond the ski run. Price a high tower by
+    // checking both spans against the actual relief, including sag.
+    meters_t best = -100000.f * u::m;
+    for (auto d = run.length; d <= run.length + 900.f * u::m;
+         d += 24.f * u::m) {
+      const auto end = foot (d);
+      if (d > run.length &&
+          (!ground.open (plan (end), 3.f * u::m, 1.8f * u::m) ||
+           y_of (end) > y_of (car.top)))
+        continue;
+      const auto length = d - hut;
+      auto lift = 12.f * u::m;
+      meters_t hollow {};
+      for (int i = 1; i < 128; ++i) {
+        const auto t = i / 128.f;
+        const auto tent = 1.f - std::abs (2.f * t - 1.f);
+        const auto depth = y_of (car.top) * (1.f - t) + y_of (end) * t -
+                           y_of (foot (hut + length * t));
+        hollow += depth / 128.f;
+        lift = std::max (lift, (1.f - tent) * length * .033f - depth / tent);
+      }
+      const auto score = hollow + length * .045f - lift * 1.3f;
+      if (score <= best)
+        continue;
+      best = score;
+      car.span = length;
+      car.bottom = end;
+      car.rise = lift;
+      car.tower = foot (hut + length * .5f);
+    }
+    line.start = car.start;
+    line.generator = car.generator;
+    line.bottom = car.bottom;
+    line.rise = car.rise;
+    auto& walker = session ().walker ();
+    walker.spawn (run.start, run.downhill);
+    walker.put_on_skis (active_surface (),
+                        ground.snow_cover (plan (run.start)));
+    if (shot == "hut") {
+      line.latched = CableSignal::met;
+      walker.spawn (foot (hut - 2.f * u::m), run.downhill);
+      car.meeting = 5.f * u::s;
+    }
+    if (shot == "motor") {
+      walker.spawn (car.generator - as_move (along (car.right, 1.f * u::m)),
+                    car.forward);
+      line.latched = CableSignal::met | CableSignal::drive | CableSignal::power;
+      line.pulls = 1;
+    }
+    if (shot == "pylon" || shot == "ride" || shot == "supper") {
+      line.latched = 15;
+      line.pulls = line.trims = 3;
+      line.travel = shot == "pylon" ? line.pull : line.approach;
+      line.cradle = shot == "pylon";
+      if (!line.cradle) {
+        line.catches = 3;
+        line.boarded = true;
+        line.crossing = shot == "ride" ? 76.f * u::s : line.duration;
+        if (shot == "supper")
+          car.supper = 1.f * u::s;
+      }
+    }
+    session ().orbit = run.downhill;
+    session ().settle_camera (surface ());
+    m_teleport_cut = true;
+    std::cerr << "moppe: cable span " << meters_value (car.span) << " m, lift "
+              << meters_value (car.rise) << " m, piste "
+              << meters_value (run.length) << " m, skis " << walker.skiing ()
+              << '\n';
+  }
+
+  bool MoppeGame::step_cable (InputFrame& input, seconds_t dt) {
+    using C = CableCar;
+    using S = CableSignal;
+    auto& car = logic ().m_cable;
+    auto& s = car.line;
+    if (!s.outing)
+      return false;
+    auto& walker = session ().walker ();
+    const auto near = [&] (position_t p) {
+      return length (plan (p) - plan (walker.position ())) < cable::reach;
+    };
+    if (logic ().m_doing != Doing::on_foot () ||
+        length (plan (walker.position ()) - plan (car.start)) >
+          car.span + 300.f * u::m) {
+      car = {};
+      return false;
+    }
+    // Leave the village and the warm table in place while we walk home.
+    if (s.arrived () && !s.boarded) {
+      car.supper += dt;
+      return false;
+    }
+    bool ready = true, occupied = false;
+    const auto id = m_company.link ? m_company.link->player () : 0;
+    // A later replay wins if two friends chose the outing before their
+    // first snapshots arrived. Never take someone away from supper.
+    for (const auto& peer : m_company.peers)
+      if (peer.snapshot && !car.mounted () && !s.repaired () &&
+          peer.snapshot->cable.outing > s.outing &&
+          !peer.snapshot->cable.arrived ())
+        s.outing = peer.snapshot->cable.outing;
+    auto keeper = id;
+    const S* route = &s;
+    bool at_drum = false, at_motor = false;
+    car.seat = 0;
+    for (const auto& peer : m_company.peers) {
+      if (!peer.snapshot || peer.snapshot->cable.outing != s.outing)
+        continue;
+      const auto& other = peer.snapshot->cable;
+      if (peer.player < keeper) {
+        keeper = peer.player;
+        route = &other;
+      }
+      s.hear (other);
+      ready &= other.boarded;
+      occupied |= other.cradle && (!s.cradle || peer.player < id);
+      if (const auto& operator_pose = peer.snapshot->walker;
+          operator_pose && !other.cradle && !other.boarded) {
+        const auto p = plan (operator_pose->position);
+        at_drum |= length (p - plan (car.top)) < cable::reach;
+        at_motor |= length (p - plan (car.generator)) < cable::reach;
+      }
+      if (peer.player < id)
+        ++car.seat;
+    }
+    // A snowmobile can have moved since the season changed. Share the
+    // keeper's run rather than leaving two groups on different slopes.
+    if (route != &s && (route->start != s.start || route->bottom != s.bottom ||
+                        route->generator != s.generator ||
+                        route->rise != s.rise || route->hut != s.hut)) {
+      const auto piste = plan (route->generator) - plan (route->start);
+      const auto distance = length (piste);
+      const auto end = length (plan (route->bottom) - plan (route->start));
+      if (distance >= 89.f * u::m && distance <= 415.f * u::m &&
+          end >= distance && end <= distance + 901.f * u::m &&
+          route->hut >= 18.f * u::m && route->hut < distance * .46f) {
+        const auto ground = world_ground ();
+        const bool move =
+          length (plan (route->start) - plan (s.start)) > cable::reach;
+        car.start = s.start = route->start;
+        car.generator = s.generator = route->generator;
+        car.bottom = s.bottom = route->bottom;
+        car.rise = s.rise = route->rise;
+        car.forward = unit_direction (normalized (lift (plan_value (piste))));
+        car.right = unit_direction (
+          cross (Vec3 (0, 1, 0), direction_value (car.forward)));
+        s.hut = route->hut;
+        car.span = end - s.hut;
+        car.top = ground.on_ground (plan (car.start) +
+                                    plan (along (car.forward, s.hut)));
+        car.path = ground.on_ground (plan (car.start) + piste * .62f +
+                                     plan (along (car.right, 9.f * u::m)));
+        car.tower = ground.on_ground (plan (car.cable (.5f * proportion[one])));
+        if (move && !car.mounted ()) {
+          walker.spawn (car.start, car.forward);
+          walker.put_on_skis (active_surface (),
+                              ground.snow_cover (plan (car.start)));
+          session ().settle_camera (surface ());
+          m_teleport_cut = true;
+        }
+      }
+    }
+    car.meeting = std::max (seconds_t {}, car.meeting - dt);
+    car.swing += dt;
+    const auto stop = (s.catches + 1) * S::pull;
+    if (s.running () && !s.repaired () && (s.cradle || occupied)) {
+      // The upper drum and lower brake release one section at a time.
+      // Oskars takes over an unattended ratchet after a short wait.
+      if (s.pulls <= s.catches || s.trims <= s.catches) {
+        car.idle += dt;
+        if (car.idle >= 15.f * u::s && s.cradle) {
+          if (!at_drum)
+            s.pulls = s.catches + 1;
+          if (!at_motor)
+            s.trims = s.catches + 1;
+        }
+      } else {
+        car.idle = {};
+        s.travel = std::min (stop, s.travel + dt);
+      }
+    }
+    if (s.cradle && (s.repaired () || occupied)) {
+      s.cradle = false;
+      walker.spawn (car.path, car.forward);
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+    }
+    if (s.boarded && ready)
+      car.waiting += dt;
+    else
+      car.waiting = {};
+    if (s.boarded && (car.waiting >= 4.f * u::s || s.crossing > seconds_t {}))
+      s.crossing = std::min (s.duration, s.crossing + dt);
+    const auto action = [&] {
+      if (s.arrived ())
+        return car.supper > seconds_t {} ? C::leave : C::serve;
+      if (s.boarded)
+        return s.crossing == seconds_t {} ? C::step_out : C::none;
+      if (s.repaired ())
+        return C::board;
+      if (s.cradle)
+        return s.travel >= stop ? C::steady : C::none;
+      if (near (car.top) && !(s.latched & S::met))
+        return C::meet;
+      if (!(s.latched & S::met))
+        return near (car.generator) ? C::climb : C::none;
+      if (near (car.top) && s.pulls <= s.catches)
+        return C::wind;
+      if (near (car.generator)) {
+        if (!(s.latched & S::power))
+          return C::prime;
+        if (s.trims <= s.catches)
+          return C::tighten;
+        return C::climb;
+      }
+      if (near (car.path) && !occupied && s.running ())
+        return C::clip;
+      return C::none;
+    }();
+    car.action = action;
+    if ((input.use || car.pressed) && action != C::none) {
+      input.use = input.use_held = false;
+      car.action = C::none;
+      switch (action) {
+      case C::meet:
+        s.latched |= S::met;
+        car.meeting = 5.f * u::s;
+        walker.spawn (car.top - as_move (along (car.forward, 2.f * u::m)),
+                      car.forward);
+        m_point.cancel_route ();
+        m_teleport_cut = true;
+        m_phone.remember ("Oskars and the last cable car");
+        break;
+      case C::wind:
+        s.latched |= S::drive;
+        s.pulls = s.catches + 1;
+        if (car.meeting > seconds_t {}) {
+          car.meeting = {};
+          m_teleport_cut = true;
+        }
+        walker.put_on_skis (
+          active_surface (),
+          world_ground ().snow_cover (plan (walker.position ())));
+        break;
+      case C::prime:
+        s.latched |= S::power;
+        walker.spawn (car.generator - as_move (along (car.right, 1.f * u::m)),
+                      car.forward);
+        car.swing = {};
+        break;
+      case C::tighten:
+        if (abs (car.tilt ()) < C::centre) {
+          s.latched |= S::tension;
+          s.trims = s.catches + 1;
+        }
+        break;
+      case C::climb:
+        walker.spawn (s.running () ? car.path : car.top, car.forward);
+        session ().settle_camera (surface ());
+        m_teleport_cut = true;
+        break;
+      case C::clip:
+        s.cradle = true;
+        m_teleport_cut = true;
+        break;
+      case C::steady:
+        if (abs (car.tilt ()) < C::centre) {
+          ++s.catches;
+          car.idle = {};
+        }
+        break;
+      case C::board:
+        s.boarded = true;
+        m_teleport_cut = true;
+        break;
+      case C::step_out:
+        s.boarded = false;
+        walker.spawn (car.top, car.forward);
+        session ().settle_camera (surface ());
+        m_teleport_cut = true;
+        break;
+      case C::serve:
+        car.supper = dt;
+        m_phone.remember ("Supper across the valley with Oskars");
+        m_teleport_cut = true;
+        break;
+      case C::leave:
+        walker.spawn (car.bottom, car.forward);
+        session ().settle_camera (surface ());
+        s.boarded = false;
+        car.pressed = false;
+        m_teleport_cut = true;
+        return false;
+      case C::none:
+        break;
+      }
+    }
+    car.pressed = false;
+    if (!car.mounted ())
+      return false;
+    if (car.supper > seconds_t {})
+      car.supper += dt;
+    const auto side = (car.seat % 2 ? 1.f : -1.f) * u::m;
+    const auto row = (car.seat / 2 ? 1.f : -1.f) * u::m;
+    const auto feet =
+      car.supper > seconds_t {}
+        ? car.bottom + as_move (along (car.forward, 6.f * u::m + row * .6f) +
+                                along (car.right, side * 1.2f))
+      : s.cradle ? car.trolley ()
+                 : car.cabin () + as_move (along (car.right, side * .54f) +
+                                           along (car.forward, row * .48f));
+    walker.spawn (feet,
+                  car.supper > seconds_t {}
+                    ? unit_direction (direction_value (car.right) *
+                                      (car.seat % 2 ? -1.f : 1.f))
+                    : car.forward);
+    return true;
+  }
+
+  void CableCar::compose (FrameViewInput& input) const {
+    // Revisit one autumn evening without moving the shared world's clock.
+    const auto progress =
+      seconds_value (line.crossing) / seconds_value (line.duration);
+    input.sky = Almanac ().at (
+      clock_time (16.4 + (line.repaired () ? .6 : 0.) + .8 * progress));
+    const bool visiting = meeting > seconds_t {};
+    if (!mounted () && !visiting)
+      return;
+    auto& eye = input.selected_camera;
+    const bool eating = supper > seconds_t {};
+    const auto aim = visiting ? top + as_move (along (cable::up, 1.51f * u::m) -
+                                               along (right, 2.35f * u::m) -
+                                               along (forward, 3.1f * u::m))
+                     : eating ? bottom + as_move (along (forward, 6.f * u::m))
+                     : line.cradle ? trolley ()
+                                   : cabin ();
+    const auto target = aim + as_move (along (cable::up, 1.15f * u::m));
+    const auto drift = libm::sin (progress * PI * u::rad);
+    eye.position =
+      target + as_move (along (right,
+                               (eating        ? 2.f
+                                : line.cradle ? 5.f
+                                              : 7.f + 16.f * drift) *
+                                 u::m) +
+                        along (forward,
+                               (eating        ? -4.f
+                                : line.cradle ? -4.f
+                                              : -7.f + 12.f * progress) *
+                                 u::m) +
+                        along (cable::up,
+                               (eating        ? 1.2f
+                                : line.cradle ? 1.f
+                                              : 3.f + 2.f * drift) *
+                                 u::m));
+    if (visiting)
+      eye.position = target + as_move (along (right, -1.9f * u::m) -
+                                       along (forward, 3.1f * u::m) +
+                                       along (cable::up, .3f * u::m));
+    eye.eye_residual = {};
+    eye.forward =
+      direction_of (quantity_cast<isq::displacement> (target - eye.position));
+    eye.view = Mat4::look_at (
+      position_value (eye.position), position_value (target), Vec3 (0, 1, 0));
+    input.capture_field_of_view = 51.f * u::deg;
+    input.reveal_player = true;
+  }
+}

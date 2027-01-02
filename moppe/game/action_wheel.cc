@@ -100,6 +100,8 @@ namespace moppe::game {
       return "Touring skis";
     case ski_run:
       return "Ski run";
+    case cable_car:
+      return "Cable car";
     case boots:
       return "Hiking boots";
     case pogo:
@@ -382,6 +384,7 @@ namespace moppe::game {
     add (available.ferry, WheelAction::ferry);
     add (available.lake, WheelAction::lake);
     add (available.ski_run, WheelAction::ski_run);
+    add (available.ski_run, WheelAction::cable_car);
     for (int p = 0; p < page_count; ++p) {
       set_page (static_cast<Page> (p));
       for (int i = 0; i < count (); ++i) {

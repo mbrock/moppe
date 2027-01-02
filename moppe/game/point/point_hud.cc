@@ -382,7 +382,8 @@ namespace moppe::game {
         m_cursor_cue = CursorCue::blocked;
       else if ((hit && (hit->item || hit->in_hand || hit->fixture ||
                         hit->ride != RideTap::go)) ||
-               (prompt && (prompt->action || prompt->sauna_use)))
+               (prompt &&
+                (prompt->action || prompt->sauna_use || prompt->cable)))
         m_cursor_cue = CursorCue::choose;
     }
     auto& curves = ui.curves;
@@ -505,7 +506,8 @@ namespace moppe::game {
     const auto marked = hit && hit->in_hand && !hit->in_hand->refused
                           ? ui.prompt_hit ()
                           : std::nullopt;
-    if ((prompt && (prompt->action || prompt->sauna_use)) || marked) {
+    if ((prompt && (prompt->action || prompt->sauna_use || prompt->cable)) ||
+        marked) {
       const auto& box = prompt ? prompt->box : marked->box;
       const auto y = box.bottom - 1.f * u::pt;
       stroke (std::pair { box.left + 7.f * u::pt, y },

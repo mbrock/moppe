@@ -599,6 +599,21 @@ namespace moppe::game {
   void HeadsUp::add_prompt (HudState& state, const HudWorld& w) {
     using Verb = Affordance::Verb;
     const bool on_moon = w.session.logic ().m_on_moon;
+    const auto& car = w.session.logic ().m_cable;
+    if (!on_moon && car.line.outing && car.cue ()) {
+      state.notice = car.cue ();
+      state.notice_age = 1.f * u::s;
+    }
+    if (!on_moon && (car.label () || car.mounted ())) {
+      state.using_gamepad = using_gamepad;
+      state.can_mount_pogo = false;
+      if (car.label ()) {
+        state.cable = &car;
+        state.prompt_keyed = state.prompt_unkeyed = car.label ();
+        state.prompt_key = Button::use;
+      }
+      return;
+    }
     const auto& room = w.session.logic ().m_sauna;
     if (w.sauna && !on_moon &&
         w.session.logic ().m_doing == Doing::on_foot () &&

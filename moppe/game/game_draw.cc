@@ -337,6 +337,8 @@ namespace moppe {
         m_caster_dl.clear ();
       }
       m_caster_dl.clear (frame.camera.position);
+      if (logic ().m_cable.line.outing)
+        draw_cable (m_caster_dl);
       draw_range_props (m_caster_dl,
                         m_heads_up.gallery,
                         frame.camera.position,
@@ -652,6 +654,8 @@ namespace moppe {
       }
 
       // Soft blob shadows under the movers.
+      if (logic ().m_cable.line.outing)
+        draw_cable (m_world_dl.next ());
       draw_home_base_marker (m_world_dl.next ());
       draw_range_props (m_world_dl.next (),
                         m_heads_up.gallery,

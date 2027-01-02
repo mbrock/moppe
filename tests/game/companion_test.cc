@@ -40,6 +40,43 @@ namespace {
   }
 }
 
+MOPPE_TEST (cable_stations_latch_across_late_packets_but_not_replays) {
+  auto lower = companion_test_walker (2.f, 1.);
+  lower.cable = { .outing = 8,
+                  .latched = CableSignal::power | CableSignal::tension };
+  CableSignal upper { .outing = 8,
+                      .latched = CableSignal::met | CableSignal::drive };
+  const auto heard = decode (encode (lower));
+  MOPPE_CHECK (heard.has_value ());
+  upper.hear (heard->cable);
+  MOPPE_CHECK (upper.running ());
+  lower.cable = upper;
+  lower.cable.cradle = true;
+  lower.cable.travel = CableSignal::approach;
+  lower.cable.catches = 2;
+  const auto pylon = decode (encode (lower));
+  MOPPE_CHECK (pylon && pylon->cable.cradle);
+  upper.hear (pylon->cable);
+  upper.hear (heard->cable);
+  MOPPE_CHECK (!upper.cradle && upper.catches == 2 && !upper.repaired ());
+  lower.cable.cradle = false;
+  lower.cable.boarded = true;
+  lower.cable.catches = 3;
+  lower.cable.crossing = CableSignal::duration;
+  const auto dinner = decode (encode (lower));
+  MOPPE_CHECK (dinner && dinner->cable.boarded);
+  upper.hear (dinner->cable);
+  MOPPE_CHECK (upper.repaired () && !upper.arrived ());
+  upper.boarded = true;
+  upper.hear (dinner->cable);
+  MOPPE_CHECK (upper.arrived () && upper.repaired ());
+  CableSignal replay { .outing = 9 };
+  replay.hear (upper);
+  MOPPE_CHECK (!replay.running () && !replay.arrived ());
+  lower.cable.catches = 4;
+  MOPPE_CHECK (!decode (encode (lower)));
+}
+
 MOPPE_TEST (nearby_companions_meet_open_palms_only_when_both_wave) {
   auto sent = companion_test_walker (12.5f, 4.0);
   sent.walker->heading = unit_direction (Vec3 (0, 0, -1));

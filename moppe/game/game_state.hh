@@ -3,6 +3,7 @@
 
 #include <moppe/game/animals.hh>
 #include <moppe/game/basket.hh>
+#include <moppe/game/cable_car.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/chase_camera.hh>
 #include <moppe/game/city_style.hh>
@@ -195,6 +196,7 @@ namespace moppe::game {
     // heard; and how fiercely each burns this step.
     std::vector<Beacon> m_beacons;
     std::vector<Beacon> m_their_beacons;
+    CableCar m_cable;
     std::vector<proportion_t> m_beacon_burn;
     // Where the subject stood a step ago, for how fast the animals find
     // it going.

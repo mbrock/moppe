@@ -1246,6 +1246,7 @@ namespace moppe {
       const auto settings = m_heads_up.wheel.settings;
       const bool swap = m_heads_up.wheel.swap ();
       const bool shortcut = wheel.page () == ActionWheel::shortcuts;
+      const bool destination = wheel.page () == ActionWheel::places;
       m_heads_up.wheel.close ();
       m_live_input.clear ();
       sync_pointer_capture ();
@@ -1307,10 +1308,16 @@ namespace moppe {
         session ().settle_camera (active_surface ());
         return;
       }
-      if (swap && (action->kind == WheelAction::vehicle ||
-                   driven_machine (logic ().m_doing)))
+      if ((destination && action->kind != WheelAction::cable_car) ||
+          action->kind == WheelAction::vehicle)
+        logic ().m_cable = {};
+      if (swap && action->kind != WheelAction::cable_car &&
+          (action->kind == WheelAction::vehicle ||
+           driven_machine (logic ().m_doing)))
         return sandbox_visit (*action, true);
       switch (action->kind) {
+      case WheelAction::cable_car:
+        return start_cable ();
       case WheelAction::fire_station:
       case WheelAction::radar_station:
       case WheelAction::airfield:
@@ -2000,6 +2007,11 @@ namespace moppe {
                         !m_point.gripping && !m_point.pending_grab &&
                         !session ().carry.carried_by;
       if (free && k == Key::E && !logic ().m_on_moon) {
+        if (logic ().m_cable.action != CableCar::none) {
+          if (down)
+            logic ().m_cable.pressed = true;
+          return;
+        }
         auto& walker = session ().walker ();
         const auto room = m_places.city.room (walker.position ());
         if (room == AlpineCity::Room::lobby ||
@@ -2646,6 +2658,9 @@ namespace moppe {
       if (selected == PlayScene::return_trip)
         input.selected_camera =
           m_way_back.camera (input.selected_camera, world_ground ());
+      if (logic ().m_cable.line.outing && !logic ().m_on_moon &&
+          (selected == PlayScene::field || selected == PlayScene::point))
+        logic ().m_cable.compose (input);
       m_studio.apply_view (input);
       return input;
     }

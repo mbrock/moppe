@@ -67,6 +67,7 @@ namespace moppe::game {
     struct SkiRun {
       position_t start;
       direction_t downhill;
+      meters_t length {};
     };
     // A broad, descending line near the snowmobile, without a lake or a
     // cliff under the first turn. This only finds terrain, never edits it.

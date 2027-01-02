@@ -10,6 +10,7 @@
 // socket (game/companion_link.hh does); these are the values and how they
 // travel.
 
+#include <moppe/game/cable_car.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/vehicle_equip.hh>
@@ -174,6 +175,7 @@ namespace moppe::game {
     // Which of the world's sanctuaries' beacons they keep burning, one
     // bit each, the first in the lowest (game/places.hh).
     std::uint32_t beacons = 0;
+    CableSignal cable;
 
     // Their frying pan, if it is on a fire: where, its handle's way,
     // how done (camp.hh's pan_cooked), and what fries in it.

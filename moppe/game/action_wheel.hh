@@ -34,6 +34,7 @@ namespace moppe::game {
       ferry,
       lake,
       ski_run,
+      cable_car,
       resume,
       controls,
       quit,

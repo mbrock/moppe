@@ -73,6 +73,10 @@ namespace moppe {
         } else
           visit_station (m_places.rail);
       }
+      if (walk_name && std::string_view (walk_name).starts_with ("cable")) {
+        session ().start_on_foot ();
+        start_cable (std::string_view (walk_name).substr (5));
+      }
       if (walk_name && std::string_view (walk_name) == "ski") {
         if (const auto& run = m_heads_up.ski_run) {
           session ().walker ().spawn (run->start, run->downhill);

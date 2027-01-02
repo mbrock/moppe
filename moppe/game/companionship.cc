@@ -364,6 +364,7 @@ namespace moppe::game {
     mine.hearth_laid = hearth_laid (camp);
     mine.hearth = camp.hearth;
     mine.fire_burn = fire_burn (camp, state.m_total_time);
+    mine.cable = state.m_cable.line;
     mine.beacons = 0;
     for (std::size_t i = 0; i < state.m_beacons.size () && i < 32; ++i)
       if (state.m_beacons[i].burning ())

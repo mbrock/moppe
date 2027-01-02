@@ -19,6 +19,7 @@ namespace moppe::game {
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
       constexpr std::uint8_t wire_version = 43;
+      constexpr std::uint8_t cable_version = wire_version | 0x80;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -825,10 +826,11 @@ namespace moppe::game {
 
       constexpr auto visit_snapshot = [] (auto& io, auto& s) {
         std::uint32_t magic = wire_magic;
-        std::uint8_t version = wire_version;
+        std::uint8_t version = s.cable.outing ? cable_version : wire_version;
         io.fields (magic, version);
         if constexpr (io.is_reader) {
-          if (!io.good () || magic != wire_magic || version != wire_version) {
+          if (!io.good () || magic != wire_magic ||
+              (version != wire_version && version != cable_version)) {
             io.spoil ();
             return;
           }
@@ -995,6 +997,31 @@ namespace moppe::game {
             }
           }
         }
+        // Keep ordinary packets byte-identical. Only outing participants
+        // use the extended version, so a truncated suffix fails decoding.
+        auto& c = s.cable;
+        if (version == cable_version) {
+          io.fields (c.outing,
+                     c.latched,
+                     c.catches,
+                     c.pulls,
+                     c.trims,
+                     c.cradle,
+                     c.boarded,
+                     c.travel,
+                     c.crossing,
+                     c.start,
+                     c.generator,
+                     c.bottom,
+                     c.rise,
+                     c.hut);
+          io.check (
+            c.hut >= meters_t {} && c.hut <= 160.f * u::m && c.outing &&
+            c.latched <= 15 && c.catches <= 3 && c.pulls <= 3 && c.trims <= 3 &&
+            c.rise >= meters_t {} && c.rise < 5000.f * u::m &&
+            c.travel >= seconds_t {} && c.travel <= CableSignal::approach &&
+            c.crossing >= seconds_t {} && c.crossing <= CableSignal::duration);
+        }
       };
     }
   }
@@ -1020,7 +1047,8 @@ namespace moppe::game {
     std::uint8_t peer_version = 0;
     in.fields (magic, peer_version);
     if (!in.good () || magic != wire_impl::wire_magic ||
-        peer_version == wire_impl::wire_version)
+        peer_version == wire_impl::wire_version ||
+        peer_version == wire_impl::cable_version)
       return std::nullopt;
     return peer_version;
   }

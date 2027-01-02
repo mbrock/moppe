@@ -270,6 +270,14 @@ namespace moppe {
         m_places.light_beacons (frame, logic ().m_beacon_burn, m_scene_lights);
         m_places.light_farms (frame, m_scene_lights);
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
+        const auto& car = logic ().m_cable;
+        if (car.supper > seconds_t {}) {
+          frame.lighting.lamp_position =
+            car.bottom + as_move (along (car.forward, 4.84f * u::m) +
+                                  displacement (Vec3 (0, 1.16f, 0)));
+          frame.lighting.lamp_reach = 6.f * u::m;
+          frame.lighting.lamp_color = DisplayColor (2.3f, 1.32f, .58f);
+        }
         m_tunnels.illuminate (
           m_scene_lights, frame.camera.position, places_period ());
         m_places.railway.illuminate (

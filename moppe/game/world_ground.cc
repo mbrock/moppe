@@ -148,8 +148,9 @@ namespace moppe::game {
                      std::min (5.f * u::m, fall) * (n < 7 ? 2.2f : 1.f);
             if (n >= 5 && score > best_score) {
               best_score = score;
-              best =
-                SkiRun { on_ground (start), unit_direction (Vec3 (x, 0, z)) };
+              best = SkiRun { on_ground (start),
+                              unit_direction (Vec3 (x, 0, z)),
+                              n * step };
             }
           }
         }

@@ -849,6 +849,16 @@ namespace moppe {
                  { -12, -1 },
                  { -2, 3 } });
           break;
+        case WheelAction::cable_car:
+          add ({ { -12, 7 }, { 12, 12 }, { 12, 10 }, { -12, 5 } });
+          add ({ { -1, 8 }, { 1, 8 }, { 1, 4 }, { -1, 4 } });
+          add ({ { -8, 4 }, { 8, 4 }, { 10, 1 }, { -10, 1 } });
+          add ({ { -10, -4 }, { 10, -4 }, { 8, -9 }, { -8, -9 } });
+          for (int i : { -9, 0, 9 }) {
+            const auto x = static_cast<float> (i);
+            add ({ { x - 1, 1 }, { x + 1, 1 }, { x + 1, -4 }, { x - 1, -4 } });
+          }
+          break;
         case WheelAction::station:
           add ({ { -10, 5 }, { 4, 5 }, { 9, 1 }, { -10, 1 } });
           add ({ { -10, -.5f },
@@ -3467,7 +3477,7 @@ namespace moppe {
       }
       // The prompt's action leads the offers, then what needs no prompt.
       const bool tap_prompt = st.adventure && st.prompt_act && !st.dismount;
-      if (!tap_prompt)
+      if (!tap_prompt && !(st.cable && st.adventure))
         offer (key, action);
       // Offers remain keyboard actions on touch hosts. Match the hint
       // itself to the last input, especially B (mount) versus LS (gear).
@@ -3492,6 +3502,81 @@ namespace moppe {
       };
       if (st.prompt_key)
         key = hint (*st.prompt_key);
+      if (st.cable && m_font && m_shape && !m_hidden) {
+        using C = CableCar;
+        const auto& car = *st.cable;
+        const auto x = width * .5f;
+        const auto y = height - 50.f * u::pt;
+        constexpr DisplayColor cream (1, .94f, .79f), gold (1, .72f, .25f);
+        place_shape (text,
+                     m_shape->clock_face,
+                     x,
+                     y,
+                     26.f * u::pt,
+                     {},
+                     DisplayColor (.05f, .11f, .15f),
+                     opaque);
+        const auto icon = car.action == C::serve ? WheelAction::ladle
+                          : car.action == C::meet || car.action == C::leave
+                            ? WheelAction::approach
+                          : car.action == C::prime ? WheelAction::flame
+                          : car.action == C::climb ? WheelAction::ladder
+                                                   : WheelAction::cable_car;
+        place_shape (text,
+                     m_shape->actions[icon],
+                     x - 57.f * u::pt,
+                     y,
+                     1.17f * u::pt,
+                     {},
+                     gold,
+                     opaque);
+        const std::string cap = m_host_offers ? "" : key;
+        auto words = prompt_words (opaque);
+        const auto extent = keyed_width (cap, action, words);
+        if (extent > 113.f * u::pt)
+          words.size *= scalar_value (113.f * u::pt / extent);
+        draw_keyed (text,
+                    x + 17.f * u::pt - keyed_width (cap, action, words) * .5f,
+                    y + 5.f * u::pt,
+                    cap,
+                    action,
+                    words,
+                    opaque);
+        if (car.action == C::steady || car.action == C::tighten) {
+          const auto h = y - 56.f * u::pt;
+          const auto dx = radians_value (car.tilt ()) * 135.f * u::pt;
+          place_shape (text,
+                       m_shape->clock_face,
+                       x,
+                       h,
+                       22.f * u::pt,
+                       {},
+                       DisplayColor (.05f, .11f, .15f),
+                       opaque);
+          place_shape (text,
+                       m_shape->clock_face,
+                       x,
+                       h,
+                       radians_value (C::centre) * (270.f / 6.48f) * u::pt,
+                       {},
+                       DisplayColor (.18f, .72f, .53f),
+                       opaque);
+          place_shape (text,
+                       m_shape->actions[WheelAction::cable_car],
+                       x + dx,
+                       h,
+                       .85f * u::pt,
+                       car.tilt (),
+                       cream,
+                       opaque);
+        }
+        m_prompt_hit = PromptHit { .box = { x - 84.f * u::pt,
+                                            y - 27.f * u::pt,
+                                            x + 84.f * u::pt,
+                                            y + 27.f * u::pt },
+                                   .cable = true };
+        return;
+      }
       const int offer_count = std::clamp (
         st.button_offer_count, 0, static_cast<int> (st.button_offers.size ()));
       for (int i = 0; i < offer_count; ++i) {

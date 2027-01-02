@@ -1441,6 +1441,20 @@ build, test, and change the code; read this when working on a feature.
     controls. `tools/record OUT.mp4 ski` records the gear wheel, a tuck,
     linked turns, a jump and a braking wedge. Set `MOPPE_WALK_CAMERA=side`
     for a profile view.
+- The Last Cable Car (`moppe/game/game_cable.cc`). In the same multiplayer
+  world, each friend chooses Places → Cable car beside Ski run. Follow the
+  red flags to the hut. Use `E` or tap the action in Adventure. Meet Oskars
+  and wind the drum. One skier follows red to the generator, starts it and
+  catches the needle in the green. Another follows yellow to the cradle.
+  With two, use Tow up at the generator to reach the cradle.
+  - At each of three stops the rider brakes in the green. Wind and tension
+    again after each catch. Oskars covers an unattended control after 15 s.
+    Board from any station. Step out to wait for a friend, or stay aboard
+    together for four seconds to leave. The crossing lasts three minutes.
+    Choose Supper at the far end, then Stand up to explore the village.
+  - `MOPPE_WALK=cable` starts on skis. For captures use `cablehut`,
+    `cablemotor`, `cablepylon`, `cableride` or `cablesupper` on seed 123
+    with `--world-size 10`. These start mid-scene with live controls.
 - Pogo stick (`moppe/mov/pogo.*`, `moppe/game/pogo_render.*`). On foot
   outside water and camp, press `B` to hop on, then `B` or `F` to put it
   away (`Doing::pogoing ()`). On snow or ice, choose it on the equipment wheel.

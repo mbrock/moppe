@@ -114,6 +114,7 @@ namespace moppe::game {
         .pointing = point_view (),
         .studio = m_studio.camera_active (),
         .script = !walk.empty () && walk != "ice" && walk != "ski" &&
+                  !walk.starts_with ("cable") &&
                   (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
                    walk == "trailer" || walk == "boat-fish" ||
                    walk == "shore:launch" || walk == "shore:delivery" ||
@@ -577,6 +578,8 @@ namespace moppe::game {
     }
     m_company.ride_along (session (), input);
     m_company.keep_time (session ());
+    if (step_cable (input, dt))
+      return;
     // The ground shows what the basket holds, a restored one too.
     m_mushrooms.follow (logic ().m_basket);
     const auto floor = world_ground ();

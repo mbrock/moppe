@@ -1791,6 +1791,8 @@ namespace moppe::game {
     if (const auto prompt = pointed_prompt ()) {
       if (prompt->basket)
         open_pack (false, { .basket = true });
+      else if (prompt->cable)
+        logic ().m_cable.pressed = true;
       else if (prompt->sauna_use)
         sauna_key (platform::Key::E, false);
       else if (prompt->action) {

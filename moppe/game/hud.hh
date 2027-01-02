@@ -99,6 +99,7 @@ namespace moppe {
       std::optional<Affordance> prompt_act;
       std::optional<Affordance> shore_cast;
       proportion_t strike_left {};
+      const CableCar* cable = nullptr;
       bool sauna_use = false;
       const char* prompt_keyed = nullptr;
       const char* prompt_unkeyed = nullptr;
@@ -333,6 +334,7 @@ namespace moppe {
         bool sauna_use = false;
         bool bench_clock = false;
         bool basket = false;
+        bool cable = false;
         bool contains (points_t x, points_t y) const {
           return box.contains (x, y);
         }

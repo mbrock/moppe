@@ -342,6 +342,8 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/game_sauna.cc
   moppe/game/downhill_clock.cc
   moppe/game/market_outing.cc
+  moppe/game/game_cable.cc
+  moppe/game/cable_render.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES
