@@ -72,12 +72,17 @@ Use [the optimized build](../tools/ftlc/README.md) for final timings and
 check the result with Clang and upstream mp-units.
 
 - Project mode reuses the checked program for many `float` literals and
-  integer constants. An ordinary code change can take several seconds to
-  recheck. After that, try tuning a number on the new line. FTLC keeps
-  the last full check alongside the startup program, about 2 GiB more
-  on Linux. For repeated logic changes in one file, start with e.g.
-  `FTLC_LIVE=moppe/game/point/point_play.cc` to resume after its includes.
-  A directory or included header also works as a narrower selection.
+  integer constants. Try adding a branch, then changing the condition.
+  `rechecked N units` means FTLC checked just the edited source files
+  and matched their calls and data to the running game.
+- When only one source differs from launch, look for `from retained
+  includes` on the next edit. FTLC can reuse that file's parsed headers
+  automatically. In [24 repeat edits on Linux](https://github.com/mbrock/ftlc/tree/23edc1ab13921c7ed9af4d0631dc87bfba451d9a/examples/live#keep-editing-one-file),
+  the median through publication fell from 620 to 282 ms.
+- If FTLC cannot match a dependency, it tries a full check. That can take
+  seconds and keep about 2 GiB more resident on Linux. You can still tune
+  a number on the new line. To narrow the selection, set `FTLC_LIVE` to
+  one source, an included header or a directory.
 - The watcher follows the sources and headers FTLC actually compiled.
   Restart for new files, build flags, generated code, C inputs or files
   copied by the compiler's [compatibility patch](https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/moppe/moppe.patch).
