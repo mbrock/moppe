@@ -1405,6 +1405,11 @@ namespace moppe::nhal {
         m_submitted = m_serial;
         frame.serial = m_serial;
         frame.resolved = false;
+        if (m_edits.revision != m_submitted_edit) {
+          m_submitted_edit = m_edits.revision;
+          std::cerr << "NHAL: submitted frame " << m_serial
+                    << " with shader revision " << m_submitted_edit << '\n';
+        }
 
         if (m_surface) {
           VkPresentInfoKHR present { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
@@ -3194,6 +3199,7 @@ namespace moppe::nhal {
       const char* m_edits_path = moppe::environment ("MOPPE_VULKAN_SHADERS");
       vulkan::ShaderEdits m_edits;
       std::uint64_t m_last_edit = 0;
+      std::uint64_t m_submitted_edit = 0;
       double m_ms_per_tick = 1e-6;
       VkDevice m_device = VK_NULL_HANDLE;
       VkQueue m_queue = VK_NULL_HANDLE;

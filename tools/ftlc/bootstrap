@@ -35,7 +35,7 @@ if [[ ${1:-} == --shaders ]]; then
     exit 1
   fi
   shaders=true
-  revision=e8e2bad94d70d6f70f7955babf8c2c916cdeb7c3
+  revision=ce40abf9290626a66bdd2d039a8318b3d9594ba2
   export FTLC_ROOT=${FTLC_SHADER_ROOT:-}
   flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
 elif [[ $FTLC_NATIVE == 1 || -n ${FTLC_EDIT:-} ]]; then

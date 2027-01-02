@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess as sp
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from port import interface, stage_io, starter
 
 def contract(paths):
     info = {s: interface(p) for s, p in paths.items()}
-    if 'fragment' in info:
+    if 'fragment' in info and 'vertex' in info:
         # Interpolants can change, provided both stages change together.
         # Some shared vertices export trailing values an overlay ignores.
         inputs = info['fragment'].pop('inputs', [])
@@ -24,18 +25,33 @@ def contract(paths):
 
 
 class Program:
-    def __init__(self, source, reference, compiler, work):
+    def __init__(self, source, reference, compiler, work, name=None):
         self.source = source
-        self.name = source.stem
+        self.name = name or source.stem
         meta = json.loads((reference / (self.name + '.json')).read_text())
         original = {s['stage']: reference / s['spirv'] for s in meta['stages']}
-        self.expected = contract(original)
         self.original = {s: p.read_bytes() for s, p in original.items()}
+        # Like Luv, let the driver fuse arithmetic in shader code. Rounding
+        # matters for tiny triangles such as flakes in the snow pass.
+        self.command = [compiler / 'build/ftlc', '-ffp-contract=fast',
+                        '-I' + str(compiler / 'examples/fragment')]
+        stages = meta['stages']
+        self.fixed_io = None
+        if name:
+            # One shared stage can serve many programs. Keep the other
+            # stage byte-for-byte and freeze their interpolation contract.
+            stages = [s for s in stages if s['shader'] == source.stem]
+            stage, = stages
+            self.command += [f'-Dshader_entry={stage["entry"]}', '-I' + str(source.parent.parent)]
+            original = {stage['stage']: original[stage['stage']]}
+            self.fixed_io = stage_io(original[stage['stage']])
+        self.expected = contract(original)
         prefix = work / self.name
         self.outputs = {s: work / f'{self.name}.{s}.spv' for s in original}
         output = prefix if len(original) > 1 else next(iter(self.outputs.values()))
-        self.command = [compiler / 'build/ftlc', '-I' + str(compiler / 'examples/fragment')]
-        self.command += [f'--{s["stage"]}={s["entry"]}' for s in meta['stages']]
+        self.scan = [*self.command, '-MM', '-MT', 'deps', source]
+        self.headers = set()
+        self.command += [f'--{s["stage"]}={s["entry"]}' for s in stages]
         self.command += [source, '-o', output]
         self.session = None
 
@@ -48,6 +64,11 @@ class Program:
     def compile(self, watch):
         for path in self.outputs.values():
             path.unlink(missing_ok=True)
+        if watch:
+            # Ask FTLC which includes are active, including transitive ones.
+            rule = sp.check_output(self.scan, text=True).replace('\\\n', ' ')
+            self.headers = {Path(p.replace('$$', '$')).resolve()
+                            for p in shlex.split(rule)[2:]}
         if watch and not self.session:
             self.session = sp.Popen(self.command + ['--edit'], text=True,
                                     stdin=sp.PIPE, stdout=sp.PIPE)
@@ -70,12 +91,14 @@ class Program:
             sp.run(self.command, check=True)
         for path in self.outputs.values():
             sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
+            if self.fixed_io is not None and stage_io(path) != self.fixed_io:
+                raise ValueError(f'{path.name}: stage must match its Luv partner')
         actual = contract(self.outputs)
         for stage, expected in self.expected.items():
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
                     raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
-        return {s: p.read_bytes() for s, p in self.outputs.items()}
+        return self.original | {s: p.read_bytes() for s, p in self.outputs.items()}
 
 
 def publish(path, revision, programs, built):
@@ -119,20 +142,35 @@ def run(args, work):
         print(f'{count} stage interfaces checked across {len(manifests)} programs (no shader bodies)')
         return 0
     sources = {p.stem: p for p in sorted(src.glob('*.cc'))}
+    shared = {p.stem: p for p in (src / 'stages').glob('*.cc')}
+    if shared:
+        for manifest in sorted(ref.glob('*.json')):
+            if manifest.stem in sources:
+                continue
+            stages = json.loads(manifest.read_text())['stages']
+            matches = [shared[s['shader']] for s in stages if s['shader'] in shared]
+            if len(matches) > 1:
+                raise ValueError(f'combine both stages in {manifest.stem}.cc')
+            if matches:
+                sources[manifest.stem] = matches[0]
     if args.only:
         missing = set(args.only) - sources.keys()
         if missing:
             raise ValueError(f'unknown programs: {sorted(missing)}')
         sources = {k: sources[k] for k in dict.fromkeys(args.only)}
-    programs = [Program(p, ref, args.compiler, work) for p in sources.values()]
+    programs = [Program(p, ref, args.compiler, work, name if p.parent != src else None)
+                for name, p in sources.items()]
     if not programs:
         raise ValueError('no shader sources')
     snapshot = work / 'shaders.bin'
+
     def inputs():
-        files = [args.compiler / 'examples/fragment/gpu.hh', *src.glob('*.hh'), *sources.values()]
+        files = {(args.compiler / 'examples/fragment/gpu.hh').resolve(),
+                 *src.rglob('*.hh'), *sources.values()}
         return {p: p.read_bytes() for p in files}
 
-    seen, good, built = {}, {}, {}
+    seen, built = {}, {}
+    pending = set()
     revision = 0
     child = None
     try:
@@ -146,20 +184,21 @@ def run(args, work):
                 time.sleep(0.04)
                 continue
             if current != seen:
-                # Invalidate checkpoints even on undo after a failed header edit.
-                headers_changed = any(p.suffix == '.hh' and current.get(p) != seen.get(p)
-                                      for p in current.keys() | seen.keys())
+                edited = {p for p in current.keys() | seen.keys() if current.get(p) != seen.get(p)}
+                # A new header may shadow one on the old search path.
+                added = current.keys() - seen.keys()
                 seen = current
                 start = time.monotonic()
-                if headers_changed:
-                    for p in programs:
+                for p in programs:
+                    if added or edited & p.headers:
                         p.close()
+                        pending.add(p)
+                    elif p.source in edited:
+                        pending.add(p)
                 try:
                     changes = {}
-                    refresh = any(p.suffix == '.hh' and current.get(p) != good.get(p)
-                                  for p in current.keys() | good.keys())
                     for p in programs:
-                        if refresh or current[p.source] != good.get(p.source):
+                        if p in pending:
                             code = p.compile(args.watch)
                             if p.name not in built or code != built[p.name][1]:
                                 changes[p.name] = (revision + 1, code)
@@ -174,15 +213,19 @@ def run(args, work):
                         built = candidate
                         ms = (time.monotonic() - start) * 1000
                         print(f'FTLC {revision}: {", ".join(changes)} ({ms:.1f} ms to publish)', flush=True)
-                    good = current
+                    # Retry the whole batch after a failure, even on undo.
+                    pending.clear()
                 except (ValueError, OSError, sp.CalledProcessError) as err:
                     if child is None:
                         raise
                     print(f'Keeping last shaders: {err}', file=sys.stderr, flush=True)
             if args.check:
+                count = sum(len(p.outputs) for p in programs)
+                full = sum(len(p.outputs) == len(p.original) for p in programs)
+                print(f'{count} FTLC stages: {full} complete programs, {len(programs) - full} mixed')
                 return 0
             if child is None:
-                exe = args.build / ('nhal-demo' if args.demo else 'moppe')
+                exe = args.host or args.build / ('nhal-demo' if args.demo else 'moppe')
                 child = sp.Popen([exe, *args.game], env=dict(os.environ, MOPPE_VULKAN_SHADERS=str(snapshot)))
                 if not args.watch:
                     return child.wait()
@@ -201,6 +244,7 @@ if __name__ == '__main__':
     parser.add_argument('--compiler', type=Path, default=os.getenv('FTLC_SHADER_ROOT'),
                         help='FTLC checkout with build/ftlc')
     parser.add_argument('--build', type=Path, default=Path('build'))
+    parser.add_argument('--host', type=Path, help='launch another Vulkan executable from this build, e.g. moppe-live')
     parser.add_argument('--demo', action='store_true', help='run nhal-demo instead of Moppe')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()

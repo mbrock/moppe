@@ -72,20 +72,32 @@ upload arena without starting a recording. We needed this on lavapipe.
 
 ### What changes on save
 
-The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/e8e2bad94d70d6f70f7955babf8c2c916cdeb7c3/examples/fragment)
+The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/ce40abf9290626a66bdd2d039a8318b3d9594ba2/examples/fragment)
 once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
-The game itself can still be built with Clang. Start it normally for Luv.
+The game itself can still be built with Clang. Use `--host PATH` to run
+another Vulkan executable from the same build, such as the native live
+host. Start the executable directly for Luv.
 
-Each `.cc` is named after a Luv program. Its JSON in `build/nhal-world`
+Each top-level `.cc` is named after a Luv program. Its JSON in `build/nhal-world`
 or `build/nhal-shaders` names the entries and reference modules. FTLC
 checks the pair together, so you can change the varyings between stages.
 SPIRV-Tools validates the result and SPIRV-Cross checks the external
 layout against Luv, including workgroup size, bindings and field offsets.
 The device also checks the original bytes against the executable.
 
+Without a complete port, the launcher looks for `stages/SHADER.cc`,
+using the shader name in the manifest. For example `tread-vertex.cc`
+serves eight programs. Define `shader_entry` in that file. The launcher
+substitutes each program's entry name, checks the varyings including flat
+interpolation and keeps the original partner stage byte for byte. A
+complete program takes precedence. Both paths allow floating-point
+contraction as Luv does. The host's simulation flags remain unchanged.
+
 `--watch` polls every 40 ms. It keeps a compiler session per selected
-program and recompiles the whole selection after a local `.hh` or `gpu.hh`
-edit. Restart to add a program or change the host layout. A snapshot
+program. FTLC's include list tells it which sessions to rebuild after a
+local `.hh` or `gpu.hh` edit, even through nested includes. Adding a new
+header refreshes the selection because include lookup may have changed.
+Restart to add a program or change the host layout. A snapshot
 contains the complete selection. At a frame boundary Vulkan builds all
 affected pipeline variants before installing any and retires old pipelines
 after their last frame finishes. A rejected edit leaves the last working
