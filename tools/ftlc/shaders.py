@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile and live-edit C++ shaders against the running Vulkan build's ABI."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -101,21 +102,32 @@ class Program:
         return self.original | {s: p.read_bytes() for s, p in self.outputs.items()}
 
 
-def publish(path, revision, programs, built):
-    # See shader_edits.hh. Include the reference itself: never apply an
-    # edit validated against a different binary or the other demo's ABI.
+def publish(path, revision, programs, built, changes):
+    # The manifest is a complete snapshot even if the game skips saves.
+    # Keep each program immutable until its replacement is visible.
+    candidate = built | changes
+    retired = []
     tmp = path.with_suffix('.tmp')
-    with tmp.open('wb') as out:
-        out.write(f'{revision} {len(programs)}\n'.encode())
-        for p in programs:
-            version, code = built[p.name]
+    with tmp.open('w') as manifest:
+        print(revision, len(programs), file=manifest)
+        for i, p in enumerate(programs):
+            version, code = candidate[p.name]
             stages = ''.join(s[0] for s in code)
-            out.write(f'{p.name} {version} {stages}\n'.encode())
-            for stage, replacement in code.items():
-                for data in (p.original[stage], replacement):
-                    out.write(f'{len(data)}\n'.encode())
-                    out.write(data)
+            print(p.name, version, stages, file=manifest)
+            if p.name not in changes:
+                continue
+            if p.name in built:
+                retired.append(Path(f'{path}.{i}.{built[p.name][0]}'))
+            with Path(f'{path}.{i}.{version}').open('wb') as out:
+                # Compare the reference bytes with the executable at load.
+                for stage, replacement in code.items():
+                    for data in (p.original[stage], replacement):
+                        out.write(f'{len(data)}\n'.encode())
+                        out.write(data)
     tmp.replace(path)
+    built.update(changes)
+    for old in retired:
+        old.unlink(missing_ok=True)
 
 
 def run(args, work):
@@ -197,9 +209,12 @@ def run(args, work):
                         pending.add(p)
                 try:
                     changes = {}
-                    for p in programs:
-                        if p in pending:
-                            code = p.compile(args.watch)
+                    # Each program owns its compiler session and output paths.
+                    # Drain a failed batch before retrying any of its sessions.
+                    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+                        jobs = {p: pool.submit(p.compile, args.watch) for p in programs if p in pending}
+                        for p, job in jobs.items():
+                            code = job.result()
                             if p.name not in built or code != built[p.name][1]:
                                 changes[p.name] = (revision + 1, code)
                     if inputs() != current:
@@ -208,9 +223,7 @@ def run(args, work):
                         continue
                     if changes:
                         revision += 1
-                        candidate = built | changes
-                        publish(snapshot, revision, programs, candidate)
-                        built = candidate
+                        publish(snapshot, revision, programs, built, changes)
                         ms = (time.monotonic() - start) * 1000
                         print(f'FTLC {revision}: {", ".join(changes)} ({ms:.1f} ms to publish)', flush=True)
                     # Retry the whole batch after a failure, even on undo.
