@@ -211,6 +211,7 @@ namespace moppe::nhal {
     struct VkPipelineRow {
       VkPipeline pipeline = VK_NULL_HANDLE;
       const Layout* layout = nullptr;
+      std::uint64_t revision = 0;
       bool compute = false;
       const char* name = "";
       // Only selected live pipelines retain their fixed-function state.
@@ -863,11 +864,16 @@ namespace moppe::nhal {
         for (auto& p : pending) {
           Retired old;
           old.pipeline = std::exchange (p.row->pipeline, p.pipeline);
+          p.row->revision = next.revision;
           retire (std::move (old));
         }
         m_edits = std::move (next);
         std::cerr << "NHAL: shader revision " << m_edits.revision << ", "
                   << pending.size () << " pipelines replaced\n";
+      }
+
+      std::uint64_t pipeline_revision (Pipeline handle) override {
+        return m_pipelines[handle].revision;
       }
 
       void destroy (Buffer buffer) override {
