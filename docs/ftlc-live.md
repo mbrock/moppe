@@ -76,5 +76,36 @@ check the result with Clang and upstream mp-units.
 
 ## Live shaders
 
-The native watcher above handles C++ game code. A shader publication has
-its own revision number; a native swap does not confirm a pipeline change.
+On x86-64 Linux, keep the native watcher running. In the second terminal,
+**launch the game through the shader watcher** instead of running the
+printed executable directly. Both watchers must use the same build tree:
+the game checks the original shader bytes before accepting replacements.
+
+```sh
+nix develop -c env MOPPE_STUDIO="$PWD/build-ftlc/play.sock" \
+  MOPPE_OPENING=none MOPPE_POINT=1 MOPPE_CLOCK=13.42 MOPPE_DAY=0 \
+  MOPPE_WEATHER=clear SDL_AUDIO_DRIVER=dummy \
+  bash tools/ftlc/bootstrap build-ftlc --shaders --watch --only present \
+  --host build-ftlc/ftlc-linux/moppe-live -- \
+  --windowed --window-size 640x360 --seed 123 \
+  --world-size 2.5 --terrain-resolution 128
+```
+
+Take a baseline shot. In [present.cc](../moppe/renderer/shaders/ftlc/present.cc),
+change `return rgba (mapped, 1.0f);` to `return rgba (mapped * 0.5f, 1.0f);`.
+Save, wait for the matching **`NHAL: submitted frame F with shader revision N`**,
+then take a second shot. The world should darken and the HUD should stay
+bright. Undo and wait for the next submission before comparing again.
+
+`FTLC N` means the compiler published the shaders. The game still needs to
+build the pipelines and submit a frame. Submission confirms neither GPU
+completion nor that a particular pass ran. A bake may only run at world
+load. For a change to both gameplay and shading, wait for the native
+`rendered revision` **and** shader `submitted frame` messages. The counters
+are independent. Either edit can fail while the other goes live.
+
+Repeat `--only` for related passes. Omit it to load every port. A shared
+header save rebuilds its dependants as one batch. On `Keeping last shaders`,
+fix the error and save again. Restart both processes for a host layout
+change. For shader-only runs, the [Vulkan guide](../tools/ftlc/README.md#live-shaders-on-vulkan)
+uses the ordinary Clang build and shows how to start another port.
