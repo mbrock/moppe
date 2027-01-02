@@ -342,6 +342,34 @@ MOPPE_TEST (walker_slides_around_a_trunk_instead_of_sticking) {
                0.4f + meters_value (mov::Character::radius) - 0.01f);
 }
 
+MOPPE_TEST (a_runner_can_brake_on_foot_and_carry_speed_over_a_gap) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  const auto world = walker_test_world ();
+  game::Walker runner;
+  runner.spawn (position (Vec3 (40, 5, 64)), aim (1, 0, 0));
+  runner.set_walk (sig (1));
+  runner.set_run (true);
+  walk_for (runner, 1.f, surface, world);
+  const auto sprint = runner.state ();
+  const auto travel = [&] (bool leap, control_signal_t stick) {
+    runner.restore (sprint);
+    if (leap) {
+      runner.jump ();
+      walk_for (runner, .05f, surface, world);
+    }
+    runner.set_walk (stick);
+    walk_for (runner, leap ? .65f : .3f, surface, world);
+    MOPPE_CHECK (runner.grounded () != leap);
+    return x_of (runner.position () - sprint.body.position);
+  };
+  const auto coast = travel (true, sig (0));
+  MOPPE_CHECK (abs (travel (true, sig (.24f)) - coast) < .01f * u::m);
+  MOPPE_CHECK (travel (true, sig (-1)) < coast - 1.f * u::m);
+  const auto released = travel (false, sig (0));
+  MOPPE_CHECK (travel (false, sig (-1)) < released - .15f * u::m);
+  MOPPE_CHECK (x_of (runner.velocity ()) < speed_t {});
+}
+
 MOPPE_TEST (walker_jump_arc_lands_and_coyote_time_forgives_a_late_press) {
   const map::SurfaceGeometry surface =
     walker_test_ground ([] (float, float) { return 5.0f; });

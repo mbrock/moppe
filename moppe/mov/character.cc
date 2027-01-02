@@ -17,6 +17,10 @@ namespace moppe::mov {
       14.5f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t ground_braking =
       15.5f * u::m / pow<2> (u::s);
+    // Plant against the run until the feet change direction. From a
+    // sprint, aim to turn back within one stride (about a quarter second).
+    constexpr metres_per_second_squared_t counter_braking =
+      22.0f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t air_acceleration =
       7.0f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t swim_acceleration =
@@ -356,24 +360,27 @@ namespace moppe::mov {
       const bool steering =
         length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
         steering_speed_squared;
-      v = approach (horizontal (v),
-                    wish,
-                    (steering ? ground_acceleration : ground_braking) * dt);
+      const bool opposing = dot (velocity_value (v), velocity_value (wish)) < 0;
+      const metres_per_second_squared_t push = !steering ? ground_braking
+                                               : opposing && !intent.sliding
+                                                 ? counter_braking
+                                                 : ground_acceleration;
+      v = approach (horizontal (v), wish, push * dt);
     } else {
       // A little air control: enough to aim a jump, never to fly.
       if (length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
           steering_speed_squared) {
         const velocity_t flat = horizontal (v);
+        // Keep momentum along the requested line. Easing the stick
+        // shouldn't brake harder than centring it. A turn still sheds
+        // sideways speed and pulling back still shortens the jump.
+        const speed_t carried =
+          dot (velocity_value (flat), normalized (velocity_value (wish))) *
+          (u::m / u::s);
+        if (carried > wish.magnitude ())
+          wish *= scalar_value (carried / wish.magnitude ());
         const velocity_t steered = approach (flat, wish, air_acceleration * dt);
-        // Never brake a long jump just because the stick asks for less.
-        const speed_t keep = std::max (flat.magnitude (), wish.magnitude ());
-        const velocity_t limited =
-          steered.magnitude () > keep && steered.magnitude () > still
-            ? steered * (keep / steered.magnitude ())
-            : steered;
-        v = moppe::velocity (Vec3 (velocity_value (limited)[0],
-                                   velocity_value (v)[1],
-                                   velocity_value (limited)[2]));
+        v = moppe::velocity (x_of (steered), y_of (v), z_of (steered));
       }
       const scale_factor_t g_scale =
         std::clamp (gravity_scale, min_gravity, max_gravity);
