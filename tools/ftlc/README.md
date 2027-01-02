@@ -293,14 +293,21 @@ renderer, include the `_guided` variants or leave off `--only`. Use
 the material directly. Both paths allow floating-point contraction as
 Luv does. The host's simulation flags remain unchanged.
 
-`--watch` polls every 40 ms. It keeps a compiler session per selected
-program, except for `.cc` files that define macros. Those need a fresh
-parse on every change. FTLC's include list tells the watcher which programs
+On Linux, `--watch` wakes on file changes and checks for missed saves
+every 250 ms. Without inotify, including on macOS, it polls every 40 ms.
+It keeps a compiler session per selected program, except for `.cc` files
+that define macros. Those need a fresh parse on every change.
+FTLC's include list tells the watcher which programs
 to rebuild after a local `.hh` or `gpu.hh` edit, even through nested
 includes. A new header refreshes the selection because include lookup
 may have changed.
 Restart to add a program or change the host layout. Rebuild the host when
 you update the launcher: they share a private file format.
+
+When a fragment edit produces identical vertex SPIR-V, the watcher reuses
+the vertex validation, interface and Metal translation. It still checks
+the pair together. If a second save arrives during compilation, the watcher
+retries the unfinished programs together with any newly affected ones.
 
 The watcher compiles independent programs in parallel. It writes only the
 changed programs, then publishes a list of all current versions in one
@@ -313,9 +320,19 @@ on the next terrain update, even with a stationary camera. The horizon
 and near-canopy bakes also refresh when their shaders change. An unrelated
 edit leaves those caches alone.
 
-The reported publication time excludes polling, the frame
-wait and synchronous driver compilation. Use trusted inputs: validation
-cannot prove a buffer index is in range or that every lane reaches a barrier.
+The `FTLC N` time starts after the watcher detects the edit. To measure
+from save to publication, run the gameplay loop without a GPU:
+
+```sh
+bash tools/ftlc/bootstrap build --shaders --watch --only present --scratch \
+  --host python3 -- tools/ftlc/check_watch.py
+```
+
+This edits a private copy of `present.cc` 41 times, deliberately swaps
+two uniform fields twice (expect two rejections), then checks retry and
+undo. Neither timing includes driver compilation or waiting for a frame.
+Use trusted inputs: validation cannot prove a buffer index is in range or
+that every lane reaches a barrier.
 
 ### The desktop game embeds the C++ shaders
 

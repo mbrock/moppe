@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import shutil
 import subprocess as sp
@@ -15,15 +16,20 @@ import time
 from port import interface, metal_source, shader_command, stage_io, starter
 
 
-def contract(paths, resources=None):
-    info = {s: interface(p, resources) for s, p in paths.items()}
+def contract(info):
     if 'fragment' in info and 'vertex' in info:
         # Interpolants can change, provided both stages change together.
         # Some shared vertices export trailing values an overlay ignores.
+        # Keep them in the cached interfaces for the next pair check.
+        info = {s: stage.copy() for s, stage in info.items()}
         inputs = info['fragment'].pop('inputs', [])
         if info['vertex'].pop('outputs', [])[:len(inputs)] != inputs:
             raise ValueError('vertex and fragment disagree on varyings')
     return info
+
+
+def reference_contract(paths, resources):
+    return contract({s: interface(p, resources) for s, p in paths.items()})
 
 
 def slots(resources):
@@ -42,7 +48,8 @@ class Program:
         self.metal = metal
         self.original = {s: (metal / p.with_suffix('.metal').name if metal else p).read_bytes()
                          for s, p in original.items()}
-        self.expected = contract(original, self.resources)
+        self.expected = reference_contract(original, self.resources)
+        self.validated = {}
         entries = {s['stage']: s['entry'] for s in meta['stages']}
         self.command, self.outputs, self.scan = shader_command(compiler, source, entries, work)
         self.headers = set()
@@ -54,25 +61,24 @@ class Program:
             self.session = None
             session.communicate()
 
+    def scan_headers(self):
+        rule = sp.check_output(self.scan, text=True).replace('\\\n', ' ')
+        self.headers = {Path(p.replace('$$', '$')).resolve()
+                        for p in shlex.split(rule)[2:]}
+
     def compile(self, watch):
         for path in self.outputs.values():
             path.unlink(missing_ok=True)
-        if watch:
-            # Ask FTLC which includes are active, including transitive ones.
-            rule = sp.check_output(self.scan, text=True).replace('\\\n', ' ')
-            self.headers = {Path(p.replace('$$', '$')).resolve()
-                            for p in shlex.split(rule)[2:]}
-            # FTLC cannot checkpoint a file that defines macros. Most such
-            # files just select a variant of a shared header. Still track
-            # their includes, but skip the failed --edit attempt on each save.
-            if b'#define' in self.source.read_bytes():
-                self.close()
-                watch = False
+        # FTLC checks the include prefix on every warm build and refuses
+        # new includes in the editable body. Only a fresh parse needs -MM.
         if watch and not self.session:
-            self.session = sp.Popen(self.command + ['--edit'], text=True,
-                                    stdin=sp.PIPE, stdout=sp.PIPE)
-            if self.session.stdout.readline().strip() != 'ready':
-                self.close()
+            self.scan_headers()
+            # Sources defining macros cannot be checkpointed.
+            if b'#define' not in self.source.read_bytes():
+                self.session = sp.Popen(self.command + ['--edit'], text=True,
+                                        stdin=sp.PIPE, stdout=sp.PIPE)
+                if self.session.stdout.readline().strip() != 'ready':
+                    self.close()
         if self.session:
             try:
                 self.session.stdin.write('build\n')
@@ -86,17 +92,27 @@ class Program:
             if result != 'result 0':
                 # A changed include prefix needs a fresh parse.
                 self.close()
+                self.scan_headers()
         if not self.session:
             sp.run(self.command, check=True)
-        for path in self.outputs.values():
-            sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
-        actual = contract(self.outputs)
+        # A fragment edit usually emits the exact same vertex module. Keep
+        # just the last validated module per stage, scoped to this host ABI.
+        info, code = {}, {}
+        for stage, path in self.outputs.items():
+            data = path.read_bytes()
+            cached = self.validated.get(stage)
+            if cached is None or cached[0] != data:
+                sp.run(['spirv-val', '--target-env', 'vulkan1.2', path], check=True)
+                cached = (data, interface(path),
+                          metal_source(path, stage, self.resources) if self.metal else data)
+                self.validated[stage] = cached
+            _, info[stage], code[stage] = cached
+        actual = contract(info)
         for stage, expected in self.expected.items():
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
                     raise ValueError(f'{self.name}.{stage}: {key} differ from the built shader')
-        return {s: metal_source(p, s, self.resources) if self.metal else p.read_bytes()
-                for s, p in self.outputs.items()}
+        return code
 
     def check_targets(self):
         profiles = {'vertex': 'vs_6_0', 'fragment': 'ps_6_0', 'compute': 'cs_6_0'}
@@ -196,6 +212,30 @@ def publish(path, revision, programs, built, changes):
         old.unlink(missing_ok=True)
 
 
+def watch_directories(directories):
+    # Watch directories rather than files: editors often rename on save.
+    # Notifications only wake the loop. Byte comparisons still decide what
+    # changed, including after queue overflow or directory replacement.
+    if sys.platform != 'linux':
+        return None
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None)
+        add = libc.inotify_add_watch
+        fd = libc.inotify_init1(os.O_CLOEXEC)
+    except (ImportError, AttributeError, OSError):
+        return None
+    if fd < 0:
+        return None
+    # IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE
+    mask = 0x008 | 0x040 | 0x080 | 0x100 | 0x200
+    for directory in directories:
+        if add(fd, os.fsencode(directory), mask) < 0:
+            os.close(fd)
+            return None
+    return fd
+
+
 def run(args, work, preview=None):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
@@ -285,7 +325,7 @@ def run(args, work, preview=None):
             meta = json.loads((luv / f'{p.name}.json').read_text())
             paths = {s['stage']: luv / s['spirv'] for s in meta['stages']}
             if (slots(meta['resources']) != slots(p.resources)
-                    or contract(paths, meta['resources']) != p.expected):
+                    or reference_contract(paths, meta['resources']) != p.expected):
                 raise ValueError(f'{p.name}: Luv and FTLC shader interfaces differ')
             if args.compare:
                 if metal:
@@ -324,22 +364,33 @@ def run(args, work, preview=None):
     layouts = {p: ((ref / p.name) if embedded else p).read_bytes()
                for p in (src / 'layouts').glob('*.hh')}
 
+    gpu = (args.compiler / 'examples/fragment/gpu.hh').resolve()
+
     def inputs():
-        files = {(args.compiler / 'examples/fragment/gpu.hh').resolve(),
-                 *src.rglob('*.hh'), *sources.values()}
+        files = {gpu, *src.rglob('*.hh'), *sources.values()}
         return {p: p.read_bytes() for p in files}
 
     seen, built = {}, {}
     pending = set()
+    retry = False
     revision = 0
     child = None
     gameplay = None
+    events = None
     try:
         if args.scratch and (root / 'native/ftlc').is_file():
             try:
                 gameplay = Gameplay(root / 'native', work)
             except (ValueError, OSError, sp.CalledProcessError) as err:
                 print(f'Native edits unavailable: {err}', file=sys.stderr, flush=True)
+        if args.watch:
+            directories = {src, gpu.parent, *(p.parent for p in src.rglob('*.hh'))}
+            if gameplay:
+                directories.add(work)
+            events = watch_directories(directories)
+            if events is not None:
+                poll = select.poll()
+                poll.register(events, select.POLLIN)
         while child is None or child.poll() is None:
             if gameplay:
                 gameplay.poll()
@@ -351,7 +402,8 @@ def run(args, work, preview=None):
                 # An editor may unlink the old file before renaming the new one.
                 time.sleep(0.04)
                 continue
-            if current != seen:
+            if retry or current != seen:
+                retry = False
                 edited = {p for p in current.keys() | seen.keys() if current.get(p) != seen.get(p)}
                 # A new header may shadow one on the old search path.
                 added = current.keys() - seen.keys()
@@ -367,20 +419,25 @@ def run(args, work, preview=None):
                     for path, data in layouts.items():
                         if current.get(path) != data:
                             raise ValueError(f'{path.name} changed: rebuild and restart the host')
-                    changes = {}
-                    # Each program owns its compiler session and output paths.
-                    # Drain a failed batch before retrying any of its sessions.
-                    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
-                        jobs = {p: pool.submit(p.compile, args.watch) for p in programs if p in pending}
-                        for p, job in jobs.items():
-                            code = job.result()
-                            if args.scratch or p.name not in built or code != built[p.name][1]:
-                                changes[p.name] = (revision + 1, code)
-                        if args.check_targets:
-                            list(pool.map(Program.check_targets, programs))
+                    if len(pending) == 1 and not args.check_targets:
+                        program = next(iter(pending))
+                        results = {program.name: program.compile(args.watch)}
+                    else:
+                        # Drain a failed batch before retrying any session.
+                        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+                            jobs = {p.name: pool.submit(p.compile, args.watch)
+                                    for p in programs if p in pending}
+                            results = {name: job.result() for name, job in jobs.items()}
+                            if args.check_targets:
+                                list(pool.map(Program.check_targets, programs))
+                    changes = {name: (revision + 1, code) for name, code in results.items()
+                               if args.scratch or name not in built or code != built[name][1]}
                     if inputs() != current:
-                        # A second save raced the batch. Compile one consistent revision.
-                        seen = {}
+                        # Discard the raced batch, not the entire library.
+                        # Rescan its includes even if the next save is undo.
+                        for p in pending:
+                            p.close()
+                        retry = True
                         continue
                     if changes:
                         revision += 1
@@ -424,9 +481,14 @@ def run(args, work, preview=None):
                 child = sp.Popen([*command, *args.game], env=env)
                 if not args.watch:
                     return child.wait()
-            time.sleep(0.04)
+            if events is None:
+                time.sleep(0.04)
+            elif poll.poll(250):  # Also check for child exit and missed saves.
+                os.read(events, 65536)
         return child.returncode
     finally:
+        if events is not None:
+            os.close(events)
         if gameplay:
             gameplay.session.communicate()
         for p in programs:
