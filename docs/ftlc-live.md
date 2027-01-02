@@ -73,7 +73,9 @@ check the result with Clang and upstream mp-units.
 
 - Project mode reuses the checked program for many `float` literals and
   integer constants. An ordinary code change can take several seconds to
-  recheck. For repeated logic changes in one file, start with e.g.
+  recheck. After that, try tuning a number on the new line. FTLC keeps
+  the last full check alongside the startup program, about 2 GiB more
+  on Linux. For repeated logic changes in one file, start with e.g.
   `FTLC_LIVE=moppe/game/point/point_play.cc` to resume after its includes.
   A directory or included header also works as a narrower selection.
 - The watcher follows the sources and headers FTLC actually compiled.
@@ -84,9 +86,13 @@ check the result with Clang and upstream mp-units.
 - Tuning a method that contains a lambda works. FTLC regenerates the
   lambda with its enclosing function so it sees new folded constants.
   Changing the lambda body or capture layout still needs a restart.
+- FTLC can recheck existing template specializations, integer default
+  arguments and imports such as `using exact::gain;`. It compares resolved
+  calls even when their source text didn't change. See the
+  [two-file example](https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live#change-what-a-call-means).
 - For an incompatible edit, restart **both** processes to keep it. This
-  includes changes outside the selection, declarations, stored data, callback
-  identities or exception behavior. Templates, local statics and
+  includes changes outside the selection, signatures, stored data, callback
+  identities or exception behavior. Changes to field order, local statics and
   new instantiations can also need a restart. A fresh host frees old images.
 
 ## Live shaders
