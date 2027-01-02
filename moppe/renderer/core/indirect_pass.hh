@@ -43,6 +43,7 @@ namespace moppe::nhal::core {
     Buffer m_cells;
     Buffer m_queries, m_hits;
     std::uint32_t m_ray_capacity = 0;
+    bool m_reported_trace = false;
     Pipeline m_gather, m_filter, m_apply;
     Texture m_light;
     Texture m_geometry[2], m_filtered[2];

@@ -44,8 +44,9 @@ inline GroundLighting read_ground_lighting (const Uniform<Frame, 0>& frame,
 #ifdef GROUND_LIVE
   float4 wall =
     gpu_sample_level (closure, repeat, uv - bend * 20.0f * inv, 0.0f);
-  return { sky,  bend,   1.0f,
-           0.0f, wall.w, default_bounce_albedo (world, frame.value.relief) };
+  return {
+    sky, bend, 1.0f, 0.0f, wall.w, default_bounce_albedo (world, frame)
+  };
 #else
   float3 sun = rgb (frame.value.sun_direction);
   float4 ha = gpu_sample_level (horizon_a, repeat, uv, 0.0f);
@@ -75,8 +76,7 @@ inline float3 ground_beam (const float4& beam,
   float3 bounce = outward - n * (2.0f * cosine);
   float sheen = (pendant ? 0.0f : wet) * 1.7f *
                 gpu_pow (gpu_max (0.0f, dot (view, bounce)), 32.0f);
-  float3 base =
-    rgb (finish) * (beam.w * (gpu_max (0.0f, 0.25f - cosine) + sheen));
+  float3 base = rgb (finish) * (beam.w * (beam_diffuse (axis, cosine) + sheen));
   // Pendants use the sun's lobe with a finite bulb. The reflection
   // retains the colour of the lamp, not the pigment in the ground.
   float nl = gpu_max (0.0f, dot (n, -outward));

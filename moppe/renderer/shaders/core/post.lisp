@@ -1602,8 +1602,7 @@
      (+ ,centre (* 1.20 strength (clamp detail (* -1.0 limit) limit)))))
 
 ;;; Present: snow-aware adapted HDR exposure, soft HDR bloom, AgX filmic
-;;; tonemapping, crisp Nordic cool-shadow / clean-white-highlight punch,
-;;; vibrance, subtle animated grain, and light vignette.
+;;; tonemapping, subtle animated grain, and light vignette.
 (define-shader present-fragment
     (:stage :fragment
      :inputs ((uv :vec2 :location 0))
@@ -1639,20 +1638,9 @@
                                              :rgb)
                                     (* 0.52 (swizzle grade :w))))
                       exposed))
-         (display (aces glowing))
-         ;; Clean Nordic cool shadow depth without warming bright snow highlights.
-         (grade-luma (dot display (vec3 0.2126 0.7152 0.0722)))
-         (toned (clamp (+ display
-                          (* (vec3 -0.010 0.002 0.018)
-                             (- 1.0 (smoothstep 0.06 0.42 grade-luma))))
-                       (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
-         (luma (dot toned (vec3 0.2126 0.7152 0.0722)))
-         (high (max (swizzle toned :x) (max (swizzle toned :y)
-                                            (swizzle toned :z))))
-         (low (min (swizzle toned :x) (min (swizzle toned :y)
-                                           (swizzle toned :z))))
-         (vibrant (mix (vec3 luma luma luma) toned
-                       (+ 1.04 (* 0.12 (- 1.0 (- high low))))))
+         ;; AgX already sets chroma. Let the light source set shadow colour.
+         (vibrant (aces glowing))
+         (luma (dot vibrant (vec3 0.2126 0.7152 0.0722)))
          (time (swizzle grade :z))
          (pixel (* uv (vec2 1920.0 1080.0)))
          (grain-at (- (+ pixel (vec2 (* time 173.0) (* time 251.0)))
@@ -1663,8 +1651,7 @@
          (grain (fract (* (sin (dot grain-at (vec2 12.9898 78.233)))
                           43758.5453)))
          (speck (* (- grain 0.5)
-                   (* 0.016 (- 1.0 (* 0.70 (dot vibrant
-                                                (vec3 0.2126 0.7152 0.0722)))))))
+                   (* 0.016 (- 1.0 (* 0.70 luma)))))
          ;; A cool, low-contrast print of the outside world. Compress
          ;; after AgX so even bright reflections remain subordinate.
          (printed (only-where (> outside 0.0) vibrant

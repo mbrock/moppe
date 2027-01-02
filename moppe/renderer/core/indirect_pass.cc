@@ -145,6 +145,11 @@ namespace moppe::nhal::core {
       .hits = m_hits,
       .ray_count = cols * rows,
     });
+    if (traced && !m_reported_trace) {
+      std::cerr << "moppe: traced " << cols * rows << " lighting rays against "
+                << mesh.size () << " triangles\n";
+      m_reported_trace = true;
+    }
     // The initial device-side build can permanently disable ray
     // queries. Retire this frame's buffers then, not at the next resize.
     if (!traced && !device.supports_ray_query ()) {

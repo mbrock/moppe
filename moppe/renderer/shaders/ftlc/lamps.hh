@@ -26,7 +26,7 @@ inline float3 lamp_light_on (const Uniform<Frame, 0>& frame,
       float3 bounce = rgb (beam) - normal * (2.0f * cosine);
       float sheen =
         wet * 1.7f * gpu_pow (gpu_max (0.0f, dot (view, bounce)), 32.0f);
-      fill = fill + color * (beam.w * (gpu_max (0.0f, 0.25f - cosine) + sheen));
+      fill = fill + color * (beam.w * (beam_diffuse (axis, cosine) + sheen));
     }
   }
   return fire_light (frame.value.lamp, frame.value.lamp_color, world, normal) +

@@ -56,6 +56,11 @@ inline float beam_profile (const float3& delta, const float4& axis) {
   return gpu_smoothstep (0.0f, 0.4f, z) * (low + 1.65f * high);
 }
 
+inline float beam_diffuse (const float4& axis, float cosine) {
+  return axis.w > 0.5f ? gpu_sqrt (gpu_max (0.0f, 0.04f - cosine))
+                       : gpu_max (0.0f, 0.25f - cosine);
+}
+
 inline float4
 local_beam (const float3& delta, const float4& source, const float4& axis) {
   float d2 = dot (delta, delta);
@@ -385,9 +390,16 @@ inline float3 sky_atmosphere (const float3& ray, const float3& sun) {
   float sun_band = golden * band * (0.24f + 0.44f * gpu_pow (toward, 2.0f));
   float3 warmed = mix (
     gradient, srgb (0.98f, 0.56f, 0.28f), gpu_clamp (sun_band, 0.0f, 0.72f));
-  float3 venus = mix (warmed,
-                      srgb (0.58f, 0.36f, 0.54f),
-                      0.26f * twilight * away * gpu_pow (thickness, 5.0f));
+  float edge = ray.y - 1.5f * gpu_max (0.0f, -sun.y);
+  float belt = twilight * away * away;
+  float3 shade =
+    mix (warmed,
+         srgb (0.19f, 0.26f, 0.52f),
+         belt * 0.68f * (1.0f - gpu_smoothstep (0.01f, 0.11f, edge)));
+  float3 venus = mix (shade,
+                      srgb (0.90f, 0.48f, 0.58f),
+                      0.53f * belt * gpu_smoothstep (0.015f, 0.12f, edge) *
+                        (1.0f - gpu_smoothstep (0.12f, 0.32f, edge)));
   float afterglow =
     twilight * (1.0f - daylight) * band * thickness * toward * toward;
   float3 scatter =
@@ -473,6 +485,7 @@ inline float4 material_light (const Uniform<Frame, 0>& frame,
                      rgb (frame.value.fog_color),
                      cloud,
                      frame.value.relief.w);
+    sky = mix (hemi, sky, gpu_smoothstep (-0.32f, 0.02f, reflected.y));
   }
   float3 blurred = mix (sky, hemi, gpu_smoothstep (0.02f, 0.5f, rough));
   float3 f_env = f0 + (gpu_max (1.0f - rough, f0) - f0) * grazing;

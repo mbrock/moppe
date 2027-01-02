@@ -54,11 +54,13 @@ horizon_at (const float4& ha, const float4& hb, const float3& dir) {
 }
 
 inline float3 default_bounce_albedo (const float3& world,
-                                     const float4& relief) {
+                                     const Uniform<Frame, 0>& frame) {
+  float4 relief = frame.value.relief;
   float rise = (world.y - relief.x) / gpu_max (relief.y, 1.0f);
+  float snow = gpu_max (rise, frame.value.ambient.w);
   return mix (srgb (0.44f, 0.44f, 0.28f),
               srgb (0.88f, 0.91f, 0.96f),
-              gpu_smoothstep (0.54f, 0.78f, rise));
+              gpu_smoothstep (0.54f, 0.78f, snow));
 }
 
 // Under a clear sky more of the light comes from near the horizon.
@@ -92,8 +94,7 @@ inline float3 world_sky_indirect (const Uniform<Frame, 0>& frame,
   float canopy = density * frame.value.world_gi.w;
   float local = mix (1.0f, 1.0f - 0.10f * canopy, 1.0f - crown_lift);
   float open = sky_visibility (active, overcast) * local;
-  float3 dir =
-    normalize (mix (normal, bent, gpu_clamp (1.0f - open, 0.0f, 0.84f)));
+  float3 dir = normalize (mix (normal, bent, 0.42f * (1.0f - open)));
   float solar =
     gpu_clamp (0.5f + 0.5f * dot (dir, rgb (frame.value.sky_sun)), 0.0f, 1.0f);
   float3 white = { 1.0f, 1.0f, 1.0f };
@@ -101,20 +102,21 @@ inline float3 world_sky_indirect (const Uniform<Frame, 0>& frame,
     mix (float3 { 0.88f, 0.95f, 1.12f }, float3 { 1.16f, 1.05f, 0.88f }, solar),
     white,
     overcast);
-  float3 fill = mix (mix (float3 { 0.88f, 0.95f, 1.07f },
-                          float3 { 0.97f, 0.98f, 0.99f },
-                          overcast),
-                     white,
-                     direct);
+  float height = frame.value.sky_sun.y;
+  float low = (1.0f - overcast) * gpu_smoothstep (-0.12f, 0.0f, height) *
+              (1.0f - gpu_smoothstep (0.04f, 0.32f, height)) * solar;
+  float3 dome =
+    rgb (frame.value.ambient) *
+    mix (float3 { 0.87f, 0.86f, 0.88f }, float3 { 1.33f, 0.92f, 0.70f }, low);
+  float3 floor_light = dome * mix (albedo, white, 0.24f);
+  float3 fill = mix (floor_light, dome, 0.5f + 0.5f * normal.y);
   float canopy_occ = gpu_clamp (terrain - active, 0.0f, 1.0f);
   float3 leaf = mix (white,
                      mix (float3 { 1.00f, 1.04f, 0.80f },
                           float3 { 1.22f, 1.03f, 0.66f },
                           warmth),
                      0.62f * canopy_occ);
-  float3 sky_fill =
-    hemisphere_lobes (rgb (frame.value.ambient), dir, overcast) * sky * fill *
-    leaf * mix (0.24f, 1.0f, open);
+  float3 sky_fill = sky * fill * leaf * mix (0.24f, 1.0f, open);
 
   // Sunlight reflected by the opposite ridge, ground and forest wall.
   float daylight = gpu_smoothstep (-0.04f, 0.14f, sun.y);
@@ -178,18 +180,17 @@ inline SurfaceLight surface_light (const Uniform<Frame, 0>& frame,
   float4 wall =
     gpu_sample_level (closure, linear_repeat, uv - bend * 20.0f * inv, 0.0f);
   float direct = sun_lit * h_lit;
-  float3 indirect =
-    world_sky_indirect (frame,
-                        normal,
-                        gi,
-                        bend,
-                        canopy.z,
-                        gpu_max (canopy.w, wall.w),
-                        h_lit,
-                        opposite,
-                        default_bounce_albedo (world, frame.value.relief),
-                        direct,
-                        crown_lift);
+  float3 indirect = world_sky_indirect (frame,
+                                        normal,
+                                        gi,
+                                        bend,
+                                        canopy.z,
+                                        gpu_max (canopy.w, wall.w),
+                                        h_lit,
+                                        opposite,
+                                        default_bounce_albedo (world, frame),
+                                        direct,
+                                        crown_lift);
   float overcast = gpu_smoothstep (0.6f, 0.95f, frame.value.sun_direction.w);
   float open = sky_visibility (mix (1.0f, gi.z, world_gi.z), overcast) *
                (1.0f - 0.25f * canopy.z * world_gi.w);

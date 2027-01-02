@@ -176,22 +176,15 @@ float4 present_fragment (float2 uv,
       glowing + rgb (gpu_sample (bloom, linear, uv)) * (0.52f * grade.w);
   }
 
-  float3 display = tonemap (glowing);
-  float shadow = 1.0f - gpu_smoothstep (0.06f, 0.42f, luminance (display));
-  float3 cool = float3 { -0.010f, 0.002f, 0.018f } * shadow;
-  float3 toned = gpu_clamp (display + cool, 0.0f, 1.0f);
-  float luma = luminance (toned);
-  float range = peak_channel (toned) - least_channel (toned);
-  float3 vibrant =
-    mix (float3 { luma, luma, luma }, toned, 1.04f + 0.12f * (1.0f - range));
+  float3 vibrant = tonemap (glowing);
+  float luma = luminance (vibrant);
 
   float2 pixel = uv * float2 { 1920.0f, 1080.0f };
   float2 moving = pixel + float2 { grade.z * 173.0f, grade.z * 251.0f };
   float2 grain_at = moving - gpu_floor (moving / 1024.0f) * 1024.0f;
   float grain = gpu_fract (
     gpu_sin (dot (grain_at, float2 { 12.9898f, 78.233f })) * 43758.5453f);
-  float speck =
-    (grain - 0.5f) * (0.016f * (1.0f - 0.70f * luminance (vibrant)));
+  float speck = (grain - 0.5f) * (0.016f * (1.0f - 0.70f * luma));
 
   // Compress the exterior after AgX so bright reflections stay subdued.
   float3 printed = vibrant;

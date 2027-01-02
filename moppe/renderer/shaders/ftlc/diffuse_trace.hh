@@ -74,7 +74,7 @@ inline float4 bounce_choice (const Uniform<Frame, 0>& frame,
       float3 delta = rgb (source) - start;
       float4 beam = local_beam (-delta, source, axis);
       // local-fill with zero wetness: no sheen in the light selection.
-      float fill = beam.w * gpu_max (0.0f, 0.25f - dot (normal, rgb (beam)));
+      float fill = beam.w * beam_diffuse (axis, dot (normal, rgb (beam)));
       float power = bounce_energy (tint) * fill;
       if (power > gpu_abs (best.w))
         best = rgba (delta, axis.w > 0.5f ? -power : power);

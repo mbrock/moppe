@@ -204,18 +204,17 @@ ForestOut FOREST_FRAGMENT (float3 world,
     sun_lit_once (frame, shadow_map, shadow_compare, cloud_shade, world, 2.0f) *
     h_lit;
   float visibility = mix (0.08f, 1.0f, lit);
-  float3 indirect =
-    world_sky_indirect (frame,
-                        n,
-                        gi,
-                        bend,
-                        canopy.z,
-                        gpu_max (canopy.w, wall.w),
-                        h_lit,
-                        horizon_at (ha, hb, -light),
-                        default_bounce_albedo (world, frame.value.relief),
-                        lit,
-                        0.35f);
+  float3 indirect = world_sky_indirect (frame,
+                                        n,
+                                        gi,
+                                        bend,
+                                        canopy.z,
+                                        gpu_max (canopy.w, wall.w),
+                                        h_lit,
+                                        horizon_at (ha, hb, -light),
+                                        default_bounce_albedo (world, frame),
+                                        lit,
+                                        0.35f);
 
   // Light both sides of the leaf and let the sun shine through it.
   float3 sunlight = rgb (frame.value.sun_diffuse);

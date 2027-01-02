@@ -104,8 +104,16 @@
          (sun-band (* golden band (+ 0.24 (* 0.44 (expt toward 2.0)))))
          (warmed (mix gradient (srgb (vec3 0.98 0.56 0.28))
                       (clamp sun-band 0.0 0.72)))
-         (venus (mix warmed (srgb (vec3 0.58 0.36 0.54))
-                     (* 0.26 twilight away (expt thickness 5.0))))
+         ;; The Earth's shadow climbs the opposite sky as the sun sets.
+         ;; Keep a strip of sunlit air above it, clear of the horizon haze.
+         ;; The reflected ray sees the same two layers in the lake.
+         (edge (- (swizzle ray :y) (* 1.5 (max 0.0 (- 0.0 (swizzle sun :y))))))
+         (belt (* twilight away away))
+         (shade (mix warmed (srgb (vec3 0.19 0.26 0.52))
+                     (* belt 0.68 (- 1.0 (smoothstep 0.01 0.11 edge)))))
+         (venus (mix shade (srgb (vec3 0.90 0.48 0.58))
+                     (* 0.53 belt (smoothstep 0.015 0.12 edge)
+                        (- 1.0 (smoothstep 0.12 0.32 edge)))))
          ;; High air still catches red light as the ground goes dark.
          (afterglow (* twilight (- 1.0 daylight) band thickness toward toward))
          (scatter (mix (srgb (vec3 1.0 0.98 0.90)) (srgb (vec3 1.0 0.60 0.30))
@@ -831,7 +839,10 @@
          (need-mirror (or (< rough 0.5)
                           (and (> coat 0.001) (< coat-rough 0.5))))
          (sky-seen (only-where need-mirror hemi-sky
-                     (water-sky reflected sky-dir fog cloud mist)))
+                     ;; Below the horizon a polished panel reflects ground,
+                     ;; not a second sky. Preserve the grazing reflection.
+                     (mix hemi-sky (water-sky reflected sky-dir fog cloud mist)
+                          (smoothstep -0.32 0.02 (swizzle reflected :y)))))
          (blurred (mix sky-seen hemi-sky (smoothstep 0.02 0.5 rough)))
          (smooth (- 1.0 rough))
          (f-env (+ f0 (* (- (max (vec3 smooth smooth smooth) f0) f0)

@@ -3418,7 +3418,7 @@
   (let* ((diffuse (swizzle finish :xyz))
          (rough (swizzle finish :w))
          (pendant (< (swizzle axis :w) -1.5))
-         (base (* diffuse (beam-fill beam n view (if pendant 0.0 wet))))
+         (base (* diffuse (beam-fill beam axis n view (if pendant 0.0 wet))))
          (to-light (* -1.0 (swizzle beam :xyz)))
          (nl (max 0.0 (dot n to-light)))
          (power (swizzle beam :w)))

@@ -110,7 +110,7 @@ inline PlantLight plant_light (const Uniform<Frame, 0>& frame,
            gpu_max (canopy.w, wall.w),
            horizon,
            horizon_at (ha, hb, -sun),
-           default_bounce_albedo (world, frame.value.relief) };
+           default_bounce_albedo (world, frame) };
 }
 
 inline float3 plant_sky (const Uniform<Frame, 0>& frame,

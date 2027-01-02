@@ -580,8 +580,8 @@ inline float3 soffit_lamps (const float3& at,
       float4 axis = gpu_load (data, base + 1u);
       float3 color = rgb (gpu_load (data, base + 2u));
       float4 beam = local_beam (at - rgb (source), source, axis);
-      fill = fill +
-             color * (beam.w * gpu_max (0.0f, 0.25f - dot (face, rgb (beam))));
+      fill =
+        fill + color * (beam.w * beam_diffuse (axis, dot (face, rgb (beam))));
     }
   }
   return fill;

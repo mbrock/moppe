@@ -21,10 +21,9 @@ export MOPPE_SEASON=winter MOPPE_DAY=0 MOPPE_WEATHER=clear MOPPE_HUD=none
 export MOPPE_CUSTOMIZER=off SDL_AUDIO_DRIVER=dummy
 take() {
   MOPPE_RIDE_CAMERA=$1 tools/record "$work/$2.mp4" snowmobile --window \
-    --audio --size "$size" --fps 30 --clock 9 --start "$2" --seconds "$3" -- \
+    --audio --size "$size" --fps 30 --clock 10.5 --start "$2" --seconds "$3" -- \
     --seed 123 --world-size 80 --terrain-resolution 4096 \
-    --graphics-quality high --render-scale 1 \
-    --graphics-disable motion-blur,depth-of-field
+    --graphics-quality cinematic --render-scale 1
   echo "file '$work/$2.mp4'" >> "$work/shots"
 }
 MOPPE_RIDE_CAMERA_DISTANCE=4.8 MOPPE_RIDE_CAMERA_ANGLE=-110 take orbit 0 3

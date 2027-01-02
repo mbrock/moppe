@@ -263,7 +263,9 @@
                        (max 0.0 (dot facing (swizzle sun-direction :xyz)))
                        (sun-lit-once shadow-map shadow-compare
                                      (+ world (* facing 0.06)) 1.4)))
-          (light (+ (* 0.78 (swizzle ambient :xyz)) sunlight
+          (sky (hemisphere-lobes (swizzle ambient :xyz) facing
+                                 (smoothstep 0.6 0.95 (swizzle sun-direction :w))))
+          (light (+ sky sunlight
                     (lamp-light lamp lamp-color world facing))))
      (* base light (smoothstep 0.05 0.22 t0)
         (- 1.0 (smoothstep 12.0 19.0 t0)))))
@@ -294,7 +296,9 @@
           (near (max interior
                      (if (> d 0.0) (- 1.0 (smoothstep 0.50 4.0 d)) 0.0)))
           (above (smoothstep -0.55 0.22 (swizzle ,direction :y)))
-          (cover (* near (mix 0.42 1.0 above))))
+          ;; At contact even the lower hemisphere loses ground fill.
+          (contact (if (> d 0.0) (- 1.0 (smoothstep 0.12 0.85 d)) 0.0))
+          (cover (* near (mix 0.42 1.0 (max above contact)))))
      (only-where (> cover 0.0) 0.0
        (let* ((nl (max 0.0 (dot normal (swizzle sun-direction :xyz))))
               (world (+ point (swizzle camera-position :xyz)))

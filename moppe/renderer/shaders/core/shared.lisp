@@ -226,19 +226,18 @@
                      (- 1.0 crown-lift))))
     (* vis-eff local)))
 
-;;; Broad ground linear albedo estimate by altitude, for shaders that do
-;;; not bind the terrain material cache.
-(define-shader-function default-bounce-albedo (world relief)
-  (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
-                  (max (swizzle relief :y) 1.0)))
-         (snow (smoothstep 0.54 0.78 rise)))
-    (mix (srgb (vec3 0.44 0.44 0.28)) (srgb (vec3 0.88 0.91 0.96)) snow)))
+;;; Match the winter floor of the snow line even on draws without the
+;;; terrain cache. The frame carries winter in the ambient alpha lane.
+(define-shader-abstraction default-bounce-albedo (world relief)
+  `(let* ((rise (/ (- (swizzle ,world :y) (swizzle ,relief :x))
+                   (max (swizzle ,relief :y) 1.0)))
+          (snow (smoothstep 0.54 0.78 (max rise (swizzle ambient :w)))))
+     (mix (srgb (vec3 0.44 0.44 0.28)) (srgb (vec3 0.88 0.91 0.96)) snow)))
 
 ;;; Unified indirect illumination: directional sky light bent away from
 ;;; terrain ridges and forest walls, sunlit bounce off opposite valley walls,
 ;;; local ground-to-underside bounce, and directional species/autumn-tinted
-;;; canopy bounce (golden birch vs cool spruce).  SHADE-FILL tints only the
-;;; sky lobe so warm sunlight bounce stays warm inside cool sky shadows.
+;;; canopy bounce (golden birch vs cool spruce).
 (define-shader-function world-sky-indirect (ambient sun-diffuse sun sky-sun
                                             overcast world-normal gi-sample
                                             canopy-density canopy-warmth
@@ -262,23 +261,33 @@
          ;; The near map already counts the crowns overhead.
          (local-canopy (mix 1.0 (- 1.0 (* 0.10 canopy)) (- 1.0 crown-lift)))
          (sky-open (* sky-base local-canopy))
+         ;; The gap in the trees colours the light but cannot turn an
+         ;; underside into a sky-facing surface. Keep the two hemispheres
+         ;; distinct even when the bent normal opposes the surface.
          (sky-dir (normalize (mix world-normal bent
-                                  (clamp (- 1.0 sky-open) 0.0 0.84))))
+                                  (* 0.42 (- 1.0 sky-open)))))
          ;; Warmer open sky toward the sun's half of the dome, cooler cobalt
          ;; opposite; flattens to neutral grey under cloud.
          (solar (clamp (+ 0.5 (* 0.5 (dot sky-dir sky-sun))) 0.0 1.0))
          (sky-tint (mix (mix (vec3 0.88 0.95 1.12) (vec3 1.16 1.05 0.88) solar)
                         (vec3 1.0 1.0 1.0) overcast))
-         (fill (mix (mix (vec3 0.88 0.95 1.07) (vec3 0.97 0.98 0.99) overcast)
-                    (vec3 1.0 1.0 1.0) direct))
+         ;; Ambient already carries the almanac's blue sky. The lowest
+         ;; band of clear sky warms the side looking into the sunrise.
+         (low-sun (* (- 1.0 overcast) (smoothstep -0.12 0.0 (swizzle sky-sun :y))
+                     (- 1.0 (smoothstep 0.04 0.32 (swizzle sky-sun :y))) solar))
+         (dome (* ambient (mix (vec3 0.87 0.86 0.88)
+                               (vec3 1.33 0.92 0.70) low-sun)))
+         ;; Allow some diffuse interreflection in addition to the first
+         ;; ground bounce. A snowfield returns more light than grass.
+         (floor-light (* dome (mix bounce-albedo (vec3 1.0 1.0 1.0) 0.24)))
+         (fill (mix floor-light dome (+ 0.5 (* 0.5 (swizzle world-normal :y)))))
          ;; Skylight that reaches the ground through leaves has their colour.
          (leaf-share (* 0.62 (clamp (- terr-vis active-vis) 0.0 1.0)))
          (leaf-tint (mix (vec3 1.0 1.0 1.0)
                          (mix (vec3 1.00 1.04 0.80) (vec3 1.22 1.03 0.66)
                               canopy-warmth)
                          leaf-share))
-         (sky-fill (* (hemisphere-lobes ambient sky-dir overcast)
-                      sky-tint fill leaf-tint (mix 0.24 1.0 sky-open)))
+         (sky-fill (* sky-tint fill leaf-tint (mix 0.24 1.0 sky-open)))
          ;; Single-bounce sunlight off surrounding valley walls (pure terrain
          ;; occlusion plus opposite-ridge horizon).
          (daylight (smoothstep -0.04 0.14 (swizzle sun :y)))
@@ -430,15 +439,20 @@
                        (+ 1.0 (* 0.65 d2))))))
     (vec4 outward (* power fade fade inside))))
 
-(define-shader-function beam-fill (beam normal view wet)
+(define-shader-function beam-fill (beam axis normal view wet)
   (let* ((outward (swizzle beam :xyz))
          (cosine (dot normal outward))
+         ;; Keep the broad wrap for room lights. A headlamp skims the road:
+         ;; lift grazing incidence without lighting the backs of ridges.
+         (diffuse (if (> (swizzle axis :w) 0.5)
+                      (sqrt (max 0.0 (- 0.04 cosine)))
+                      (max 0.0 (- 0.25 cosine))))
          (bounce (- outward (* normal (* 2.0 cosine))))
          (sheen (* wet 1.7 (expt (max 0.0 (dot view bounce)) 32.0))))
-    (* (swizzle beam :w) (+ (max 0.0 (- 0.25 cosine)) sheen))))
+    (* (swizzle beam :w) (+ diffuse sheen))))
 
 (define-shader-function local-fill (delta source axis normal view wet)
-  (beam-fill (local-beam delta source axis) normal view wet))
+  (beam-fill (local-beam delta source axis) axis normal view wet))
 
 (define-shader-abstraction lamp-light (lamp tint point normal)
   `(lamp-light-on ,lamp ,tint ,point ,normal (swizzle light-grid :w)))

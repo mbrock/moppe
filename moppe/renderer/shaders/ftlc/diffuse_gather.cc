@@ -248,8 +248,11 @@ float3 mesh_outgoing (const Uniform<Frame, 0>& frame,
                             cloud_shade,
                             world + facing * 0.06f,
                             1.4f);
-  float3 light = 0.78f * rgb (frame.value.ambient) +
-                 rgb (frame.value.sun_diffuse) * nl * lit +
+  float3 sky = hemisphere_lobes (
+    rgb (frame.value.ambient),
+    facing,
+    gpu_smoothstep (0.6f, 0.95f, frame.value.sun_direction.w));
+  float3 light = sky + rgb (frame.value.sun_diffuse) * nl * lit +
                  lamp_light (frame, light_data, world, facing);
   return base * light * gpu_smoothstep (0.05f, 0.22f, hit.x) *
          (1.0f - gpu_smoothstep (12.0f, 19.0f, hit.x));
@@ -269,7 +272,9 @@ float blocked_sky (const Uniform<Frame, 0>& frame,
     interior,
     distance > 0.0f ? 1.0f - gpu_smoothstep (0.5f, 4.0f, distance) : 0.0f);
   float above = gpu_smoothstep (-0.55f, 0.22f, dir.y);
-  float cover = near * mix (0.42f, 1.0f, above);
+  float contact =
+    distance > 0.0f ? 1.0f - gpu_smoothstep (0.12f, 0.85f, distance) : 0.0f;
+  float cover = near * mix (0.42f, 1.0f, gpu_max (above, contact));
   float loss = 0.0f;
   if (cover > 0.0f) {
     float sun = 0.0f;
