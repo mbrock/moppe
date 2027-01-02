@@ -18,7 +18,8 @@ out.mkdir(exist_ok=True)
 bridge = out / 'bridge'
 bridge.mkdir(exist_ok=True)
 focus = None
-if sys.argv[2:3] == ['--edit']:
+reload = sys.argv[2:3] == ['--live']
+if reload or sys.argv[2:3] == ['--edit']:
   focus = Path(sys.argv[3]).resolve().relative_to(root)
   del sys.argv[2:4]
 
@@ -152,6 +153,9 @@ flags = [
 ]
 if focus:
   sys.path.insert(0, str(example))
+  if reload:
+    from session import live
+    sys.exit(live(focus, compiler, flags, build / 'moppe-live', prepare))
   from session import edit
   sys.exit(edit(focus, compiler, flags, output, prepare))
 

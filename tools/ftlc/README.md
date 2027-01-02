@@ -1,8 +1,10 @@
 # Fast Moppe builds with FTLC
 
-On Apple Silicon and x86-64 Linux, `make ftlc` builds an optimized game
-with native units and FTLC's disk cache. For repeated edits, pick a C++
-file and keep a session open:
+On Apple Silicon and x86-64 Linux, run `make ftlc` in a terminal to
+[tune a running game](../../docs/ftlc-live.md). `make ftlc FTLC_LIVE=0`
+builds an optimized game with native units and FTLC's disk cache. That
+remains the default with redirected stdin or explicit compiler flags.
+For repeated checks or fresh launches, keep an edit session open:
 
 ```sh
 make ftlc FTLC_EDIT=moppe/game/game_step.cc
@@ -22,6 +24,50 @@ Use the [usual prerequisites](../../README.md#build-and-run) plus Python
 separate Ninja tree, fetches the pinned Filnix fork, verifies its upstream
 bootstrap and builds the compiler and shaders. Allow a few minutes.
 `make run` and the ordinary Clang build are unchanged.
+
+## Change the running game
+
+Use a live session instead of `FTLC_EDIT` when you want to keep playing
+in the same world while you change a function. In the first terminal:
+
+```sh
+make ftlc
+```
+
+Wait for `Live host ready`, then run the path it prints in another
+terminal from this checkout:
+
+```sh
+./build-ftlc/moppe-live             # macOS, Metal 4
+./build-ftlc/ftlc-linux/moppe-live  # Linux, Vulkan
+```
+
+For example, change the lifetime of chimney smoke in `game_step.cc`
+from `3.2f * u::s` to `8.f * u::s`. Save the file. The first terminal
+reports when FTLC publishes a revision. The game reports when it applies
+it between frames. New wisps get the new lifetime. Existing wisps keep
+theirs. Try `8.f * u::m` to see a type error without stopping play, then
+undo the edit. Type `quit` in the first terminal when you're done.
+
+This experimental mode uses `-O0`. `FTLC_LIVE=.` selects the whole project
+explicitly, including in scripts. Use a directory or header to narrow it.
+For repeated logic changes to one file, `FTLC_LIVE=moppe/game/game_step.cc`
+keeps a parser checkpoint after that file's includes. Project mode can
+reuse the checked program for numeric edits across files, but can take
+seconds to recheck a more general edit.
+
+FTLC keeps the startup executable, recompiles changed bodies, users
+of changed compile-time values and any helpers they newly reach, and links
+a small module. It doesn't restart the game or migrate objects. Changes
+to declarations, templates, local statics or exception handling can require
+restarting **both** processes. Old code stays mapped until the game exits.
+The [compiler example](https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live)
+explains the protocol and includes a standalone terminal demo.
+
+On a six-core virtual Apple M6, the median of 12 changes to `game_step.cc`
+was 577 ms to rebuild a warm `FTLC_EDIT` executable and 86 ms to publish a
+live revision (99 ms including detection). The first live build took 2.47 s.
+These timings exclude waiting for the game to draw the result.
 
 ## Live shaders on Vulkan
 
