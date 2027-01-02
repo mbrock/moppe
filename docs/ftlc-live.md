@@ -55,6 +55,14 @@ from 6 to 9. The prompt and `take_egg` both read it, in different files.
 Each revision includes **all edits since launch**. Undo one file to
 restore just its original behavior. Type `quit` to stop the watcher.
 
+Now reserve one slot in [take_egg](../moppe/game/surroundings.cc) by
+testing `basket.eggs >= basket_holds_eggs - 1`. Leave that edit in place
+and raise the limit to 11. You can take ten eggs. Undo just the rule and
+you can take eleven. FTLC [keeps both readers connected](https://github.com/mbrock/ftlc/tree/3d8e7e18a2981b0e5f38396ef376377b8fb58668/examples/live#tune-the-limit-after-changing-the-rule)
+and links Linux updates directly. Across 21 follow-up edits on Linux,
+the median time from the update request to publication fell from 483 to
+48 ms. That excludes loading and drawing.
+
 To [tune a jump](https://github.com/mbrock/ftlc/tree/7c399f20cddddb550dfd07155016d9ce6868c6f1/examples/live#tune-a-shared-quantity),
 change `jump_speed` from 5.4 to 6.7 in [character.hh](../moppe/mov/character.hh).
 Jump again, then lower `gravity` from 15 to 10 and repeat. FTLC follows
