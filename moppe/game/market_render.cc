@@ -11,6 +11,7 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/building_render.hh>
 #include <moppe/shared/customization.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/garments.hh>
@@ -397,27 +398,72 @@ namespace moppe::game::market {
       const int s = -b.side ();
       const auto x = s * (b.span / 2 + .24f * m);
       const auto y = b.tie - .045f * m;
-      const auto w = b.module / 10;
+      constexpr int stripes = 6;
+      const auto w = b.module / stripes;
+      // Both sides are visible from the benches. Fold the canvas over
+      // the pole, then bind each scallop with a contrasting linen tape.
+      dl.material (0, .88f, 0, .26f);
+      const auto cloth = [&] (displacement_t a,
+                              displacement_t b,
+                              displacement_t c,
+                              displacement_t d) {
+        const auto n = unit_direction (normalized (
+          cross (displacement_value (b - a), displacement_value (d - a))));
+        building_face<4> (dl, { a, b, c, d }, n);
+        building_face<4> (dl, { d, c, b, a }, -n);
+      };
       for (std::size_t k = 1; k < b.bents.size (); ++k)
-        for (int j = 0; j < 10; ++j) {
-          const auto z = b.bents[k].station + w * (j + .5f);
+        for (int j = 0; j < stripes; ++j) {
+          const auto z = b.bents[k].station + w * j;
           const auto c = j % 2 ? linen : colour;
-          dl.push ();
-          dl.translate (displacement (x, y, z));
-          dl.rotate (-s * .296f * u::rad, axis_z);
-          block (dl, s * .53f * m, {}, {}, 1.06f * m, .028f * m, w, c);
-          dl.pop ();
-          block (
-            dl, x + s * 1.012f * m, y - .42f * m, z, .016f * m, .24f * m, w, c);
-          block (dl,
-                 x + s * 1.012f * m,
-                 y - .556f * m,
-                 z,
-                 .016f * m,
-                 .034f * m,
-                 w * .83f,
-                 c);
+          const auto at = [&] (meters_t reach, meters_t drop) {
+            return displacement (x + s * reach, y - drop, z);
+          };
+          const auto step = displacement ({}, {}, w);
+          auto last = at (-.24f * m, {});
+          dl.color (c);
+          const auto fold = [&] (displacement_t p) {
+            cloth (last, p, p + step, last + step);
+            last = p;
+          };
+          dl.occlusion (.62f * proportion[one]);
+          fold (at (.22f * m, .159f * m));
+          dl.occlusion (1.f * proportion[one]);
+          fold (at (.619f * m, .252f * m));
+          fold (at (.989f * m, .306f * m));
+          fold (at (1.032f * m, .345f * m));
+          constexpr int cuts = 6;
+          const auto hem = [&] (int i) {
+            const auto angle = tau * i / (2 * cuts);
+            return at (1.032f * m, (.469f + .126f * moppe::sin (angle)) * m) +
+                   step * (.5f - .5f * moppe::cos (angle));
+          };
+          const auto tape = displacement ({}, .025f * m, {});
+          for (int i = 0; i < cuts; ++i) {
+            const auto a = hem (i), end = hem (i + 1);
+            const auto top = [&] (displacement_t p) {
+              return last + displacement ({}, {}, z_of (p) - z);
+            };
+            dl.color (c);
+            cloth (top (a), top (end), end + tape, a + tape);
+            dl.color (j % 2 ? colour : linen);
+            cloth (a + tape, end + tape, end, a);
+          }
         }
+      dl.material (0, .73f, 0);
+      for (auto rail : { x - s * .24f * m, x + s * 1.003f * m }) {
+        const auto h = rail == x - s * .24f * m ? y - .037f * m : y - .345f * m;
+        emit_cyl_z (dl,
+                    rail,
+                    h,
+                    b.back () - .06f * m,
+                    b.front + .06f * m,
+                    .028f * m,
+                    .028f * m,
+                    10,
+                    fir,
+                    brass);
+      }
       for (const auto& post : b.bents) {
         const auto dz = post.station;
         dl.color (fir);
@@ -480,7 +526,73 @@ namespace moppe::game::market {
                          direction_value (world_up) * .001f,
                          first);
         };
-        block (dl, {}, y, z, 2.77f * m, .504f * m, .077f * m, bottle);
+        // Fanlight over the nameboard. The rays terminate in the sloping
+        // rafters and leave open sky between the painted timbers.
+        const auto sill = y + .248f * m;
+        const auto peak = 1.23f * m;
+        const auto pitch = 1.26f * m / (b.span / 2 + b.overhang);
+        dl.material (0, .52f, .17f);
+        // A painted rake covers the cut ends, even from the side aisle.
+        const auto reach = peak / pitch;
+        for (int side : { -1, 1 }) {
+          dl.push ();
+          dl.translate (displacement ({}, sill + peak, z));
+          dl.rotate (-side * libm::atan2 (reach * pitch, reach), axis_z);
+          const auto length = hypot (reach, reach * pitch);
+          block (
+            dl, side * length / 2, {}, {}, length, .112f * m, .08f * m, bottle);
+          dl.pop ();
+        }
+        for (int i = -3; i <= 3; ++i) {
+          const auto run = i * .614f * m;
+          const auto rise = peak - abs (run) * pitch;
+          dl.push ();
+          dl.translate (displacement ({}, sill, z - face * .051f * m));
+          dl.rotate (-libm::atan2 (run, rise), axis_z);
+          building_box (dl,
+                        -.041f * m,
+                        {},
+                        -.038f * m,
+                        .041f * m,
+                        hypot (run, rise),
+                        .038f * m,
+                        linen,
+                        nullptr,
+                        .009f * m);
+          dl.pop ();
+        }
+        building_box (dl,
+                      -reach,
+                      sill - .026f * m,
+                      z - .05f * m,
+                      reach,
+                      sill + .069f * m,
+                      z + .05f * m,
+                      bottle,
+                      nullptr,
+                      .012f * m);
+        dl.material (.67f, .39f, .09f);
+        emit_cyl_z (dl,
+                    {},
+                    sill + .153f * m,
+                    z - .069f * m,
+                    z + .069f * m,
+                    .183f * m,
+                    .183f * m,
+                    24,
+                    brass,
+                    brass);
+        dl.material (0, .51f, .14f);
+        building_box (dl,
+                      -1.385f * m,
+                      y - .252f * m,
+                      z - .0385f * m,
+                      1.385f * m,
+                      y + .252f * m,
+                      z + .0385f * m,
+                      bottle,
+                      nullptr,
+                      .016f * m);
         const auto trim = z + face * .039f * m;
         for (int s : { -1, 1 }) {
           block (dl,
@@ -519,6 +631,7 @@ namespace moppe::game::market {
                { .996f, .715f, .296f });
         paint (run, y - .444f * m, .22f * m, .159f * proportion[one]);
       }
+      dl.material (0, .8f, 0);
     }
 
     void returns (List& dl, const Hall& h) {

@@ -42,6 +42,7 @@ namespace moppe::game::market {
       void lamp (std::size_t i) const {
         const auto bulb = street.pendant (i);
         const auto h = y_of (bulb - street.bents[i].frame.at);
+        dl.material (.48f, .43f, .18f);
         emit_cyl_y (dl,
                     {},
                     {},
@@ -60,6 +61,7 @@ namespace moppe::game::market {
                     .056f * m,
                     16,
                     green);
+        dl.material (.77f, .36f, .13f);
         emit_cyl_y (dl,
                     {},
                     {},
@@ -273,31 +275,46 @@ namespace moppe::game::market {
         dl.material (0, .82f, 0);
         pier (b, 0, n);
         pier (b, 1, n);
-        // The ends expose the laminations. A dark inner strip
-        // follows the grain around the underside of each arch.
-        dl.set_texture (mat.timber);
+        // A projecting lower lip catches light along the curve. The
+        // recessed web above it sits in the shade of the roof boards.
+        dl.set_texture (mat.timber, true);
         for (int i = 0; i < strips; ++i) {
           const auto x = width (b, i), y = curve (b, i);
           const auto u = width (b, i + 1), v = curve (b, i + 1);
-          const auto layer =
-            [&] (meters_t z, meters_t low, meters_t high, DisplayColor col) {
-              dl.color (col);
-              building_face<4> (dl,
-                                { displacement (x, y + low, z),
-                                  displacement (x, y + high, z),
-                                  displacement (u, v + high, z),
-                                  displacement (u, v + low, z) },
-                                z < meters_t {} ? -axis_z : axis_z);
-            };
-          const auto a = -.107f * m, t = .107f * m;
-          for (auto z : { a, t }) {
-            layer (z, {}, .033f * m, chestnut);
-            layer (z, .033f * m, .134f * m, birch);
-            layer (z, .134f * m, .19f * m, honey);
+          const auto tangent =
+            displacement_value (displacement (u - x, v - y, {}));
+          for (int side : { -1, 1 }) {
+            meters_t z = side * .089f * m, low {};
+            const auto cut =
+              [&] (meters_t high, meters_t depth, DisplayColor col) {
+                const auto next = side * depth;
+                const auto edge = displacement ({}, high - low, next - z);
+                const auto normal =
+                  unit_direction (
+                    normalized (cross (tangent, displacement_value (edge)))) *
+                  side;
+                dl.color (col);
+                building_face<4> (dl,
+                                  { displacement (x, y + low, z),
+                                    displacement (u, v + low, z),
+                                    displacement (u, v + high, next),
+                                    displacement (x, y + high, next) },
+                                  normal);
+                z = next;
+                low = high;
+              };
+            cut (.021f * m, .122f * m, birch);
+            cut (.059f * m, .122f * m, green);
+            cut (.073f * m, .096f * m, chestnut);
+            dl.occlusion (.72f * proportion[one]);
+            cut (.154f * m, .096f * m, birch);
+            cut (.19f * m, .107f * m, chestnut);
+            dl.occlusion (1.f * proportion[one]);
           }
           dl.color (honey);
           const auto norm = unit_direction (
-            { meters_value (v - y), meters_value (x - u), 0.f });
+            normalized (cross (tangent, direction_value (axis_z))));
+          const auto a = -.089f * m, t = .089f * m;
           building_face<4> (dl,
                             { displacement (x, y, a),
                               displacement (u, v, a),
@@ -321,28 +338,55 @@ namespace moppe::game::market {
                  along (world_up, curve (k, i) + lift) +
                  along (k.frame.forward, over * m);
         };
+        constexpr auto open = 1.f * proportion[one];
+        constexpr auto joint = .42f * proportion[one];
         const auto face = [&] (displacement_t p,
                                displacement_t q,
                                displacement_t r,
                                displacement_t s,
-                               direction_t normal) {
-          const auto v =
-            cross (displacement_value (q - p), displacement_value (s - p));
-          auto axis = unit_direction (v);
-          if (dot (v, direction_value (normal)) < 0.f)
-            axis = -axis;
-          building_face<4> (dl, { p, q, r, s }, axis);
+                               direction_t normal,
+                               proportion_t near = 1.f * proportion[one],
+                               proportion_t far = 1.f * proportion[one]) {
+          // A turn or change of span twists the sheet. Give each
+          // triangle its own plane, including on the inside of a bend.
+          const auto triangle =
+            [&] (displacement_t u, displacement_t v, proportion_t last) {
+              auto n = normalized (
+                cross (displacement_value (u - p), displacement_value (v - p)));
+              const bool flip = dot (n, direction_value (normal)) < 0.f;
+              if (flip)
+                n = -n;
+              dl.normal (n);
+              const auto vertex = [&] (displacement_t at, proportion_t light) {
+                // Project all the ceiling boards on the same plane so
+                // the grain doesn't turn at a triangle or shading cut.
+                model_mesh::project_uv (dl, at, normal);
+                dl.occlusion (light);
+                dl.vertex (at);
+              };
+              vertex (p, near);
+              if (flip)
+                vertex (v, last);
+              vertex (u, far);
+              if (!flip)
+                vertex (v, last);
+            };
+          dl.begin (render::Prim::Triangles);
+          triangle (q, r, far);
+          triangle (r, s, near);
+          dl.end ();
         };
         const auto under = .184f * m, top = .259f * m;
         dl.material (0, .88f, 0);
-        dl.set_texture (mat.timber);
+        dl.set_texture (mat.timber, true);
         for (int i = 0; i < strips; ++i) {
-          dl.color (i % 3 == 0 ? honey : birch);
-          face (at (a, i, under),
-                at (b, i, under),
-                at (b, i + 1, under),
-                at (a, i + 1, under),
-                -world_up);
+          dl.color (i % 4 == 1 ? honey : birch);
+          const auto p = at (a, i, under), q = at (b, i, under);
+          const auto r = at (b, i + 1, under), s = at (a, i + 1, under);
+          const auto edge = (q - p) / 8, next = (r - s) / 8;
+          face (p, p + edge, s + next, s, -world_up, joint, open);
+          face (q - edge, q, r, r - next, -world_up, open, joint);
+          face (p + edge, q - edge, r - next, s + next, -world_up);
         }
         dl.set_texture (nullptr);
         dl.material (.32f, .54f, 0);

@@ -35,10 +35,9 @@ pending. The last column records what the next pass must check.
 | [Fences and shelters](https://ampcode.com/threads/T-01a2d6e4-d810-70a1-9d94-b1bb975bed07) | Grain follows rails; light through gaps stays steady on approach. |
 | [Cable stations and towers](https://ampcode.com/threads/T-01a2d6e4-e633-7140-8107-62a49b477fb9) | Inspect platform joins, lattice and fasteners against snow during arrival. |
 | [Shop fronts](https://ampcode.com/threads/T-01a2d6f4-3b37-7719-8841-8b36315a5669) | Compare the café and hotel at dawn and midmorning. |
+| [Markets](https://ampcode.com/threads/T-01a2d6f4-4648-71e0-9c04-00e66d3ced00) | Check the sunburst gables on approach and the rib shadows under the vault. |
 
-The next teams are working on
-[market vaults](https://ampcode.com/threads/T-01a2d6f4-4648-71e0-9c04-00e66d3ced00)
-and [tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9).
+[Tunnel approaches](https://ampcode.com/threads/T-01a2d6f4-4edd-75e0-a593-6c6c8f4db0d9) are in progress.
 Railway platforms, depots and smaller outbuildings follow.
 
 ## Parallel ride and renderer work
