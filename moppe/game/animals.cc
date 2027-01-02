@@ -1,4 +1,5 @@
 #include <moppe/game/animals.hh>
+#include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -550,6 +551,47 @@ namespace moppe::game {
                 << (s + 1 < species_count ? "," : "");
     std::cerr << ", in " << plan.herds.size () << " herds" << std::endl;
     return plan;
+  }
+
+  void Animals::append_bodies (std::vector<MachineBody>& bodies,
+                               position_t subject,
+                               plan_extent_t period) const {
+    // Overlap three spheres along the barrel in tools/figure/animals.py.
+    // Leave the swinging head and legs free, including room under the belly.
+    const auto barrel = [] (meters_t height, meters_t radius, meters_t end) {
+      return std::array {
+        Bumper { displacement ({}, height, -end), radius },
+        Bumper { displacement ({}, height, {}), radius },
+        Bumper { displacement ({}, height, end), radius },
+      };
+    };
+    static const std::array shapes {
+      barrel (1.18f * u::m, .35f * u::m, .46f * u::m), // horse
+      barrel (.97f * u::m, .37f * u::m, .43f * u::m),  // cow
+      barrel (.60f * u::m, .25f * u::m, .24f * u::m),  // sheep
+      barrel (.88f * u::m, .27f * u::m, .36f * u::m),  // reindeer
+      barrel (1.42f * u::m, .38f * u::m, .56f * u::m), // moose
+      barrel (.69f * u::m, .18f * u::m, .27f * u::m),  // roe deer
+      barrel (.44f * u::m, .27f * u::m, .33f * u::m),  // pig
+    };
+    static_assert (shapes.size () == species_count);
+    constexpr meters_t reach = 80.f * u::m;
+    for (const Animal& a : m_plan.animals) {
+      if (a.tied) // The stall already has a fixed body at the manger.
+        continue;
+      const position_t at =
+        terrain::nearest_image (a.position, subject, period);
+      const auto delta = plan (at) - plan (subject);
+      if (dot (delta, delta) > reach * reach)
+        continue;
+      const auto forward = forward_of (a.heading);
+      // Use gait speed, never the displacement of an emergency sidestep.
+      bodies.push_back ({ .position = at,
+                          .forward = forward,
+                          .velocity = velocity (direction_value (forward) *
+                                                speed_value (a.speed)),
+                          .bumpers = shapes[static_cast<int> (a.species)] });
+    }
   }
 
   void Animals::rebuild (AnimalPlan plan) {

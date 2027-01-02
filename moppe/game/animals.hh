@@ -22,6 +22,8 @@
 #include <vector>
 
 namespace moppe::game {
+  struct MachineBody;
+
   enum class Species : std::uint8_t {
     horse,
     cow,
@@ -180,6 +182,11 @@ namespace moppe::game {
   class Animals {
   public:
     void rebuild (AnimalPlan plan);
+
+    // Nearby moving stock and game, for the shared physics solver only.
+    void append_bodies (std::vector<MachineBody>& bodies,
+                        position_t subject,
+                        plan_extent_t period) const;
 
     // Advances everything within `reach` of `focus` by `dt` seconds;
     // those further off wait where they are.

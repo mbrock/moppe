@@ -685,6 +685,18 @@ namespace moppe::game {
       };
 
       recenter_fleet (session, surface);
+      std::vector<MachineBody> visitors;
+      session.animals ().append_bodies (
+        visitors,
+        session.subject_position (),
+        plan_extent (surface.domain ().period_x (),
+                     surface.domain ().period_z ()));
+      // Keep traffic in its usual slots when a herd comes into range.
+      if (!visitors.empty ()) {
+        visitors.insert (
+          visitors.begin (), strangers.begin (), strangers.end ());
+        strangers = visitors;
+      }
       session.sync_traffic (strangers);
       for_each_body<mov::Car> (session.fleet (), [&] (Machine m, auto& car) {
         if (m == Machine::jeep && logic.m_jeep_in_pickup)

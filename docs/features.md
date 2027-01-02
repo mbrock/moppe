@@ -2126,8 +2126,11 @@ build, test, and change the code; read this when working on a feature.
   reaches the grass), and walks on to fresh grass near its herd; someone
   coming near makes it look up and then move off with its herd, the wild
   ones from much further (`SpeciesTraits::wary`), a machine from
-  further still. Nothing can hurt them and there are no guns: whatever
-  reaches one shoves it aside and it runs. They are rigid parts swung
+  further still. Nothing can hurt them. They still give way and run,
+  but within 80 m of the player their torsos meet the walker, vehicles
+  and loose gear in the shared solver. Tied stock use the stall's fixed
+  collider. Birds yield or fly off without blocking movement.
+  The four-legged animals are drawn as rigid parts swung
   about pivots (neck, head, two parts a leg drawn on both sides, tail),
   stepped within 700 m of the camera, not in `GameState` and not shared
   with the other player. `MOPPE_WALK=animals[:SPECIES]` starts beside

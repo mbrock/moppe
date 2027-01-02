@@ -194,6 +194,54 @@ MOPPE_TEST (work_equipment_moves_loose_bodies_and_releases_its_load) {
   MOPPE_CHECK (b3Body_GetLinearVelocity (ball).x > 1.f);
 }
 
+MOPPE_TEST (a_cow_across_the_seam_meets_the_walker_gear_and_jeep) {
+  const Ground ground = rescue_ground ([] (float, float) { return 10.f; });
+  game::GameSession session (ground.world, ground.surface);
+  Runner run { ground, session };
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  // Step physics without AI to hold the animal still through contact.
+  game::Animal animal { .species = game::Species::cow,
+                        .position = at_height (
+                          plan_position (100.f * u::m,
+                                         ground.surface.domain ().period_z ()),
+                          10.f * u::m) };
+  session.walker ().spawn (position (Vec3 (100, 10, -3)), forward);
+  session.set_mode (game::Doing::on_foot ());
+  const mov::MoverScene scene (nullptr, session.physics ().id ());
+  for (auto species : { game::Species::sheep, game::Species::roe_deer }) {
+    auto small = animal;
+    small.species = species;
+    session.animals ().rebuild ({ .animals = { small } });
+    run ({}, 1.f / 60.f);
+    MOPPE_CHECK (
+      scene.cast_down (position (Vec3 (100, 11, 0)), .04f * u::m, .5f * u::m)
+        .hit);
+  }
+  session.animals ().rebuild ({ .animals = { animal } });
+  const game::InputFrame ahead { .drive = 1.f * control_signal[one] };
+  run (ahead, 2.f);
+  const auto stopped = z_of (session.walker ().position ());
+  MOPPE_CHECK (stopped > -1.5f * u::m && stopped < -.8f * u::m);
+
+  game::LooseGear stone (game::Load::stone,
+                         session.physics ().id (),
+                         ground.surface,
+                         position (Vec3 (100, 12, 0)));
+  run ({}, .5f);
+  MOPPE_CHECK (y_of (stone.centre ()) > 11.3f * u::m);
+  b3Body_Disable (stone.body);
+
+  session.jeep ().place (position (Vec3 (100, 0, -6)), forward);
+  session.set_mode (game::Doing::driving (game::Machine::jeep));
+  run (ahead, 2.f);
+  const auto bumper = z_of (session.jeep ().position ());
+  MOPPE_CHECK (bumper > -4.f * u::m && bumper < -1.f * u::m);
+  // Once the herd is gone the road is clear again.
+  session.animals ().rebuild ({});
+  run (ahead, 2.f);
+  MOPPE_CHECK (z_of (session.jeep ().position ()) > 1.f * u::m);
+}
+
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {
   using namespace moppe;
 
