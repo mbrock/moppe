@@ -1,7 +1,7 @@
 // Local developer builds only. tools/ftlc/shaders.py checks the interface
 // against the Luv modules, then renames a complete snapshot into place.
-#ifndef MOPPE_NHAL_VULKAN_SHADER_EDITS_HH
-#define MOPPE_NHAL_VULKAN_SHADER_EDITS_HH
+#ifndef MOPPE_NHAL_SHADER_EDITS_HH
+#define MOPPE_NHAL_SHADER_EDITS_HH
 
 #include <moppe/nhal/nhal.hh>
 
@@ -10,31 +10,41 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
-namespace moppe::nhal::vulkan {
+namespace moppe::nhal {
+  template <typename Module>
   struct ShaderEdit {
-    using Words = std::vector<std::uint32_t>;
     struct Stage {
-      Words original, replacement;
+      Module original, replacement;
 
       void check (const StageCode& code) const {
-        if (!std::ranges::equal (original, code.spirv))
-          throw std::runtime_error ("shader reference differs from executable");
+        if constexpr (std::is_same_v<Module, std::string>) {
+          if (original == code.msl)
+            return;
+        } else if (std::ranges::equal (original, code.spirv))
+          return;
+        throw std::runtime_error ("shader reference differs from executable");
       }
 
       StageCode code () const {
-        return { {}, {}, replacement };
+        if constexpr (std::is_same_v<Module, std::string>)
+          return { replacement };
+        else
+          return { {}, {}, replacement };
       }
     };
     std::uint64_t revision;
     Stage vertex, fragment, compute;
   };
 
+  template <typename Module>
   struct ShaderEdits {
+    using Edit = ShaderEdit<Module>;
     std::uint64_t revision = 0;
-    std::unordered_map<std::string, std::shared_ptr<const ShaderEdit>> programs;
+    std::unordered_map<std::string, std::shared_ptr<const Edit>> programs;
 
     // A manifest names immutable program files. Reuse installed programs,
     // even when several saves passed between frames or one was rejected.
@@ -51,13 +61,15 @@ namespace moppe::nhal::vulkan {
       auto module = [] (std::ifstream& data) {
         std::size_t bytes;
         data >> bytes;
-        if (data.get () != '\n' || bytes % 4 || bytes < 20 ||
+        constexpr auto width = sizeof (typename Module::value_type);
+        if (data.get () != '\n' || bytes % width || bytes < 20 ||
             bytes > (16 << 20))
           throw std::runtime_error ("bad shader size");
-        ShaderEdit::Words words (bytes / 4);
+        Module words (bytes / width, 0);
         data.read (reinterpret_cast<char*> (words.data ()), bytes);
-        if (words.front () != 0x07230203)
-          throw std::runtime_error ("bad shader magic");
+        if constexpr (width == 4)
+          if (words.front () != 0x07230203)
+            throw std::runtime_error ("bad shader magic");
         return words;
       };
       for (std::size_t i = 0; i < count; ++i) {
@@ -85,7 +97,7 @@ namespace moppe::nhal::vulkan {
           throw std::runtime_error ("missing shader program " + name);
         }
         data.exceptions (std::ios::failbit | std::ios::badbit);
-        auto edit = std::make_shared<ShaderEdit> ();
+        auto edit = std::make_shared<Edit> ();
         edit->revision = version;
         for (char s : stages) {
           auto& stage = s == 'v'   ? edit->vertex
@@ -97,6 +109,20 @@ namespace moppe::nhal::vulkan {
         it->second = std::move (edit);
       }
       return result;
+    }
+
+    void validate (const ShaderEdits& result) const {
+      if (result.programs.size () != programs.size ())
+        throw std::runtime_error ("live program set changed");
+      for (const auto& [name, edit] : result.programs) {
+        const auto& old = programs.at (name);
+        if (edit == old)
+          continue;
+        if (edit->vertex.original != old->vertex.original ||
+            edit->fragment.original != old->fragment.original ||
+            edit->compute.original != old->compute.original)
+          throw std::runtime_error ("live shader reference changed");
+      }
     }
   };
 }
