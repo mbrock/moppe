@@ -69,9 +69,12 @@ check the result with Clang and upstream mp-units.
   It can reparse a more complicated edit before deciding what to replace.
 - A syntax or units error leaves the last working revision active. Fix it
   and save again. Undo also works after a refused edit.
+- Tuning a method that contains a lambda works. FTLC regenerates the
+  lambda with its enclosing function so it sees new folded constants.
+  Changing the lambda body or capture layout still needs a restart.
 - For an incompatible edit, restart **both** processes to keep it. This
   includes changes to other files, declarations, stored data, callback
-  identities or exception behavior. Templates, lambdas, local statics and
+  identities or exception behavior. Templates, local statics and
   new instantiations can also need a restart. A fresh host frees old images.
 
 ## Live shaders
