@@ -1,7 +1,7 @@
 #pragma once
 
-#include "enclosed.hh"
 #include "hud_quad.hh"
+#include "lamps.hh"
 #include "slug.hh"
 #include "world_gi.hh"
 
@@ -105,36 +105,6 @@ inline WorldTextVertex world_glyph (unsigned index,
            { glyph },       { facing }, here, then };
 }
 
-// The matte lamp response, including the wet sheen from the light grid.
-inline float3 lamp_light (const Uniform<Frame, 0>& frame,
-                          Storage<float4, 11> data,
-                          const float3& world,
-                          const float3& normal) {
-  float4 grid = frame.value.light_grid;
-  float3 to_eye = rgb (frame.value.camera_position) - world;
-  float2 cell = gpu_floor (0.5f * grid.x - swizzle (to_eye, 0, 2) * grid.y);
-  float3 fill = { 0.0f, 0.0f, 0.0f };
-  if (gpu_min (cell.x, cell.y) >= 0.0f && gpu_max (cell.x, cell.y) < grid.x) {
-    float4 span = gpu_load (data, unsigned (cell.x + grid.x * cell.y));
-    float3 view = normalize (to_eye);
-    for (unsigned i = 0u; i < unsigned (span.y); ++i) {
-      float4 entry = gpu_load (data, i + unsigned (span.x));
-      unsigned base = unsigned (entry.x);
-      float4 source = gpu_load (data, base);
-      float4 axis = gpu_load (data, base + 1u);
-      float3 color = rgb (gpu_load (data, base + 2u));
-      float4 beam = local_beam (-to_eye - rgb (source), source, axis);
-      float cosine = dot (normal, rgb (beam));
-      float3 bounce = rgb (beam) - normal * (2.0f * cosine);
-      float sheen =
-        grid.w * 1.7f * gpu_pow (gpu_max (0.0f, dot (view, bounce)), 32.0f);
-      fill = fill + color * (beam.w * (gpu_max (0.0f, 0.25f - cosine) + sheen));
-    }
-  }
-  return fire_light (frame.value.lamp, frame.value.lamp_color, world, normal) +
-         fill;
-}
-
 inline float4 world_text_color (const float3& relative,
                                 const float2& em,
                                 const float4& bounds,
@@ -160,40 +130,21 @@ inline float4 world_text_color (const float3& relative,
   float3 face = normalize (rgb (facing) + float3 { 0.0f, 0.00001f, 0.0f });
   float3 n = face * (dot (face, eye) >= 0.0f ? 1.0f : -1.0f);
   float3 sun = rgb (frame.value.sun_direction);
-  float4 world_gi = frame.value.world_gi;
-  float2 inv = swizzle (world_gi, 0, 1);
-  float2 uv = swizzle (world, 0, 2) * inv;
-  float4 gi = read_sky_gi (frame, sky_gi, linear_repeat, uv);
-  float4 ha = gpu_sample_level (horizon_a, linear_repeat, uv, 0.0f);
-  float4 hb = gpu_sample_level (horizon_b, linear_repeat, uv, 0.0f);
-  float h = gpu_max (horizon_at (ha, hb, sun) - 0.015f, 0.0f);
-  float h_lit =
-    mix (1.0f, gpu_smoothstep (h - 0.022f, h + 0.036f, sun.y), world_gi.z);
-  float opposite = horizon_at (ha, hb, -sun);
-
-  // Read canopy density here and warmth 20 m into the forest wall.
-  float2 bend = ((255.0f * swizzle (gi, 0, 1) - 128.0f) / 127.0f) * world_gi.z;
-  float4 canopy = gpu_sample_level (closure, linear_repeat, uv, 0.0f);
-  float4 wall =
-    gpu_sample_level (closure, linear_repeat, uv - bend * 20.0f * inv, 0.0f);
-  float direct =
-    sun_lit_relative (
-      frame, shadow_map, shadow_compare, cloud_shade, relative, world, 0.15f) *
-    h_lit;
-  float3 indirect =
-    world_sky_indirect (frame,
-                        n,
-                        gi,
-                        bend,
-                        canopy.z,
-                        gpu_max (canopy.w, wall.w),
-                        h_lit,
-                        opposite,
-                        default_bounce_albedo (world, frame.value.relief),
-                        direct,
-                        0.0f);
-  float3 light = indirect +
-                 rgb (frame.value.sun_diffuse) * direct *
+  float lit_sun = sun_lit_relative (
+    frame, shadow_map, shadow_compare, cloud_shade, relative, world, 0.15f);
+  SurfaceLight sky = surface_light (frame,
+                                    world,
+                                    n,
+                                    lit_sun,
+                                    0.015f,
+                                    0.0f,
+                                    closure,
+                                    sky_gi,
+                                    horizon_a,
+                                    horizon_b,
+                                    linear_repeat);
+  float3 light = sky.indirect +
+                 rgb (frame.value.sun_diffuse) * sky.direct *
                    gpu_clamp (dot (n, sun), 0.0f, 1.0f) +
                  lamp_light (frame, light_data, world, n);
   float3 paint = gpu_pow (rgb (ink), 2.2f);

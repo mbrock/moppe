@@ -4,8 +4,9 @@
 
 // The near canopy, when present, occupies the bottom of the same sheet
 // as the world's sky visibility. Keep both samples inside their tiles.
+template <unsigned Binding>
 inline float4 read_sky_gi (const Uniform<Frame, 0>& frame,
-                           const Texture2D<26>& sky,
+                           const Texture2D<Binding>& sky,
                            const Sampler<49>& linear_repeat,
                            const float2& uv) {
   float4 near = frame.value.near_canopy;
@@ -140,4 +141,57 @@ inline float3 world_sky_indirect (const Uniform<Frame, 0>& frame,
   float3 bounce = diffuse * foliage *
                   (share * tree_sun * horizon_lit * daylight * clear * 0.62f);
   return sky_fill + valley + ground + bounce;
+}
+
+// A sign and the mesh it stands on should see the same sky and treeline.
+struct SurfaceLight {
+  float3 indirect;
+  float direct, open, horizon, density;
+};
+
+inline SurfaceLight surface_light (const Uniform<Frame, 0>& frame,
+                                   const float3& world,
+                                   const float3& normal,
+                                   float sun_lit,
+                                   float horizon_bias,
+                                   float crown_lift,
+                                   const Texture2D<25>& closure,
+                                   const Texture2D<26>& sky_gi,
+                                   const Texture2D<27>& horizon_a,
+                                   const Texture2D<28>& horizon_b,
+                                   const Sampler<49>& linear_repeat) {
+  float3 sun = rgb (frame.value.sun_direction);
+  float4 world_gi = frame.value.world_gi;
+  float2 inv = swizzle (world_gi, 0, 1);
+  float2 uv = swizzle (world, 0, 2) * inv;
+  float4 gi = read_sky_gi (frame, sky_gi, linear_repeat, uv);
+  float4 ha = gpu_sample_level (horizon_a, linear_repeat, uv, 0.0f);
+  float4 hb = gpu_sample_level (horizon_b, linear_repeat, uv, 0.0f);
+  float h = gpu_max (horizon_at (ha, hb, sun) - horizon_bias, 0.0f);
+  float h_lit =
+    mix (1.0f, gpu_smoothstep (h - 0.022f, h + 0.036f, sun.y), world_gi.z);
+  float opposite = horizon_at (ha, hb, -sun);
+
+  // Read canopy density here and warmth 20 m into the forest wall.
+  float2 bend = ((255.0f * swizzle (gi, 0, 1) - 128.0f) / 127.0f) * world_gi.z;
+  float4 canopy = gpu_sample_level (closure, linear_repeat, uv, 0.0f);
+  float4 wall =
+    gpu_sample_level (closure, linear_repeat, uv - bend * 20.0f * inv, 0.0f);
+  float direct = sun_lit * h_lit;
+  float3 indirect =
+    world_sky_indirect (frame,
+                        normal,
+                        gi,
+                        bend,
+                        canopy.z,
+                        gpu_max (canopy.w, wall.w),
+                        h_lit,
+                        opposite,
+                        default_bounce_albedo (world, frame.value.relief),
+                        direct,
+                        crown_lift);
+  float overcast = gpu_smoothstep (0.6f, 0.95f, frame.value.sun_direction.w);
+  float open = sky_visibility (mix (1.0f, gi.z, world_gi.z), overcast) *
+               (1.0f - 0.25f * canopy.z * world_gi.w);
+  return { indirect, direct, open, h_lit, canopy.z };
 }

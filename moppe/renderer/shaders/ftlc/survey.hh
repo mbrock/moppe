@@ -303,24 +303,6 @@ float3 road_apron (Storage<float4, 3> segments,
   return { change, fade, flare };
 }
 
-// Quintic noise with its two derivatives, for box filtering the holes.
-float3 value_noise_gradient (const float2& p) {
-  float2 i = gpu_floor (p);
-  float2 f = gpu_fract (p);
-  float2 u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
-  float2 du = f * f * (f * (f - 2.0f) + 1.0f) * 30.0f;
-  float a = wind_hash (i);
-  float b = wind_hash (i + float2 { 1.0f, 0.0f });
-  float c = wind_hash (i + float2 { 0.0f, 1.0f });
-  float d = wind_hash (i + float2 { 1.0f, 1.0f });
-  float k1 = b - a;
-  float k2 = c - a;
-  float k3 = a - b - c + d;
-  return { a + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
-           du.x * (k1 + k3 * u.y),
-           du.y * (k2 + k3 * u.x) };
-}
-
 float3 hole_noise (const float2& on, float footprint) {
   float2 offset = { 1.3f, 7.7f };
   float f = 0.9f;

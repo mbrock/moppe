@@ -1,6 +1,9 @@
+#pragma once
+
+#include "enclosed.hh"
 #include "forest_vertex.hh"
 #include "ground_height.hh"
-#include "noise.hh"
+#include "wind.hh"
 
 struct BankFibresVertex {
   float4 position;
@@ -153,10 +156,10 @@ LitterPiece plantain (const float2& axis,
   return { { xz.x, y, xz.y }, n, tint };
 }
 
-BankFibresVertex shader_entry (unsigned index,
-                               unsigned instance,
-                               Uniform<Frame, 0> frame,
-                               Storage<float4, 3> roots) {
+BankFibresVertex BANK_VERTEX (unsigned index,
+                              unsigned instance,
+                              Uniform<Frame, 0> frame,
+                              Storage<float4, 3> roots) {
   unsigned row = instance * 3u;
   float4 centre = gpu_load (roots, row);
   float4 bank = gpu_load (roots, row + 1u);
@@ -274,4 +277,89 @@ BankFibresVertex shader_entry (unsigned index,
            here,
            frame.value.previous_view_proj * rgba (previous, 1.0f),
            { wing, t, kind, w } };
+}
+
+// Plantain ribs run along the blade. The litter has branching veins.
+inline float3 leaf_face (const float3& base, const float4& leaf, float px) {
+  float x = gpu_abs (leaf.x);
+  float y = leaf.y;
+  float fleck =
+    value_noise (float2 { 5.0f * leaf.x, 11.0f * y + 52.0f * leaf.w });
+  float dry = gpu_smoothstep (0.98f, 1.34f, x * x + 0.52f * fleck);
+  float bow = 4.0f * y * (1.0f - y);
+  float arch = 0.71f + 0.33f * bow + 0.08f * (fleck - 0.5f);
+  float ribs = gpu_min (gpu_abs (x - arch * 0.37f), gpu_abs (x - arch * 0.70f));
+  float fork = 5.0f * (y - 0.19f * x - 0.042f * x * x);
+  float side = leaf.z > 0.75f ? ribs : gpu_abs (fork - gpu_floor (fork + 0.5f));
+  float rib = 1.0f - gpu_smoothstep (0.012f, 0.065f + px, x);
+  float minor = 1.0f - gpu_smoothstep (0.0f, 0.046f + px, side);
+  float visible = 1.0f - gpu_smoothstep (0.025f, 0.18f, px);
+  float vein = visible * gpu_max (rib, 0.50f * minor) *
+               (1.0f - gpu_smoothstep (0.60f, 1.0f, y));
+  float3 dust = base * (0.83f + 0.34f * fleck);
+  float3 edge = mix (dust, base * float3 { 1.34f, 0.84f, 0.64f }, dry);
+  return mix (edge, edge * 1.19f + float3 { 0.049f, 0.037f, 0.009f }, vein);
+}
+
+#ifdef BANK_GUIDES
+using BankOut = GuidedOut;
+#else
+using BankOut = SceneOut;
+#endif
+
+BankOut BANK_FRAGMENT (float3 relative,
+                       float3 reflectance,
+                       float3 radial,
+                       float transmission,
+                       float4 here,
+                       float4 then,
+                       float4 leaf,
+                       Uniform<Frame, 0> frame,
+                       Storage<float, 10> cloud_shade,
+                       Depth2D<24> shadow_map,
+                       Sampler<51> shadow_compare) {
+  float3 eye = rgb (frame.value.camera_position);
+  float3 world = relative + eye;
+  float3 sun = rgb (frame.value.sun_direction);
+  float3 n = radial / gpu_sqrt (gpu_max (1.0e-8f, dot (radial, radial)));
+  float lambert = dot (n, sun);
+  // A narrower disk than the half-texel one used on solid surfaces.
+  SunPlace place = sun_place (frame, relative + n * 0.001f, world, 0.07f);
+  float taps = 1.0f;
+  if (place.trust > 0.0f) {
+    taps = place.fine > 0.5f ? inset_filter (shadow_map,
+                                             shadow_compare,
+                                             place.at,
+                                             frame.value.shadow,
+                                             frame.value.sun_detail.w)
+                             : shadow_disk (shadow_map,
+                                            shadow_compare,
+                                            place.at,
+                                            frame.value.shadow.y,
+                                            float2 { 0.44f, 0.44f });
+  }
+  float lit = cloud_lit (cloud_shade, frame.value.cloud_shadow, world, sun) *
+              mix (1.0f, taps, place.trust);
+  float back = gpu_max (0.0f, dot (sun, normalize (relative)));
+  float beam = 0.74f * gpu_max (0.0f, lambert) +
+               transmission * (0.38f + 1.04f * back - 0.24f * lambert);
+  float3 direct = rgb (frame.value.sun_diffuse) * lit * beam;
+  float3 bounce = rgb (frame.value.ambient) * float3 { 1.05f, 0.94f, 0.73f } *
+                  (0.86f + 0.34f * n.y);
+  float px = gpu_abs (gpu_ddx (leaf.x)) + gpu_abs (gpu_ddy (leaf.x));
+  float3 face = reflectance;
+  if (leaf.z > 0.0f)
+    face = leaf_face (reflectance, leaf, px);
+  float3 fogged = hazed (face * (direct + bounce),
+                         world,
+                         eye,
+                         frame.value.fog_color,
+                         rgb (frame.value.sky_sun),
+                         frame.value.relief);
+  float2 motion = clip_uv (then) - clip_uv (here);
+#ifdef BANK_GUIDES
+  return { rgba (fogged, 1.0f), motion, rgba (face, 0.0f), rgba (n, 0.89f) };
+#else
+  return { rgba (fogged, 1.0f), motion };
+#endif
 }

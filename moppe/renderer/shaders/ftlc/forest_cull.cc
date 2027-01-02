@@ -15,10 +15,6 @@ unsigned forest_tile_slot (const float3& root, const float4& world) {
   return (lattice_index (tile.x) & 31u) + (lattice_index (tile.y) & 31u) * 32u;
 }
 
-float stand_start (float focal) {
-  return gpu_clamp ((4.2f / 10.2f) * focal, 338.0f, 660.0f);
-}
-
 // Both classification and scatter stagger the exchanges by stable tree ID.
 float2
 tree_transitions (float distance, float focal, float height, unsigned id) {
@@ -136,8 +132,7 @@ void forest_cull_compute (Invocation<64> lane,
       float3 offset = centre - eye;
       float distance = gpu_max (gpu_sqrt (dot (offset, offset)), 0.6f);
       float pixels = crown * (focal / distance);
-      float end = gpu_clamp ((4.2f / 6.15f) * focal, 550.0f, 1020.0f);
-      float w_far = gpu_smoothstep (stand_start (focal), end, distance);
+      float w_far = far_forest_handoff (distance, focal);
       float4 p = rgba (offset, 1.0f);
       float side =
         gpu_min (dot (forest.value.edge_a, p), dot (forest.value.edge_b, p));

@@ -8,17 +8,6 @@ struct Ribbon {
   float4 grid;
 };
 
-float value_noise (const float2& p) {
-  float2 cell = gpu_floor (p);
-  float2 f = gpu_fract (p);
-  float2 u = f * (f * (3.0f - f * 2.0f));
-  float a = wind_hash (cell);
-  float b = wind_hash (cell + float2 { 1.0f, 0.0f });
-  float c = wind_hash (cell + float2 { 0.0f, 1.0f });
-  float d = wind_hash (cell + float2 { 1.0f, 1.0f });
-  return mix (mix (a, b, u.x), mix (c, d, u.x), u.y);
-}
-
 // The paths in tread.lisp use world-locked noise for the bank and
 // weathering, but the fine grains below use camera-relative phase.
 float path_margin (const float2& xz,

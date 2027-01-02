@@ -1,6 +1,10 @@
-#include "forest_vertex.hh"
-#include "wind.hh"
+#pragma once
 
+#include "bounce_lighting.hh"
+#include "forest_vertex.hh"
+#include "plant_light.hh"
+
+#ifndef FOREST_REDUCED
 struct ForestVertex {
   float4 position;
   float3 world_position;
@@ -28,14 +32,14 @@ float3 tree_sway (const float3& root,
                        : float3 { 0.0f, 0.0f, 0.0f };
 }
 
-ForestVertex shader_entry (unsigned index,
-                           unsigned instance,
-                           Uniform<Frame, 0> frame,
-                           Uniform<Forest, 1> forest,
-                           Uniform<Draw, 2> draw,
-                           Storage<float4, 3> visible,
-                           Storage<unsigned, 4> candidates,
-                           Storage<float4, 5> archetypes) {
+ForestVertex FOREST_VERTEX (unsigned index,
+                            unsigned instance,
+                            Uniform<Frame, 0> frame,
+                            Uniform<Forest, 1> forest,
+                            Uniform<Draw, 2> draw,
+                            Storage<float4, 3> visible,
+                            Storage<unsigned, 4> candidates,
+                            Storage<float4, 5> archetypes) {
   unsigned first = tree_start (candidates, draw.value.class_.x, instance);
   float4 root_height = gpu_load (visible, first);
   float4 right_radius = gpu_load (visible, first + 1u);
@@ -117,4 +121,72 @@ ForestVertex shader_entry (unsigned index,
            here,
            then,
            local };
+}
+#endif
+
+// Clear the sightline to the rider, measuring both axes in half-heights.
+inline float branch_cutaway (const float4& here,
+                             const Uniform<Frame, 0>& frame) {
+  float depth = frame.value.view_forward.w;
+  float cut = 0.0f;
+  if (here.w < depth) {
+    float4 temporal = frame.value.temporal;
+    float aspect = temporal.x / gpu_max (1.0f, temporal.y);
+    float2 xy = { here.x * aspect, here.y };
+    float ramp = gpu_clamp (0.12f * depth, 0.65f, 1.65f);
+    float r2 = dot (xy, xy) / gpu_max (here.w * here.w, 0.0001f);
+    cut = gpu_smoothstep (0.0f, ramp, depth - here.w) *
+          (1.0f -
+           (1.0f - frame.value.view_up.w) * gpu_smoothstep (0.23f, 0.52f, r2));
+  }
+  return cut;
+}
+
+// One comparison past 65 m. Up close, separate contact shadow from
+// distant trees in the inset with a temporally rotated pair of taps.
+inline float forest_sun (const Uniform<Frame, 0>& frame,
+                         const Depth2D<24>& map,
+                         const Sampler<51>& compare,
+                         Storage<float, 10> shade,
+                         const float3& world,
+                         float distance,
+                         float bias) {
+  float lit = 1.0f;
+  if (distance < 65.0f) {
+    float3 relative = world - rgb (frame.value.camera_position);
+    lit = plant_shadow (frame, map, compare, shade, relative, world, bias).x;
+  } else {
+    lit = sun_lit_once (frame, map, compare, shade, world, bias);
+  }
+  return lit;
+}
+
+#ifdef FOREST_GUIDES
+using ForestOut = GuidedOut;
+#else
+using ForestOut = SceneOut;
+#endif
+
+inline ForestOut forest_output (const Uniform<Frame, 0>& frame,
+                                const float3& world,
+                                const float4& here,
+                                const float4& then,
+                                const float3& shaded,
+                                const float3& surface,
+                                const float3& normal,
+                                float roughness) {
+  float3 fogged = hazed (shaded,
+                         world,
+                         rgb (frame.value.camera_position),
+                         frame.value.fog_color,
+                         rgb (frame.value.sky_sun),
+                         frame.value.relief);
+  float2 motion = clip_uv (then) - clip_uv (here);
+#ifdef FOREST_GUIDES
+  return {
+    rgba (fogged, 1.0f), motion, rgba (surface, 0.0f), rgba (normal, roughness)
+  };
+#else
+  return { rgba (fogged, 1.0f), motion };
+#endif
 }

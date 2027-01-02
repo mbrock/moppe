@@ -1,4 +1,5 @@
 #include "enclosed.hh"
+#include "uber_vertex.hh"
 
 MeshVertex enclosed_guided_vertex (unsigned index,
                                    Uniform<Frame, 0> frame,
