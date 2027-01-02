@@ -231,6 +231,8 @@ namespace moppe::nhal {
             m_edits = m_edits.read (m_edits_path, 0);
           } while (!m_edits.revision);
           m_last_edit = m_edits.revision;
+          installed_revision = m_last_edit;
+          rejected_revision = 0;
         }
         m_device = (layer && layer.device) ? layer.device
                                            : MTLCreateSystemDefaultDevice ();
@@ -622,12 +624,14 @@ namespace moppe::nhal {
           });
         } catch (const std::exception& e) {
           std::cerr << "NHAL: shader edit rejected: " << e.what () << '\n';
+          rejected_revision = m_last_edit;
           return;
         }
         // Keep every old variant alive until its last submission completes.
         for (auto& [row, replacement] : pending)
           retire (std::exchange (*row, std::move (replacement)));
         m_edits = std::move (next);
+        installed_revision = m_edits.revision;
         std::cerr << "NHAL: shader revision " << m_edits.revision << ", "
                   << pending.size () << " pipelines replaced\n";
       }

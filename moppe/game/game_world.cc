@@ -183,6 +183,7 @@ namespace moppe {
         mov::attach_floors (m_generated_world->surface (), {});
       }
       m_fine_terrain.reset ();
+      m_studio_checkpoint.reset ();
       std::unique_ptr<GeneratedWorld> retired_world =
         std::move (m_generated_world);
       std::unique_ptr<GameSession> retired_session = std::move (m_session);

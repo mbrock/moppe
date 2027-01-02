@@ -9,6 +9,7 @@
 #include <moppe/game/traffic.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
+#include <moppe/platform/live_edit.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/site_frame.hh>
@@ -139,8 +140,24 @@ namespace moppe::game {
   void MoppeGame::tick (seconds_t interval) {
     m_studio.poll (*this);
     if (!m_ready) {
+      if (platform::live_edit)
+        platform::live_edit->trail.clear ();
       m_simulation_clock.reset ();
       return;
+    }
+    if (auto* edit = platform::live_edit) {
+      if (!edit->query.empty ()) {
+        edit->answer = m_studio.inspect (*this, edit->query);
+        edit->query.clear ();
+      }
+      if (edit->sample <= std::chrono::steady_clock::now () &&
+          (edit->phase == platform::LiveEdit::recording ||
+           edit->phase == platform::LiveEdit::listening)) {
+        edit->scene =
+          m_studio.inspect (*this, R"({"cmd":"state"})") + "\nNearby: " +
+          m_studio.inspect (*this,
+                            R"({"cmd":"find","kind":"places","limit":5})");
+      }
     }
     // Stop the bike where the report was made. An online world keeps
     // stepping with neutral controls while the player writes.

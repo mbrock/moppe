@@ -9,6 +9,9 @@
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/cursor.hh>
+#ifdef MOPPE_VOICE_EDIT
+#include <moppe/platform/sdl/live_edit.hh>
+#endif
 #include <moppe/platform/sdl/sdl.hh>
 #include <moppe/platform/sdl/voice.hh>
 #include <moppe/platform/sdl/window_size.hh>
@@ -214,6 +217,11 @@ namespace {
     void removed (SDL_JoystickID id) {
       if (!m_pad || SDL_GetGamepadID (m_pad) != id)
         return;
+#ifdef MOPPE_VOICE_EDIT
+      m_view_tap = m_chord = false;
+      if (auto* edit = moppe::platform::live_edit)
+        edit->talk = edit->undo = edit->toggle = edit->save = false;
+#endif
       m_mapper.release ();
       SDL_CloseGamepad (m_pad);
       m_pad = nullptr;
@@ -221,6 +229,10 @@ namespace {
 
     bool connected () const {
       return m_pad != nullptr;
+    }
+
+    SDL_Gamepad* device () const {
+      return m_pad;
     }
 
     // The controls the sticks and triggers ask for, after pressing and
@@ -263,10 +275,30 @@ namespace {
       r.dpad_right = held (SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
       r.dpad_up = held (SDL_GAMEPAD_BUTTON_DPAD_UP);
       r.dpad_down = held (SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+#ifdef MOPPE_VOICE_EDIT
+      if (auto* edit = moppe::platform::live_edit) {
+        // Steam Input may hide the paddles. Defer View until release so
+        // chords don't change camera. Swallow either release order.
+        const bool face = r.a || r.b || r.x || r.y;
+        m_chord = (r.view && face) || (m_chord && (r.view || face));
+        edit->talk = r.view && r.a;
+        edit->undo = r.view && r.b;
+        edit->toggle = r.view && r.x;
+        edit->save = r.view && r.y;
+        if (m_chord)
+          r.a = r.b = r.x = r.y = false;
+        const bool tap = m_view_tap && !r.view;
+        m_view_tap = r.view && !m_chord;
+        r.view = tap;
+      }
+#endif
       return m_mapper.map (r);
     }
 
   private:
+#ifdef MOPPE_VOICE_EDIT
+    bool m_view_tap = false, m_chord = false;
+#endif
     moppe::platform::GamepadMapper m_mapper;
     SDL_Gamepad* m_pad = nullptr;
   };
@@ -649,6 +681,12 @@ namespace moppe::platform {
 #endif
         {
           profile::SlowZone tick_zone ("host.tick");
+#ifdef MOPPE_VOICE_EDIT
+          m_editor.update (m_pad.device (),
+                           !m_game.loading () && !text_input_active &&
+                             SDL_GetKeyboardFocus () == m_window,
+                           *m_renderer);
+#endif
           if (voice)
             m_voice.begin_frame ((m_talk || m_voice_chord) &&
                                  !text_input_active &&
@@ -683,6 +721,9 @@ namespace moppe::platform {
                         "ftlc: rendered revision %lu on turn %llu\n",
                         revision,
                         static_cast<unsigned long long> (profile::turn));
+#endif
+#ifdef MOPPE_VOICE_EDIT
+        m_editor.rendered (profile::turn);
 #endif
         const auto load = m_renderer->display_load ();
 #ifdef __APPLE__
@@ -1126,6 +1167,9 @@ namespace moppe::platform {
       std::unique_ptr<SDL_AudioStream, decltype (&SDL_DestroyAudioStream)>
         m_audio { nullptr, SDL_DestroyAudioStream };
       sdl::VoiceChat m_voice;
+#ifdef MOPPE_VOICE_EDIT
+      sdl::VoiceEditor m_editor;
+#endif
       bool m_talk = false;
       bool m_voice_chord = false;
       SDL_Window* m_window = nullptr;

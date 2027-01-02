@@ -10,4 +10,9 @@ if [ -r /sys/class/dmi/id/product_name ]; then
     Jupiter|Galileo) set -- --graphics-quality deck "$@" ;;
   esac
 fi
+if [ -x "$here/radio/play" ]; then
+  export MOPPE_EDIT=amp-video
+  export MOPPE_BAKED_WORLD="$here/bin/worlds/default"
+  exec "$here/radio/play" "$@"
+fi
 exec "$here/bin/moppe" "$@"

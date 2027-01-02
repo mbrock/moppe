@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build in the request's orb, using the same sources as the installed kit.
+set -euo pipefail
+base=${1:?usage: tools/ftlc/voice-preview KIT-COMMIT}
+[[ $(git rev-parse HEAD) == "$base" ]]
+git diff --quiet HEAD -- tools/ftlc cmake CMakeLists.txt flake.nix flake.lock \
+  fonts data textures moppe/renderer/shaders || {
+  echo 'This edit needs a new kit.' >&2
+  exit 1
+}
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --target moppe moppe-tests
+ctest --test-dir build --output-on-failure
+strip -o build/moppe-preview build/moppe
+sha256sum build/moppe-preview

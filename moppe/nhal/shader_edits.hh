@@ -15,6 +15,10 @@
 #include <vector>
 
 namespace moppe::nhal {
+  // A watcher publication is only a candidate until the device accepts it.
+  inline thread_local std::uint64_t installed_revision = 0,
+                                    rejected_revision = 0;
+
   template <typename Module>
   struct ShaderEdit {
     struct Stage {

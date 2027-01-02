@@ -268,6 +268,13 @@ namespace moppe::game {
         render::FramePixels p) { take->receive (std::move (p), scene); });
   }
 
+  void VideoRecorder::append (render::FramePixels pixels) {
+    if (!recording () || m_take->audio || !m_take->add (std::move (pixels)))
+      throw std::runtime_error ("video encoder");
+    ++m_take->asked;
+    ++m_take->arrived;
+  }
+
   void VideoRecorder::finish () {
     if (const auto take = std::exchange (m_take, nullptr)) {
       take->ended = true;

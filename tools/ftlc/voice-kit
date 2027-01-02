@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Private Linux test kit, separate from the portable game's release build.
+# Run in nix develop with whisper-cpp on PATH. No login or player data.
+set -euo pipefail
+out=${1:?usage: tools/ftlc/voice-kit NEW-DIRECTORY}
+model=${MOPPE_WHISPER_MODEL:?set MOPPE_WHISPER_MODEL to a whisper.cpp model}
+test -s "$model"
+test ! -e "$out"
+cmake --build build --target moppe moppe-login
+bash tools/ftlc/bootstrap build --shaders --check --only present
+compiler=$(bash tools/ftlc/bootstrap build --shaders --compiler-path)
+native=$(bash tools/ftlc/bootstrap build --gameplay-compiler)
+mkdir -p "$out/native/live"
+git rev-parse HEAD > "$out/voice-base"
+cp "$native/build/ftlc" "$native/LICENSE" tools/ftlc/gameplay.cc "$out/native/"
+cp "$native/examples/live/host.hh" "$out/native/live/"
+cc -fPIC -O2 -include "$native/examples/live/host.c" -c tools/ftlc/gameplay.c -o "$out/native/loader.o"
+mkdir -p "$out"/{bin,lib,build/nhal-world,compiler/{build,examples/fragment},tools/ftlc,moppe/renderer/shaders/ftlc}
+cp -r fonts textures data "$out/"
+cp tools/ftlc/{shaders,port}.py "$out/tools/ftlc/"
+cp tools/moppe-studio "$out/tools/"
+cp moppe/renderer/shaders/ftlc/{present.cc,*.hh} "$out/moppe/renderer/shaders/ftlc/"
+cp build/nhal-world/present.{json,vertex.spv,fragment.spv} "$out/build/nhal-world/"
+cp "$compiler/build/ftlc" "$out/compiler/build/"
+cp "$compiler/examples/fragment/gpu.hh" "$out/compiler/examples/fragment/"
+cp "$model" "$out/speech.bin"
+if [[ -n ${MOPPE_PIPER_DIR:-} ]]; then
+  test -x "$MOPPE_PIPER_DIR/piper"
+  test -s "$MOPPE_PIPER_DIR/en_US-ljspeech-medium.onnx"
+  test -s "$MOPPE_PIPER_DIR/en_US-ljspeech-medium.onnx.json"
+  mkdir "$out/piper"
+  cp -a "$MOPPE_PIPER_DIR"/{piper,espeak-ng-data,lib*.so*,en_US-ljspeech-medium.onnx{,.json}} "$out/piper/"
+fi
+
+# Run each native tool with the development shell's own loader. Never export
+# its library path to Steam, system Python, Amp, or the player's other apps.
+cp -L "$(patchelf --print-interpreter build/moppe)" "$out/lib/ld.so"
+whisper=$(command -v whisper-cli)
+ggml=$(ldd "$whisper" | awk '$1=="libggml.so.0" {print $3}')
+cpu=$(dirname "$ggml")/../bin/libggml-cpu-haswell.so
+cp -L "$cpu" "$out/lib/"
+linker=$(type -aP ld | while read -r path; do if patchelf --print-interpreter "$path" &>/dev/null; then echo "$path"; break; fi; done)
+test -n "$linker"
+for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" "$(command -v spirv-cross)" "$(command -v spirv-val)" "$linker"; do
+  name=$(basename "$exe")
+  strip -o "$out/lib/$name" "$exe"
+  ldd "$exe" "$cpu" | awk '$2=="=>" && $3 ~ /^\// && $1 !~ /^\// {print $1, $3}' |
+    while read -r soname file; do
+      if [[ ! -e $out/lib/$soname ]]; then
+        cp -L "$file" "$out/lib/$soname"
+      fi
+    done
+  cat > "$out/bin/$name" <<'EOF'
+#!/bin/sh
+lib=$(dirname "$(realpath "$0")")/../lib
+if [ -z "${SSL_CERT_FILE:-}" ] && [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+fi
+if [ "${0##*/}" = whisper-cli ]; then
+  export GGML_BACKEND_PATH="$lib/libggml-cpu-haswell.so"
+fi
+exec "$lib/ld.so" --library-path "$lib:/usr/lib:/lib64" "$lib/${0##*/}" "$@"
+EOF
+  chmod +x "$out/bin/$name"
+done
+ln -s ../bin/moppe "$out/build/moppe"
+cat > "$out/play" <<'EOF'
+#!/bin/sh
+set -eu
+root=$(dirname "$(realpath "$0")")
+export PATH="$root/bin:$HOME/.amp/bin:$HOME/.local/bin:$PATH"
+export MOPPE_ASSETS="$root" MOPPE_WHISPER_MODEL="$root/speech.bin"
+export MOPPE_EDIT=${MOPPE_EDIT:-chatgpt}
+# SDL must create the X11 surface through the same loader as NHAL's instance.
+export SDL_VULKAN_LIBRARY="$root/lib/libvulkan.so.1"
+if [ -r /usr/share/vulkan/icd.d/radeon_icd.x86_64.json ] && grep -Eq '^(Jupiter|Galileo)$' /sys/class/dmi/id/product_name; then
+  export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}
+fi
+exec python3 -B "$root/tools/ftlc/shaders.py" --compiler "$root/compiler" \
+  --build "$root/build" --watch --only present --scratch -- "$@"
+EOF
+chmod +x "$out/play"
+cat > "$out/Moppe Voice" <<'EOF'
+#!/bin/sh
+root=$(dirname "$(realpath "$0")")
+world="$root/../moppe/bin/worlds/default"
+if [ -d "$world" ]; then
+  export MOPPE_BAKED_WORLD="$world"
+fi
+export MOPPE_EDIT=amp-video
+exec "$root/play" --graphics-quality deck --fullscreen "$@"
+EOF
+chmod +x "$out/Moppe Voice"

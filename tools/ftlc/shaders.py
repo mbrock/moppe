@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -137,6 +138,57 @@ class Program:
                     hlsl, '-Fo', path.with_suffix('.dxil')], check=True)
 
 
+class Gameplay:
+    """FTLC --live session for the private kit's native rules, not SPIR-V."""
+    def __init__(self, native, work):
+        self.work = work
+        self.revision = 0
+        self.source = work / 'rules.cc'
+        self.source.write_text('float rule(int channel, int conditions) { return 1.0f; }\n')
+        self.linker = native.parent / 'bin/ld'
+        self.obj = work / 'gameplay.o'
+        self.session = sp.Popen([native / 'ftlc', '--live', '--native-object',
+            '-std=c++23', '-O0', f'-I{native}', f'-DFTLC_LIVE_DIR="{work}"',
+            native / 'gameplay.cc', self.source, '-o', self.obj],
+            stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+        try:
+            if self.session.stdout.readline() != 'ready\n' or not self.send('build'):
+                raise ValueError('native host build failed')
+            sp.run([self.linker, '-shared', '-Bsymbolic', self.obj,
+                    native / 'loader.o', '-o', work / 'gameplay.so'], check=True)
+        except Exception:
+            self.session.communicate()
+            raise
+
+    def send(self, command):
+        self.session.stdin.write(command + '\n')
+        self.session.stdin.flush()
+        return self.session.stdout.readline() == 'result 0\n'
+
+    def poll(self):
+        # The editor submits one atomic save at a time. Even refused builds
+        # consume a number, as in FTLC's examples/moppe/session.py.
+        request = self.work / f'rules-{self.revision + 1}.cc'
+        if not request.exists():
+            return
+        self.revision += 1
+        start = time.monotonic()
+        try:
+            request.replace(self.source)
+            if not self.send('update'):
+                raise ValueError('native update failed')
+            image = self.work / str(self.revision)
+            sp.run([self.linker, '-shared', '-z', 'defs', str(self.obj) + '.update',
+                    '-o', image], check=True)
+            link = self.work / 'next'
+            link.symlink_to(image.name)
+            link.replace(self.work / 'current')
+            print(f'Published revision {self.revision}: {1000*(time.monotonic()-start):.1f} ms', flush=True)
+        except (ValueError, OSError, sp.CalledProcessError) as err:
+            print(f'Keeping gameplay: {err}', file=sys.stderr, flush=True)
+            (self.work / f'refused-{self.revision}').touch()
+
+
 def publish(path, revision, programs, built, changes):
     # The manifest is a complete snapshot even if the game skips saves.
     # Keep each program immutable until its replacement is visible.
@@ -165,9 +217,14 @@ def publish(path, revision, programs, built, changes):
         old.unlink(missing_ok=True)
 
 
-def run(args, work):
+def run(args, work, preview=None):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
+    # A disposable edit session. Keep a rejected or unaccepted save out of git.
+    if args.scratch:
+        if not args.watch or args.demo or args.only != ['present']:
+            raise ValueError('use --scratch with --watch --only present')
+        src = shutil.copytree(src, work / 'src')
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
     metal = None
     if sys.platform == 'darwin':
@@ -222,8 +279,16 @@ def run(args, work):
     pending = set()
     revision = 0
     child = None
+    gameplay = None
     try:
+        if args.scratch and (root / 'native/ftlc').is_file():
+            try:
+                gameplay = Gameplay(root / 'native', work)
+            except (ValueError, OSError, sp.CalledProcessError) as err:
+                print(f'Native edits unavailable: {err}', file=sys.stderr, flush=True)
         while child is None or child.poll() is None:
+            if gameplay:
+                gameplay.poll()
             try:
                 current = inputs()
             except FileNotFoundError:
@@ -252,7 +317,7 @@ def run(args, work):
                         jobs = {p: pool.submit(p.compile, args.watch) for p in programs if p in pending}
                         for p, job in jobs.items():
                             code = job.result()
-                            if p.name not in built or code != built[p.name][1]:
+                            if args.scratch or p.name not in built or code != built[p.name][1]:
                                 changes[p.name] = (revision + 1, code)
                         if args.check_targets:
                             list(pool.map(Program.check_targets, programs))
@@ -270,6 +335,8 @@ def run(args, work):
                 except (ValueError, OSError, sp.CalledProcessError) as err:
                     if child is None:
                         raise
+                    if args.scratch:
+                        (work / 'rejected').touch()
                     print(f'Keeping last shaders: {err}', file=sys.stderr, flush=True)
             if args.check or args.check_targets:
                 count = sum(len(p.outputs) for p in programs)
@@ -281,12 +348,33 @@ def run(args, work):
                 game = 'moppe.app/Contents/MacOS/moppe' if metal else 'moppe'
                 exe = args.host or args.build / ('nhal-demo' if args.demo else game)
                 key = 'MOPPE_METAL_SHADERS' if metal else 'MOPPE_VULKAN_SHADERS'
-                child = sp.Popen([exe, *args.game], env={**os.environ, key: str(snapshot)})
+                env = {**os.environ, key: str(snapshot)}
+                if args.scratch:
+                    env['MOPPE_SHADER_SCRATCH'] = str(work)
+                    space = root / 'voice-space'
+                    if space.is_file():
+                        env['MOPPE_VOICE_SPACE'] = space.read_text().strip()
+                    runner = root / 'voice-runner'
+                    if runner.is_file() and env.get('MOPPE_EDIT', '').startswith('amp'):
+                        env['MOPPE_VOICE_RUNNER'] = runner.read_text().strip()
+                        env['MOPPE_STUDIO'] = str(work / 'studio.sock')
+                    base = root / 'voice-base'
+                    if base.is_file() and not preview:
+                        env['MOPPE_VOICE_BASE'] = base.read_text().strip()
+                command = [exe]
+                if preview:
+                    env['MOPPE_VOICE_PREVIEW'] = (preview / 'restart').read_text()
+                    lib = root / 'lib'
+                    command = [lib / 'ld.so', '--library-path', f'{lib}:/usr/lib:/lib64',
+                               preview / 'preview']
+                child = sp.Popen([*command, *args.game], env=env)
                 if not args.watch:
                     return child.wait()
             time.sleep(0.04)
         return child.returncode
     finally:
+        if gameplay:
+            gameplay.session.communicate()
         for p in programs:
             p.close()
         if child and child.poll() is None:
@@ -301,6 +389,7 @@ if __name__ == '__main__':
     parser.add_argument('--build', type=Path, default=Path('build'))
     parser.add_argument('--host', type=Path, help='launch another executable from this build, e.g. moppe-live')
     parser.add_argument('--demo', action='store_true', help='run nhal-demo instead of Moppe')
+    parser.add_argument('--scratch', action='store_true', help='watch a private copy of present.cc')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
@@ -318,7 +407,21 @@ if __name__ == '__main__':
     if options.game[:1] == ['--']:
         options.game.pop(0)
     try:
-        with tempfile.TemporaryDirectory() as work:
-            sys.exit(run(options, Path(work)))
+        # Steam and the runner can have different /tmp mounts.
+        root = Path(__file__).resolve().parents[2]
+        shared = root if options.scratch and (root / 'voice-runner').is_file() else None
+        with tempfile.TemporaryDirectory(dir=shared) as work:
+            session = Path(work)
+            status = run(options, session)
+            # Only a clean, explicitly requested exit starts the preview. It
+            # gets fresh compiler sessions and never replaces the installed kit.
+            if options.scratch and not status and (session / 'restart').is_file():
+                with tempfile.TemporaryDirectory(dir=shared) as scratch:
+                    status = run(options, Path(scratch), session)
+                if status:
+                    print('Preview failed. Returning to installed game.', file=sys.stderr)
+                    with tempfile.TemporaryDirectory(dir=shared) as scratch:
+                        status = run(options, Path(scratch))
+            sys.exit(status)
     except (ValueError, OSError, sp.CalledProcessError) as err:
         sys.exit(str(err))
