@@ -218,15 +218,19 @@ float2 turn_uv (const float2& p, float a, float b) {
   return { a * p.x - b * p.y, b * p.x + a * p.y };
 }
 
+// Eight periodic tiles, each with a 32-texel wrapping border.
+float2 ground_tile_uv (const float2& uv, const float2& tile) {
+  return gpu_fract (uv) * float2 { 0.2222222222f, 0.4444444444f } +
+         float2 { 0.0138888889f, 0.0277777778f } +
+         float2 { 0.25f, 0.5f } * tile;
+}
+
 float sample_bed (const Texture2D<19>& detail,
                   const Sampler<49>& repeat,
                   const float2& uv,
                   const float2& tile,
                   float lod) {
-  float2 at = gpu_fract (uv) * float2 { 0.2222222222f, 0.4444444444f } +
-              float2 { 0.0138888889f, 0.0277777778f } +
-              float2 { 0.25f, 0.5f } * tile;
-  return gpu_sample_level (detail, repeat, at, lod).x;
+  return gpu_sample_level (detail, repeat, ground_tile_uv (uv, tile), lod).x;
 }
 
 float2 sediment (const Texture2D<19>& detail,
