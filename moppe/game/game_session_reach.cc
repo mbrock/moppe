@@ -129,7 +129,6 @@ namespace moppe::game {
                       const map::SurfaceGeometry& terrain) {
     if (!session.can_deploy_glider (terrain))
       return;
-    const position_t position = session.bike ().position ();
     const direction_t heading = session.bike ().orientation ();
     const velocity_t inherited = session.bike ().velocity ();
     session.bike ().set_thrust (0.0f * control_signal[one]);
@@ -137,8 +136,8 @@ namespace moppe::game {
     session.bike ().set_boost (0.0f * proportion[one],
                                0.0f * control_signal[one]);
     session.glider ().launch (
-      moppe::position (position_value (position) +
-                       Vec3 (0, meters_value (mov::Glider::bike_hang), 0)),
+      session.bike ().point (
+        displacement (meters_t {}, mov::Glider::bike_hang, meters_t {})),
       inherited,
       heading,
       true);
@@ -776,7 +775,9 @@ namespace moppe::game {
       return false;
     const position_t position = m_fleet.bike.position ();
     const meters_t ground = session_detail::ground_at (terrain, position);
-    return position_value (position)[1] * u::m - ground > 3.0f * u::m;
+    return y_of (position) - ground >
+           3.0f * u::m *
+             m_logic.m_customization.avatar.scale ().numerical_value_in (one);
   }
 
   bool GameSession::can_drop_bike () const {

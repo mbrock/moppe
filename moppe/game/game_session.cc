@@ -29,9 +29,8 @@ namespace moppe::game {
     }
 
     position_t wing_over_bike (const mov::Vehicle& bike) {
-      return moppe::position (position_value (bike.position ()) +
-                              direction_value (bike.up ()) *
-                                meters_value (mov::Glider::bike_hang));
+      return bike.point (
+        displacement (meters_t {}, mov::Glider::bike_hang, meters_t {}));
     }
 
     void hang_bike (GameSession& session, seconds_t dt) {
@@ -65,9 +64,12 @@ namespace moppe::game {
       // The pilot's feet swing down out of the harness and run the
       // landing out.
       const mov::Glider& glider = session.glider ();
-      const position_t feet = moppe::position (
-        position_value (glider.position ()) -
-        Vec3 (0, meters_value (mov::Glider::pilot_clearance) - 0.1f, 0));
+      const meters_t drop =
+        (mov::Glider::pilot_clearance - .1f * u::m) *
+        logic.m_customization.avatar.scale ().numerical_value_in (one);
+      const position_t feet =
+        glider.position () -
+        as_move (displacement (meters_t {}, drop, meters_t {}));
       session.walker ().spawn (feet, glider.heading (), glider.velocity ());
       session.set_mode (Doing::on_foot ());
       Controls k = logic.m_controls;
@@ -845,6 +847,7 @@ namespace moppe::game {
 
   void GameSession::restore (const State& state) {
     m_logic = state.logic;
+    apply_avatar_scale ();
     sync_traffic ({});
     for (auto* body : { &lift_deck, &lift_weights }) {
       if (B3_IS_NON_NULL (*body))
@@ -1038,17 +1041,25 @@ namespace moppe::game {
     });
     session_detail::advance_fleet (
       world, surface, session, dt, trunks, ground, water, strangers);
-    if (hanging) {
-      auto& bike = session.bike ();
-      bike.unhang ();
-      session.glider ().follow (wing_over_bike (bike), bike.velocity ());
-      if (bike.grounded ()) {
-        session.glider ().land ();
+    if (logic.m_doing == Doing::gliding ()) {
+      auto& wing = session.glider ();
+      const position_t from = wing.position ();
+      const scale_factor_t size = logic.m_customization.avatar.scale ();
+      if (hanging) {
+        auto& bike = session.bike ();
+        bike.unhang ();
+        wing.follow (wing_over_bike (bike), bike.velocity ());
+        if (bike.grounded ())
+          wing.land ();
+      } else
+        wing.update (dt, size);
+      // The attached bike already meets machines in the fleet solve.
+      const mov::MoverScene scene (
+        trunks, hanging ? b3_nullWorldId : session.physics ().id ());
+      wing.sweep (from, scene, size);
+      if (wing.landed ())
         finish_glide (session);
-      }
-    } else if (logic.m_doing == Doing::gliding () &&
-               session.glider ().update (dt))
-      finish_glide (session);
+    }
     if (logic.m_doing == Doing::on_foot () ||
         logic.m_doing == Doing::pogoing ()) {
       const mov::MoverScene scene (trunks, session.physics ().id ());

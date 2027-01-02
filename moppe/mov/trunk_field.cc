@@ -73,6 +73,10 @@ namespace moppe {
       static constexpr std::uint64_t appended = ~std::uint64_t { 0 };
       std::vector<std::uint64_t> box_tiles;
       std::uint64_t box_revision = 0;
+      std::uint64_t revision = 0, reset = 0;
+      // Keep the stamp when the last obstacle leaves a cell: patches may
+      // still hold its old geometry.
+      std::unordered_map<std::int64_t, std::uint64_t> changed;
       // Wrapped cell -> indices of static trunks rooted in it.
       std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
       // Wrapped cell -> indices of static solid boxes rooted in it.
@@ -230,8 +234,11 @@ namespace moppe {
       }
 
       void refresh_wrapped_cells (std::span<const std::int64_t> touched) {
-        if (touched.empty () || resident.empty ())
+        if (touched.empty ())
           return;
+        ++revision;
+        for (const auto key : touched)
+          changed[key] = revision;
         std::vector<std::pair<int, int>> refresh;
         for (const auto& [key, body] : resident) {
           const int rx = static_cast<int> (key >> 32);
@@ -302,6 +309,8 @@ namespace moppe {
       m.boxes.clear ();
       m.box_tiles.clear ();
       ++m.box_revision;
+      m.changed.clear ();
+      m.reset = ++m.revision;
       const meters_t period_x = plan_value (period).x () * u::m;
       const meters_t period_z = plan_value (period).z () * u::m;
       m.wraps = std::isfinite (meters_value (period_x)) &&
@@ -330,6 +339,9 @@ namespace moppe {
       const auto first = static_cast<std::uint32_t> (m.trunks.size ());
       m.trunks.insert (m.trunks.end (), extra.begin (), extra.end ());
       m.index_trunks (first);
+      ++m.revision;
+      for (auto i = first; i < m.trunks.size (); ++i)
+        m.changed[m.wrapped_cell_key (m.trunks[i])] = m.revision;
     }
 
     void TrunkField::append_boxes (std::span<const SolidBox> extra) {
@@ -340,9 +352,12 @@ namespace moppe {
       const auto first = static_cast<std::uint32_t> (m.boxes.size ());
       m.boxes.insert (m.boxes.end (), extra.begin (), extra.end ());
       m.box_tiles.resize (m.boxes.size (), Impl::appended);
+      ++m.revision;
       for (std::uint32_t i = first; i < m.boxes.size (); ++i) {
         m.canonicalize (m.boxes[i].center);
-        m.box_cells[m.wrapped_cell_key (m.boxes[i])].push_back (i);
+        const auto key = m.wrapped_cell_key (m.boxes[i]);
+        m.box_cells[key].push_back (i);
+        m.changed[key] = m.revision;
       }
       ++m.box_revision;
     }
@@ -709,6 +724,65 @@ namespace moppe {
                  });
     }
 
+    namespace {
+      struct ClosestCast {
+        proportion_t fraction = 1.f * proportion[one];
+        GroundHit* floor = nullptr;
+        bool ignore_overlap = false;
+      };
+
+      float keep_closest (b3ShapeId,
+                          b3Pos at,
+                          b3Vec3 normal,
+                          float fraction,
+                          uint64_t,
+                          int,
+                          int,
+                          void* context) {
+        auto& best = *static_cast<ClosestCast*> (context);
+        if (best.ignore_overlap && fraction <= 0.f)
+          return -1.f;
+        const proportion_t hit = fraction * proportion[one];
+        if (hit < best.fraction) {
+          best.fraction = hit;
+          if (best.floor)
+            *best.floor = { true,
+                            position (from_b3 (at)),
+                            unit_direction (from_b3 (normal)) };
+        }
+        return fraction;
+      }
+    }
+
+    proportion_t MoverScene::cast_solid (position_t origin,
+                                         std::span<const displacement_t> hull,
+                                         meters_t radius,
+                                         displacement_t translation) const {
+      b3Vec3 points[B3_MAX_SHAPE_CAST_POINTS];
+      if (hull.empty () || hull.size () > std::size (points))
+        return 1.f * proportion[one];
+      for (std::size_t i = 0; i < hull.size (); ++i)
+        points[i] = to_b3 (hull[i]);
+      const b3ShapeProxy proxy { points,
+                                 int (hull.size ()),
+                                 meters_value (radius) };
+      ClosestCast closest;
+      query (Sweep::body, [&] (b3WorldId world, b3QueryFilter filter) {
+        // The released bike still carries a rider capsule. Let the pilot
+        // separate from it, but catch a wing opened inside scenery.
+        closest.ignore_overlap =
+          b3StoreWorldId (world) == b3StoreWorldId (m_machines);
+        b3World_CastShape (world,
+                           world_point (origin),
+                           &proxy,
+                           to_b3 (translation),
+                           filter,
+                           keep_closest,
+                           &closest);
+      });
+      return closest.fraction;
+    }
+
     proportion_t MoverScene::cast_mover (const position_t& origin,
                                          const displacement_t& centre1,
                                          const displacement_t& centre2,
@@ -742,55 +816,57 @@ namespace moppe {
     GroundHit MoverScene::cast_down (const position_t& centre,
                                      meters_t radius,
                                      meters_t distance) const {
-      struct Closest {
-        GroundHit hit;
-        proportion_t fraction = 2.0f * proportion[one];
-      } closest;
+      GroundHit floor;
+      ClosestCast closest { 2.f * proportion[one], &floor, true };
       if (!(radius > 0.0f * u::m) || !std::isfinite (meters_value (radius)) ||
           !(distance > 0.0f * u::m) ||
           !std::isfinite (meters_value (distance)) ||
           !finite_b3 (to_b3 (centre)))
-        return closest.hit;
+        return floor;
       const b3Vec3 point { 0.0f, 0.0f, 0.0f };
       b3ShapeProxy proxy {};
       proxy.points = &point;
       proxy.count = 1;
       proxy.radius = meters_value (radius);
-      const auto keep = [] (b3ShapeId,
-                            b3Pos at,
-                            b3Vec3 normal,
-                            float fraction,
-                            uint64_t,
-                            int,
-                            int,
-                            void* context) -> float {
-        // A zero fraction is an initial overlap: no floor to stand on.
-        if (fraction <= 0.0f)
-          return -1.0f;
-        auto& best = *static_cast<Closest*> (context);
-        const proportion_t hit_fraction = fraction * proportion[one];
-        if (hit_fraction < best.fraction) {
-          best.fraction = hit_fraction;
-          best.hit = { true,
-                       position (from_b3 (at)),
-                       unit_direction (from_b3 (normal)) };
-        }
-        return fraction;
-      };
       query (Sweep::body, [&] (b3WorldId world, b3QueryFilter filter) {
         b3World_CastShape (world,
                            world_point (centre),
                            &proxy,
                            b3Vec3 { 0.0f, -meters_value (distance), 0.0f },
                            filter,
-                           keep,
+                           keep_closest,
                            &closest);
       });
-      return closest.hit;
+      return floor;
     }
 
     std::uint64_t TrunkField::box_revision () const noexcept {
       return m_impl->box_revision;
+    }
+
+    std::uint64_t TrunkField::revision () const noexcept {
+      return m_impl->revision;
+    }
+
+    bool TrunkField::changed_since (std::uint64_t revision,
+                                    plan_position_t at,
+                                    meters_t reach) const {
+      const Impl& m = *m_impl;
+      if (revision < m.reset)
+        return true;
+      const int x0 = m.cell_index (x_of (at) - reach, m.cell_x);
+      const int x1 = m.cell_index (x_of (at) + reach, m.cell_x);
+      const int z0 = m.cell_index (z_of (at) - reach, m.cell_z);
+      const int z1 = m.cell_index (z_of (at) + reach, m.cell_z);
+      for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+          const auto key = cell_key (m.wraps ? wrap (x, m.cells_x) : x,
+                                     m.wraps ? wrap (z, m.cells_z) : z);
+          const auto it = m.changed.find (key);
+          if (it != m.changed.end () && it->second > revision)
+            return true;
+        }
+      return false;
     }
 
     std::size_t TrunkField::trunk_count () const noexcept {

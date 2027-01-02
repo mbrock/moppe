@@ -689,8 +689,11 @@ namespace moppe::game {
         air, velocity (direction_value (heading) * 18.0f), heading, carry_bike);
       if (carry_bike) {
         session.bike ().set_heading (direction_value (heading));
+        const meters_t hang =
+          mov::Glider::bike_hang *
+          logic.m_customization.avatar.scale ().numerical_value_in (one);
         session.bike ().reset (
-          position_value (at_height (target, top_y + 88.2f * u::m)));
+          position_value (wb::moved (air, along (wb::upward (), -hang))));
       }
       return;
     }

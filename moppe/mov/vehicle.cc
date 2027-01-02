@@ -12,11 +12,14 @@ namespace moppe {
         // How deep the wheels of a bike whose reference point stands
         // `ride_height` over the ground at `height` run in water standing
         // at `level`: 0 dry, 1 a little over the axles.
-        proportion_t
-        wading_depth (meters_t height, meters_t level, meters_t ride_height) {
+        proportion_t wading_depth (meters_t height,
+                                   meters_t level,
+                                   meters_t ride_height,
+                                   scale_factor_t size) {
           constexpr meters_t full_drag_depth = 0.6f * u::m;
           return clamp_proportion (quantity_cast<proportion> (
-            (level - height + ride_height) / full_drag_depth));
+            (level - height + ride_height) /
+            (full_drag_depth * size.numerical_value_in (one))));
         }
 
         constexpr acceleration_component_t boost_acceleration =
@@ -332,7 +335,8 @@ namespace moppe {
       controls.wading = vehicle_rig::wading_depth (
         static_cast<float> (m_rigid->reference_position ()[1]) * u::m,
         m_water_level,
-        m_rigid->rig ().ride_height ());
+        m_rigid->rig ().ride_height (),
+        m_rigid->scale ());
 
       // Keep a foot down while the newly mounted rider reads the map.
       // Only a parked bike can arm this. Coasting through zero speed

@@ -58,6 +58,25 @@ MOPPE_TEST (a_parked_helicopter_settles_on_its_skids_and_sleeps) {
   MOPPE_CHECK (direction_value (heli.up ())[1] > 0.999f);
 }
 
+MOPPE_TEST (scaled_helicopters_turn_after_liftoff) {
+  const auto ground =
+    helicopter_test_ground ([] (float, float) { return 10.f; });
+  for (const auto k : { .125f, 1.f, 10.f }) {
+    mov::Helicopter heli (ground);
+    heli.set_scale (k * scale_factor[one]);
+    heli.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+    heli.set_parked (false);
+    helicopter_test_run (heli, 4.f);
+    heli.set_lift (helicopter_signal (1.f));
+    helicopter_test_run (heli, 4.f);
+    MOPPE_CHECK (heli.altitude () > 15.f * u::m);
+    heli.set_turn (helicopter_signal (1.f));
+    helicopter_test_run (heli, 2.f);
+    MOPPE_CHECK (direction_value (heli.forward ())[0] < -.2f);
+    MOPPE_CHECK (direction_value (heli.up ())[1] > .9f);
+  }
+}
+
 MOPPE_TEST (the_helicopter_takes_off_flies_turns_and_lands) {
   const map::SurfaceGeometry ground =
     helicopter_test_ground ([] (float, float) { return 10.0f; });

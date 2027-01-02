@@ -141,6 +141,47 @@ MOPPE_TEST (a_flare_holds_the_wing_off_while_its_speed_lasts_and_then_stalls) {
   MOPPE_CHECK (glider_test_climb (glider) < gliding - 0.5f);
 }
 
+MOPPE_TEST (scaled_gliders_fold_when_a_wingtip_clips_a_tree) {
+  const auto ground = glider_test_ground ();
+  mov::TrunkField trees;
+  const auto from = position (Vec3 (100, 60, 100));
+  const auto speed = velocity (Vec3 (0, 0, 16));
+  for (const auto k : { .125f, 1.f, 10.f }) {
+    for (const auto offset : { 4.f, 5.5f }) {
+      trees.set_trunks ({ { .root = position (Vec3 (100 + offset * k, 10, 104)),
+                            .axis = unit_direction (Vec3 (0, 1, 0)),
+                            .height = 80.f * u::m,
+                            .radius = .1f * k * u::m } },
+                        {});
+      trees.focus (from);
+      mov::Glider wing (ground);
+      wing.launch (from, speed, unit_direction (Vec3 (0, 0, 1)));
+      wing.follow (position (Vec3 (100, 60, 120)), speed);
+      wing.sweep (from, trees, k * scale_factor[one]);
+      MOPPE_CHECK (wing.landed () == (offset == 4.f));
+      if (wing.landed ())
+        MOPPE_CHECK (z_of (wing.position ()) < 115.f * u::m);
+      // Opening the wing can put its leading edge straight into a tree.
+      const auto open = position (Vec3 (100, 60, 104 + .46f * k));
+      wing.launch (open, speed, unit_direction (Vec3 (0, 0, 1)), true);
+      wing.sweep (open, trees, k * scale_factor[one]);
+      MOPPE_CHECK (wing.landed () == (offset == 4.f));
+    }
+    // A roof corner inside the sail, clear of both spars and the bike.
+    trees.set_trunks ({}, {});
+    const mov::SolidBox roof {
+      .center = position (Vec3 (100 + 2 * k, 60 + .2f * k, 100 - .5f * k)),
+      .half_extents = spatial_extent_in_metres (Vec3 (.2f, .2f, .2f) * k)
+    };
+    trees.append_boxes ({ &roof, 1 });
+    trees.focus (from);
+    mov::Glider wing (ground);
+    wing.launch (from, speed, unit_direction (Vec3 (0, 0, 1)), true);
+    wing.sweep (from, trees, k * scale_factor[one]);
+    MOPPE_CHECK (wing.landed ());
+  }
+}
+
 MOPPE_TEST (a_glider_touches_down_still_moving) {
   const map::SurfaceGeometry ground = glider_test_ground ();
   mov::Glider glider (ground);

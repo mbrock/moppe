@@ -467,6 +467,7 @@ namespace moppe {
       void shift (plan_displacement_t delta);
 
       const BikeRig& rig () const;
+      scale_factor_t scale () const;
 
       // Readings of a snapshot, so a checkpoint's coarse pose can be derived
       // from it without stepping the world.

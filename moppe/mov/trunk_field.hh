@@ -87,6 +87,13 @@ namespace moppe {
 
       // Only the overhead lens can pass through foreground vegetation.
       enum class Sweep { body, lens };
+      // A rounded convex hull. Unlike the sliding mover, count an overlap
+      // at the start (e.g. a wing just opened against a roof).
+      [[nodiscard]] proportion_t
+      cast_solid (position_t origin,
+                  std::span<const displacement_t> hull,
+                  meters_t radius,
+                  displacement_t translation) const;
       [[nodiscard]] proportion_t cast_mover (const position_t& origin,
                                              const displacement_t& centre1,
                                              const displacement_t& centre2,
@@ -178,6 +185,12 @@ namespace moppe {
       // Counts changes to the boxes, so a body holding copies from
       // gather_boxes knows when to take them again.
       [[nodiscard]] std::uint64_t box_revision () const noexcept;
+
+      // A patch copies both trunks and boxes, independent of focus.
+      std::uint64_t revision () const noexcept;
+      bool changed_since (std::uint64_t revision,
+                          plan_position_t at,
+                          meters_t reach) const;
 
       [[nodiscard]] std::size_t trunk_count () const noexcept;
 

@@ -67,6 +67,33 @@ MOPPE_TEST (the_boat_model_puts_the_long_tail_where_the_physics_does) {
   }
 }
 
+MOPPE_TEST (scaled_hulls_float_at_their_own_draft_and_take_power) {
+  const auto lake = boat_test_ground ([] (float, float) { return -30.f; });
+  const auto check = [&] (auto& hull, meters_t shallow, meters_t deep) {
+    for (const auto k : { .125f, 10.f, 1.f }) {
+      hull.set_scale (k * scale_factor[one]);
+      hull.set_parked (true);
+      hull.place (position (Vec3 (100, 0, 100)),
+                  unit_direction (Vec3 (0, 0, 1)),
+                  meters_t {});
+      for (int i = 0; i < 720; ++i)
+        hull.update (seconds (1.f / 60.f), still_water ());
+      const auto draft = -y_of (hull.position ()) / k;
+      MOPPE_CHECK (draft > shallow && draft < deep);
+      hull.set_parked (false);
+      hull.set_drive (boat_signal (.7f));
+      for (int i = 0; i < 240; ++i)
+        hull.update (seconds (1.f / 60.f), still_water ());
+      MOPPE_CHECK (z_of (hull.position ()) > 102.f * u::m);
+      MOPPE_CHECK (direction_value (hull.up ())[1] > .8f);
+    }
+  };
+  mov::Boat boat (lake);
+  mov::JetSki ski (lake);
+  check (boat, .02f * u::m, .10f * u::m);
+  check (ski, .08f * u::m, .24f * u::m);
+}
+
 MOPPE_TEST (a_moored_boat_floats_level_at_its_draft_and_rests) {
   const map::SurfaceGeometry lake =
     boat_test_ground ([] (float, float) { return -4.0f; });

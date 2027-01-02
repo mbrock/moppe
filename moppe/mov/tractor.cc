@@ -488,7 +488,8 @@ namespace moppe::mov {
     }
 
     Vec3 point (const Vec3& local) const {
-      return from_b3 (b3Body_GetWorldPoint (chassis, to_b3 (local)));
+      return from_b3 (
+        b3Body_GetWorldPoint (chassis, to_b3 (local * units.value ())));
     }
 
     Vec3 trailer_axis (const Vec3& local) const {
@@ -497,7 +498,8 @@ namespace moppe::mov {
     }
 
     Vec3 trailer_point (const Vec3& local) const {
-      return from_b3 (b3Body_GetWorldPoint (trailer, to_b3 (local)));
+      return from_b3 (
+        b3Body_GetWorldPoint (trailer, to_b3 (local * units.value ())));
     }
 
     // The standing pose at `at`, its origin level with the highest
@@ -606,7 +608,8 @@ namespace moppe::mov {
       // The wheel is turned less far the faster the tractor goes. The
       // joint steers about its axis down the chassis, so a positive
       // angle turns to the right.
-      const magnitude_t fade = speed / tractor_rig::lock_fade_speed;
+      const auto pace = std::sqrt (units.value ());
+      const magnitude_t fade = speed / (tractor_rig::lock_fade_speed * pace);
       const radians_t lock =
         tractor_rig::full_lock / (1.0f * one + fade * fade);
       constexpr meters_t wheelbase = front_axle - rear_axle;
@@ -615,9 +618,9 @@ namespace moppe::mov {
       const radians_t request (clamp_control (kept.turn) * lock);
       const radians_t steer = road_steer (request,
                                           vf,
-                                          wheelbase,
-                                          front_track,
-                                          height,
+                                          wheelbase * units.value (),
+                                          front_track * units.value (),
+                                          height * units.value (),
                                           bank,
                                           tractor_rig::front_friction);
       b3WheelJoint_SetTargetSteeringAngle (joints[0], radians_value (steer));
@@ -630,7 +633,7 @@ namespace moppe::mov {
         kept.parked ? control_signal_t {} : clamp_control (kept.drive);
       const newtons_t pull =
         std::min (tractor_rig::engine_force,
-                  newtons_t (tractor_rig::engine_power /
+                  newtons_t (tractor_rig::engine_power * pace /
                              std::max (abs (vf), 1.0f * u::m / u::s)));
       const bool braking = kept.brake || (drive * vf < speed_t {} &&
                                           abs (vf) > 1.0f * u::m / u::s);
@@ -665,12 +668,12 @@ namespace moppe::mov {
             spin = radians_per_second_t (
               (ahead ? drive * tractor_rig::top_speed / radius
                      : drive * tractor_rig::reverse_speed / radius) *
-              u::rad);
+              u::rad / pace);
             torque = std::min (wanted, grip);
           } else {
             // In the air a wheel only revs up to road speed.
-            spin =
-              (vf + (ahead ? 1.0f : -1.0f) * u::m / u::s) / radius * u::rad;
+            spin = (vf + (ahead ? 1.0f : -1.0f) * u::m / u::s) /
+                   (radius * units.value ()) * u::rad;
             torque = tractor_rig::free_rev_torque;
           }
         }
@@ -698,15 +701,15 @@ namespace moppe::mov {
 
       // The air's drag, and water's up to the axles, on the whole
       // tractor's mass.
-      const proportion_t wet =
-        std::clamp (
-          (meters_value (water_level) - point (Vec3 (0, 0.2f, 0))[1]) / 0.8f,
-          0.0f,
-          1.0f) *
-        proportion[one];
+      const proportion_t wet = std::clamp ((meters_value (water_level) -
+                                            point (Vec3 (0, 0.2f, 0))[1]) /
+                                             (0.8f * units.value ()),
+                                           0.0f,
+                                           1.0f) *
+                               proportion[one];
       apply_drag (chassis,
                   v,
-                  (tractor_rig::air_drag * speed +
+                  (tractor_rig::air_drag * speed / units.value () +
                    damping_t (tractor_rig::water_drag * wet)) *
                     tractor_rig::total_mass);
       {
@@ -714,13 +717,14 @@ namespace moppe::mov {
         const proportion_t trailer_wet =
           std::clamp ((meters_value (water_level) -
                        trailer_point (Vec3 (0, 0.2f, 0))[1]) /
-                        0.8f,
+                        (0.8f * units.value ()),
                       0.0f,
                       1.0f) *
           proportion[one];
         apply_drag (trailer,
                     tv,
-                    (tractor_rig::air_drag * (length (tv) * u::m / u::s) +
+                    (tractor_rig::air_drag * (length (tv) * u::m / u::s) /
+                       units.value () +
                      damping_t (tractor_rig::water_drag * trailer_wet)) *
                       tractor_rig::trailer_total_mass);
       }
@@ -798,6 +802,9 @@ namespace moppe::mov {
       return;
     const auto old = m.units.value ();
     m.units.factor = size;
+    // From the front frame through the hitch to the far bed corner.
+    constexpr meters_t trailer_reach = 5.5f * u::m;
+    m.patch.cover (trailer_reach * m.units.value ());
     auto s = m.snapshot ();
     const auto resize = [&] (RigidBodyState& body) {
       body.position =

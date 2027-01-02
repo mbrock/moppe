@@ -1,8 +1,10 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/glider.hh>
+#include <moppe/mov/trunk_field.hh>
 #include <moppe/spatial/finite.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace moppe::mov {
@@ -345,7 +347,48 @@ namespace moppe::mov {
       float (velocity_value (velocity)[1]) * rate_of_climb_speed[u::m / u::s];
   }
 
-  bool Glider::update (seconds_t dt) {
+  void Glider::sweep (position_t from,
+                      const MoverScene& scene,
+                      scale_factor_t size) {
+    const displacement_t move = m_position - from;
+    const auto k = size.numerical_value_in (one);
+    const auto forward = direction_value (nose ());
+    const auto across = Quaternion::rotate (
+      normalized (cross (Vec3 (0, 1, 0), forward)), forward, -m_bank);
+    const auto vertical = cross (forward, across);
+    // The wires tie the tips to the king post and basebar. Sweep the
+    // space they enclose too, so a roof can't pass under the sail and
+    // through the frame. Dimensions from tools/figure/glider.py.
+    const auto local = [&] (meters_t x, meters_t y, meters_t z) {
+      return (along (unit_direction (across), x) +
+              along (unit_direction (vertical), y) +
+              along (unit_direction (forward), z)) *
+             k;
+    };
+    const std::array sail { local ({}, .12f * u::m, 1.8f * u::m),
+                            local ({}, .08f * u::m, -2.f * u::m),
+                            local (4.6f * u::m, .12f * u::m, -.8f * u::m),
+                            local (-4.6f * u::m, .12f * u::m, -.8f * u::m),
+                            local (2.3f * u::m, .18f * u::m, .68f * u::m),
+                            local (-2.3f * u::m, .18f * u::m, .68f * u::m),
+                            local ({}, .9f * u::m, -.25f * u::m),
+                            local (.75f * u::m, -1.38f * u::m, .42f * u::m),
+                            local (-.75f * u::m, -1.38f * u::m, .42f * u::m) };
+    const std::array pilot { local ({}, -1.2f * u::m, -1.4f * u::m),
+                             local ({}, -1.2f * u::m, .4f * u::m) };
+    const auto free =
+      std::min (scene.cast_solid (from, sail, .08f * u::m * k, move),
+                scene.cast_solid (from, pilot, .3f * u::m * k, move));
+    if (free < 1.f * proportion[one]) {
+      // Fold at contact. The bike owns its own motion; a solo pilot
+      // takes the remaining velocity into the walker's collision solver.
+      if (!m_bike_attached)
+        m_position = from + as_move (move * free.numerical_value_in (one));
+      land ();
+    }
+  }
+
+  bool Glider::update (seconds_t dt, scale_factor_t size) {
     if (m_landed || !std::isfinite (seconds_value (dt)) || dt <= seconds_t {})
       return m_landed;
 
@@ -359,7 +402,8 @@ namespace moppe::mov {
     const meters_t clearance =
       pilot_clearance +
       (m_bike_attached ? bike_hang + 0.25f * u::m : 0.0f * u::m);
-    const meters_t sunk = clearance - height_above_ground ();
+    const meters_t sunk =
+      clearance * size.numerical_value_in (one) - height_above_ground ();
     if (sunk >= 0.0f * u::m) {
       position_value (m_position)[1] += meters_value (sunk);
       m_landed = true;

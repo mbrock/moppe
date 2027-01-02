@@ -120,6 +120,22 @@ MOPPE_TEST (bike_takeoff_accepts_one_press_either_side_of_contact) {
   MOPPE_CHECK (y_of (bike.velocity ()) > 1.f * u::m / u::s);
 }
 
+MOPPE_TEST (scaled_bikes_support_the_wing_above_the_rider) {
+  const auto surface = rigid_test_surface (flat);
+  for (const auto k : { .125f, 1.f, 10.f }) {
+    auto bike = rigid_bike (surface, Vec3 (50, 0, 50));
+    bike.set_scale (k * scale_factor[one]);
+    bike.set_thrust (sig (.7f));
+    for (int i = 0; i < 360; ++i)
+      bike.update (tick);
+    MOPPE_CHECK (bike.grounded ());
+    MOPPE_CHECK (z_of (bike.position ()) > 53.f * u::m);
+    const auto at = bike.point (displacement (Vec3 (0, 2.6f, 0)));
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (at) - y_of (bike.position ())), 2.6f * k, .1f * k);
+  }
+}
+
 MOPPE_TEST (rigid_bike_throttle_drives_it_forward_upright) {
   const map::SurfaceGeometry surface = rigid_test_surface (flat);
   mov::Vehicle bike = rigid_bike (surface, Vec3 (50, 0, 50));

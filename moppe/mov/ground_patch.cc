@@ -459,6 +459,31 @@ namespace moppe::mov {
     m_dx = patch_step (surface.domain ().spacing_x ());
     m_dz = patch_step (surface.domain ().spacing_z ());
     destroy ();
+    cover (m_radius);
+  }
+
+  void GroundPatch::cover (meters_t radius) {
+    m_radius = radius;
+    // Keep the lattice and the normal rebuild cadence. The outer fifth
+    // of each side is already spare; add only what the rig lacks.
+    const auto step = std::min (m_dx, m_dz);
+    const int extra =
+      std::max (0,
+                static_cast<int> (std::ceil (scalar_value (radius / step) -
+                                             .2f * (m_nominal_samples - 1))));
+    const int n = m_nominal_samples + 2 * extra;
+    if (n == m_params.samples)
+      return;
+    m_column += (m_params.samples - n) / 2;
+    m_row += (m_params.samples - n) / 2;
+    m_params.samples = n;
+    m_samples.clear ();
+  }
+
+  meters_t GroundPatch::obstacle_reach () const {
+    // gather and gather_boxes visit a square, like the height field.
+    return std::max (m_params.trunk_reach,
+                     m_radius + m_params.recentre_distance);
   }
 
   GroundPatch::~GroundPatch () {
@@ -536,7 +561,7 @@ namespace moppe::mov {
     m_attachment_revision = attachment_revision;
     m_refinement_revision = fine ? fine->revision : 0;
     m_heights = height_revision (fine.get ());
-    m_box_revision = trunks ? trunks->box_revision () : 0;
+    m_obstacle_revision = trunks ? trunks->revision () : 0;
     // Cull once for the whole grid instead of checking every site at
     // every height sample. Keep the same road, pad, floor and ice order.
     const auto half = 0.5f * (n - 1);
@@ -697,9 +722,9 @@ namespace moppe::mov {
       return;
     const position_t focus_at = at_height (centre (), 0.0f * u::m);
     const std::vector<Trunk> nearby =
-      trunks->gather (focus_at, m_params.trunk_reach);
+      trunks->gather (focus_at, obstacle_reach ());
     const std::vector<SolidBox> nearby_boxes =
-      trunks->gather_boxes (focus_at, m_params.trunk_reach);
+      trunks->gather_boxes (focus_at, obstacle_reach ());
     if (nearby.empty () && nearby_boxes.empty ())
       return;
     b3ShapeDef obstacle = b3DefaultShapeDef ();
@@ -1020,15 +1045,18 @@ namespace moppe::mov {
       return;
     const plan_displacement_t off = plan_position (plan (p)) - centre ();
     const scale_factor_t margin =
-      0.3f * static_cast<float> (m_params.samples - 1) * scale_factor[one];
+      0.3f * static_cast<float> (m_nominal_samples - 1) * scale_factor[one];
     const meters_t limit_x = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dx);
     const meters_t limit_z = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dz);
-    const std::uint64_t boxes = trunks ? trunks->box_revision () : 0;
+    const auto revision = trunks ? trunks->revision () : 0;
     if (m_height_field && attachment_revision == m_attachment_revision &&
-        boxes == m_box_revision && abs (x_of (off)) < limit_x &&
-        abs (z_of (off)) < limit_z) {
+        abs (x_of (off)) < limit_x && abs (z_of (off)) < limit_z &&
+        (revision == m_obstacle_revision ||
+         (trunks && !trunks->changed_since (
+                      m_obstacle_revision, centre (), obstacle_reach ())))) {
+      m_obstacle_revision = revision;
       const auto* cache =
         m_surface ? attached_refinement (*m_surface) : nullptr;
       if (!cache || cache->revision () == m_refinement_revision)

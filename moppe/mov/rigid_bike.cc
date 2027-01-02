@@ -1387,6 +1387,7 @@ namespace moppe {
       r.air_drag /= k;
       m.params.power *= pace;
       m.retune ();
+      m.patch.cover (r.half_wheelbase + r.wheel_radius);
       ref[1] += meters_value (r.ride_height () - height);
       m.chassis = b3_nullBodyId;
       place (ref, heading, Vec3 (0, 1, 0), v);
@@ -1437,6 +1438,10 @@ namespace moppe {
       m.patch.origin_for (
         s.chassis.position.rounded (), s.ground_column, s.ground_row);
       m.build (s);
+    }
+
+    scale_factor_t RigidBike::scale () const {
+      return m_impl->size;
     }
 
     const BikeRig& RigidBike::rig () const {

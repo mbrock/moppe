@@ -5,6 +5,7 @@
 #include <moppe/map/surface.hh>
 
 namespace moppe::mov {
+  class MoverScene;
   using rate_of_climb_t = quantity<rate_of_climb_speed[u::m / u::s], float>;
   using airspeed_t = quantity<airspeed[u::m / u::s], float>;
   using glide_ratio_t = quantity<glide_ratio[one], float>;
@@ -52,7 +53,10 @@ namespace moppe::mov {
                  bool bike_attached = false);
     // Flies the wing alone for a step; true once it has come down. The
     // velocity it came down with is kept for whoever takes over.
-    bool update (seconds_t dt);
+    bool update (seconds_t dt, scale_factor_t size = 1.f * scale_factor[one]);
+
+    // Sweep the wing after either the pilot or the tethered bike moved it.
+    void sweep (position_t from, const MoverScene& scene, scale_factor_t size);
 
     // For a wing whose load something else moves: takes the load's motion
     // (`position` is the wing's), works the bar and the bank for a step,

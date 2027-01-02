@@ -356,7 +356,7 @@ namespace moppe::mov {
           0.42f * u::m, 0.17f * u::m, 1.95f * u::m, { 0.0f, 0.17f, 1.0f });
         b3CreateHullShape (body, &shape, &box.base);
       }
-      b3Body_SetMassData (body, mass_data (!kept.parked, kept.passenger));
+      units.mass (body, mass_data (!kept.parked, kept.passenger));
       // The velocity kept is the centre of mass's, which the body was
       // made without: given again now that it has it, a hull that was
       // turning goes on exactly as it went.
@@ -391,15 +391,16 @@ namespace moppe::mov {
 
     position_t where (const displacement_t& local) const {
       return moppe::position (
-        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local))));
+        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local * units.value ()))));
     }
 
     void place (const position_t& at, const Vec3& heading, meters_t level) {
       const b3Quat q = level_rotation (heading);
       Vec3 centre = position_value (at);
       // Its draft at rest, a hand's breadth.
-      centre[1] = meters_value (std::max (
-        level - 0.06f * u::m, ground_under (surface, at) + 0.02f * u::m));
+      centre[1] =
+        meters_value (std::max (level - 0.06f * u::m * units.value (),
+                                ground_under (surface, at) + 0.02f * u::m));
       State s = kept;
       s.body = { centre, array_of (q), Vec3 (), Vec3 () };
       patch.origin_for (centre, s.ground_column, s.ground_row);
@@ -440,7 +441,7 @@ namespace moppe::mov {
 
       // The water on each panel.
       const square_meters_t wetted =
-        press_hull (body, panels (), water, water_traits);
+        press_hull (body, panels (), water, water_traits, units.factor);
       kept.afloat = wetted > 0.5f * u::m2;
 
       const proportion_t upright =
@@ -480,7 +481,7 @@ namespace moppe::mov {
         const newton_metres_t brace = quantity_cast<isq::moment_of_force> (
           -crew_mass * g * shift *
           smoothstep (none, .36f * proportion[one], upright));
-        apply_torque (body, bow, brace);
+        apply_torque (body, bow, brace * units.value ());
       }
 
       // The kill cord cuts the motor if the crew are thrown overboard.
@@ -536,11 +537,12 @@ namespace moppe::mov {
         const position_t low =
           where (tail_point (Boat::hub, kept.swing, radians_t {}));
         const meters_t floor =
-          ground_under (surface, low) + 0.06f * u::m + skeg;
-        tilt_to = std::clamp (
-          radians_t ((floor - height_of (low)) / shaft_reach * u::rad),
-          radians_t {},
-          stowed_tilt);
+          ground_under (surface, low) + (0.06f * u::m + skeg) * units.value ();
+        tilt_to =
+          std::clamp (radians_t ((floor - height_of (low)) /
+                                 (shaft_reach * units.value ()) * u::rad),
+                      radians_t {},
+                      stowed_tilt);
       }
       const radians_t tilt_step = tilt_rate * dt;
       radians_t tilt = kept.tilt;
@@ -554,10 +556,10 @@ namespace moppe::mov {
         smoothstep (1.5f * u::m / u::s, 6.0f * u::m / u::s, speed));
       const auto under_tail = water (prop);
       const meters_t propeller_depth =
-        under_tail.level + rise - height_of (prop);
+        under_tail.level + rise * units.value () - height_of (prop);
       kept.propeller_depth = propeller_depth;
-      const proportion_t bite =
-        smoothstep (-0.04f * u::m, 0.12f * u::m, propeller_depth);
+      const proportion_t bite = smoothstep (
+        -0.04f * u::m, 0.12f * u::m, propeller_depth / units.value ());
       // The helmsman holds the tail with its push aimed through the
       // boat's centre of mass; steering swings it from there, moving the
       // propeller across and turning its push with it.
@@ -597,27 +599,28 @@ namespace moppe::mov {
         thrust = 0.0f * u::N;
       kept.thrust = thrust;
       if (thrust != 0.0f * u::N)
-        apply_force (body, shaft, thrust, hub_local);
+        apply_force (body, shaft, thrust, hub_local * units.value ());
 
       // Even at closed throttle, water crossing the skeg below the
       // propeller turns the stern. Use the flow at the tail and include
       // the yaw of the boat so it resists slipping sideways in a turn.
-      if (at_helm && propeller_depth > -skeg) {
+      if (at_helm && propeller_depth > -skeg * units.value ()) {
         const direction_t across =
           facing (swing_tilt (unit_direction (Vec3 (1, 0, 0)), swing, tilt));
         const velocity_t stream =
-          point_velocity (body, hub_local) - under_tail.current;
+          point_velocity (body, hub_local * units.value ()) -
+          under_tail.current;
         const speed_t slip_side =
           quantity_cast<isq::speed> (dot (stream, across));
         const proportion_t wet =
-          smoothstep (-skeg, meters_t {}, propeller_depth);
+          smoothstep (-skeg, meters_t {}, propeller_depth / units.value ());
         constexpr square_meters_t blade = .009f * u::m2;
         const newtons_t side_force = quantity_cast<isq::force> (
           -.5f * rho * blade * wet * stream.magnitude () * slip_side);
         apply_force (body,
                      across,
                      std::clamp (side_force, -200.f * u::N, 200.f * u::N),
-                     hub_local);
+                     hub_local * units.value ());
       }
 
       // The air's drag on what stands out of the water.
@@ -734,7 +737,10 @@ namespace moppe::mov {
     if (m.units.factor == size)
       return;
     m.units.factor = size;
-    m.build (m.snapshot ());
+    m.patch.cover ((stem + half_beam) * m.units.value ());
+    auto s = m.snapshot ();
+    s.asleep = false;
+    m.build (s);
   }
 
   void Boat::set_trunks (const TrunkField* trunks) {
@@ -773,7 +779,7 @@ namespace moppe::mov {
     b3Body_SetAwake (m.body, true);
     kept.still = seconds_t {};
     kept.parked = parked;
-    b3Body_SetMassData (m.body, boat_rig::mass_data (!parked, kept.passenger));
+    m.units.mass (m.body, boat_rig::mass_data (!parked, kept.passenger));
   }
 
   void Boat::set_passenger (bool aboard) {
@@ -784,7 +790,7 @@ namespace moppe::mov {
     b3Body_SetAwake (m.body, true);
     kept.still = seconds_t {};
     kept.passenger = aboard;
-    b3Body_SetMassData (m.body, boat_rig::mass_data (!kept.parked, aboard));
+    m.units.mass (m.body, boat_rig::mass_data (!kept.parked, aboard));
   }
 
   void Boat::update (seconds_t dt, BoatWater water) {

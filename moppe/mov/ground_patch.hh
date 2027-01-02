@@ -58,6 +58,10 @@ namespace moppe::mov {
     // and resets its sample spacing and cached Box3D bodies.
     void set_surface (const map::SurfaceGeometry& surface);
 
+    // Before rebuilding a resized rig, reserve ground under its furthest
+    // contact even just before the next recentre.
+    void cover (meters_t radius);
+
     // The patch origin, in samples, that would centre the patch on `p`.
     void origin_for (const Vec3& p, int& column, int& row) const;
 
@@ -65,7 +69,7 @@ namespace moppe::mov {
     // if there are any.
     void build (b3WorldId world, const TrunkField* trunks, int column, int row);
     // Rebuilds it about `p` if that has strayed from the middle, or if the
-    // ground or `trunks`' boxes have changed since it was built.
+    // ground or nearby obstacles have changed since it was built.
     void recentre (b3WorldId world, const TrunkField* trunks, const Vec3& p);
     void destroy ();
     // A standalone patch may outlive a world already destroyed by its host.
@@ -92,6 +96,7 @@ namespace moppe::mov {
     // The patch's first sample, and its middle, on the map.
     plan_position_t corner () const;
     plan_position_t centre () const;
+    meters_t obstacle_reach () const;
     terrain::FineTerrainSnapshot::HeightRevision
     height_revision (const terrain::FineTerrainSnapshot* fine) const;
     // The decks into the ground, and the railings onto the obstacles'
@@ -106,6 +111,8 @@ namespace moppe::mov {
     const map::SurfaceGeometry* m_surface = nullptr;
     std::function<meters_t (plan_position_t)> m_height;
     Params m_params;
+    const int m_nominal_samples = m_params.samples;
+    meters_t m_radius {};
     // The distance between samples, half the terrain lattice's.
     meters_t m_dx, m_dz;
     b3BodyId m_ground = b3_nullBodyId;
@@ -118,8 +125,7 @@ namespace moppe::mov {
     std::uint64_t m_attachment_revision = 0;
     std::uint64_t m_refinement_revision = 0;
     terrain::FineTerrainSnapshot::HeightRevision m_heights {};
-    // The obstacles' boxes as they were when the patch took its copies.
-    std::uint64_t m_box_revision = 0;
+    std::uint64_t m_obstacle_revision = 0;
   };
 }
 

@@ -1,5 +1,6 @@
 #include <moppe/game/glider_render.hh>
 
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/glider_model.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/gfx/mat4.hh>
@@ -115,6 +116,9 @@ namespace moppe::game {
                       seconds_t time,
                       uint64_t motion_base,
                       Outfit outfit) {
+    const render::DrawList::Object object (dl);
+    const FleetScale scale (Machine::bike, glider.position);
+    scale.apply (dl);
     const GliderMeshes& meshes = glider_meshes (r);
     const Mat4 frame = glider_frame (glider);
     r.draw_mesh (*meshes.glider, frame, motion_base + 1);
@@ -125,7 +129,13 @@ namespace moppe::game {
         position (frame.transform_point (glider_model::eye_left)),
         position (frame.transform_point (glider_model::eye_right))
       };
-      const auto ends = bike_lift_points (*bike);
+      // The solver has already scaled the separation of the two origins.
+      auto load = *bike;
+      const auto k =
+        figure::ScopedAvatar::wearer ().scale ().numerical_value_in (one);
+      if (k != 1.f)
+        load.position = glider.position + (load.position - glider.position) / k;
+      const auto ends = bike_lift_points (load);
       for (std::size_t i = 0; i < ends.size (); ++i) {
         const auto start = eyes[i % 2];
         const displacement_t line = ends[i] - start;

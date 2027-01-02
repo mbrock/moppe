@@ -123,7 +123,7 @@ namespace moppe::mov {
       if (index < 2 && rig.ski_half_length > meters_t {}) {
         // A runner slides lengthwise and can rock over a crest on its
         // spindle. Rounded ends don't catch where terrain triangles meet.
-        const meters_t keel = 0.065f * u::m;
+        const meters_t keel = 0.065f * u::m * size.numerical_value_in (one);
         const auto y = meters_value (keel - rig.wheel_radius);
         const auto z = meters_value (rig.ski_half_length);
         const b3Capsule ski { { 0, y, -z }, { 0, y, z }, meters_value (keel) };
@@ -367,7 +367,7 @@ namespace moppe::mov {
         if (skis && front) {
           // The keel bites across the runner, not along it. Limit its
           // reaction by the load on this ski; it cannot steer in the air.
-          torque = 55.0f * u::N * u::m;
+          torque = 55.0f * u::N * u::m * size.numerical_value_in (one);
           const b3BodyId runner = wheels[wheel];
           const auto side =
             from_b3 (b3Body_GetWorldVector (runner, { 1, 0, 0 }));
@@ -393,12 +393,13 @@ namespace moppe::mov {
       }
 
       // The air's drag, and water's up to the sills, on the whole mass.
-      const proportion_t wet =
-        std::clamp (
-          (meters_value (water_level) - point (Vec3 (0, -0.3f, 0))[1]) / 0.8f,
-          0.0f,
-          1.0f) *
-        proportion[one];
+      const auto k = size.numerical_value_in (one);
+      const proportion_t wet = std::clamp ((meters_value (water_level) -
+                                            point (Vec3 (0, -0.3f * k, 0))[1]) /
+                                             (0.8f * k),
+                                           0.0f,
+                                           1.0f) *
+                               proportion[one];
       apply_drag (chassis,
                   v,
                   (rig.air_drag * speed + damping_t (rig.water_drag * wet)) *
@@ -519,7 +520,6 @@ namespace moppe::mov {
     auto& m = *m_impl;
     if (size == m.size)
       return;
-    auto s = m.snapshot ();
     const auto old_radius = m.rig.wheel_radius;
     m.size = size;
     const auto k = size.numerical_value_in (one);
@@ -551,6 +551,15 @@ namespace moppe::mov {
     r.reverse_speed *= pace;
     r.air_drag /= k;
     m.tune ();
+    meters_t reach = r.axle + std::max (r.front_track, r.rear_track) +
+                     r.wheel_radius + r.ski_half_length;
+    for (int i = 0; i < std::min (r.box_count, int (r.boxes.size ())); ++i) {
+      const auto& box = r.boxes[i];
+      reach = std::max (
+        reach, meters_t (box.centre.magnitude () + box.half.magnitude ()));
+    }
+    m.patch.cover (reach);
+    auto s = m.snapshot ();
     // Keep the ground contact and rebuild every joint together.
     s.chassis.position.metres[1] += meters_value (r.wheel_radius - old_radius);
     for (int i = 0; i < wheel_count; ++i) {

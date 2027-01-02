@@ -99,6 +99,28 @@ MOPPE_TEST (a_parked_tractor_settles_on_its_tyres_and_stays) {
       meters_value (tractor.trailer_wheel_drop (wheel)), 0.0f, 0.03f);
 }
 
+MOPPE_TEST (scaled_tractors_keep_the_trailer_on_the_ground_at_road_speed) {
+  const auto ground = tractor_test_ground ([] (float, float) { return 10.f; });
+  mov::Tractor tractor (ground);
+  for (const auto k : { .125f, 10.f, 1.f }) {
+    tractor.set_scale (k * scale_factor[one]);
+    tractor.place (position (Vec3 (100, 0, 100)),
+                   unit_direction (Vec3 (0, 0, 1)));
+    tractor.set_parked (true);
+    tractor_test_run (tractor, 4.f);
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (tractor.trailer_position ())), 10.f, .03f * k + .01f);
+    tractor.set_parked (false);
+    tractor.set_drive (1.f * control_signal[one]);
+    tractor_test_run (tractor, 6.f * std::sqrt (k));
+    MOPPE_CHECK_NEAR (speed_value (tractor.velocity ().magnitude ()),
+                      8.5f * std::sqrt (k),
+                      1.5f * std::sqrt (k));
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (tractor.trailer_position ())), 10.f, .05f * k + .01f);
+  }
+}
+
 MOPPE_TEST (a_parked_tractor_holds_on_a_hillside) {
   const map::SurfaceGeometry hill =
     tractor_test_ground ([] (float, float z) { return 10.0f + 0.25f * z; });

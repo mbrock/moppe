@@ -86,7 +86,8 @@ namespace moppe::mov {
   square_meters_t press_hull (b3BodyId body,
                               std::span<const HullPanel> panels,
                               BoatWater water,
-                              const HullWaterTraits& traits);
+                              const HullWaterTraits& traits,
+                              scale_factor_t size);
 }
 
 #endif

@@ -302,7 +302,8 @@ namespace moppe {
       }
       // A point given in its frame (x to the left, y up, z forward).
       position_t point (const displacement_t& local) const {
-        const Vec3& l = displacement_value (local);
+        const Vec3 l = displacement_value (local) *
+                       m_rigid->scale ().numerical_value_in (one);
         const Vec3& u = direction_value (render_normal ());
         const Vec3& f = direction_value (orientation ());
         const Vec3 left = normalized (cross (u, f));

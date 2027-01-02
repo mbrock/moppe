@@ -252,7 +252,7 @@ namespace moppe::mov {
 
     position_t where (const displacement_t& local) const {
       return moppe::position (
-        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local))));
+        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local * units.value ()))));
     }
 
     meters_t altitude () const {
@@ -278,15 +278,15 @@ namespace moppe::mov {
       if (profile == FlightProfile::nasa_shuttle) {
         for (const displacement_t& end : heli_rig::shuttle::gear_points) {
           const position_t under =
-            at + quantity_cast<isq::position_vector> (
-                   displacement (rotated (rotation, displacement_value (end))));
+            at + quantity_cast<isq::position_vector> (displacement (rotated (
+                   rotation, displacement_value (end) * units.value ())));
           highest = std::max (highest, ground_under (*surface, under));
         }
       } else {
         for (const displacement_t& end : heli_rig::skid_ends) {
           const position_t under =
-            at + quantity_cast<isq::position_vector> (
-                   displacement (rotated (rotation, displacement_value (end))));
+            at + quantity_cast<isq::position_vector> (displacement (rotated (
+                   rotation, displacement_value (end) * units.value ())));
           highest = std::max (highest, ground_under (*surface, under));
         }
       }
@@ -601,7 +601,7 @@ namespace moppe::mov {
       const proportion_t wet = std::clamp (
         quantity_cast<proportion> (
           (water_level - height_of (where (displacement (Vec3 (0, 1.0f, 0))))) /
-          (1.2f * u::m)),
+          (1.2f * u::m * units.value ())),
         none,
         whole);
       const quantity<u::kg / u::s, float> resistance =
@@ -615,7 +615,9 @@ namespace moppe::mov {
       if (length2 (spin) > 0.0f)
         b3Body_ApplyTorque (
           body,
-          torque_for (b3Body_GetRotation (body), spin, sr::inertia),
+          torque_for (b3Body_GetRotation (body),
+                      spin * (units.value () * units.value ()),
+                      sr::inertia),
           true);
     }
 
@@ -801,7 +803,7 @@ namespace moppe::mov {
       const proportion_t wet = std::clamp (
         quantity_cast<proportion> (
           (water_level - height_of (where (displacement (Vec3 (0, 0.6f, 0))))) /
-          (0.8f * u::m)),
+          (0.8f * u::m * units.value ())),
         none,
         whole);
       const quantity<u::kg / u::s, float> resistance =
@@ -816,7 +818,9 @@ namespace moppe::mov {
       if (length2 (spin) > 0.0f)
         b3Body_ApplyTorque (
           body,
-          torque_for (b3Body_GetRotation (body), spin, heli_rig::inertia),
+          torque_for (b3Body_GetRotation (body),
+                      spin * (units.value () * units.value ()),
+                      heli_rig::inertia),
           true);
     }
 
@@ -896,9 +900,11 @@ namespace moppe::mov {
     Impl& m = *m_impl;
     if (m.surface == &surface)
       return;
-    const State s = m.snapshot ();
     m.surface = &surface;
     m.patch.set_surface (surface);
+    auto s = m.snapshot ();
+    m.patch.origin_for (
+      s.body.position.rounded (), s.ground_column, s.ground_row);
     m.build (s);
   }
 
@@ -938,6 +944,10 @@ namespace moppe::mov {
     if (m.units.factor == size)
       return;
     m.units.factor = size;
+    // Include the tail boom or the orbiter's swept wing tips.
+    const meters_t reach =
+      (m.profile == FlightProfile::nasa_shuttle ? 7.5f : 6.3f) * u::m;
+    m.patch.cover (reach * m.units.value ());
     m.build (m.snapshot ());
   }
 

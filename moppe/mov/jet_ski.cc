@@ -324,7 +324,7 @@ namespace moppe::mov {
           0.45f * u::m, 0.25f * u::m, 1.4f * u::m, { 0.0f, 0.25f, 0.4f });
         b3CreateHullShape (body, &shape, &box.base);
       }
-      b3Body_SetMassData (body, mass_data (!kept.parked));
+      units.mass (body, mass_data (!kept.parked));
       // The velocity kept is the centre of mass's, which the body was
       // made without: given again now that it has it, a hull that was
       // turning goes on exactly as it went.
@@ -359,7 +359,7 @@ namespace moppe::mov {
 
     position_t where (const displacement_t& local) const {
       return moppe::position (
-        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local))));
+        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local * units.value ()))));
     }
 
     // The way the jet pushes the hull, in the hull's frame: ahead,
@@ -372,8 +372,9 @@ namespace moppe::mov {
     void place (const position_t& at, const Vec3& heading, meters_t level) {
       const b3Quat q = level_rotation (heading);
       Vec3 centre = position_value (at);
-      centre[1] = meters_value (std::max (
-        level - jet_ski_rig::draft, ground_under (surface, at) + 0.02f * u::m));
+      centre[1] =
+        meters_value (std::max (level - jet_ski_rig::draft * units.value (),
+                                ground_under (surface, at) + 0.02f * u::m));
       State s = kept;
       s.body = { centre, array_of (q), Vec3 (), Vec3 () };
       patch.origin_for (centre, s.ground_column, s.ground_row);
@@ -415,7 +416,7 @@ namespace moppe::mov {
 
       // The water on each panel.
       const square_meters_t wetted =
-        press_hull (body, panels (), water, water_traits);
+        press_hull (body, panels (), water, water_traits, units.factor);
       kept.afloat = wetted > 0.4f * u::m2;
 
       const bool at_helm =
@@ -432,7 +433,7 @@ namespace moppe::mov {
         water (grate_at).level - height_of (grate_at);
       kept.intake_depth = intake_depth;
       const proportion_t bite =
-        smoothstep (-0.03f * u::m, 0.06f * u::m, intake_depth);
+        smoothstep (-0.03f * u::m, 0.06f * u::m, intake_depth / units.value ());
       // Out of the water the pump has nothing to work on and the engine
       // races.
       const proportion_t load = drive < let_go
@@ -480,7 +481,7 @@ namespace moppe::mov {
         thrust = 0.0f * u::N;
       kept.thrust = thrust;
       if (thrust != 0.0f * u::N)
-        apply_force (body, push, thrust, nozzle);
+        apply_force (body, push, thrust, nozzle * units.value ());
 
       // The rider holds it upright with their body, and leans it into a
       // turn as it gathers way.
@@ -502,7 +503,7 @@ namespace moppe::mov {
           newton_metres_t (balance * (lean - roll) - balance_damping * rolling),
           -most_balance,
           most_balance);
-        apply_torque (body, forward, torque);
+        apply_torque (body, forward, torque * units.value ());
       } else {
         kept.lean = radians_t {};
       }
@@ -599,7 +600,10 @@ namespace moppe::mov {
     if (m.units.factor == size)
       return;
     m.units.factor = size;
-    m.build (m.snapshot ());
+    m.patch.cover ((stem + half_beam) * m.units.value ());
+    auto s = m.snapshot ();
+    s.asleep = false;
+    m.build (s);
   }
 
   void JetSki::set_trunks (const TrunkField* trunks) {
@@ -632,7 +636,7 @@ namespace moppe::mov {
     b3Body_SetAwake (m.body, true);
     kept.still = seconds_t {};
     kept.parked = parked;
-    b3Body_SetMassData (m.body, jet_ski_rig::mass_data (!parked));
+    m.units.mass (m.body, jet_ski_rig::mass_data (!parked));
   }
 
   void JetSki::update (seconds_t dt, BoatWater water) {

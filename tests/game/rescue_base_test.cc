@@ -979,6 +979,26 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
   landscape.draw_glows (rr, vg.at, 0.25f * proportion[one], 2.5f * u::s, false);
 }
 
+MOPPE_TEST (scaled_fleet_restores_the_saved_size_before_the_next_tick) {
+  RescueBaseFixture fx;
+  GameSession s (fx.params, fx.generated.surface ());
+  for (auto size :
+       { AvatarSize::Tiny, AvatarSize::Colossal, AvatarSize::Normal }) {
+    const auto saved = s.state ();
+    const auto point = displacement (meters_t {}, 1.f * u::m, meters_t {});
+    const auto before = s.bike ().point (point);
+    s.logic ().m_customization.avatar.size = size;
+    s.apply_avatar_scale ();
+    const auto resized = s.state ();
+    const auto after = s.bike ().point (point);
+    s.restore (saved);
+    MOPPE_CHECK ((s.bike ().point (point) - before).magnitude () <
+                 .001f * u::m);
+    s.restore (resized);
+    MOPPE_CHECK ((s.bike ().point (point) - after).magnitude () < .001f * u::m);
+  }
+}
+
 MOPPE_TEST (giant_parking_clears_an_occupied_return_and_a_wall) {
   RescueBaseFixture fx;
   GameSession s (fx.params, fx.generated.surface ());

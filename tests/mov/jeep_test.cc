@@ -553,10 +553,30 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
   MOPPE_CHECK (prime (3));
   MOPPE_CHECK (!cache.sample_height (edge));
 
+  // The patch sits west of the seam. Streaming a distant wall should
+  // leave it alone, but adding or cutting a local tree must reach it.
+  trunks.set_trunks ({}, plan_extent (1024.f * u::m, 128.f * u::m));
+  patch.recentre (world, &trunks, parked);
+  const auto before = patch.ground ();
   mov::SolidBox wall;
-  wall.center = position (parked);
+  wall.center = position (Vec3 (500, 10, 32));
   wall.half_extents = spatial_extent_in_metres (Vec3 (1, 1, 1));
-  trunks.append_boxes ({ &wall, 1 });
+  trunks.set_tile_boxes (1, { &wall, 1 });
+  patch.recentre (world, &trunks, parked);
+  MOPPE_CHECK (B3_ID_EQUALS (before, patch.ground ()));
+  const mov::Trunk tree { .root = position (Vec3 (1000, 10, 32)),
+                          .axis = unit_direction (Vec3 (0, 1, 0)),
+                          .height = 8.f * u::m,
+                          .radius = .3f * u::m,
+                          .tree_index = 42 };
+  trunks.set_tile_trunks (2, { &tree, 1 });
+  patch.recentre (world, &trunks, parked);
+  MOPPE_CHECK (B3_IS_NON_NULL (patch.obstacles ()));
+  MOPPE_CHECK (trunks.remove_tree (42));
+  patch.recentre (world, &trunks, parked);
+  MOPPE_CHECK (B3_IS_NULL (patch.obstacles ()));
+  wall.center = position (parked);
+  trunks.set_tile_boxes (1, { &wall, 1 });
   patch.recentre (world, &trunks, parked);
   MOPPE_CHECK (B3_IS_NON_NULL (patch.obstacles ()));
   patch.recentre (world, &trunks, Vec3 (10.0f, 10.0f, 32.0f));
@@ -828,6 +848,32 @@ MOPPE_TEST (the_bank_is_cut_only_under_triangles_that_reach_the_deck) {
   field (12.f * u::m);
   MOPPE_CHECK (mesh (plan_position (175.f, 150.f)) == 12.f * u::m);
   mov::attach_roads (surface, nullptr);
+}
+
+MOPPE_TEST (scaled_jeeps_stop_at_a_new_wall_and_drive_on_when_it_leaves) {
+  const auto ground = jeep_test_ground ([] (float, float) { return 0.f; });
+  mov::TrunkField field;
+  mov::Car jeep (ground, mov::jeep_rig);
+  jeep.set_trunks (&field);
+  for (const auto k : { .125f, 10.f, 1.f }) {
+    jeep.set_scale (k * scale_factor[one]);
+    jeep.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+    jeep.set_parked (true);
+    jeep_test_run (jeep, 2.f);
+    const auto wall_z = 104.f + 2.f * k;
+    const mov::SolidBox wall { .center = position (Vec3 (100, 10, wall_z)),
+                               .half_extents = spatial_extent_in_metres (
+                                 Vec3 (30, 11, .25f)) };
+    field.set_tile_boxes (4, { &wall, 1 });
+    jeep.set_parked (false);
+    jeep.set_drive (.6f * control_signal[one]);
+    jeep_test_run (jeep, 3.f);
+    MOPPE_CHECK (z_of (jeep.position ()) > 101.f * u::m);
+    MOPPE_CHECK (z_of (jeep.position ()) < (wall_z - 1.5f * k) * u::m);
+    field.set_tile_boxes (4, {});
+    jeep_test_run (jeep, 4.f);
+    MOPPE_CHECK (z_of (jeep.position ()) > wall_z * u::m);
+  }
 }
 
 MOPPE_TEST (avatar_size_rebuilds_suspension_and_scales_drive) {
