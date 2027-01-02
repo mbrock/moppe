@@ -69,14 +69,16 @@ was 577 ms to rebuild a warm `FTLC_EDIT` executable and 86 ms to publish a
 live revision (99 ms including detection). The first live build took 2.47 s.
 These timings exclude waiting for the game to draw the result.
 
-## Live shaders on Vulkan
+## Live shaders on Vulkan and Metal
 
-On x86-64 Linux you can change the C++ that draws a frame while the game
+On x86-64 Linux and Apple Silicon you can change the C++ that draws a frame while the game
 is running. Start in the valley: every stage runs through FTLC, including
-the compute pass that animates and culls the trees. From the Moppe root:
+the compute pass that animates and culls the trees. On Linux enter
+`nix develop` first. On macOS put `spirv-cross` and SPIRV-Tools on PATH
+and set `SPIRV_HEADERS` to the include directory containing `spirv/`
+(default `/opt/homebrew/include`). From the Moppe root:
 
 ```sh
-nix develop
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build --target nhal-demo
 bash tools/ftlc/bootstrap build --shaders --demo --watch
@@ -86,7 +88,8 @@ In [tonemap.cc](../../moppe/nhal/demo/shaders/ftlc/tonemap.cc), change
 `hdr * 0.8f` to `hdr * 0.2f` and save. Try a typo, then undo. To change
 the wind, raise `0.012f` in `forest_wind.cc`. For a headless check, replace
 `--watch` with `--check` to compile and validate, or with
-`-- --frames 8 --capture valley.tga` to draw the scene once and exit.
+`-- --frames 8 --capture valley.tga` to draw the scene once and exit
+(use `valley.png` on Metal).
 
 For the game, omit `--demo`. The [C++ world shaders](../../moppe/renderer/shaders/ftlc)
 cover all 132 programs (236 stages). Use `--only` to isolate one or more
@@ -122,7 +125,7 @@ upload arena without starting a recording. We needed this on lavapipe.
 The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/81767e615402c671ed1a3d32271dceb77a06cfed/examples/fragment)
 once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
 The game itself can still be built with Clang. Use `--host PATH` to run
-another Vulkan executable from the same build, such as the native live
+another executable from the same build, such as the native live
 host. Start the executable directly for Luv.
 
 Each top-level `.cc` is named after a Luv program. Its JSON in `build/nhal-world`
@@ -131,6 +134,12 @@ checks the pair together, so you can change the varyings between stages.
 SPIRV-Tools validates the result and SPIRV-Cross checks the external
 layout against Luv, including workgroup size, bindings and field offsets.
 The device also checks the original bytes against the executable.
+
+On Metal the launcher builds a separate `-spirv` reference directory,
+then translates validated modules with SPIRV-Cross. It flips vertex Y and
+maps Vulkan's texture and sampler bindings back to Metal argument slots.
+The game checks the original MSL bytes and compiles the replacements on
+the device. Only launches with `MOPPE_METAL_SHADERS` read snapshots.
 
 Each program supplies all its stages. For example, the near and distant
 grids use different vertices but share [terrain shading](../../moppe/renderer/shaders/ftlc/terrain_surface.hh)
@@ -151,7 +160,7 @@ you update the launcher: they share a private file format.
 
 The watcher compiles independent programs in parallel. It writes only the
 changed programs, then publishes a list of all current versions in one
-rename. If you save twice in one frame, Vulkan can go straight to the
+rename. If you save twice in one frame, the device can go straight to the
 latest set. It keeps unchanged programs in memory and builds all affected
 pipeline variants before installing any. Old pipelines retire after their
 last frame finishes. A rejected edit leaves the last working set running.
@@ -164,7 +173,7 @@ The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
 
-The live path is Vulkan only. The build still needs Luv for typed host
+The build still needs Luv for typed host
 layouts and reference modules. The separate terrain generation device
 (`nhal-orogeny`) is outside the world renderer. Device C++ currently uses
 explicit GPU types and does not check physical units. The CPU edit session

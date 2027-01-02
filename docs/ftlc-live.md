@@ -97,7 +97,7 @@ check the result with Clang and upstream mp-units.
 
 ## Live shaders
 
-On x86-64 Linux, keep the native watcher running. In the second terminal,
+On x86-64 Linux or Apple Silicon, keep the native watcher running. In the second terminal,
 **launch the game through the shader watcher** instead of running the
 printed executable directly. Both watchers must use the same build tree:
 the game checks the original shader bytes before accepting replacements.
@@ -111,6 +111,9 @@ nix develop -c env MOPPE_STUDIO="$PWD/build-ftlc/play.sock" \
   --windowed --window-size 640x360 --seed 123 \
   --world-size 2.5 --terrain-resolution 128
 ```
+
+On Apple Silicon follow the [Metal setup](../tools/ftlc/README.md#live-shaders-on-vulkan-and-metal),
+omit `nix develop -c` and use `--host build-ftlc/moppe-live`.
 
 Take a baseline shot. In [present.cc](../moppe/renderer/shaders/ftlc/present.cc),
 change `return rgba (mapped, 1.0f);` to `return rgba (mapped * 0.5f, 1.0f);`.
@@ -133,5 +136,5 @@ caches also refresh when their own shaders change.
 
 On `Keeping last shaders`, fix the error and save again. Restart both
 processes for a host layout change. For shader-only runs, the
-[Vulkan guide](../tools/ftlc/README.md#live-shaders-on-vulkan)
+[shader guide](../tools/ftlc/README.md#live-shaders-on-vulkan-and-metal)
 uses the ordinary Clang build and shows how to check the whole library.

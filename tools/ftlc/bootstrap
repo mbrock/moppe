@@ -36,10 +36,6 @@ fi
 shaders=false
 if [[ ${1:-} == --shaders ]]; then
   shift
-  if [[ $target != x64-linux ]]; then
-    echo 'FTLC shader edits need x86-64 Linux and Vulkan' >&2
-    exit 1
-  fi
   shaders=true
 elif [[ -n ${FTLC_LIVE:-} && $FTLC_LIVE != 0 ]]; then
   if [[ -n ${FTLC_EDIT:-} ]]; then
@@ -57,6 +53,9 @@ fi
 if $shaders; then
   revision=81767e615402c671ed1a3d32271dceb77a06cfed
   export FTLC_ROOT=${FTLC_SHADER_ROOT:-}
+  if [[ $target == a64-macos ]]; then
+    export SPIRV_HEADERS=${SPIRV_HEADERS:-/opt/homebrew/include}
+  fi
   flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
 elif [[ $FTLC_NATIVE == 1 ]]; then
   revision=ff088dd766e2e503d0b5c3658f4d1d21ba8de4a3

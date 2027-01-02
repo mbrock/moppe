@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Compile and live-edit C++ shaders against the running Vulkan build's ABI."""
+"""Compile and live-edit C++ shaders against the Vulkan or Metal build's ABI."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess as sp
 import sys
@@ -12,6 +13,21 @@ import tempfile
 import time
 
 from port import interface, stage_io, starter
+
+
+def metal_source(path, stage):
+    # Preserve sparse Vulkan slots, then undo NHAL's set-0 family offsets.
+    # Metal storage textures start at 16, Vulkan's at 32. Buffers match.
+    flags = ['--flip-vert-y'] if stage == 'vertex' else []
+    source = sp.check_output(['spirv-cross', path, '--msl', '--msl-version',
+                              '30000', '--msl-decoration-binding', *flags], text=True)
+
+    def binding(match):
+        family, slot = match.groups()
+        base = 16 if family == 'texture' else 48
+        return f'[[{family}({int(slot) - base})]]'
+
+    return re.sub(r'\[\[(texture|sampler)\((\d+)\)\]\]', binding, source).encode()
 
 
 def contract(paths):
@@ -26,12 +42,14 @@ def contract(paths):
 
 
 class Program:
-    def __init__(self, source, reference, compiler, work):
+    def __init__(self, source, reference, compiler, work, metal=None):
         self.source = source
         self.name = source.stem
         meta = json.loads((reference / (self.name + '.json')).read_text())
         original = {s['stage']: reference / s['spirv'] for s in meta['stages']}
-        self.original = {s: p.read_bytes() for s, p in original.items()}
+        self.metal = metal
+        self.original = {s: (metal / p.with_suffix('.metal').name if metal else p).read_bytes()
+                         for s, p in original.items()}
         # Like Luv, let the driver fuse arithmetic in shader code. Rounding
         # matters for tiny triangles such as flakes in the snow pass.
         self.command = [compiler / 'build/ftlc', '-ffp-contract=fast',
@@ -94,7 +112,8 @@ class Program:
             for key in expected.keys() | actual[stage].keys():
                 if actual[stage].get(key) != expected.get(key):
                     raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
-        return {s: p.read_bytes() for s, p in self.outputs.items()}
+        return {s: metal_source(p, s) if self.metal else p.read_bytes()
+                for s, p in self.outputs.items()}
 
     def check_targets(self):
         profiles = {'vertex': 'vs_6_0', 'fragment': 'ps_6_0', 'compute': 'cs_6_0'}
@@ -147,6 +166,16 @@ def run(args, work):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
+    metal = None
+    if sys.platform == 'darwin':
+        metal = ref
+        ref = ref.with_name(ref.name + '-spirv')
+        suite = 'demo' if args.demo else 'world'
+        # Refresh both references together. Stale host MSL must fail the
+        # byte check rather than silently validating against a newer layout.
+        msl = 'nhal-demo' if args.demo else 'moppe_nhal_world_msl'
+        sp.run(['cmake', '--build', args.build, '--target', msl, f'moppe_nhal_{suite}_spirv'],
+               check=True, stdout=sys.stderr)
     if args.starter:
         print(starter(ref / (args.starter + '.json'), probe=False))
         return 0
@@ -176,7 +205,7 @@ def run(args, work):
         missing = {p.stem for p in ref.glob('*.json')} - sources.keys()
         if missing:
             raise ValueError(f'missing FTLC programs: {sorted(missing)}')
-    programs = [Program(p, ref, args.compiler, work) for p in sources.values()]
+    programs = [Program(p, ref, args.compiler, work, metal) for p in sources.values()]
     if not programs:
         raise ValueError('no shader sources')
     snapshot = work / 'shaders.bin'
@@ -246,8 +275,10 @@ def run(args, work):
                     print('Translated MSL, validated WGSL and compiled DXIL for every stage')
                 return 0
             if child is None:
-                exe = args.host or args.build / ('nhal-demo' if args.demo else 'moppe')
-                child = sp.Popen([exe, *args.game], env=dict(os.environ, MOPPE_VULKAN_SHADERS=str(snapshot)))
+                game = 'moppe.app/Contents/MacOS/moppe' if metal else 'moppe'
+                exe = args.host or args.build / ('nhal-demo' if args.demo else game)
+                key = 'MOPPE_METAL_SHADERS' if metal else 'MOPPE_VULKAN_SHADERS'
+                child = sp.Popen([exe, *args.game], env={**os.environ, key: str(snapshot)})
                 if not args.watch:
                     return child.wait()
             time.sleep(0.04)
@@ -265,7 +296,7 @@ if __name__ == '__main__':
     parser.add_argument('--compiler', type=Path, default=os.getenv('FTLC_SHADER_ROOT'),
                         help='FTLC checkout with build/ftlc')
     parser.add_argument('--build', type=Path, default=Path('build'))
-    parser.add_argument('--host', type=Path, help='launch another Vulkan executable from this build, e.g. moppe-live')
+    parser.add_argument('--host', type=Path, help='launch another executable from this build, e.g. moppe-live')
     parser.add_argument('--demo', action='store_true', help='run nhal-demo instead of Moppe')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()

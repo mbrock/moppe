@@ -5,6 +5,10 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   if(APPLE)
     set(MOPPE_NHAL_DEMO_LANGUAGE msl)
     set(MOPPE_NHAL_DEMO_EXTENSION metal)
+    add_custom_target(moppe_nhal_demo_spirv
+      COMMAND ${MOPPE_LUV_SHADERC_COMMAND} --out ${MOPPE_NHAL_SHADERS}-spirv
+        --target spirv ${CMAKE_CURRENT_SOURCE_DIR}/moppe/nhal/demo/shaders/scene.lisp
+      VERBATIM)
   else()
     set(MOPPE_NHAL_DEMO_LANGUAGE spirv)
     set(MOPPE_NHAL_DEMO_EXTENSION spv)

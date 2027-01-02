@@ -18,6 +18,7 @@
 #endif
 #include <moppe/nhal/pass_tracker.hh>
 #include <moppe/nhal/presentation.hh>
+#include <moppe/nhal/shader_edits.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/profile.hh>
 
@@ -34,6 +35,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace moppe::nhal {
@@ -158,6 +160,9 @@ namespace moppe::nhal {
       MTLWinding winding = MTLWindingCounterClockwise;
       MTLPrimitiveType primitive = MTLPrimitiveTypeTriangle;
       float depth_bias = 0, slope_scaled_depth_bias = 0;
+      using Recipe = std::variant<RenderPipelineDesc, ComputePipelineDesc>;
+      std::shared_ptr<const Recipe> recipe;
+      std::uint64_t revision = 0;
     };
 
     // Optional trace for tools/metal-scene. The GPU feedback callback can
@@ -220,6 +225,13 @@ namespace moppe::nhal {
     public:
       MetalDevice (CAMetalLayer* layer, Format surface_format)
           : m_layer (layer), m_surface_format (surface_format) {
+        // Headless terrain generation doesn't run world or demo shaders.
+        if (layer && m_edits_path && *m_edits_path) {
+          do {
+            m_edits = m_edits.read (m_edits_path, 0);
+          } while (!m_edits.revision);
+          m_last_edit = m_edits.revision;
+        }
         m_device = (layer && layer.device) ? layer.device
                                            : MTLCreateSystemDefaultDevice ();
         if (!m_device)
@@ -469,7 +481,24 @@ namespace moppe::nhal {
 
       Pipeline
       create_render_pipeline (const RenderPipelineDesc& desc) override {
+        return m_pipelines.insert<Pipeline> (compile (desc, m_edits));
+      }
+
+      MetalPipeline compile (RenderPipelineDesc desc,
+                             const ShaderEdits<std::string>& edits) {
         const Program& program = *desc.program;
+        MetalPipeline pipeline;
+        if (edits.revision && edits.programs.contains (program.name)) {
+          const auto& edit = *edits.programs.at (program.name);
+          edit.vertex.check (desc.vertex);
+          edit.fragment.check (desc.fragment);
+          // The host retains the sources and Program, but not the label.
+          desc.label = nullptr;
+          pipeline.recipe = std::make_shared<MetalPipeline::Recipe> (desc);
+          pipeline.revision = edits.revision;
+          desc.vertex = edit.vertex.code ();
+          desc.fragment = edit.fragment.code ();
+        }
         MTLRenderPipelineDescriptor* d =
           [[MTLRenderPipelineDescriptor alloc] init];
         d.vertexFunction = function (desc.vertex.msl, program.vertex_entry);
@@ -501,7 +530,6 @@ namespace moppe::nhal {
           d.inputPrimitiveTopology = MTLPrimitiveTopologyClassLine;
 
         NSError* error = nil;
-        MetalPipeline pipeline;
         pipeline.state = [m_device newRenderPipelineStateWithDescriptor:d
                                                                   error:&error];
         if (!pipeline.state)
@@ -530,15 +558,28 @@ namespace moppe::nhal {
                              : desc.topology == Topology::line_list
                                ? MTLPrimitiveTypeLine
                                : MTLPrimitiveTypeTriangle;
-        return m_pipelines.insert<Pipeline> (pipeline);
+        return pipeline;
       }
 
       Pipeline
       create_compute_pipeline (const ComputePipelineDesc& desc) override {
+        return m_pipelines.insert<Pipeline> (compile (desc, m_edits));
+      }
+
+      MetalPipeline compile (ComputePipelineDesc desc,
+                             const ShaderEdits<std::string>& edits) {
         @autoreleasepool {
           const Program& program = *desc.program;
           NSError* error = nil;
           MetalPipeline pipeline;
+          if (edits.revision && edits.programs.contains (program.name)) {
+            const auto& edit = *edits.programs.at (program.name);
+            edit.compute.check (desc.compute);
+            desc.label = nullptr;
+            pipeline.recipe = std::make_shared<MetalPipeline::Recipe> (desc);
+            pipeline.revision = edits.revision;
+            desc.compute = edit.compute.code ();
+          }
           pipeline.compute = [m_device
             newComputePipelineStateWithFunction:function (desc.compute.msl,
                                                           program.compute_entry,
@@ -551,8 +592,44 @@ namespace moppe::nhal {
             MTLSizeMake (std::max (1u, program.workgroup_size[0]),
                          std::max (1u, program.workgroup_size[1]),
                          std::max (1u, program.workgroup_size[2]));
-          return m_pipelines.insert<Pipeline> (pipeline);
+          return pipeline;
         }
+      }
+
+      std::uint64_t pipeline_revision (Pipeline handle) override {
+        return m_pipelines[handle].revision;
+      }
+
+      void reload_shaders () {
+        std::vector<std::pair<MetalPipeline*, MetalPipeline>> pending;
+        decltype (m_edits) next;
+        try {
+          next = m_edits.read (m_edits_path, m_last_edit);
+          if (!next.revision)
+            return;
+          m_last_edit = next.revision;
+          m_edits.validate (next);
+          m_pipelines.each ([&] (MetalPipeline& row) {
+            if (!row.recipe)
+              return;
+            std::visit (
+              [&] (const auto& desc) {
+                const auto name = desc.program->name;
+                if (next.programs.at (name) != m_edits.programs.at (name))
+                  pending.emplace_back (&row, compile (desc, next));
+              },
+              *row.recipe);
+          });
+        } catch (const std::exception& e) {
+          std::cerr << "NHAL: shader edit rejected: " << e.what () << '\n';
+          return;
+        }
+        // Keep every old variant alive until its last submission completes.
+        for (auto& [row, replacement] : pending)
+          retire (std::exchange (*row, std::move (replacement)));
+        m_edits = std::move (next);
+        std::cerr << "NHAL: shader revision " << m_edits.revision << ", "
+                  << pending.size () << " pipelines replaced\n";
       }
 
       void destroy (Buffer buffer) override {
@@ -566,7 +643,10 @@ namespace moppe::nhal {
       }
 
       void destroy (Pipeline pipeline) override {
-        MetalPipeline p = m_pipelines.take (pipeline);
+        retire (m_pipelines.take (pipeline));
+      }
+
+      void retire (const MetalPipeline& p) {
         if (p.state)
           m_retired_objects.retire (m_serial, p.state);
         if (p.depth)
@@ -632,6 +712,8 @@ namespace moppe::nhal {
       }
 
       bool begin_frame () override {
+        if (m_edits.revision)
+          reload_shaders ();
         if (m_costs)
           m_costs->recording.begin = steady_seconds ();
         const std::uint64_t next = m_serial + 1;
@@ -1160,6 +1242,11 @@ namespace moppe::nhal {
         if (costs)
           costs->submitted (commit_serial);
         [m_queue commit:commands count:1 options:options];
+        if (m_edits.revision != m_submitted_edit) {
+          m_submitted_edit = m_edits.revision;
+          std::cerr << "NHAL: submitted frame " << m_serial
+                    << " with shader revision " << m_submitted_edit << '\n';
+        }
         [m_queue signalEvent:m_event value:m_serial];
         m_submitted = m_serial;
         if (m_drawable) {
@@ -1377,7 +1464,10 @@ namespace moppe::nhal {
         key.reserve (source.size () + 2);
         key.append (precise_math ? "P:" : "D:");
         key.append (source);
-        __strong id<MTLLibrary>& library = m_libraries[key];
+        // A session may compile thousands of distinct source strings.
+        __strong id<MTLLibrary> transient = nil;
+        __strong id<MTLLibrary>& library =
+          m_edits.revision ? transient : m_libraries[key];
         if (!library) {
           MTLCompileOptions* options = [[MTLCompileOptions alloc] init];
           options.languageVersion = MTLLanguageVersion4_0;
@@ -1747,6 +1837,9 @@ namespace moppe::nhal {
       Table<MetalBuffer> m_buffers;
       Table<MetalTexture> m_textures;
       Table<MetalPipeline> m_pipelines;
+      const char* m_edits_path = moppe::environment ("MOPPE_METAL_SHADERS");
+      ShaderEdits<std::string> m_edits;
+      std::uint64_t m_last_edit = 0, m_submitted_edit = 0;
       Retirement<id<MTLAllocation>> m_retired_allocations;
       Retirement<id> m_retired_objects;
 

@@ -22,8 +22,8 @@
 #include <moppe/nhal/buffer_page.hh>
 #include <moppe/nhal/pass_tracker.hh>
 #include <moppe/nhal/presentation.hh>
+#include <moppe/nhal/shader_edits.hh>
 #include <moppe/nhal/table.hh>
-#include <moppe/nhal/vulkan/shader_edits.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
 #include <moppe/startup_batch.hh>
 #ifdef MOPPE_VULKAN_RAY_QUERY
@@ -816,23 +816,13 @@ namespace moppe::nhal {
           VkPipeline pipeline;
         };
         std::vector<Pending> pending;
-        vulkan::ShaderEdits next;
+        decltype (m_edits) next;
         try {
           next = m_edits.read (m_edits_path, m_last_edit);
           if (!next.revision)
             return;
           m_last_edit = next.revision;
-          if (next.programs.size () != m_edits.programs.size ())
-            throw std::runtime_error ("live program set changed");
-          for (const auto& [name, edit] : next.programs) {
-            const auto& old = m_edits.programs.at (name);
-            if (edit == old)
-              continue;
-            if (edit->vertex.original != old->vertex.original ||
-                edit->fragment.original != old->fragment.original ||
-                edit->compute.original != old->compute.original)
-              throw std::runtime_error ("live shader reference changed");
-          }
+          m_edits.validate (next);
           m_pipelines.each ([&] (VkPipelineRow& row) {
             if (!row.recipe)
               return;
@@ -3210,7 +3200,7 @@ namespace moppe::nhal {
       std::string m_probe_path, m_probe_stage;
       std::ofstream m_probe_results;
       const char* m_edits_path = moppe::environment ("MOPPE_VULKAN_SHADERS");
-      vulkan::ShaderEdits m_edits;
+      ShaderEdits<std::vector<std::uint32_t>> m_edits;
       std::uint64_t m_last_edit = 0;
       std::uint64_t m_submitted_edit = 0;
       double m_ms_per_tick = 1e-6;
