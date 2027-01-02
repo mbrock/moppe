@@ -466,6 +466,51 @@ namespace moppe::game {
         lights.push_back (origin.world (bulb));
       }
 
+      // A painted truss at the lake entrance, set against the front
+      // bent. Leave daylight through the gable above the carrying aisle.
+      void entrance () const {
+        const auto z = bay.front + .108f * m;
+        const auto y = bay.tie + .1f * m;
+        timber (
+          {}, y, z, WorkBay::span + .26f * m, .148f * m, .066f * m, paint);
+        for (int s : { -1, 1 }) {
+          const auto x = s * half;
+          sloping (x, y, -s * half, rise, z, .117f * m, .058f * m, paint);
+          sloping (s * 1.25f * m,
+                   y,
+                   -s * .72f * m,
+                   .995f * m,
+                   z,
+                   .088f * m,
+                   .048f * m,
+                   spruce);
+          dl.material (.52f, .61f, 0);
+          for (auto dx : { x, s * 1.25f * m }) {
+            emit_cyl_z (dl,
+                        dx,
+                        y,
+                        z + .031f * m,
+                        z + .04f * m,
+                        .048f * m,
+                        .048f * m,
+                        10,
+                        iron,
+                        iron);
+            emit_cyl_z (dl,
+                        dx,
+                        y,
+                        z + .039f * m,
+                        z + .061f * m,
+                        .024f * m,
+                        .024f * m,
+                        6,
+                        iron,
+                        silver);
+          }
+          dl.material (0, .8f, 0);
+        }
+      }
+
       void tools () const {
         const auto s = bay.side ();
         const auto x = s * 2.39f * m;
@@ -488,7 +533,14 @@ namespace moppe::game {
                 .042f * m,
                 2.31f * m,
                 spruce);
-        for (int i : { -1, 1 })
+        for (int i : { -1, 1 }) {
+          timber (s * 2.536f * m,
+                  y + .47f * m,
+                  z + i * .78f * m,
+                  .106f * m,
+                  .92f * m,
+                  .088f * m,
+                  pine);
           sloping (s * half,
                    y + .064f * m,
                    -s * .243f * m,
@@ -497,21 +549,54 @@ namespace moppe::game {
                    .045f * m,
                    .062f * m,
                    pine);
+        }
+        timber (s * 2.565f * m,
+                y + .47f * m,
+                z,
+                .05f * m,
+                1.31f * m,
+                .063f * m,
+                pine);
+        // A retaining strip traps the blades against the cleat. The
+        // shoulders of the mallet and the square rest on its top edge.
+        const auto dx = x - s * .057f * m;
+        timber (x - s * .094f * m,
+                y + .64f * m,
+                z,
+                .028f * m,
+                .06f * m,
+                2.31f * m,
+                paint);
+        for (auto offset : { -1.09f * m, -.218f * m, .083f * m, 1.09f * m })
+          timber (
+            dx, y + .64f * m, z + offset, .052f * m, .06f * m, .052f * m, pine);
         // Chisels, mallet and a square on the wall.
         for (int i = 0; i < 6; ++i) {
-          const auto dz = z + .20f * m + i * .12f * m;
-          const auto dx = x - s * .053f * m;
+          const auto dz = z + .15f * m + i * .086f * m;
           const auto r = (.014f + i * .0016f) * m;
+          dl.material (.82f, .32f, 0);
+          building_box (dl,
+                        dx - .005f * m,
+                        y + .365f * m,
+                        dz - r,
+                        dx + .005f * m,
+                        y + .503f * m,
+                        dz + r,
+                        silver,
+                        nullptr,
+                        .001f * m);
           emit_cyl_y (dl,
                       dx,
                       dz,
-                      y + .37f * m,
-                      y + .659f * m,
+                      y + .50f * m,
+                      y + .68f * m,
                       r * .56f,
                       r * .45f,
                       8,
                       iron);
-          emit_cyl_y (dl, dx, dz, y + .64f * m, y + .69f * m, r, r, 8, brass);
+          emit_cyl_y (
+            dl, dx, dz, y + .67f * m, y + .69f * m, .026f * m, r, 8, brass);
+          dl.material (0, .48f, .08f);
           emit_cyl_y (dl,
                       dx,
                       dz,
@@ -522,7 +607,7 @@ namespace moppe::game {
                       9,
                       i % 2 ? paint : tar);
         }
-        const auto dx = x - s * .057f * m;
+        dl.material (0, .72f, 0);
         emit_cyl_y (dl,
                     dx,
                     z - .074f * m,
@@ -533,33 +618,38 @@ namespace moppe::game {
                     10,
                     pine);
         timber (dx,
-                y + .718f * m,
+                y + .716f * m,
                 z - .074f * m,
                 .077f * m,
                 .092f * m,
                 .208f * m,
                 spruce);
         timber (dx,
-                y + .732f * m,
+                y + .6985f * m,
                 z - .458f * m,
-                .025f * m,
+                .066f * m,
                 .057f * m,
                 .397f * m,
                 tar);
-        timber (dx,
-                y + .511f * m,
-                z - .624f * m,
-                .019f * m,
-                .419f * m,
-                .039f * m,
-                silver);
+        dl.material (.78f, .38f, 0);
+        building_box (dl,
+                      dx - .004f * m,
+                      y + .302f * m,
+                      z - .644f * m,
+                      dx + .004f * m,
+                      y + .69f * m,
+                      z - .604f * m,
+                      silver,
+                      nullptr,
+                      .001f * m);
         const auto shelf = y + .244f * m;
         for (int i = 0; i < 3; ++i) {
-          const auto dz = z + .48f * m + i * .195f * m;
+          const auto dz = z + .70f * m + i * .18f * m;
           const auto lid = shelf + (.175f - i * .031f) * m;
           const auto r = .083f * m;
+          dl.material (i == 0 ? 0 : .72f, .43f, .1f);
           emit_cyl_y (dl,
-                      dx,
+                      dx - s * .055f * m,
                       dz,
                       shelf,
                       lid,
@@ -569,8 +659,9 @@ namespace moppe::game {
                       i == 0   ? paint
                       : i == 1 ? iron
                                : brass);
+          dl.material (.8f, .34f, 0);
           emit_cyl_y (dl,
-                      dx,
+                      dx - s * .055f * m,
                       dz,
                       lid,
                       lid + .015f * m,
@@ -578,8 +669,9 @@ namespace moppe::game {
                       r + .004f * m,
                       16,
                       silver);
+          dl.material (0, .85f, 0);
           emit_cyl_y (dl,
-                      dx,
+                      dx - s * .055f * m,
                       dz,
                       shelf + .038f * m,
                       shelf + .072f * m,
@@ -588,6 +680,24 @@ namespace moppe::game {
                       16,
                       birch);
         }
+        // The wedge pins the plane iron against its sloping bed.
+        dl.material (.78f, .34f, 0);
+        dl.push ();
+        dl.translate (displacement (dx, shelf, z - .836f * m));
+        dl.rotate (-.72f * u::rad, mesh_primitives::axis_x);
+        building_box (dl,
+                      -.027f * m,
+                      {},
+                      -.005f * m,
+                      .027f * m,
+                      .168f * m,
+                      .005f * m,
+                      silver,
+                      nullptr,
+                      .001f * m);
+        dl.material (0, .54f, 0);
+        timber ({}, .101f * m, .017f * m, .045f * m, .086f * m, .024f * m, tar);
+        dl.pop ();
         timber (dx,
                 shelf + .037f * m,
                 z - .868f * m,
@@ -595,13 +705,6 @@ namespace moppe::game {
                 .074f * m,
                 .322f * m,
                 pine);
-        timber (dx,
-                shelf + .092f * m,
-                z - .921f * m,
-                .041f * m,
-                .116f * m,
-                .046f * m,
-                tar);
         emit_cyl_y (dl,
                     dx,
                     z - .779f * m,
@@ -722,20 +825,84 @@ namespace moppe::game {
           x, y - .44f * m, z, 2 * b.half_width, .88f * m, 2 * b.half_length);
         if (!vice)
           return;
-        // The red screw and tommy bar of a wooden face vice.
+        // Tie the end frames together and back the fixed jaw with an apron.
+        timber (x, y - .5f * m, z, .087f * m, .117f * m, 2 * b.rail_z, tar);
+        const auto edge = x - side * b.half_width;
+        timber (edge + side * .016f * m,
+                y - .14f * m,
+                z,
+                .032f * m,
+                .124f * m,
+                2 * b.half_length,
+                pine);
+        // Flush dog plugs outside the plank bed.
+        for (int i = -4; i <= 4; ++i) {
+          const auto dz = z + i * b.rail_z / 4;
+          const auto r = abs (i) == 4 ? .016f * m : .012f * m;
+          emit_cyl_y (dl,
+                      edge + side * .075f * m,
+                      dz,
+                      y - .005f * m,
+                      y + .001f * m,
+                      r,
+                      r,
+                      8,
+                      tar);
+        }
         const auto hook = x - side * (b.half_width + .04f * m);
         const auto jaw = z - .68f * m;
         timber (hook, y - .094f * m, jaw, .08f * m, .188f * m, .36f * m, paint);
         dl.material (.6f, .46f, .1f);
         const auto screw = hook - side * .098f * m;
-        dl.color (iron);
-        dl.begin (render::Prim::Triangles);
-        render::tube (dl,
-                      displacement (hook, y - .119f * m, jaw),
-                      displacement (screw, y - .119f * m, jaw),
-                      .043f * m,
-                      12);
-        dl.end ();
+        // Work outwards from the apron on either hand of the bay.
+        dl.push ();
+        dl.translate (displacement (edge, y - .119f * m, jaw));
+        dl.mult (Mat4::basis (
+          { 0, 0, float (side) }, { 0, 1, 0 }, { float (-side), 0, 0 }));
+        emit_cyl_z (dl,
+                    {},
+                    {},
+                    .078f * m,
+                    .092f * m,
+                    .061f * m,
+                    .061f * m,
+                    12,
+                    iron,
+                    iron);
+        emit_cyl_z (dl,
+                    {},
+                    {},
+                    .09f * m,
+                    .167f * m,
+                    .039f * m,
+                    .039f * m,
+                    12,
+                    iron,
+                    silver);
+        for (int s : { -1, 1 }) {
+          emit_cyl_z (dl,
+                      s * .128f * m,
+                      {},
+                      .078f * m,
+                      .096f * m,
+                      .017f * m,
+                      .017f * m,
+                      6,
+                      iron,
+                      silver);
+          emit_cyl_z (dl,
+                      side * (z - jaw) + s * b.rail_z,
+                      {},
+                      -.003f * m,
+                      .014f * m,
+                      .02f * m,
+                      .02f * m,
+                      6,
+                      iron,
+                      iron);
+        }
+        dl.pop ();
+        dl.material (0, .51f, .08f);
         emit_cyl_y (dl,
                     screw,
                     jaw,
@@ -745,6 +912,16 @@ namespace moppe::game {
                     .017f * m,
                     9,
                     spruce);
+        dl.material (.75f, .35f, 0);
+        emit_cyl_y (dl,
+                    screw,
+                    jaw,
+                    y - .052f * m,
+                    y - .024f * m,
+                    .025f * m,
+                    .025f * m,
+                    9,
+                    brass);
         emit_cyl_y (dl,
                     screw,
                     jaw,
@@ -780,6 +957,7 @@ namespace moppe::game {
     for (const auto& b : frame.bay.bents)
       frame.bent (b);
     frame.canopy (roof, false);
+    frame.entrance ();
     frame.shelter ();
     frame.table (true);
     frame.tools ();
