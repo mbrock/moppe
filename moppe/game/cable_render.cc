@@ -190,9 +190,9 @@ namespace moppe::game {
         box (steel, metres (s * 2.4f, 2, 0), metres (.25f, 7, .38f));
         box (pine, metres (s * 2, 1.4f, -.6f), metres (1.4f, .22f, 6.2f));
       }
-      box (steel, metres (0, 5.49f, 0), metres (5, .31f, .55f));
+      box (steel, metres (.55f, 5.49f, 0), metres (6.35f, .38f, .63f));
       sheave (metres (0, 5.44f, 0), spin);
-      sheave (metres (1.85f, 5.44f, 0), spin);
+      sheave (metres (3.2f, 5.44f, 0), spin);
       lit (metres (2.4f, 2.7f, -.24f),
            line.repaired () || line.pulls > line.catches);
       lit (metres (2.4f, 2.35f, -.24f), line.latched & CableSignal::power);
@@ -218,15 +218,15 @@ namespace moppe::game {
       dl.pop ();
       lit (metres (-.5f, 1.4f, 1.75f), line.latched & CableSignal::power);
     }
-    for (auto x : { 0.f, 1.85f }) {
+    for (auto x : { 0.f, 3.2f }) {
       Object rope (dl);
       dl.translate (along (c.right, x * u::m));
       dl.color (dark);
       dl.begin (render::Prim::Triangles);
       auto last = c.cable ({});
-      for (int i = 1; i <= 96; ++i) {
-        const auto p = c.cable ((i / 96.f) * proportion[one]);
-        render::tube (dl, last, p, .058f * u::m, 6);
+      for (int i = 1; i <= 256; ++i) {
+        const auto p = c.cable ((i / 256.f) * proportion[one], x != 0.f);
+        render::tube (dl, last, p, .105f * u::m, 8);
         last = p;
       }
       dl.end ();
@@ -237,7 +237,15 @@ namespace moppe::game {
       const auto height =
         meters_value (y_of (c.cable (.5f * proportion[one])) - y_of (c.tower)) +
         3.f;
-      box (steel, metres (0, .87f, 0), metres (7, .31f, 2.4f));
+      box (steel, metres (.4f, .87f, 0), metres (7.6f, .51f, 2.4f));
+      for (auto side : { -1.f, 1.f }) {
+        box (
+          honey, metres (.4f, 1.61f, side * 1.12f), metres (7.6f, .11f, .11f));
+        for (int i = -3; i <= 4; ++i)
+          box (
+            honey, metres (i, 1.37f, side * 1.12f), metres (.09f, .57f, .09f));
+        lit (metres (.4f + side * 3.7f, 1.84f, 0), line.repaired ());
+      }
       for (const auto s : { -1.f, 1.f }) {
         bar (steel,
              metres (-2.6f, -height, s * 1.7f),
@@ -248,7 +256,7 @@ namespace moppe::game {
                metres (-2.6f, -i * 3.f, s),
                metres (-2.6f, -i * 3.f - 3, -s),
                .086f * u::m);
-        for (auto x : { 0.f, 1.85f })
+        for (auto x : { 0.f, 3.2f })
           sheave (metres (x, .43f, s * .65f), spin);
       }
     }
@@ -256,10 +264,12 @@ namespace moppe::game {
       Object cradle (dl);
       place (c.trolley ());
       dl.rotate (c.tilt (), 0, 0, 1);
-      box (honey, metres (0, -.085f, 0), metres (1.56f, .17f, 1.95f));
+      box (honey, metres (0, -.13f, 0), metres (1.67f, .26f, 2.08f));
+      box (dark, metres (0, -.28f, 0), metres (1.49f, .09f, 1.88f));
+      oval (steel, metres (0, 3.4f, 0), metres (.25f, .25f, .44f));
       for (auto s : { -1.f, 1.f }) {
         bar (
-          steel, metres (0, 3.4f, 0), metres (0, .86f, s * .9f), .07f * u::m);
+          steel, metres (0, 3.4f, 0), metres (0, .86f, s * .9f), .105f * u::m);
         box (honey, metres (s * .72f, .86f, 0), metres (.09f, .105f, 1.94f));
         box (honey, metres (0, .86f, s * .91f), metres (1.5f, .11f, .1f));
         for (auto x : { -.72f, .72f })
@@ -271,7 +281,20 @@ namespace moppe::game {
     {
       Object cabin (dl);
       place (c.cabin ());
-      box (dark, metres (0, 2.94f, 0), metres (.2f, 1, .25f));
+      dl.rotate (c.roll (), 0, 0, 1);
+      box (dark, metres (0, 2.94f, 0), metres (.29f, 1, .36f));
+      box (steel, metres (0, 3.4f, 0), metres (.43f, .34f, 1.42f));
+      for (auto s : { -1.f, 1.f }) {
+        bar (
+          steel, metres (0, 3.1f, 0), metres (0, 2.45f, s * 1.2f), .09f * u::m);
+        oval (honey, metres (0, 3.4f, s * .49f), metres (.28f, .23f, .23f));
+        box (steel, metres (s * 1.26f, -.1f, 0), metres (.19f, .24f, 3.12f));
+        dl.lit (false);
+        for (auto x : { -1.f, 1.f })
+          oval (
+            honey, metres (x, .35f, s * 1.5f), metres (.105f, .105f, .055f));
+        dl.lit (true);
+      }
       box (red, metres (0, 2.27f, 0), metres (2.84f, .25f, 3.14f));
       box (milk, metres (0, 2.42f, 0), metres (2.7f, .08f, 3));
       box (dark, metres (0, -.14f, 0), metres (2.48f, .25f, 2.84f));

@@ -40,6 +40,31 @@ namespace {
   }
 }
 
+MOPPE_TEST (the_cabin_load_follows_it_across_the_fixed_pylon) {
+  CableCar car;
+  car.top = position (Vec3 (0, 120, 0));
+  car.bottom = position (Vec3 (0, 80, 1000));
+  car.span = 1000.f * u::m;
+  car.rise = 35.f * u::m;
+  car.right = unit_direction (Vec3 (1, 0, 0));
+  const auto quarter = .25f * proportion[one];
+  const auto midpoint = .5f * proportion[one];
+  const auto first = car.cable (quarter);
+  const auto second = car.cable (3.f * quarter);
+  const auto support = car.cable (midpoint);
+  car.line.crossing = 60.f * u::s;
+  MOPPE_CHECK (y_of (car.cable (quarter)) < y_of (first));
+  MOPPE_CHECK (car.cable (3.f * quarter) == second);
+  MOPPE_CHECK (car.cable (midpoint) == support);
+  car.line.crossing = 120.f * u::s;
+  MOPPE_CHECK (car.cable (quarter) == first);
+  MOPPE_CHECK (y_of (car.cable (3.f * quarter)) < y_of (second));
+  MOPPE_CHECK (car.cable (midpoint) == support);
+  MOPPE_CHECK (abs (x_of (car.cabin ())) > .01f * u::m);
+  car.line.crossing = CableSignal::duration;
+  MOPPE_CHECK (abs (x_of (car.cabin ())) < .001f * u::m);
+}
+
 MOPPE_TEST (cable_stations_latch_across_late_packets_but_not_replays) {
   auto lower = companion_test_walker (2.f, 1.);
   lower.cable = { .outing = 8,

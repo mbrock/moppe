@@ -72,9 +72,10 @@ namespace moppe::game {
     Action action = none;
     const char* label () const;
     const char* cue () const;
-    position_t cable (proportion_t along_line) const;
+    position_t cable (proportion_t along_line, bool service = false) const;
     position_t trolley () const;
     position_t cabin () const;
+    radians_t roll () const;
     radians_t tilt () const;
     static constexpr auto centre = .18f * u::rad;
     void compose (struct FrameViewInput&) const;

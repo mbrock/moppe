@@ -1452,9 +1452,12 @@ build, test, and change the code; read this when working on a feature.
     Board from any station. Step out to wait for a friend, or stay aboard
     together for four seconds to leave. The crossing lasts three minutes.
     Choose Supper at the far end, then Stand up to explore the village.
+  - The weight of the cabin bends only its current span. Watch the hanger
+    swing after departure and the rope rebound as the wheels pass the tower.
   - `MOPPE_WALK=cable` starts on skis. For captures use `cablehut`,
-    `cablemotor`, `cablepylon`, `cableride` or `cablesupper` on seed 123
-    with `--world-size 10`. These start mid-scene with live controls.
+    `cablemotor`, `cablehaul`, `cablepylon`, `cablegondola`, `cableride`,
+    `cabletower` or `cablesupper` on seed 123 with `--world-size 10`.
+    These start mid-scene with live controls.
 - Pogo stick (`moppe/mov/pogo.*`, `moppe/game/pogo_render.*`). On foot
   outside water and camp, press `B` to hop on, then `B` or `F` to put it
   away (`Doing::pogoing ()`). On snow or ice, choose it on the equipment wheel.

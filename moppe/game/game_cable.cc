@@ -10,6 +10,25 @@ namespace moppe::game {
     constexpr auto clearance = 5.f * u::m;
     constexpr auto hanger = 3.4f * u::m;
     constexpr auto reach = 10.f * u::m;
+    constexpr auto slack = .048f;
+    constexpr auto payload = .018f;
+
+    // Impulse response of the hanger or the much stiffer rope. Sample
+    // from the shared travel clock so joining mid-swing needs no warmup.
+    auto rebound (seconds_t age, radians_per_second_t rate) {
+      if (age < seconds_t {})
+        return 0.f;
+      return std::exp (-.32f * seconds_value (age)) * libm::sin (age * rate);
+    }
+
+    auto carriage (const CableSignal& line, bool service) {
+      if (service)
+        return .476f + .036f * seconds_value (line.travel) /
+                         seconds_value (line.approach);
+      const auto t =
+        seconds_value (line.crossing) / seconds_value (line.duration);
+      return t * t * (3.f - 2.f * t);
+    }
   }
 
   const char* CableCar::label () const {
@@ -56,34 +75,63 @@ namespace moppe::game {
     return "One rider to the cradle by the yellow flags";
   }
 
-  position_t CableCar::cable (proportion_t at) const {
+  position_t CableCar::cable (proportion_t at, bool service) const {
     const auto t = at.numerical_value_in (one);
     const auto tent = 1.f - std::abs (2.f * t - 1.f);
-    const auto sag = tent * (1.f - tent) * span * .033f;
+    // Superpose the weight of the rope (parabola) and a travelling
+    // point load (two straight segments), pinned at all three supports.
+    const auto load = cable::carriage (line, service);
+    const auto x = 2.f * t - (load < .5f ? 0.f : 1.f);
+    const auto a = 2.f * load - (load < .5f ? 0.f : 1.f);
+    const auto influence = std::max (0.f, std::min (x, a) - x * a);
+    const auto tension =
+      service && line.trims <= line.catches && !line.repaired ()
+        ? 1.f + .11f * libm::sin (swing * (4.8f * u::rad / u::s))
+        : 1.f;
+    const auto sag =
+      span * (tent * (1.f - tent) * cable::slack * tension +
+              influence * cable::payload * (service ? .5f : 1.f));
+    const auto age = service ? line.travel - line.pull * line.catches
+                             : line.crossing - .5f * line.duration;
+    const auto bounce = cable::rebound (age, 5.7f * u::rad / u::s) * .46f *
+                        u::m * std::min (1.f, influence * 56.f);
     return top + (bottom - top) * t +
-           as_move (along (cable::up, cable::clearance + rise * tent - sag));
+           as_move (
+             along (cable::up, cable::clearance + rise * tent - sag + bounce));
+  }
+
+  radians_t CableCar::roll () const {
+    const auto t = line.crossing;
+    const auto exposed = std::clamp (
+      seconds_value (std::min (t, line.duration - t)) / 6.f, 0.f, 1.f);
+    constexpr auto rate = 1.7f * u::rad / u::s;
+    const auto wind = .112f * libm::sin (t * rate) +
+                      .052f * libm::sin (t * (.73f * u::rad / u::s));
+    return (exposed * wind + .17f * cable::rebound (t, rate) -
+            .26f * cable::rebound (t - line.duration * .5f, rate)) *
+           u::rad;
   }
 
   radians_t CableCar::tilt () const {
     if (line.repaired ())
       return {};
-    const auto amplitude = (.46f - .075f * line.catches) * u::rad;
-    return amplitude * libm::sin (swing * (2.4f * u::rad / u::s));
+    const auto phase = swing * (2.4f * u::rad / u::s);
+    const auto amplitude = (.44f - .062f * line.catches) * u::rad;
+    return amplitude *
+           libm::sin (phase + .24f * libm::sin (.46f * phase) * u::rad);
   }
 
   position_t CableCar::trolley () const {
-    const auto t = seconds_value (line.travel) / seconds_value (line.approach);
-    return cable ((.476f + .036f * t) * proportion[one]) +
+    return cable (cable::carriage (line, true) * proportion[one], true) +
            as_move (
-             along (right, 1.85f * u::m + cable::hanger * libm::sin (tilt ())) -
+             along (right, 3.2f * u::m + cable::hanger * libm::sin (tilt ())) -
              along (cable::up, cable::hanger * libm::cos (tilt ())));
   }
 
   position_t CableCar::cabin () const {
-    const auto t =
-      seconds_value (line.crossing) / seconds_value (line.duration);
-    return cable ((t * t * (3.f - 2.f * t)) * proportion[one]) -
-           as_move (along (cable::up, cable::hanger));
+    return cable (cable::carriage (line, false) * proportion[one]) +
+           as_move (along (right, cable::hanger * libm::sin (roll ())) -
+                    along (cable::up, cable::hanger * libm::cos (roll ())));
   }
 
   void MoppeGame::start_cable (std::string_view shot) {
@@ -156,7 +204,10 @@ namespace moppe::game {
         const auto depth = y_of (car.top) * (1.f - t) + y_of (end) * t -
                            y_of (foot (hut + length * t));
         hollow += depth / 128.f;
-        lift = std::max (lift, (1.f - tent) * length * .033f - depth / tent);
+        lift =
+          std::max (lift,
+                    (1.f - tent) * length * (cable::slack + cable::payload) -
+                      depth / tent);
       }
       const auto score = hollow + length * .045f - lift * 1.3f;
       if (score <= best)
@@ -167,6 +218,15 @@ namespace moppe::game {
       car.rise = lift;
       car.tower = foot (hut + length * .5f);
     }
+    // The village platform continues into a timber terrace. Set it above
+    // the uphill edge so the snow cannot swallow the table or its guests.
+    auto deck = y_of (car.bottom);
+    for (int row = 3; row <= 9; row += 2)
+      for (int side : { -3, 0, 3 })
+        deck = std::max (
+          deck,
+          y_of (foot (hut + car.span + row * 1.f * u::m, side * 1.f * u::m)));
+    car.bottom = at_height (plan (car.bottom), deck + .12f * u::m);
     line.start = car.start;
     line.generator = car.generator;
     line.bottom = car.bottom;
@@ -186,15 +246,21 @@ namespace moppe::game {
       line.latched = CableSignal::met | CableSignal::drive | CableSignal::power;
       line.pulls = 1;
     }
-    if (shot == "pylon" || shot == "ride" || shot == "supper") {
+    if (shot == "pylon" || shot == "ride" || shot == "supper" ||
+        shot == "tower" || shot == "gondola" || shot == "haul") {
       line.latched = 15;
       line.pulls = line.trims = 3;
-      line.travel = shot == "pylon" ? line.pull : line.approach;
-      line.cradle = shot == "pylon";
+      line.cradle = shot == "pylon" || shot == "haul";
+      line.travel = shot == "haul" ? seconds_t {}
+                    : line.cradle  ? line.pull
+                                   : line.approach;
       if (!line.cradle) {
         line.catches = 3;
         line.boarded = true;
-        line.crossing = shot == "ride" ? 76.f * u::s : line.duration;
+        line.crossing = shot == "ride"      ? 76.f * u::s
+                        : shot == "tower"   ? 87.f * u::s
+                        : shot == "gondola" ? 48.f * u::s
+                                            : line.duration;
         if (shot == "supper")
           car.supper = 1.f * u::s;
       }
@@ -425,7 +491,8 @@ namespace moppe::game {
         m_teleport_cut = true;
         break;
       case C::leave:
-        walker.spawn (car.bottom, car.forward);
+        walker.spawn (world_ground ().on_ground (plan (car.bottom)),
+                      car.forward);
         session ().settle_camera (surface ());
         s.boarded = false;
         car.pressed = false;
@@ -446,9 +513,12 @@ namespace moppe::game {
       car.supper > seconds_t {}
         ? car.bottom + as_move (along (car.forward, 6.f * u::m + row * .6f) +
                                 along (car.right, side * 1.2f))
-      : s.cradle ? car.trolley ()
-                 : car.cabin () + as_move (along (car.right, side * .54f) +
-                                           along (car.forward, row * .48f));
+      : s.cradle
+        ? car.trolley ()
+        : car.cabin () +
+            as_move (along (car.right, side * .54f * libm::cos (car.roll ())) +
+                     along (cable::up, side * .54f * libm::sin (car.roll ())) +
+                     along (car.forward, row * .48f));
     walker.spawn (feet,
                   car.supper > seconds_t {}
                     ? unit_direction (direction_value (car.right) *
@@ -468,34 +538,44 @@ namespace moppe::game {
       return;
     auto& eye = input.selected_camera;
     const bool eating = supper > seconds_t {};
-    const auto aim = visiting ? top + as_move (along (cable::up, 1.51f * u::m) -
-                                               along (right, 2.35f * u::m) -
-                                               along (forward, 3.1f * u::m))
-                     : eating ? bottom + as_move (along (forward, 6.f * u::m))
-                     : line.cradle ? trolley ()
-                                   : cabin ();
+    const auto aim =
+      visiting ? top + as_move (along (cable::up, 1.51f * u::m) -
+                                along (right, 2.35f * u::m) -
+                                along (forward, 3.1f * u::m))
+      : eating ? bottom + as_move (along (forward, 6.f * u::m))
+      : line.cradle
+        ? trolley () -
+            as_move (along (right, 2.1f * u::m * libm::sin (tilt ())))
+        : cabin () - as_move (along (right, 2.8f * u::m * libm::sin (roll ())));
     const auto target = aim + as_move (along (cable::up, 1.15f * u::m));
     const auto drift = libm::sin (progress * PI * u::rad);
+    const auto arc = libm::sin (line.crossing * (.16f * u::rad / u::s));
+    const auto close = .5f + .5f * libm::cos ((line.crossing - 90.f * u::s) *
+                                              (.15f * u::rad / u::s));
+    const auto pan = libm::sin (swing * (.35f * u::rad / u::s));
     eye.position =
-      target + as_move (along (right,
-                               (eating        ? 2.f
-                                : line.cradle ? 5.f
-                                              : 7.f + 16.f * drift) *
-                                 u::m) +
-                        along (forward,
-                               (eating        ? -4.f
-                                : line.cradle ? -4.f
-                                              : -7.f + 12.f * progress) *
-                                 u::m) +
-                        along (cable::up,
-                               (eating        ? 1.2f
-                                : line.cradle ? 1.f
-                                              : 3.f + 2.f * drift) *
-                                 u::m));
+      target +
+      as_move (
+        along (right,
+               (eating        ? 2.f - .55f * pan
+                : line.cradle ? 4.f + 1.5f * pan
+                              : 7.f + 17.f * drift * (1.f - close)) *
+                 u::m) +
+        along (forward,
+               (eating        ? -4.f
+                : line.cradle ? -5.f
+                              : -7.f + 12.f * progress + 5.f * drift * arc) *
+                 u::m) +
+        along (cable::up,
+               (eating        ? 1.2f
+                : line.cradle ? 1.f + .65f * pan
+                              : 3.f + 2.f * drift - 5.f * close * drift) *
+                 u::m));
     if (visiting)
-      eye.position = target + as_move (along (right, -1.9f * u::m) -
-                                       along (forward, 3.1f * u::m) +
-                                       along (cable::up, .3f * u::m));
+      eye.position =
+        target +
+        as_move (along (right, (1.5f - .45f * pan) * u::m) -
+                 along (forward, 3.1f * u::m) + along (cable::up, .3f * u::m));
     eye.eye_residual = {};
     eye.forward =
       direction_of (quantity_cast<isq::displacement> (target - eye.position));
