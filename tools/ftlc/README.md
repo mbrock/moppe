@@ -186,6 +186,27 @@ bodies and checks their SPIR-V against Luv, including stage inputs,
 outputs and flat interpolation. These probes never reach the renderer.
 They test whether FTLC can express the interface, not the calculations.
 
+### Check translation to other targets
+
+With `spirv-opt`, `naga` and `dxc` on `PATH` as well as `spirv-val` and
+`spirv-cross`, run the same checks on the actual shader bodies and test
+the other backends without launching the game:
+
+```sh
+bash tools/ftlc/bootstrap build --shaders --check-targets
+bash tools/ftlc/bootstrap build --shaders --demo --check-targets
+```
+
+SPIRV-Cross writes Metal 3 source. Naga writes WGSL and HLSL, then reads
+the WGSL back for validation. DXC compiles the HLSL to Shader Model 6.0
+DXIL. Naga distinguishes reading depth from comparing depth even when a
+pass does both. We fold constant products before translation because the
+noise hashes rely on unsigned wraparound, which WGSL forbids in constant
+expressions. Neither step changes the Vulkan modules.
+
+These checks do not compile Metal source, bind resources on the target
+device or compare rendered pixels. Use `--only` to narrow a failure.
+
 ## What a save checks
 
 A check sees only the focused file and its headers. Use `build` to refresh
