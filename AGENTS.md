@@ -352,9 +352,8 @@ The opening storyboards are experiments, not requirements.
 ## Version Control
 - CMake configure (Mac and Linux) and orb resume install the pre-push hook. For a checkout without a build, run `tools/install-pre-push` before the first push. Git does not install hooks on clone.
 - Push the checked-out branch with no tracked edits. The hook runs `make check-push`: generation math, formatting, `tools/units-report --check` and `make check-world`. Fix failures and rebase onto fresh master before retrying. See the world-generation instructions above for intentional changes.
-- After completing a task or request, generally commit and push proactively as
-  a checkpoint unless the user asks not to. This is a single-developer repo;
-  commits are cheap save points and do not need to represent a final design.
+- mbrock pre-approves delivery unless he asks you to hold. Commit verified work, rebase onto `origin/master` (never merge), and push to `master` without asking. All pre-push checks must pass.
+- When part of the task, publish pages, trailers and Filnix articles and update GoKart or distribute builds via TestFlight without asking. Report what’s live with links and screenshots where useful.
 - When asked to "commit and push," commit all non-ignored changes in the
   worktree, including unrelated work, and push the current branch with plain
   `git push`.
@@ -364,8 +363,7 @@ The opening storyboards are experiments, not requirements.
   is a useful, natural separation and the changes are not entangled, but do
   not over-optimize for a pristine commit history.
 - Finish with a clean worktree synchronized with its upstream branch.
-- Do not create a pull request or use a publishing workflow unless explicitly
-  requested.
+- Create a pull request only when explicitly requested.
 
 ## C++ Features
 - C++23 standard; newer C++26 features may be enabled per target when the
