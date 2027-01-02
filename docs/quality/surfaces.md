@@ -7,7 +7,7 @@ at reduced scene scale, not a blanket increase in texture resolution.
 
 **A** means routine play or close inspection, **B** recurring or local,
 **C** rare or low impact. Priority describes exposure, not proof of a
-visible defect. This is a source audit; no new frames were captured.
+visible defect. Treat risks as source observations unless a capture is cited.
 Unless marked **measured** or **reported**, visual failure modes below
 are things to test, not observations. Paths without a prefix start in
 [moppe](../../moppe/). The inventory covers renderer inputs and consumers,
@@ -200,12 +200,30 @@ establish shimmer or settled sharpness.
   If only grazing glints fail, compare a broader roughness floor or
   footprint filter on that term, not a global blur.
 * On [forest](../../tools/forest.shots) and [crowns](../../tools/crowns.shots),
-  remove only the extra spruce bias in a comparison build. Measure crown
-  coverage, edge contrast and temporal change through a pan and a stop.
+  check the transition into the stand through a pan and a stop.
   Preserve the 0.42 baker/test contract. Follow with [field](../../tools/field.shots),
   [stone-lod](../../tools/stone-lod.shots) and [shoals](../../tools/shoals.shots)
-  for grass, snow and reflection handoffs. No per-surface temporal baseline,
-  cross-backend parity result or cost measurement is established here.
+  for grass, snow and reflection handoffs.
+
+### Near spruce keeps its detail
+
+Keep the extra −0.55 mip bias. In the [local Vulkan comparison](https://ampcode.com/threads/T-01a2d6d8-98fd-704a-86bb-352e2839bd0a),
+removing it cut motion-compensated luma error by 0.85% but lost 2.24%
+of fine contrast. Error per unit of contrast rose 1.42% and was worse in
+all 34 settled comparisons. This tests one nearby crown, not distant stands.
+The Chapel drive reported no road and showed birches. Repeat with this
+lateral shot before drawing a GPU conclusion:
+
+```text
+world seed 123 resolution 4096 profile play km 80
+shot spruce eye 47754.02 259.4 68554.95 heading -30 pitch 21 fov 64 hold 2 truck 1.25 above 1.7 sway 0 fade 0
+```
+
+Use clear summer noon, day 0, HUD off, 42 lossless frames at 1280×720
+and 30 fps. Crop x=400:840, y=40:560. Compare each frame with the mean
+of its motion-aligned neighbours using shared DIS medium flow and a 1.5 px
+consistency threshold. Skip six warm-up comparisons. Fine contrast is the
+mean absolute difference from a 5×5 Gaussian blur (σ=1 px).
 
 **Coverage check.** [world.lisp](../../moppe/renderer/shaders/world.lisp)
 assembles 12 `core/` and 23 `world/` modules plus the external Genesis
