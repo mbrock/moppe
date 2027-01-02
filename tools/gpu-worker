@@ -16,7 +16,8 @@ import time
 from pathlib import Path
 
 import jwt
-from gpu_devices import get_device, is_cpu, is_metal
+from gpu_deck import deck_block_reason, game_install
+from gpu_devices import get_device, is_cpu, is_metal, is_steam_deck
 from gpu_paths import spool_root, state_root
 from gpu_pending import Pending
 from gpu_queue import (
@@ -46,11 +47,12 @@ except KeyError:
     }
 METAL = is_metal(HOST)
 CPU = is_cpu(HOST)
+DECK = is_steam_deck(HOST)
 STATE = state_root()
 # Chapel ForceCommand may start outside the checkout; remotes still run from theirs.
-# Relayed hosts (Metal + CPU builders) use the checkout-relative spool that gpu-relay
-# mirrors under ~/.local/state/moppe-gpu/repo/.amp/in/gpu.
-SPOOL = Path(".amp/in/gpu") if (METAL or CPU) else spool_root()
+# Relayed hosts use the checkout-relative spool that gpu-relay mirrors under
+# ~/.local/state/moppe-gpu/repo/.amp/in/gpu.
+SPOOL = Path(".amp/in/gpu") if (METAL or CPU or DECK) else spool_root()
 OUT = SPOOL / "out"
 ID = r"[0-9a-f]{32}"
 MAX_MESSAGE = 48 * 1024 * 1024
@@ -121,11 +123,22 @@ def capabilities():
                 and "metal-profile" not in kinds
             ):
                 kinds.append("metal-profile")
+    if DECK:
+        install = game_install(HOST)
+        if not (
+            os.access(install / "moppe", os.X_OK)
+            or os.access(install / "bin" / "moppe", os.X_OK)
+        ):
+            kinds = [c for c in kinds if c != "record"]
+        # Deploy is always available as a distinct action when the worker is up.
+        if "steam-deck" not in kinds:
+            kinds.append("steam-deck")
     return kinds
 
 
 def inventory(queue):
     free = free_bytes(queue.root)
+    block = queue.live_block_reason() if hasattr(queue, "live_block_reason") else None
     with queue.changed:
         info = {
             "host": HOST,
@@ -149,6 +162,10 @@ def inventory(queue):
                 for j in queue.active()
             ],
         }
+    if block:
+        info["hold_reason"] = block
+    if DECK:
+        info["game_install"] = str(game_install(HOST))
     if PENDING is not None:
         info["pending"] = PENDING.active()
     return info
@@ -172,6 +189,35 @@ def decode_files(entries, *, limit=MAX_MESSAGE):
 
 def respond(queue, owner, req):
     ticket = req["ticket"]
+    if req["action"] == "deck-deploy":
+        if not DECK:
+            raise ValueError("deck-deploy is Steam Deck only")
+        if "steam-deck" not in capabilities():
+            raise ValueError("capability unavailable")
+        if ticket != req.get("nonce", ticket) or not re.fullmatch(ID, ticket):
+            raise ValueError("invalid ticket")
+        if (
+            not re.fullmatch("[a-z][a-z0-9_-]{0,40}", req.get("scene", "ride"))
+            or type(req.get("seconds", 2)) is not int
+            or not 1 <= req.get("seconds", 2) <= 120
+            or req.get("size", "640x360") not in ("640x360", "1280x720", "1920x1080")
+        ):
+            raise ValueError("invalid deck-deploy")
+        source = base64.b64decode(req.get("source", ""), validate=True)
+        if not source:
+            raise ValueError("deck-deploy requires moppe-steamdeck source.tar")
+        inputs = decode_files(req.get("inputs"))
+        spec = {
+            "kind": "deck-deploy",
+            "base": "",
+            "scene": req.get("scene", "ride"),
+            "seconds": req.get("seconds", 2),
+            "size": req.get("size", "640x360"),
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "has_source": True,
+        }
+        job = queue.submit(owner, ticket, spec, b"", source=source, inputs=inputs or None)
+        return {"id": ticket, "state": job["state"]}
     if req["action"] in ("record", "metal-profile"):
         if req["action"] not in capabilities():
             raise ValueError("capability unavailable")
@@ -195,6 +241,8 @@ def respond(queue, owner, req):
             raise ValueError("Macs only run the installed build")
         if CPU:
             raise ValueError("CPU builders do not run Moppe recordings")
+        if DECK and patch:
+            raise ValueError("Deck recordings use the installed Games/moppe build")
         spec = {k: req[k] for k in ("base", "scene", "seconds", "size")}
         spec["kind"] = req["action"]
         spec["sha256"] = hashlib.sha256(patch).hexdigest()
@@ -213,7 +261,7 @@ def respond(queue, owner, req):
         ):
             raise ValueError("invalid command")
         outputs = validate_outputs(req.get("outputs"))
-        nix = req.get("nix", "host" if METAL else "moppe")
+        nix = req.get("nix", "host" if (METAL or DECK) else "moppe")
         disk_mb, memory_mb = validate_limits(
             {
                 "disk_mb": req.get("disk_mb", DEFAULT_DISK_MB),
@@ -221,13 +269,15 @@ def respond(queue, owner, req):
             }
         )
         patch = base64.b64decode(req.get("patch", ""), validate=True)
-        if METAL:
+        if METAL or DECK:
             if nix not in ("host", "job"):
-                raise ValueError("nix must be host or job on Metal hosts")
+                raise ValueError("nix must be host or job on this host")
             if patch:
-                raise ValueError("Metal run jobs use source.tar, not a moppe patch")
+                raise ValueError("use source.tar, not a moppe patch, on this host")
             source = base64.b64decode(req.get("source", ""), validate=True)
-            if not source:
+            if nix == "job" and not source:
+                raise ValueError("job nix requires source.tar")
+            if METAL and not source:
                 raise ValueError(f"{nix} requires source.tar")
             base = ""
         elif nix == "job":
@@ -453,7 +503,7 @@ class Local(socketserver.StreamRequestHandler):
                         raise ValueError("invalid ticket")
                     if "nonce" not in req:
                         req = dict(req, nonce=req["ticket"])
-                    if action in ("record", "metal-profile"):
+                    if action in ("record", "metal-profile", "deck-deploy"):
                         req.setdefault("patch", "")
                         req.setdefault("base", queue.base)
                     reply = respond(queue, owner, req)
@@ -474,14 +524,26 @@ def publish(path, obj):
 def main():
     global PENDING
     os.umask(0o077)
+    if METAL:
+        capture = ["tools/gpu-metal"]
+        runner = ["tools/gpu-run-metal"]
+    elif DECK:
+        capture = ["tools/gpu-capture-deck"]
+        runner = ["tools/gpu-run-deck"]
+    else:
+        capture = ["tools/gpu-capture"]
+        runner = ["tools/gpu-run"]
     queue = Queue(
         STATE / "jobs",
-        ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
+        capture,
         metal=METAL,
-        run_command=["tools/gpu-run-metal" if METAL else "tools/gpu-run"],
+        deck=DECK,
+        run_command=runner,
+        deploy_command=["tools/gpu-deck-deploy"],
         min_free=DEVICE.get("min_free_bytes"),
         nice=DEVICE.get("nice"),
         ionice_class=DEVICE.get("ionice_class"),
+        block_reason=(lambda: deck_block_reason(HOST)) if DECK else None,
     )
     queue.base = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
@@ -492,6 +554,9 @@ def main():
         threading.Thread(target=PENDING.run, daemon=True).start()
     sock = STATE / "queue.sock"
     sock.unlink(missing_ok=True)
+    # Relayed workers need the Amp/Tailscale spool directories.
+    (SPOOL / "in").mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     server = socketserver.ThreadingUnixStreamServer(str(sock), Local)
     server.queue = queue
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -510,7 +575,7 @@ def main():
                 continue
             try:
                 if path.suffix == ".der":
-                    if CPU:
+                    if CPU or DECK:
                         raise ValueError("Amp CMS tickets are chapel-only")
                     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_AMP:
                         raise ValueError("invalid file")

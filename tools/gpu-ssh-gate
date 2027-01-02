@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from gpu_devices import METAL_HOSTS, get_device, wants_cpu
+from gpu_devices import METAL_HOSTS, STEAM_DECK_HOSTS, get_device, wants_cpu, wants_deck
 from gpu_paths import spool_root, state_root
 from gpu_schedule import DEVICES, pick
 
@@ -202,12 +202,12 @@ def build_body(kind, ticket, req, files, target):
         for key in ("command", "outputs"):
             if key not in req:
                 die(f"missing {key}")
-        metal = target in METAL_HOSTS
+        remote_host = target in METAL_HOSTS or target in STEAM_DECK_HOSTS
         body.update(
             {
                 "command": req["command"],
                 "outputs": req["outputs"],
-                "nix": req.get("nix", "host" if metal else "job"),
+                "nix": req.get("nix", "host" if remote_host else "job"),
                 "disk_mb": req.get("disk_mb", 4096),
                 "memory_mb": req.get("memory_mb", 4096),
                 "scene": req.get("scene", "run"),
@@ -397,29 +397,33 @@ def main():
 
     req, files = read_stdin_json()
     kind = req.get("action") or req.get("kind") or "run"
-    if kind not in ("run", "record", "metal-profile"):
-        die("submit only accepts run, record, or metal-profile")
+    if kind not in ("run", "record", "metal-profile", "deck-deploy"):
+        die("submit only accepts run, record, metal-profile, or deck-deploy")
     ticket = req.get("ticket")
     if not ticket or not ID.fullmatch(ticket):
         die("submit body needs a 32-hex ticket")
     requires = list(req.get("requires") or [])
     if kind == "metal-profile":
         requires = list(dict.fromkeys([*requires, "metal-profile"]))
+    elif kind == "deck-deploy":
+        requires = list(dict.fromkeys([*requires, "steam-deck"]))
     elif kind == "run":
         requires = list(dict.fromkeys([*requires, "run"]))
     elif kind == "record":
         requires = list(dict.fromkeys([*requires, "record"]))
 
     inventories = all_inventories()
-    # CPU builders and Macs go through chapel's pending store. Chapel-local
-    # Vulkan work stays on the local socket (not deferred).
+    # CPU builders, the Deck, and Macs go through chapel's pending store.
+    # Chapel-local Vulkan work stays on the local socket (not deferred).
     cpu_job = wants_cpu(requires, device)
+    deck_job = wants_deck(requires, device) or kind == "deck-deploy"
     chapel_only = device == "chapel" or (
         not device
         and not cpu_job
+        and not deck_job
         and "vulkan" in requires
         and "metal" not in requires
-        and kind != "metal-profile"
+        and kind not in ("metal-profile", "deck-deploy")
     )
     if chapel_only:
         chosen = pick(inventories, requires, "chapel", allow_paused=False)
@@ -434,19 +438,44 @@ def main():
 
     if kind == "metal-profile" and device not in (None, "yawl"):
         die("metal-profile requires yawl")
-    if kind in ("record", "metal-profile") and cpu_job:
-        die("CPU builders do not accept record or metal-profile jobs")
+    if kind == "deck-deploy" and device not in (None, "gokart"):
+        die("deck-deploy requires gokart")
+    if kind in ("record", "metal-profile", "deck-deploy") and cpu_job:
+        die("CPU builders do not accept that job kind")
+    if kind in ("metal-profile",) and deck_job:
+        die("Steam Deck does not run metal-profile")
 
     # Remote work is recorded on chapel first so bots can disconnect.
     # The worker forwards immediately when a fresh accepting host matches,
     # and otherwise keeps state=waiting (never pins generic jobs to a pause,
-    # and never sends generic run/metal/vulkan work to shared CPU servers).
-    target_hint = device or ("yawl" if kind == "metal-profile" else None)
-    default_body_host = (
-        target_hint
-        or ("swa" if cpu_job else "temple")
-    )
-    body = build_body(kind, ticket, req, files, default_body_host)
+    # and never sends generic run/metal/vulkan work to CPU builders or gokart).
+    target_hint = device
+    if target_hint is None:
+        if kind == "metal-profile":
+            target_hint = "yawl"
+        elif kind == "deck-deploy" or deck_job:
+            target_hint = "gokart"
+    if kind == "deck-deploy":
+        body = {
+            "action": "deck-deploy",
+            "ticket": ticket,
+            "nonce": ticket,
+            "scene": req.get("scene", "ride"),
+            "seconds": int(req.get("seconds", 2)),
+            "size": req.get("size", "640x360"),
+        }
+        if "source.tar" in files:
+            body["source"] = base64.b64encode(files["source.tar"]).decode()
+        elif "moppe-steamdeck.tar.gz" in files:
+            body["source"] = base64.b64encode(files["moppe-steamdeck.tar.gz"]).decode()
+        else:
+            die("deck-deploy needs a moppe-steamdeck archive attachment")
+    else:
+        default_body_host = (
+            target_hint
+            or ("gokart" if deck_job else "swa" if cpu_job else "temple")
+        )
+        body = build_body(kind, ticket, req, files, default_body_host)
     reply = call_local(
         {
             "action": "pending-submit",

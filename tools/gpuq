@@ -161,6 +161,27 @@ def cmd_submit(args):
         }
         if args.device and args.device != "yawl":
             raise SystemExit("metal-profile only runs on yawl")
+    elif args.deck_deploy:
+        if args.device and args.device != "gokart":
+            raise SystemExit("deck-deploy only runs on gokart")
+        archive = args.source
+        if not archive:
+            raise SystemExit("deck-deploy requires --source path/to/moppe-steamdeck.tar.gz")
+        path = Path(archive)
+        if not path.is_file():
+            raise SystemExit(f"deck-deploy archive not found: {path}")
+        files["source.tar"] = path.read_bytes()
+        body = {
+            "action": "deck-deploy",
+            "ticket": ticket,
+            "scene": args.scene or args.label or "ride",
+            "seconds": args.seconds if args.seconds != 5 else 2,
+            "size": args.size if args.size != "1280x720" else "640x360",
+            "requires": list(dict.fromkeys([*requires, "steam-deck"])),
+            "wait": args.wait,
+            "wait_timeout": args.wait_timeout,
+        }
+        args.device = args.device or "gokart"
     elif args.record:
         if not args.scene:
             raise SystemExit("record requires --scene")
@@ -300,7 +321,7 @@ def main():
     parser.add_argument(
         "--device",
         choices=DEVICES,
-        help="host queue (chapel/temple/yawl/swa/igloo/squire); omit to pick by --require",
+        help="host queue (chapel/temple/yawl/swa/igloo/squire/gokart); omit to pick by --require",
     )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -316,6 +337,11 @@ def main():
         "--profile",
         action="store_true",
         help="yawl M5 metal-profile (reuses tools/metal-scene + metal-profile)",
+    )
+    submit.add_argument(
+        "--deck-deploy",
+        action="store_true",
+        help="install moppe-steamdeck.tar.gz on gokart and smoke-test (preserves saves)",
     )
     submit.add_argument("--scene", help="record/profile scene or inventory label")
     submit.add_argument("--label", help="inventory label for run jobs")
@@ -347,7 +373,7 @@ def main():
         default=[],
         help=(
             "capability tag (repeatable): metal, vulkan, ray-tracing, metal-profile, "
-            "run, record, cpu, linux, x86_64-linux, aarch64-linux"
+            "run, record, cpu, linux, x86_64-linux, aarch64-linux, steam-deck"
         ),
     )
     submit.add_argument(
@@ -385,6 +411,9 @@ def main():
             args.size = "1920x1080"
         args.device = args.device or "yawl"
         args.require = list(dict.fromkeys([*(args.require or []), "metal-profile"]))
+    if args.action == "submit" and getattr(args, "deck_deploy", False):
+        args.device = args.device or "gokart"
+        args.require = list(dict.fromkeys([*(args.require or []), "steam-deck"]))
     args.func(args)
 
 

@@ -11,7 +11,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gpu_devices import CPU_CAPS, CPU_HOSTS, DEVICE_NAMES, RELAY_HOSTS
+from gpu_deck import battery_blocks, moppe_is_playing, play_blocks
+from gpu_devices import (
+    CPU_CAPS,
+    CPU_HOSTS,
+    DECK_CAPS,
+    DEVICE_NAMES,
+    RELAY_HOSTS,
+    STEAM_DECK_HOSTS,
+)
 from gpu_paths import spool_root
 from gpu_pending import Pending
 from gpu_queue import Queue, result_names, validate_outputs
@@ -400,18 +408,45 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(DEVICES, DEVICE_NAMES)
         self.assertEqual(CPU_HOSTS, frozenset({"swa", "igloo", "squire"}))
         self.assertTrue(CPU_CAPS <= frozenset({"cpu", "linux", "x86_64-linux", "aarch64-linux"}))
-        self.assertTrue({"temple", "yawl", "swa", "igloo", "squire"} <= RELAY_HOSTS)
+        self.assertTrue(
+            {"temple", "yawl", "swa", "igloo", "squire", "gokart"} <= RELAY_HOSTS
+        )
+
+    def test_gokart_needs_steam_deck_opt_in(self):
+        now = time.time()
+        chapel = self._host("chapel", ["record", "run", "vulkan"], updated=now)
+        gokart = self._host(
+            "gokart",
+            ["run", "vulkan", "steam-deck", "record"],
+            updated=now,
+        )
+        self.assertEqual(
+            pick([chapel, gokart], ["run", "vulkan"])["host"], "chapel"
+        )
+        self.assertIsNone(pick([gokart], ["run", "vulkan"]))
+        self.assertEqual(
+            pick([chapel, gokart], ["run", "steam-deck", "vulkan"])["host"],
+            "gokart",
+        )
+        self.assertEqual(
+            pick([gokart], ["run"], device="gokart")["host"], "gokart"
+        )
+        self.assertEqual(STEAM_DECK_HOSTS, frozenset({"gokart"}))
+        self.assertEqual(DECK_CAPS, frozenset({"steam-deck"}))
 
 
 class PendingTest(unittest.TestCase):
+    def _spool_hosts(self, spool):
+        for name in ("temple", "yawl", "swa", "igloo", "squire", "gokart"):
+            (spool / name / "in").mkdir(parents=True)
+            (spool / name / "out").mkdir(parents=True)
+
     def test_defer_then_forward_when_accepting(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         spool = root / "spool"
-        for name in ("temple", "yawl", "swa", "igloo", "squire"):
-            (spool / name / "in").mkdir(parents=True)
-            (spool / name / "out").mkdir(parents=True)
+        self._spool_hosts(spool)
         pending = Pending(root / "pending", spool)
         self.addCleanup(pending.lock.close)
         ticket = "a" * 32
@@ -451,9 +486,7 @@ class PendingTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         spool = root / "spool"
-        for name in ("temple", "yawl", "swa", "igloo", "squire"):
-            (spool / name / "in").mkdir(parents=True)
-            (spool / name / "out").mkdir(parents=True)
+        self._spool_hosts(spool)
         pending = Pending(root / "pending", spool)
         self.addCleanup(pending.lock.close)
         ticket = "b" * 32
@@ -494,6 +527,43 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(pending.jobs[ticket]["forwarded_to"], "swa")
         self.assertTrue((spool / "swa" / "in" / f"{ticket}.req").exists())
 
+    def test_deck_ticket_waits_offline_then_forwards(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        spool = root / "spool"
+        self._spool_hosts(spool)
+        pending = Pending(root / "pending", spool)
+        self.addCleanup(pending.lock.close)
+        ticket = "c" * 32
+        req = {
+            "action": "deck-deploy",
+            "ticket": ticket,
+            "nonce": ticket,
+            "scene": "ride",
+            "seconds": 2,
+            "size": "640x360",
+        }
+        pending.submit(
+            "ssh:bot", ticket, ["steam-deck"], req, device="gokart"
+        )
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["state"], "waiting")
+        (spool / "gokart" / "queue.json").write_text(
+            json.dumps(
+                {
+                    "host": "gokart",
+                    "capabilities": ["run", "vulkan", "steam-deck", "record"],
+                    "accepting": True,
+                    "updated": time.time(),
+                    "jobs": [],
+                }
+            )
+        )
+        pending.forward_once()
+        self.assertEqual(pending.jobs[ticket]["forwarded_to"], "gokart")
+        self.assertTrue((spool / "gokart" / "in" / f"{ticket}.req").exists())
+
 
 class MetalRunnerTest(unittest.TestCase):
     def test_watcher_survives_without_outer_exec(self):
@@ -516,6 +586,51 @@ class LinuxRunnerTest(unittest.TestCase):
             "  --ro-bind /usr/bin/env",
             text,
         )
+
+
+class DeckRunnerTest(unittest.TestCase):
+    def test_deck_runner_avoids_player_cache_and_system_nix(self):
+        text = Path(__file__).with_name("gpu-run-deck").read_text()
+        self.assertIn("MOPPE_BWRAP", text)
+        self.assertIn("--setenv MOPPE_CACHE_DIR /cache", text)
+        self.assertNotIn("--ro-bind /nix/store", text)
+        self.assertIn("gpu-deck-deploy", Path(__file__).with_name("gpu-deck-deploy").read_text())
+        deploy = Path(__file__).with_name("gpu-deck-deploy").read_text()
+        self.assertIn("player_cache", deploy)
+        self.assertIn("moppe.next", deploy)
+
+
+class DeckHelpersTest(unittest.TestCase):
+    def test_battery_blocks_only_when_unplugged_and_low(self):
+        with patch("gpu_deck.read_battery", return_value=(5, "Charging")):
+            self.assertIsNone(battery_blocks())
+        with patch("gpu_deck.read_battery", return_value=(5, "Discharging")):
+            self.assertIn("battery 5%", battery_blocks())
+        with patch("gpu_deck.read_battery", return_value=(50, "Discharging")):
+            self.assertIsNone(battery_blocks())
+
+    def test_play_blocks_when_moppe_cmdline_matches(self):
+        with patch("gpu_deck.moppe_is_playing", return_value=True):
+            self.assertIn("running", play_blocks())
+        with patch("gpu_deck.moppe_is_playing", return_value=False):
+            self.assertIsNone(play_blocks())
+
+    def test_queue_defers_when_deck_block_reason_set(self):
+        with tempfile.TemporaryDirectory() as root:
+            queue = Queue(
+                Path(root) / "jobs",
+                [sys.executable, "-c", "pass"],
+                deck=True,
+                min_free=0,
+                block_reason=lambda: "moppe is running; not interrupting play",
+            )
+            self.addCleanup(queue.lock.close)
+            self.assertTrue(queue.paused())
+            self.assertIsNotNone(queue.paused_until())
+            self.assertEqual(
+                result_names({"kind": "deck-deploy"}),
+                ("revision.txt", "shot.png"),
+            )
 
 
 class NiceQueueTest(unittest.TestCase):

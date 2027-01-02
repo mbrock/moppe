@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Install a moppe-steamdeck tarball on gokart and smoke-test it.
+#
+#   tools/gpu-deck-deploy JOB_DIR
+#
+# Expects job.json kind=deck-deploy and a moppe-steamdeck.tar.gz as
+# source.tar (or inputs/moppe-steamdeck.tar.gz). Skips while Moppe is
+# playing. Replaces ~/Games/moppe atomically and never deletes
+# ~/.cache/moppe. The smoke test uses a disposable MOPPE_CACHE_DIR so
+# player saves stay untouched. Writes result/revision.txt, result/shot.png,
+# and logs the Vulkan device line.
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+  exit 2
+fi
+job=$1
+[[ $job == /* && -d $job && ! -L $job ]] ||
+  { echo "gpu-deck-deploy: bad job directory" >&2; exit 2; }
+
+python3 - "$job" <<'PY'
+import json, sys
+from pathlib import Path
+
+job = Path(sys.argv[1])
+spec = json.loads((job / "job.json").read_text())["spec"]
+if spec.get("kind") != "deck-deploy":
+    raise SystemExit("gpu-deck-deploy: not a deck-deploy job")
+scene = spec.get("scene", "ride")
+seconds = int(spec.get("seconds", 2))
+size = spec.get("size", "640x360")
+if not 1 <= seconds <= 120:
+    raise SystemExit("gpu-deck-deploy: bad seconds")
+if size not in ("640x360", "1280x720", "1920x1080"):
+    raise SystemExit("gpu-deck-deploy: bad size")
+(job / "deploy.env").write_text(
+    f"SCENE={scene}\nSECONDS={seconds}\nSIZE={size}\n"
+)
+PY
+# shellcheck disable=SC1091
+source "$job/deploy.env"
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+# shellcheck disable=SC1091
+state=${MOPPE_GPU_STATE:-$HOME/.local/state/moppe-gpu}
+export PYTHONPATH=${PYTHONPATH:+$PYTHONPATH:}$here
+block=$(python3 - <<'PY'
+from gpu_deck import deck_block_reason, game_install, player_cache
+reason = deck_block_reason()
+if reason:
+    print(reason)
+    raise SystemExit(1)
+print(game_install())
+print(player_cache())
+PY
+) || { echo "gpu-deck-deploy: $block" >&2; exit 1; }
+install=$(sed -n '1p' <<<"$block")
+player_cache=$(sed -n '2p' <<<"$block")
+
+archive=
+if [[ -f $job/source.tar && ! -L $job/source.tar ]]; then
+  archive=$job/source.tar
+elif [[ -f $job/inputs/moppe-steamdeck.tar.gz && ! -L $job/inputs/moppe-steamdeck.tar.gz ]]; then
+  archive=$job/inputs/moppe-steamdeck.tar.gz
+else
+  echo "gpu-deck-deploy: need source.tar (moppe-steamdeck archive)" >&2
+  exit 1
+fi
+
+result=$job/result
+stage=$job/stage
+cache=$job/cache
+rm -rf -- "$result" "$stage" "$cache"
+mkdir -m 700 -- "$result" "$stage" "$cache"
+
+echo "gpu-deck-deploy: unpacking into $stage"
+tar -xzf "$archive" --no-same-owner -C "$stage"
+[[ -x $stage/moppe/moppe || -x $stage/moppe/bin/moppe ]] ||
+  { echo "gpu-deck-deploy: archive missing moppe launcher" >&2; exit 1; }
+
+# Atomic swap under ~/Games. Keep the previous tree until the smoke test passes.
+parent=$(dirname -- "$install")
+mkdir -p -- "$parent"
+next=$parent/moppe.next
+prev=$parent/moppe.prev
+rm -rf -- "$next"
+mv -- "$stage/moppe" "$next"
+
+# Re-check play right before cutting over.
+if ! python3 -c "from gpu_deck import moppe_is_playing; raise SystemExit(1 if moppe_is_playing() else 0)"; then
+  echo "gpu-deck-deploy: moppe started during staging; aborting" >&2
+  rm -rf -- "$next"
+  exit 1
+fi
+rm -rf -- "$prev"
+if [[ -e $install ]]; then
+  mv -- "$install" "$prev"
+fi
+mv -- "$next" "$install"
+echo "gpu-deck-deploy: installed $install"
+
+# Smoke test with a disposable cache — never the player's ~/.cache/moppe.
+export MOPPE_BUILD_DIR=$install
+export MOPPE_CACHE_DIR=$cache
+export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
+shot=$result/shot.png
+log=$result/smoke.log
+set +e
+"$install/moppe" \
+  --seed 123 --window-size "$SIZE" --graphics-quality deck \
+  --screenshot "$shot" \
+  >"$log" 2>&1
+status=$?
+set -e
+cat "$log"
+if [[ $status -ne 0 || ! -s $shot ]]; then
+  echo "gpu-deck-deploy: smoke test failed; restoring previous install" >&2
+  if [[ -e $prev ]]; then
+    rm -rf -- "$install"
+    mv -- "$prev" "$install"
+  fi
+  exit 1
+fi
+rm -rf -- "$prev"
+
+# Record a short identity for the ticket result without player paths.
+{
+  echo "install=$install"
+  echo "player_cache_untouched=$player_cache"
+  if [[ -x $install/bin/moppe ]]; then
+    # Portable builds embed revision metadata in the launcher tree when present.
+    (cd "$install" && find . -maxdepth 2 -type f -name 'VERSION' -o -name 'REVISION' 2>/dev/null | head) || true
+  fi
+  grep -E 'NHAL renderer on Vulkan' "$log" | head -n1 || true
+} > "$result/revision.txt"
+
+echo "gpu-deck-deploy: ok"

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Record one short capture on the Steam Deck's installed Moppe build.
+#
+#   tools/gpu-capture-deck JOB_DIR BASE_SHA SCENE SECONDS SIZE
+#
+# Uses ~/Games/moppe (or MOPPE_BUILD_DIR) and a disposable job cache so
+# ~/.cache/moppe is never opened. BASE_SHA is accepted for ticket shape
+# compatibility; the Deck always runs the installed portable build.
+set -euo pipefail
+
+if [[ $# -lt 5 ]]; then
+  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+  exit 2
+fi
+job=$1
+scene=$3
+seconds=$4
+size=$5
+[[ $job == /* && -d $job && ! -L $job ]] ||
+  { echo "gpu-capture-deck: bad job directory" >&2; exit 2; }
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+export PYTHONPATH=${PYTHONPATH:+$PYTHONPATH:}$here
+python3 - <<'PY'
+from gpu_deck import deck_block_reason
+reason = deck_block_reason()
+if reason:
+    raise SystemExit(reason)
+PY
+
+game=${MOPPE_BUILD_DIR:-$HOME/Games/moppe}
+[[ -x $game/moppe || -x $game/bin/moppe ]] ||
+  { echo "gpu-capture-deck: no installed moppe at $game" >&2; exit 1; }
+
+result=$job/result
+cache=$job/cache
+rm -rf -- "$result" "$cache"
+mkdir -m 700 -- "$result" "$cache"
+export MOPPE_BUILD_DIR=$game
+export MOPPE_CACHE_DIR=$cache
+export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
+
+# Prefer the repo's tools/record when the worker checkout has it.
+if [[ -x $here/record ]]; then
+  "$here/record" "$result/capture.mp4" "$scene" \
+    --seconds "$seconds" --size "$size" --sheet "$result/capture.png"
+else
+  # Minimal fallback: one screenshot still proves RADV.
+  "$game/moppe" --seed 123 --window-size "$size" --graphics-quality deck \
+    --screenshot "$result/capture.png"
+  : > "$result/capture.mp4"
+fi

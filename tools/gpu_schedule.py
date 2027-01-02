@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import time
 
-from gpu_devices import CPU_CAPS, CPU_HOSTS, DEVICE_NAMES, KNOWN_CAPS, get_device
+from gpu_devices import (
+    CPU_CAPS,
+    CPU_HOSTS,
+    DECK_CAPS,
+    DEVICE_NAMES,
+    KNOWN_CAPS,
+    STEAM_DECK_HOSTS,
+    get_device,
+)
 
 # Callers import DEVICES as the ordered host name list.
 DEVICES = DEVICE_NAMES
@@ -28,17 +36,21 @@ def has_caps(info, requires):
 def selectable(info, requires, device=None, *, now=None, allow_paused=False):
     """Whether work may be placed on this host now.
 
-    CPU builders (swa/igloo/squire) only match when the submitter passed
-    --device or a CPU capability (cpu/linux/arch). Generic run/metal/vulkan
-    jobs keep using chapel and the Macs. Paused Macs are skipped unless
-    allow_paused (explicit --device). Offline hosts never match; chapel
-    stores those tickets as waiting and forwards later.
+    CPU builders and the Steam Deck only match when the submitter passed
+    --device or an opt-in capability (cpu/linux/arch, steam-deck). Generic
+    run/metal/vulkan jobs keep using chapel and the Macs. Paused Macs /
+    Deck holds are skipped unless allow_paused (explicit --device). Offline
+    hosts never match; chapel stores those tickets as waiting and forwards
+    later.
     """
     host = info.get("host", "")
     if device and host != device:
         return False
     if host in CPU_HOSTS:
         if not (device == host or CPU_CAPS.intersection(requires or [])):
+            return False
+    if host in STEAM_DECK_HOSTS:
+        if not (device == host or DECK_CAPS.intersection(requires or [])):
             return False
     if not fresh(info, now=now):
         return False
@@ -80,6 +92,7 @@ __all__ = [
     "DEVICES",
     "KNOWN_CAPS",
     "CPU_CAPS",
+    "DECK_CAPS",
     "fresh",
     "has_caps",
     "selectable",
