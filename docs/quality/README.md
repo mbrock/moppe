@@ -72,11 +72,12 @@ line. Check the slab joints in motion and clock hands from the stairs.
 
 ## Parallel ride and renderer work
 
-**First vehicle priority: [fire truck](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19).**
-From standing height, the equipment shutters over the rear wheel read as
-painted windows. Compare that side first, then the cab glass separately.
-Look for recessed guides, a grip casting a shadow, distinct enamel and
-aluminium, and slats that stay steady as the truck passes.
+The [fire truck](https://ampcode.com/threads/T-01a2d6d3-f2c0-74f5-bc9d-6430a70ffe19)
+now has folded aluminium shutters 38–43 mm inside the red body. The local
+FTLC side view separates the lockers from the transparent cab. A short
+orbit showed slight stepping on edges. The truck draws 54,026 triangles
+up close and 22,890 at distance, versus 49,264 before. Check the switch
+near four pixels per slat and tyre contact on Chapel.
 
 | Order | State | Owner / boundary | Test at play distance |
 |---|---|---|---|

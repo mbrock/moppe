@@ -1,9 +1,9 @@
 # Blender and texture register
 
-2 January 2027, including the fingerpost and its fittings.
+2 January 2027, including the rebuilt fire truck.
 The [inventory](README.md#where-to-find-an-item) found **83** Blender
-sources, **4,701,147** stored triangles and **692 of 2,124** paint slots
-with detail tags across **42** palettes. All 83 bundles have vertex normals
+sources, **4,707,217** stored triangles and **701 of 2,126** paint slots
+with detail tags across **43** palettes. All 83 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
 defects. A is everyday exposure, B local or recurring, C occasional.
@@ -48,7 +48,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 | B | `police_car`, `school_bus`, `ice_cream_truck` | 0/31, 0/30, 0/36 | – | Light bars, long window divisions and small livery at a passing distance. |
 | B | `tractor`, `harvester`, `timber_truck` | 0/19, 0/17, 0/39 | – | Tread rhythm, cutter teeth and stacked log ends. Separate dust from paint. |
 | B | `glider`, `plane`, `helicopter` | 0/16, 0/18, 0/29 | – | Inspect sail edges, wing struts and rotor against sky. |
-| A | [`fire_truck`](../../tools/figure/fire_truck.py) | 0/27 | – | Player-reported close view. The middle aluminium shutter sits proud of the frame with three ribs. It reads as a flat window above the rear wheel. Check the red body, step, shutter and actual cab glazing separately. |
+| A | [`fire_truck`](../../tools/figure/fire_truck.py) | 9/29 | F | Six recessed shutters, enamel returns, yellow catches and separate cab glass. Metal detail on five paints, leather grain on rubber and upholstery. Far wheels and lockers share the near origins. Check slat transitions and tyre contact on Chapel. |
 | C | `crane_truck`, `garbage_truck`, `monster_truck` | 0/36, 0/38, 0/28 | – | Boom, bin arms, tall tread. Check moving self-shadow and metal pinpoints. |
 | C | `nasa_shuttle`, `spaceship` | 0/27, 0/6 | – | Hull contours and fins against sky. Spaceship has 1,124 stored triangles. |
 
