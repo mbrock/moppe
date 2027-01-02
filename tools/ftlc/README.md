@@ -72,7 +72,7 @@ upload arena without starting a recording. We needed this on lavapipe.
 
 ### What changes on save
 
-The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/ce40abf9290626a66bdd2d039a8318b3d9594ba2/examples/fragment)
+The launcher builds a separate pinned [shader compiler](https://github.com/mbrock/ftlc/tree/81767e615402c671ed1a3d32271dceb77a06cfed/examples/fragment)
 once. To supply your own build set `FTLC_SHADER_ROOT` to its checkout.
 The game itself can still be built with Clang. Use `--host PATH` to run
 another Vulkan executable from the same build, such as the native live
@@ -97,11 +97,16 @@ contraction as Luv does. The host's simulation flags remain unchanged.
 program. FTLC's include list tells it which sessions to rebuild after a
 local `.hh` or `gpu.hh` edit, even through nested includes. Adding a new
 header refreshes the selection because include lookup may have changed.
-Restart to add a program or change the host layout. A snapshot
-contains the complete selection. At a frame boundary Vulkan builds all
-affected pipeline variants before installing any and retires old pipelines
-after their last frame finishes. A rejected edit leaves the last working
-set running. The reported publication time excludes polling, the frame
+Restart to add a program or change the host layout. Rebuild the host when
+you update the launcher: they share a private file format.
+
+The watcher compiles independent programs in parallel. It writes only the
+changed programs, then publishes a list of all current versions in one
+rename. If you save twice in one frame, Vulkan can go straight to the
+latest set. It keeps unchanged programs in memory and builds all affected
+pipeline variants before installing any. Old pipelines retire after their
+last frame finishes. A rejected edit leaves the last working set running.
+The reported publication time excludes polling, the frame
 wait and synchronous driver compilation. Use trusted inputs: validation
 cannot prove a buffer index is in range or that every lane reaches a barrier.
 

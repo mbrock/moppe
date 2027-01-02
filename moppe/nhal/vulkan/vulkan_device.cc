@@ -260,8 +260,12 @@ namespace moppe::nhal {
                     Format surface_format)
           : m_surface_format (surface_format), m_width (width),
             m_height (height) {
-        if (m_edits_path && *m_edits_path)
-          m_edits = vulkan::ShaderEdits::read (m_edits_path, 0);
+        if (m_edits_path && *m_edits_path) {
+          // A save can supersede the initial manifest during startup.
+          do {
+            m_edits = m_edits.read (m_edits_path, 0);
+          } while (!m_edits.revision);
+        }
         m_last_edit = m_edits.revision;
         create_instance (surface);
         if (surface.create)
@@ -590,7 +594,7 @@ namespace moppe::nhal {
         if (!m_edits.programs.empty ()) {
           auto it = m_edits.programs.find (row.name);
           if (it != m_edits.programs.end ()) {
-            const auto& edit = it->second;
+            const auto& edit = *it->second;
             row.recipe = std::make_unique<RenderPipelineDesc> ();
             if constexpr (std::is_same_v<Desc, ComputePipelineDesc>) {
               edit.compute.check (desc.compute);
@@ -813,7 +817,7 @@ namespace moppe::nhal {
         std::vector<Pending> pending;
         vulkan::ShaderEdits next;
         try {
-          next = vulkan::ShaderEdits::read (m_edits_path, m_last_edit);
+          next = m_edits.read (m_edits_path, m_last_edit);
           if (!next.revision)
             return;
           m_last_edit = next.revision;
@@ -821,20 +825,23 @@ namespace moppe::nhal {
             throw std::runtime_error ("live program set changed");
           for (const auto& [name, edit] : next.programs) {
             const auto& old = m_edits.programs.at (name);
-            if (edit.vertex.original != old.vertex.original ||
-                edit.fragment.original != old.fragment.original ||
-                edit.compute.original != old.compute.original)
+            if (edit == old)
+              continue;
+            if (edit->vertex.original != old->vertex.original ||
+                edit->fragment.original != old->fragment.original ||
+                edit->compute.original != old->compute.original)
               throw std::runtime_error ("live shader reference changed");
           }
           m_pipelines.each ([&] (VkPipelineRow& row) {
             if (!row.recipe)
               return;
-            // Even unchanged startup jobs borrow words from m_edits.
-            // Claim them before releasing the snapshot they read from.
-            row.resolve ();
-            const auto& edit = next.programs.at (row.name);
-            if (edit.revision == m_edits.programs.at (row.name).revision)
+            const auto& replacement = next.programs.at (row.name);
+            if (replacement == m_edits.programs.at (row.name))
               return;
+            // Only replaced programs lose their storage. Let unrelated
+            // startup jobs keep compiling against the shared words.
+            row.resolve ();
+            const auto& edit = *replacement;
             pending.push_back ({ &row, VK_NULL_HANDLE });
             if (row.compute) {
               ComputePipelineDesc desc { row.recipe->program,
