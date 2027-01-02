@@ -1,7 +1,12 @@
 # Five journeys around one world
 
-The desktop game's 80 km world contains all five regions. No switch is
-needed. For these particular camera positions, use the published land:
+The desktop game's 80 km world contains all five regions. Press **M**,
+**Enter**, **Enter** to search the atlas. Try `Chalk cliffs`, `Lemon coast`,
+`River terraces`, `Ochre desert` or `Blåisen glacier`. Press **Tab** to pin
+the destination or **Enter** to see it on the map. Right-click the map
+to go there. The atlas only names sites that fit the land on your seed.
+
+For these particular camera positions, use the published land:
 
 ```sh
 tools/fetch-land 4096 play 123 80
@@ -12,8 +17,9 @@ tools/record biomes.mp4 biomes --size 1920x1080 --sheet
 The road survey now runs on the uplifted coastline. The original land
 still works, but old routes, starting points and outing coordinates can
 move. Smaller maps keep their original landscape. The recording presets
-use cinematic lighting at full scale. On Chapel look for `diffuse ray
-queries active` in the log. A terrain fallback is not a hardware trace.
+use cinematic lighting at full scale. On Chapel look for `traced ...
+lighting rays against ... triangles` in the log. A terrain fallback is
+not a hardware trace.
 
 ## Film the journeys
 
@@ -103,9 +109,10 @@ edits against a cove's escape clearance. Compare both signs of the
 original and proposed shore with [the shore survey](shore-centers.md)
 before promoting any edit. Reject a lost mouth or navigable passage.
 
-The second use is solid geometry. At (19.269, 9.590) km the wave notch
-is in a projecting bed. Each course recedes by its distance inside the
-cut. The scene, shadows, Box3D and walker share its solid spans. This
+The second use is solid geometry. At (19.273, 9.590) km the wave notch
+is in a projecting bed. Each sample recedes by its distance inside the
+cut. The scene and shadows use a continuous mesh. Box3D and the walker
+use solid spans averaged from each 25 cm patch of the same face. This
 leaves the underlying earth intact. To cut deeper into the bank would
 require replacing the height surface in that tile and pinning the new
 mesh to its rim. Reserve [rock relief](rock-relief.md) for small joints.

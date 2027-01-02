@@ -1,7 +1,6 @@
 world seed 123 resolution 4096 profile play km 80
-shot headland eye 19110 198 7400 heading 40 pitch -10 fov 38 hold 1 sway 0 fade 0
-shot cove eye 19300 91 8350 heading 32 pitch 2 fov 38 hold 1 sway 0 fade 0
-shot dunes eye 61500 296 35500 heading 74 pitch -12 fov 40 hold 1 sway 0 fade 0
-shot sandstone eye 63700 251 34100 heading 22 pitch -6 fov 41 hold 1 sway 0 fade 0
-shot ridge eye 53125 777 75625 heading 163 pitch -5 fov 35 hold 1 sway 0 fade 0
-shot lake eye 53452 286 60804 heading -129 pitch -14 fov 46 hold 1 sway 0 fade 0
+shot whitewater eye 19300 53 8350 heading 32 pitch 4 fov 28 hold 4 push 3 sway 0 fade 0
+shot orchard eye 45830 53.2 9425 heading 7 pitch 4 fov 42 hold 3.5 push 1.5 sway 0 fade 0
+shot sunset eye 64424 231.5 38400 heading -79 pitch 1 fov 36 hold 3.5 pan 4 sway 0 fade 0
+shot pass eye 47200 924 39200 heading 125 pitch -5 fov 32 hold 3.5 rise 3 sway 0 fade 0
+shot lake eye 49744 467 42654 heading -104 pitch -3 fov 43 hold 3.5 push 1 sway 0 fade 0

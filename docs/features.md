@@ -1191,7 +1191,9 @@ build, test, and change the code; read this when working on a feature.
     `airfield` or `fire truck`. Browse with up and down. `Enter` previews
     the route or centres the result. `Tab` sets the pin without moving the
     map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
-    Right-clicking the atlas still teleports the player.
+    Right-clicking the atlas still teleports the player. On the desktop
+    starting map search for [Chalk cliffs, Lemon coast, River terraces,
+    Ochre desert or Blåisen glacier](biomes.md).
 - **Clock.** Press Shift+X to pin the time on the HUD. Press Shift+X again
   to unpin it. The clock still appears automatically when resting.
 - **Garage missions.** A new player has the motocross. Open the phone
