@@ -116,7 +116,7 @@ inline std::string run_filter(std::vector<std::string> args, std::string_view in
 }
 
 struct amp_cli {
-    std::string project, thread;
+    std::string project, thread, space, runner;
     std::vector<std::filesystem::path> attachments;
     std::function<void(const nlohmann::json&)> progress;
     std::stop_token stop;
@@ -125,15 +125,20 @@ struct amp_cli {
 inline completion_result complete(completion turn, const amp_cli& amp)
 {
     std::vector<std::string> args{"timeout", "-k", "5", "3600", "amp"};
-    if (amp.thread.empty())
+    const bool start_runner = amp.thread.empty() && !amp.runner.empty();
+    if (start_runner)
+        args.insert(args.end(), {"--executor", "runner:" + amp.runner});
+    else if (amp.thread.empty())
         args.insert(args.end(), {"--visibility", "private", "--project", amp.project});
     else
         args.insert(args.end(), {"threads", "continue", amp.thread});
+    if (!amp.space.empty() && amp.thread.empty())
+        args.insert(args.end(), {"--space", amp.space});
     for (const auto& path : amp.attachments)
         args.insert(args.end(), {"--attach", path.string()});
     if (!turn.model.empty() && amp.thread.empty())
         args.insert(args.end(), {"--model", turn.model});
-    args.insert(args.end(), {"--no-archive-after-execute", "-ox", "--stream-json"});
+    args.insert(args.end(), {"--no-archive-after-execute", start_runner ? "-x" : "-ox", "--stream-json"});
     completion_result result;
     run_filter(args, turn.instructions + "\n\n" + turn.input, [&](std::string_view line) {
         auto event = nlohmann::json::parse(line, nullptr, false);

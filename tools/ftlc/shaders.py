@@ -160,7 +160,7 @@ def publish(path, revision, programs, built):
     tmp.replace(path)
 
 
-def run(args, work):
+def run(args, work, preview=None):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
     # A disposable edit session. Keep a rejected or unaccepted save out of git.
@@ -247,7 +247,23 @@ def run(args, work):
                 env = dict(os.environ, MOPPE_VULKAN_SHADERS=str(snapshot))
                 if args.scratch:
                     env['MOPPE_SHADER_SCRATCH'] = str(work)
-                child = sp.Popen([exe, *args.game], env=env)
+                    space = root / 'voice-space'
+                    if space.is_file():
+                        env['MOPPE_VOICE_SPACE'] = space.read_text().strip()
+                    runner = root / 'voice-runner'
+                    if runner.is_file() and env.get('MOPPE_EDIT', '').startswith('amp'):
+                        env['MOPPE_VOICE_RUNNER'] = runner.read_text().strip()
+                        env['MOPPE_STUDIO'] = str(work / 'studio.sock')
+                    base = root / 'voice-base'
+                    if base.is_file() and not preview:
+                        env['MOPPE_VOICE_BASE'] = base.read_text().strip()
+                command = [exe]
+                if preview:
+                    env['MOPPE_VOICE_PREVIEW'] = (preview / 'restart').read_text()
+                    lib = root / 'lib'
+                    command = [lib / 'ld.so', '--library-path', f'{lib}:/usr/lib:/lib64',
+                               preview / 'preview']
+                child = sp.Popen([*command, *args.game], env=env)
                 if not args.watch:
                     return child.wait()
             time.sleep(0.04)
@@ -278,7 +294,21 @@ if __name__ == '__main__':
     if options.game[:1] == ['--']:
         options.game.pop(0)
     try:
-        with tempfile.TemporaryDirectory() as work:
-            sys.exit(run(options, Path(work)))
+        # Steam and the runner can have different /tmp mounts.
+        root = Path(__file__).resolve().parents[2]
+        shared = root if options.scratch and (root / 'voice-runner').is_file() else None
+        with tempfile.TemporaryDirectory(dir=shared) as work:
+            session = Path(work)
+            status = run(options, session)
+            # Only a clean, explicitly requested exit starts the preview. It
+            # gets fresh compiler sessions and never replaces the installed kit.
+            if options.scratch and not status and (session / 'restart').is_file():
+                with tempfile.TemporaryDirectory(dir=shared) as scratch:
+                    status = run(options, Path(scratch), session)
+                if status:
+                    print('Preview failed. Returning to installed game.', file=sys.stderr)
+                    with tempfile.TemporaryDirectory(dir=shared) as scratch:
+                        status = run(options, Path(scratch))
+            sys.exit(status)
     except (ValueError, OSError, sp.CalledProcessError) as err:
         sys.exit(str(err))

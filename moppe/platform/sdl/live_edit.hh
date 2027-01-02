@@ -22,6 +22,8 @@ namespace moppe::platform::sdl {
     std::filesystem::path m_work, m_save;
     std::string m_source, m_current = "mapped", m_candidate, m_audio;
     std::string m_rules = "[]";
+    std::string m_summary;
+    bool m_preview_pending = false;
     std::unique_ptr<SDL_SharedObject, decltype (&SDL_UnloadObject)> m_host {
       nullptr, SDL_UnloadObject
     };
@@ -29,7 +31,8 @@ namespace moppe::platform::sdl {
     unsigned long m_native_revision = 0;
     bool m_native = false, m_swapped = false, m_rendered = false,
          m_restored = false;
-    std::string m_context, m_thread, m_progress;
+    std::string m_context, m_thread, m_progress, m_proposal, m_base;
+    std::string m_spoken, m_comment, m_location;
     std::mutex m_lock;
     std::stop_source m_stop;
     unsigned m_queries = 0;
@@ -62,7 +65,8 @@ namespace moppe::platform::sdl {
     void progress (std::string text);
     std::string request (std::string input,
                          std::string context,
-                         std::unique_ptr<game::VideoRecorder> movie);
+                         std::unique_ptr<game::VideoRecorder> movie,
+                         bool build);
 
   public:
     VoiceEditor ();

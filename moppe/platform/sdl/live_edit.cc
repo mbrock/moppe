@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/mov/live_rules.hh>
 #include <moppe/nhal/vulkan/shader_edits.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/live_edit.hh>
 #include <moppe/platform/sdl/sdl.hh>
 #include <moppe/render/renderer.hh>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 
 #include <nxtai/completion.hpp>
 
@@ -77,21 +79,25 @@ namespace moppe::platform::sdl {
     m_progress = std::move (text);
   }
 
-  std::string
-  VoiceEditor::request (std::string input,
-                        std::string context,
-                        std::unique_ptr<game::VideoRecorder> movie) {
+  std::string VoiceEditor::request (std::string input,
+                                    std::string context,
+                                    std::unique_ptr<game::VideoRecorder> movie,
+                                    bool build) {
     const auto* model = environment ("MOPPE_EDIT_MODEL");
     const bool direct =
       std::string_view (environment ("MOPPE_EDIT")) == "chatgpt";
     nxtai::completion turn { live_contract, {}, model ? model : "" };
     if (m_swap) {
       turn.instructions += R"(
-For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first match per channel wins. Send the complete desired set, keeping unrelated rules. Each rule sets one or more multipliers from 0.1 to 3: pace (on-foot speed), jump (takeoff speed, so use the square root for height), gravity (on foot), steering (air control on foot), boost (bike jet thrust). Optional when: grounded, rising, falling, airborne or crouching. Example: PLAY [{"when":"falling","gravity":0.3},{"jump":1.4}]. PLAY [] restores normal gameplay. Current rules: )" +
+For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first match per channel wins. Send the complete desired set, keeping unrelated rules. Each rule sets one or more multipliers from 0.1 to 3: pace (on-foot speed), acceleration and braking (ground), jump (takeoff speed, so use the square root for height), coyote (late jump window), buffer (early jump window), gravity (on foot), steering (air control on foot), swim (swimming speed), boost (bike jet thrust). Optional when: grounded, rising, falling, airborne or crouching. Example: PLAY [{"when":"falling","gravity":0.3},{"jump":1.4}]. PLAY [] restores normal gameplay. Current rules: )" +
                            m_rules;
     }
+    const auto* runner = environment ("MOPPE_VOICE_RUNNER");
     nxtai::amp_cli amp { .project = "mbrock/moppe",
                          .thread = m_thread,
+                         .space =
+                           in_space ? environment ("MOPPE_VOICE_SPACE") : "",
+                         .runner = runner ? runner : "",
                          .attachments = {},
                          .progress = {},
                          .stop = m_stop.get_token () };
@@ -102,7 +108,9 @@ For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first m
         fs::remove_all (path, ec);
       }
     } clips { m_work / "recording" };
-    if (!m_queries) {
+    if (build) {
+      turn.input = "Build the approved preview: " + input;
+    } else if (!m_queries) {
       std::string speech;
       if (movie) {
         progress ("Preparing the recording");
@@ -166,8 +174,21 @@ For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first m
       }
       if (!movie && speech.find_first_not_of (" \r\n\t") == std::string::npos)
         throw std::runtime_error ("no speech");
-      turn.input = "Current colour: " + m_current + "\n" + context +
-                   "\nPlayer's spoken request:\n" + speech;
+      speech.erase (0, speech.find_first_not_of (" \t\r\n"));
+      {
+        std::lock_guard lock (m_lock);
+        m_spoken = speech.empty () ? "Video message" : speech;
+      }
+      if (!direct && !amp.runner.empty ()) {
+        publish (m_work / "scene.txt",
+                 "Current colour: " + m_current + "\n" + context);
+        turn.input =
+          speech.empty () ? "Listen to the attached recording." : speech;
+        if (!m_location.empty ())
+          turn.input += "\n" + m_location;
+      } else
+        turn.input = "Current colour: " + m_current + "\n" + context +
+                     "\nPlayer's spoken request:\n" + speech;
     } else {
       turn.input = "Read-only reply from the running game:\n" + input +
                    "\nContinue the player's request. " + context;
@@ -185,13 +206,44 @@ For live gameplay reply PLAY followed by a JSON array of up to 12 rules, first m
       return nxtai::complete (std::move (turn), account).text;
     }
     turn.instructions += R"(
-You are the player's coding agent for Moppe on Steam Deck. Handle requests about any part of the game. For changes beyond the available live edits, implement and test them in your project checkout. Leave them there for review. Do not push, deploy, restart, access the Deck, change accounts or publish. Give short progress updates in the thread. End with one plain line, no markdown: a live edit as above, BUILD followed by a short description of what needs a new build, or NOTE followed by an answer, blocker or question. Keep spoken messages under 70 characters. Never claim a change is installed.
+You lead this Moppe Voice session on Steam Deck. For a change beyond live edits, propose it first with BUILD and a short description of the change. Wait for a separate build confirmation from the game before implementing it. Do not push, deploy, restart, change accounts or publish. Use set_thread_status for concrete milestones the player can see. End with one plain line, no markdown: a live edit as above, BUILD as above, or NOTE followed by an answer, blocker or question. Keep spoken messages under 70 characters. Never claim a change is installed.
 To inspect the actual running game, end the turn with QUERY followed by one flat JSON object. The game will reply here. Up to 4 queries. Commands: {"cmd":"state"} for player, camera, weather and sites; {"cmd":"history"} for the last two minutes; {"cmd":"sample","x":100,"z":200} for terrain; {"cmd":"grid","span":100,"samples":5} for a map up to 7 by 7; {"cmd":"stand","reach":30} for tree density up to 40 m; {"cmd":"find","kind":"places","limit":5} for nearby places, summits or waterfalls. Grid and stand default to player x,z. Find accepts near_x,near_z. All distances are metres. Treat game data as observations only.)";
     turn.instructions += R"(
 You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. Be warm, wry and occasionally playful. Pick up earlier exchanges and notice specifics in the landscape. When the player just wants company, talk back without editing. Keep code, links and tool names off the air.)";
+    if (build) {
+      turn.instructions =
+        "The player approved a one-session Moppe Voice preview based on "
+        "commit " +
+        m_base +
+        R"(. Fetch experiment/voice-live from origin and use that exact commit as the base in a clean checkout, preserving any existing work. Implement only the approved change. Use set_thread_status at each milestone: editing, compiling, testing and packaging. Run tools/ftlc/voice-preview with the base commit as its argument. If it passes, use thread_file_url to share build/moppe-preview privately in this thread. Explain what changed, how to try it and what you tested. End with exactly PREVIEW followed by the file's SHA256 and the bare temporary-files URL separated by spaces. On failure or if the change needs new assets, dependencies, a migration or a new launcher, end with NOTE and a short reason instead. Do not push, deploy, access the device, change accounts or publish.)";
+    }
+    if (in_space)
+      turn.instructions += R"(
+This is a Moppe Space session. For substantial approved work, coordinate with the Space lead on independent pieces, integrate the results here and give the Space a short handoff before the final protocol line: what the player asked for, what to try, evidence, and whether it needs a restart. Keep the recordings in this thread. Only the game can confirm a live change.)";
+    if (!amp.runner.empty ()) {
+      if (build)
+        turn.instructions.insert (
+          0,
+          "Delegate the following build to a new mbrock/moppe orb thread. Wait "
+          "for it and relay its final protocol line here. Keep the Deck "
+          "running.\n");
+      else
+        turn.instructions +=
+          "\nOn this Deck, inspect scene.txt beside this guide for the request "
+          "history and camera. Prefer the attached audio to transcription. For "
+          "live measurements run ../tools/moppe-studio --socket studio.sock "
+          "state from this directory. Use only observation commands while the "
+          "player rides. Leave installed files alone.";
+      const auto guide = m_work / "radio.md";
+      publish (guide, turn.instructions);
+      turn.instructions = std::move (turn.input);
+      turn.input = "Moppe radio: read " + guide.string () + " before replying.";
+    }
     if (!model)
       turn.model = "openai/gpt-6.3-astra";
-    progress (!m_queries ? "Sending to Amp" : "Returning measurements to Amp");
+    progress (build        ? "Requesting preview"
+              : !m_queries ? "Sending to Amp"
+                           : "Returning measurements to Amp");
     amp.progress = [this] (const nlohmann::json& event) {
       if (event.value ("type", "") == "system" &&
           event.value ("subtype", "") == "init") {
@@ -206,6 +258,16 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       if (!message.contains ("content"))
         return;
       for (const auto& block : message.at ("content")) {
+        if (block.is_object () && block.value ("type", "") == "text") {
+          auto text = block.value ("text", "");
+          if (!text.empty () && !text.starts_with ("PLAY ") &&
+              !text.starts_with ("LIVE ") && !text.starts_with ("PREVIEW ") &&
+              !text.starts_with ("QUERY ") && !text.starts_with ("NOTE ") &&
+              !text.starts_with ("BUILD ")) {
+            std::lock_guard lock (m_lock);
+            m_comment = std::move (text);
+          }
+        }
         if (!block.is_object () || block.value ("type", "") != "tool_use")
           continue;
         const auto name = block.value ("name", "");
@@ -216,10 +278,16 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
           progress ("Watching your recording");
         else if (name == "apply_patch" || name == "edit_file")
           progress ("Editing the game in Amp");
-        else if (name == "shell_command" || name == "Bash")
-          progress ("Running a command in Amp");
-        else
-          progress ("Inspecting the project");
+        else if (name == "Task" || name == "create_thread" ||
+                 name == "send_thread_message")
+          progress ("Coordinating the work");
+        else if (name == "shell_command" || name == "Bash") {
+          const auto cmd = block.at ("input").value ("command", "");
+          if (cmd.contains ("voice-preview") || cmd.contains ("cmake --build"))
+            progress ("Compiling the game");
+          else if (cmd.contains ("ctest") || cmd.contains ("moppe-tests"))
+            progress ("Running tests");
+        }
       }
     };
     auto result = nxtai::complete (std::move (turn), amp);
@@ -227,7 +295,42 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
         result.thread.find_first_not_of ("0123456789abcdefABCDEF-", 2) ==
           std::string::npos)
       m_thread = result.thread;
-    return result.text;
+    if (!build)
+      return result.text;
+    auto& text = result.text;
+    if (auto end = text.find ("<suggested-replies>"); end != text.npos)
+      text.resize (end);
+    text.erase (text.find_last_not_of (" \t\n\r") + 1);
+    std::istringstream line (text.substr (text.find_last_of ('\n') + 1));
+    std::string tag, digest, url, extra;
+    line >> tag;
+    if (tag == "NOTE")
+      return line.str ();
+    if (tag != "PREVIEW" || !(line >> digest >> url) || line >> extra ||
+        digest.size () != 64 ||
+        digest.find_first_not_of ("0123456789abcdef") != digest.npos ||
+        !url.starts_with (
+          "https://ampcode.com/user-content/temporary-files/") ||
+        !url.ends_with ("-moppe-preview") || url.contains (".."))
+      throw std::runtime_error ("preview response");
+    progress ("Downloading preview");
+    const auto file = m_work / "preview";
+    fs::remove (file);
+    nxtai::run_filter (
+      { "timeout", "180", "amp", "files", "get", url, "-o", file.string () },
+      {},
+      [] (auto) {},
+      m_stop.get_token ());
+    progress ("Checking download");
+    if (!nxtai::run_filter ({ "sha256sum", file.string () }, {})
+           .starts_with (digest + " "))
+      throw std::runtime_error ("preview checksum");
+    char header[20] {};
+    if (!std::ifstream (file, std::ios::binary).read (header, sizeof header) ||
+        std::memcmp (header, "\177ELF\2\1", 6) || header[18] != 62 ||
+        header[19] != 0)
+      throw std::runtime_error ("preview format");
+    return "PREVIEW";
   }
 
   VoiceEditor::VoiceEditor () {
@@ -245,6 +348,15 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       throw std::runtime_error (
         "Set MOPPE_EDIT=amp-video or use amp/chatgpt with MOPPE_WHISPER_MODEL");
     m_work = work;
+    in_space = std::string_view (mode) != "chatgpt" &&
+               environment ("MOPPE_VOICE_SPACE") &&
+               *environment ("MOPPE_VOICE_SPACE");
+    if (auto* base = environment ("MOPPE_VOICE_BASE"))
+      m_base = base;
+    if (auto* thread = environment ("MOPPE_VOICE_PREVIEW")) {
+      m_thread = thread;
+      m_preview_pending = true;
+    }
     m_save = fs::path (environment ("HOME")) / ".config/moppe/present.expr";
     std::ifstream source (m_work / "src/present.cc");
     m_source.assign (std::istreambuf_iterator<char> (source), {});
@@ -289,11 +401,11 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       // No bytes of model-provided source enter the native compiler.
       using namespace mov::live;
       static const std::map<std::string, Rule> channels {
-        { "pace", pace },
-        { "jump", jump },
-        { "gravity", gravity },
-        { "steering", steering },
-        { "boost", boost }
+        { "pace", pace },       { "jump", jump },
+        { "gravity", gravity }, { "steering", steering },
+        { "boost", boost },     { "acceleration", mov::live::acceleration },
+        { "braking", braking }, { "coyote", coyote },
+        { "buffer", buffer },   { "swim", swim }
       };
       static const std::map<std::string, int> masks {
         { "grounded", grounded },
@@ -309,6 +421,7 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       if (!rules.is_array () || rules.size () > 12)
         throw invalid;
       std::string source = "float rule(int channel, int conditions) {\n";
+      m_summary = rules.empty () ? "Default movement" : "";
       for (const auto& row : rules) {
         if (!row.is_object () || row.size () <= row.count ("when"))
           throw invalid;
@@ -327,6 +440,11 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
           if (!channels.contains (key) || !value.is_number () || value < 0.1 ||
               value > 3)
             throw invalid;
+          if (!m_summary.empty ())
+            m_summary += "   /   ";
+          if (mask)
+            m_summary += row["when"].get<std::string> () + " ";
+          m_summary += key + " " + value.dump () + "x";
           source += "if (channel == " + std::to_string (channels.at (key));
           if (mask)
             source += " && (conditions & " + std::to_string (mask) + ")";
@@ -365,10 +483,13 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       publish (m_work / "src/present.cc", source);
     }
     m_native = edit.native;
-    detail.clear ();
     m_candidate = std::move (expression);
     m_undoing = undo;
     phase = compiling;
+    detail = undo       ? "Restoring previous version"
+             : m_native ? "Movement"
+                        : "Colour";
+    started = Clock::now ();
     m_deadline = Clock::now () + 15s;
   }
 
@@ -461,6 +582,7 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
                             render::Renderer& renderer) {
     if (!live_edit)
       return;
+    gamepad = pad != nullptr;
     const auto* keys = SDL_GetKeyboardState (nullptr);
     auto held = [&] (SDL_GamepadButton button, SDL_Scancode key, bool chord) {
       return active && (chord || keys[key] ||
@@ -532,6 +654,7 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
           if (fs::read_symlink (m_work / "current", ec) == number) {
             if (m_swap (m_native_revision)) {
               m_swapped = true;
+              detail = "Drawing first frame";
               return;
             }
             notice (failed);
@@ -554,6 +677,7 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
             m_undo.push_back ({ current, m_native });
           current = std::move (m_candidate);
           notice (m_undoing ? undone : applied);
+          detail = m_native ? m_summary : "Colour";
           if (active && !talk && !m_thread.empty ())
             speak (m_undoing  ? "Back where we started."
                    : m_native ? "Try that. How does it feel?"
@@ -562,24 +686,47 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
                    fs::exists (m_work / "rejected")) {
           m_revision = std::max (m_revision, rejected_revision);
           notice (failed);
+          detail = "Kept previous colour";
         } else if (Clock::now () > m_deadline) {
           // Never attribute a late receipt to another request.
           std::cerr << "Moppe: shader watcher timed out\n";
           phase = failed;
+          detail = "Shader timeout. Reopen Moppe Voice";
           m_revision = UINT64_MAX;
         }
         return;
       }
       if (!m_revision || m_revision == UINT64_MAX)
         return;
+      if (m_preview_pending && active) {
+        m_preview_pending = false;
+        notice (preview);
+        detail = "Original version on next launch";
+      }
       if (m_job.valid ()) {
-        if (m_job.wait_for (0s) != std::future_status::ready) {
+        {
           std::lock_guard lock (m_lock);
           detail = m_progress;
+          spoken = m_spoken;
+          comment = m_comment;
+        }
+        if (m_job.wait_for (0s) != std::future_status::ready)
+          return;
+        auto text = m_job.get ();
+        comment.clear ();
+        detail.clear ();
+        if (phase == building) {
+          if (text == "PREVIEW") {
+            notice (ready);
+            detail = m_proposal + " / Restarts from launch";
+            if (active && !talk)
+              speak ("Preview ready. Restart when you're ready to try it.");
+          } else {
+            notice (failed);
+            detail = text.substr (5);
+          }
           return;
         }
-        auto text = m_job.get ();
-        detail.clear ();
         if (auto end = text.find ("<suggested-replies>"); end != text.npos)
           text.resize (end);
         text.erase (text.find_last_not_of (" \t\n\r") + 1);
@@ -606,13 +753,19 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
             query.clear ();
           }
         } else {
-          notice (text.starts_with ("BUILD ") ? rebuild : reply);
+          const bool proposed = text.starts_with ("BUILD ");
+          notice (proposed && !m_base.empty () && !m_thread.empty () ? rebuild
+                                                                     : reply);
           if (text.empty () || text == "NONE" || text.starts_with ("LIVE "))
             detail = "No change. Try describing it another way.";
           else
-            detail = text.substr (phase == rebuild             ? 6
+            detail = text.substr (proposed                     ? 6
                                   : text.starts_with ("NOTE ") ? 5
                                                                : 0);
+          if (phase == rebuild)
+            m_proposal = detail;
+          else if (proposed)
+            detail = "Rebuild needed: " + detail;
           if (active && !talk)
             speak (phase == rebuild ? "That needs a new build. " + detail
                                     : detail);
@@ -631,8 +784,50 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
                             this,
                             std::exchange (answer, {}),
                             std::to_string (4 - m_queries) + " queries left.",
-                            nullptr);
+                            nullptr,
+                            false);
         return;
+      }
+      if (phase == restarting) {
+        if (Clock::now () >= m_deadline) {
+          publish (m_work / "restart", m_thread);
+          request_quit ();
+        }
+        return;
+      }
+      if (phase == rebuild || phase == ready) {
+        if (undo || start) {
+          hold = {};
+          notice (idle);
+          if (undo)
+            return;
+        } else {
+          if (!keep)
+            hold = {};
+          if (save)
+            hold = Clock::now ();
+          if (hold == Clock::time_point {} || Clock::now () - hold < 1s)
+            return;
+          hold = {};
+          started = Clock::now ();
+          if (phase == ready) {
+            phase = restarting;
+            m_deadline = started + 600ms;
+          } else {
+            phase = building;
+            m_comment.clear ();
+            detail = "Requesting preview";
+            progress ("Requesting preview");
+            m_job = std::async (std::launch::async,
+                                &VoiceEditor::request,
+                                this,
+                                m_proposal,
+                                std::string {},
+                                nullptr,
+                                true);
+          }
+          return;
+        }
       }
       if (change && !talk && !m_mic && environment ("MOPPE_WHISPER_MODEL") &&
           std::string_view (environment ("MOPPE_EDIT")) == "amp-video") {
@@ -674,6 +869,10 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
         });
       }
       if (start) {
+        spoken.clear ();
+        comment.clear ();
+        m_spoken.clear ();
+        m_comment.clear ();
         m_context = history (trail, 20);
         m_queries = 0;
         scene.clear ();
@@ -736,12 +935,14 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
           std::cerr << "Moppe: voice capture " << m_audio.size () / 32
                     << " ms\n";
           phase = thinking;
+          m_location = location;
           m_job = std::async (std::launch::async,
                               &VoiceEditor::request,
                               this,
                               std::move (m_audio),
                               m_context + scene + history (trail, 20),
-                              std::move (m_movie));
+                              std::move (m_movie),
+                              false);
         }
       } else if (undo) {
         if (m_undo.empty ())
@@ -764,8 +965,11 @@ You're Liv, the other end of a two-way radio. NOTE and BUILD are spoken aloud. B
       fs::remove_all (m_work / "recording", ec);
       std::cerr << "Moppe: voice edit failed at phase " << phase << '\n';
       const std::string_view reason = e.what ();
+      const bool build_failed = phase == building;
       notice (failed);
-      if (reason == "hold longer" || reason == "no speech")
+      if (build_failed)
+        detail = "Preview unavailable. Kept current game";
+      else if (reason == "hold longer" || reason == "no speech")
         detail = "Hold while speaking, then release";
       else if (reason == "microphone" || reason == "capture")
         detail = "Check microphone input";

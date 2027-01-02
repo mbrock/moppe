@@ -235,8 +235,9 @@ namespace moppe {
                    now.time_since_epoch ())
                    .count ()
               << ' ' << travel_label (logic ().m_doing) << " at " << std::fixed
-              << std::setprecision (2) << p[0] << ' ' << p[1] << ' ' << p[2]
-              << ' ' << eye[0] << ' ' << eye[1] << ' ' << eye[2] << ' '
+              << std::setprecision (2) << p[0] << ' ' << p[1] << ' ' << p[2];
+          edit->location = row.str ().substr (row.str ().find (' ') + 1);
+          row << ' ' << eye[0] << ' ' << eye[1] << ' ' << eye[2] << ' '
               << std::setprecision (4) << f[0] << ' ' << f[1] << ' ' << f[2]
               << ' ' << frame.hud.speed.numerical_value_in (u::km / u::h);
           edit->trail.push_back (row.str ());
@@ -936,65 +937,169 @@ namespace moppe {
       using Edit = platform::LiveEdit;
       if (auto* edit = platform::live_edit;
           edit && edit->phase != Edit::idle && m_heads_up.hud.font ()) {
-        constexpr const char* labels[] = {
-          "",          "Listening", "Working", "Compiling",       "Live",
-          "Undone",    "Saved",     "Failed",  "Video",           "Speech",
-          "Recording", "Measuring", "Reply",   "New build needed"
-        };
+        constexpr const char* labels[] = { "",
+                                           "Listening",
+                                           "Working",
+                                           "Compiling",
+                                           "Live",
+                                           "Undone",
+                                           "Saved",
+                                           "Failed",
+                                           "Video",
+                                           "Speech",
+                                           "Recording",
+                                           "Measuring",
+                                           "Liv",
+                                           "Rebuild needed",
+                                           "Building preview",
+                                           "Preview ready",
+                                           "Restarting",
+                                           "Preview running" };
+        const auto now = std::chrono::steady_clock::now ();
+        const bool decision =
+          edit->phase == Edit::rebuild || edit->phase == Edit::ready;
+        const bool busy =
+          edit->phase == Edit::thinking || edit->phase == Edit::building ||
+          edit->phase == Edit::inspecting || edit->phase == Edit::compiling;
         std::string label = labels[edit->phase];
-        if (edit->phase == Edit::recording || edit->phase == Edit::listening) {
-          const auto elapsed =
-            std::chrono::steady_clock::now () - edit->started;
+        if (edit->phase == Edit::thinking && edit->in_space)
+          label = "Moppe Space";
+        if (busy || edit->phase == Edit::recording ||
+            edit->phase == Edit::listening) {
+          const auto elapsed = now - edit->started;
           const auto seconds = elapsed / std::chrono::seconds (1);
           label += "   " + std::to_string (seconds / 60) +
                    (seconds % 60 < 10 ? ":0" : ":") +
                    std::to_string (seconds % 60);
         }
-        if (!edit->detail.empty ()) {
-          label += "   /   " + edit->detail.substr (0, 256);
-          std::replace_if (
-            label.begin (),
-            label.end (),
-            [] (unsigned char c) { return c < 32; },
-            ' ');
-        }
+        std::string action;
+        if (decision) {
+          action = edit->gamepad ? "Hold View + Y" : "Hold F9";
+          action +=
+            edit->phase == Edit::ready ? "   Restart once" : "   Build in Amp";
+          action +=
+            edit->gamepad ? "       View + B   Skip" : "       F7   Skip";
+        } else if (edit->phase == Edit::reply)
+          action = edit->gamepad ? "View + A   Reply" : "F6   Reply";
+        else if (edit->phase == Edit::applied)
+          action = edit->gamepad ? "View + B   Undo     View + Y   Save"
+                                 : "F7   Undo     F9   Save";
         auto& ink = m_heads_up.curves;
         ink.clear ();
-        const auto x = .5f * r.width_pts ();
-        const DisplayColor accent = edit->phase == Edit::failed ||
+        const DisplayColor accent = decision ? DisplayColor (1.f, .79f, .36f)
+                                    : edit->phase == Edit::failed ||
                                         edit->phase == Edit::listening ||
                                         edit->phase == Edit::recording
                                       ? DisplayColor (1.f, .32f, .21f)
                                       : DisplayColor (.46f, 1.f, .68f);
         auto* font = m_heads_up.hud.font ();
-        const render::TextStyle style { .size = 16.f };
-        const auto available = std::max (80.f, 2 * x - 90);
-        if (font->measure (label, style) > available) {
-          while (!label.empty () &&
-                 font->measure (label, style) > available - 16) {
-            auto i = label.size () - 1;
-            while (i && (label[i] & 0xc0) == 0x80)
-              --i;
-            label.resize (i);
-          }
-          label += "...";
+        const render::TextStyle style { .size = 16.f, .tabular_figures = true };
+        const render::TextStyle controls {
+          .size = 14.f, .red = 1.f, .green = .83f, .blue = .5f
+        };
+        const auto half = std::clamp (r.width_pts () * .5f - 32, 96.f, 178.f);
+        const auto x = 28 + half;
+        auto& text = m_heads_up.text;
+        text.clear ();
+        font->draw (text, 56, 45, label, style);
+        int bottom = 40;
+        std::vector<int> dots;
+        auto row =
+          [&] (std::string caption, int lines, render::TextStyle face) {
+            if (caption.empty ())
+              return;
+            caption.resize (std::min (caption.size (), size_t (512)));
+            std::replace_if (
+              caption.begin (),
+              caption.end (),
+              [] (unsigned char c) { return c < 32; },
+              ' ');
+            dots.push_back (bottom + 23);
+            while (!caption.empty () && lines-- > 0) {
+              size_t n = 0, space = 0;
+              while (n < caption.size ()) {
+                auto next = n + 1;
+                while (next < caption.size () && (caption[next] & 0xc0) == 0x80)
+                  ++next;
+                if (font->measure (std::string_view (caption).substr (0, next),
+                                   face) > 2 * half - 50)
+                  break;
+                if (caption[n] == ' ')
+                  space = n;
+                n = next;
+              }
+              if (!n)
+                break;
+              if (n < caption.size () && space)
+                n = space;
+              auto part = caption.substr (0, n);
+              caption.erase (0, n);
+              caption.erase (0, caption.find_first_not_of (' '));
+              if (!lines && !caption.empty ())
+                part += "...";
+              bottom += 19;
+              font->draw (text, 56, bottom + 5, part, face);
+            }
+            bottom += 4;
+          };
+        if (!edit->spoken.empty () &&
+            (busy || decision || edit->phase == Edit::reply))
+          row ("You   " + edit->spoken, 1, controls);
+        if (busy && !edit->comment.empty ())
+          row ("Amp   " + edit->comment, 2, style);
+        row (edit->detail, 3, style);
+        if (!action.empty ()) {
+          bottom += 20;
+          font->draw (text, 32, bottom + 4, action, controls);
         }
-        const auto half = font->measure (label, style) / 2 + 15;
-        ink.add_line (
-          x - half, 40, x + half, 40, 18, { .025f, .07f, .08f }, .95f);
-        auto line = [&] (int a, int b, int c, int d) {
-          ink.add_line (x - half + 3 + a,
-                        40 + b,
-                        x - half + 3 + c,
-                        40 + d,
-                        1.6f,
+        for (int y = 40; y <= bottom; y += 2)
+          ink.add_line (
+            x - half, y, x + half, y, 16, { .025f, .07f, .08f }, .96f);
+        if (!dots.empty ()) {
+          ink.add_line (36, 50, 36, dots.back (), .7f, accent, .38f);
+          for (auto y : dots)
+            ink.add_line (36, y - 4, 36, y - 3, 2.5f, accent, 1.f);
+        }
+        for (int i = 0; i < 4; ++i)
+          ink.add_line (x + half - 20 + i * 5,
+                        45,
+                        x + half - 20 + i * 5,
+                        42 - 3 * i,
+                        1.4f,
                         accent,
                         1.f);
+        if (busy || decision) {
+          const auto y = bottom + 9;
+          ink.add_line (x - half, y, x + half, y, 1.4f, accent, .18f);
+          if (busy) {
+            const auto t =
+              (now - edit->started) / std::chrono::milliseconds (1);
+            const auto left =
+              x - half + (2 * half - 40) * std::abs (t % 2400 - 1200) / 1200.f;
+            ink.add_line (left, y, left + 40, y, 1.4f, accent, 1.f);
+          } else if (edit->hold != decltype (edit->hold) {}) {
+            const auto held = std::clamp (
+              (now - edit->hold) / std::chrono::milliseconds (1) / 1000.f,
+              0.f,
+              1.f);
+            ink.add_line (
+              x - half, y, x - half + 2 * half * held, y, 1.4f, accent, 1.f);
+          }
+        }
+        auto line = [&] (int a, int b, int c, int d) {
+          ink.add_line (36 + a, 40 + b, 36 + c, 40 + d, 1.6f, accent, 1.f);
         };
         if (edit->phase == Edit::failed) {
           line (-5, -5, 5, 5);
           line (-5, 5, 5, -5);
-        } else if (edit->phase >= Edit::applied && edit->phase <= Edit::saved) {
+        } else if (edit->phase == Edit::rebuild ||
+                   edit->phase == Edit::building) {
+          line (-6, -3, 0, -8);
+          line (0, -8, 6, -1);
+          line (-3, -5, 6, 6);
+        } else if ((edit->phase >= Edit::applied &&
+                    edit->phase <= Edit::saved) ||
+                   edit->phase == Edit::ready || edit->phase == Edit::preview) {
           line (-7, 0, -2, 5);
           line (-2, 5, 7, -5);
         } else {
@@ -1004,10 +1109,7 @@ namespace moppe {
           }
         }
         r.draw_hud_curves (ink);
-        m_heads_up.text.clear ();
-        font->draw (
-          m_heads_up.text, x + 12, 45, label, style, render::TextAlign::Center);
-        r.draw_hud_text (m_heads_up.text);
+        r.draw_hud_text (text);
         r.draw_hud ({});
       }
       if (editing_note && m_heads_up.hud.font ())

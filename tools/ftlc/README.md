@@ -30,8 +30,13 @@ back in”. Or ask “what was the last place I passed?” The scratch watcher
 applies final colour changes (`present.cc`) live. The Deck voice kit also
 supports native gameplay changes. Try “double my walking speed” or “let
 me fall slowly, but keep the way I jump up”.
-Amp can work on other code in its own project checkout. A “New build
-needed” reply means review that thread. Nothing installs or restarts.
+For other changes the kit shows a proposal. **Hold View + Y for a second**
+to request a build in Amp. Keep playing while it builds. When the preview
+is ready, release and hold again to restart into it, or press View + B to
+skip. On keyboard use F9 and F7. Restart starts a new game session. It
+doesn't copy unsaved edits or player state. The preview lasts one launch;
+the installed executable stays untouched. Only run previews you trust:
+the checksum verifies the transfer, not the behaviour of the new code.
 
 In `nix develop`, configure and build the native `moppe` and `moppe-login`
 targets. Put `whisper-cli` from whisper.cpp on PATH and set
@@ -65,8 +70,8 @@ No paddle mapping is needed: hold View (two rectangles), then hold A to
 talk, press B to undo, X to change mode or Y to save. Tapping View alone
 still switches the camera. F6/F7/F8/F9 also work. Losing focus cancels
 capture. Wait for the current job to finish before starting another.
-Both modes send the current expression, nearby places, world state and
-recent timestamped positions, speeds and camera directions. Amp can ask
+By default both modes send the current expression, nearby places, world
+state and recent timestamped positions, speeds and camera directions. Amp can ask
 for four read-only Studio observations per turn: state, up to 240 history
 samples at 2 Hz, a terrain point or grid, roadside trees or nearby places,
 summits and waterfalls. No network listener is needed. Transcript mode
@@ -77,7 +82,9 @@ The kit keeps a separate FTLC `--live` session for a small native function
 inside the optimized game. Both agents can send `PLAY` with up to 12
 ordered rules, for example `PLAY [{"when":"falling","gravity":0.25}]`.
 The first match per channel wins. Multipliers from 0.1 to 3 affect foot
-speed, jump takeoff speed, gravity, air steering or bike jet acceleration.
+speed, ground acceleration and braking, jump takeoff speed, late and early
+jump windows (`coyote`, `buffer`), gravity, air steering, swimming speed or
+bike jet acceleration.
 Conditions are grounded, rising, falling, airborne or crouching. `PLAY []`
 resets gameplay. The game generates C++ from validated values only. It
 swaps the matching revision before a tick and records undo after rendering.
@@ -122,6 +129,25 @@ the Deck preset and looks for precomputed land in the sibling installation
 `moppe/bin/worlds/default`. The kit contains the local model,
 compiler and assets, with no baked land or account files. Allow time for
 world generation on a machine without cached land.
+
+To use the player's own Amp Space and Deck runner, put the Space ID in
+`voice-space` and the runner ID (without `runner:`) in `voice-runner`,
+one line each beside `play`. Leave these personal files out of git. The
+runner must be online and able to read the kit directory. The Space's
+sharing rules apply to the thread and its recordings. The first request
+uses `--executor runner:<id> -x --space <id> --stream-json`. Follow-ups
+continue that thread. The HUD shows the transcript, latest assistant
+comment and current milestone, not a percentage estimate.
+
+The runner gets speech, position and a path to a private session directory.
+`radio.md` describes the current response protocol. `scene.txt` holds the
+snapshot and history. For a fresh reading from that directory run
+`../tools/moppe-studio --socket studio.sock state`. This is the full Studio
+socket, so only enable this on a trusted machine. The agent is instructed
+to observe, not direct, the session. The runner delegates approved builds
+to a Moppe orb at `voice-base`. `tools/ftlc/voice-preview` builds and tests
+there. Changes to assets, dependencies or the launcher need a new kit.
+Preview sessions can still use live edits but cannot chain another rebuild.
 
 ## Live shaders on Vulkan
 

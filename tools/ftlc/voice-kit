@@ -11,12 +11,14 @@ bash tools/ftlc/bootstrap build --shaders --check --only present
 compiler=$(bash tools/ftlc/bootstrap build --shaders --compiler-path)
 native=$(bash tools/ftlc/bootstrap build --gameplay-compiler)
 mkdir -p "$out/native/live"
+git rev-parse HEAD > "$out/voice-base"
 cp "$native/build/ftlc" "$native/LICENSE" tools/ftlc/gameplay.cc "$out/native/"
 cp "$native/examples/live/host.hh" "$out/native/live/"
 cc -fPIC -O2 -include "$native/examples/live/host.c" -c tools/ftlc/gameplay.c -o "$out/native/loader.o"
 mkdir -p "$out"/{bin,lib,build/nhal-world,compiler/{build,examples/fragment},tools/ftlc,moppe/renderer/shaders/ftlc}
 cp -r fonts textures data "$out/"
 cp tools/ftlc/shaders.py "$out/tools/ftlc/"
+cp tools/moppe-studio "$out/tools/"
 cp moppe/renderer/shaders/ftlc/{present.cc,temporal.hh} "$out/moppe/renderer/shaders/ftlc/"
 cp build/nhal-world/present.{json,vertex.spv,fragment.spv} "$out/build/nhal-world/"
 cp "$compiler/build/ftlc" "$out/compiler/build/"

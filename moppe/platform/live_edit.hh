@@ -21,11 +21,17 @@ namespace moppe::platform {
       recording,
       inspecting,
       reply,
-      rebuild
+      rebuild,
+      building,
+      ready,
+      restarting,
+      preview
     } phase = idle;
     bool talk = false, undo = false, toggle = false, save = false;
-    std::string detail, query, answer, scene;
+    std::string detail, query, answer, scene, location, spoken, comment;
     std::chrono::steady_clock::time_point started {};
+    std::chrono::steady_clock::time_point hold {};
+    bool gamepad = false, in_space = false;
     std::deque<std::string> trail;
     std::chrono::steady_clock::time_point sample {};
   };

@@ -291,8 +291,15 @@ namespace moppe::mov {
     velocity_t& v = s.velocity;
     constexpr speed_t still = 0.0f * (u::m / u::s);
 
-    s.jump_buffer = intent.jump ? jump_buffer_time
-                                : std::max (0.0f * u::s, s.jump_buffer - dt);
+    const int conditions = (s.grounded                  ? live::grounded
+                            : velocity_value (v)[1] > 0 ? live::rising
+                                                        : live::falling) |
+                           (intent.crouching ? live::crouching : 0);
+    s.jump_buffer =
+      intent.jump
+        ? jump_buffer_time *
+            live::scale (live::buffer, conditions).numerical_value_in (one)
+        : std::max (0.0f * u::s, s.jump_buffer - dt);
     if (!s.grounded) {
       s.coyote = std::max (0.0f * u::s, s.coyote - dt);
       s.airborne_time += dt;
@@ -329,10 +336,6 @@ namespace moppe::mov {
     }
     // Similar jumps under the same gravity take sqrt(size) as long.
     const auto pace = std::sqrt (size);
-    const int conditions = (s.grounded                  ? live::grounded
-                            : velocity_value (v)[1] > 0 ? live::rising
-                                                        : live::falling) |
-                           (intent.crouching ? live::crouching : 0);
     velocity_t wish = horizontal (safe_wish);
     if (!intent.sliding)
       wish *=
@@ -343,7 +346,11 @@ namespace moppe::mov {
       s.grounded = false;
       s.jump_buffer = s.coyote = s.airborne_time = 0.0f * u::s;
       s.step_offset = 0.0f * u::m;
-      v = approach (v, safe_wish, swim_acceleration * dt);
+      v = approach (
+        v,
+        safe_wish *
+          live::scale (live::swim, conditions).numerical_value_in (one),
+        swim_acceleration * dt);
     } else if (s.grounded) {
       // Climbing costs pace: up a slope at the walkable limit a body makes
       // a little over half its level speed.
@@ -362,9 +369,13 @@ namespace moppe::mov {
       const bool steering =
         length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
         steering_speed_squared;
-      v = approach (horizontal (v),
-                    wish,
-                    (steering ? ground_acceleration : ground_braking) * dt);
+      v =
+        approach (horizontal (v),
+                  wish,
+                  (steering ? ground_acceleration : ground_braking) * dt *
+                    live::scale (steering ? live::acceleration : live::braking,
+                                 conditions)
+                      .numerical_value_in (one));
     } else {
       // A little air control: enough to aim a jump, never to fly.
       if (length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
@@ -492,7 +503,9 @@ namespace moppe::mov {
       } else {
         // Off an edge, or onto ground too steep to stand on.
         s.grounded = false;
-        s.coyote = coyote_time;
+        s.coyote =
+          coyote_time *
+          live::scale (live::coyote, conditions).numerical_value_in (one);
         s.airborne_time = 0.0f * u::s;
         if (intent.sliding) {
           position_value (feet)[1] = meters_value (tangent);

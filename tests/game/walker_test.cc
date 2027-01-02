@@ -351,19 +351,29 @@ MOPPE_TEST (live_rules_change_a_running_walker_without_respawning) {
   walker.set_walk (sig (1));
   walk_for (walker, 1.f, surface, world);
   const auto before = velocity_value (walker.velocity ())[0];
+  walker.set_walk (sig (0));
+  walk_for (walker, walker_test_step, surface, world);
+  const auto coasting = velocity_value (walker.velocity ())[0];
   mov::live::evaluate = [] (int channel, int flags) {
     if (!(flags & mov::live::grounded))
       return 1.f;
+    if (channel == mov::live::braking)
+      return .25f;
     return channel == mov::live::pace   ? 2.f
            : channel == mov::live::jump ? 1.5f
                                         : 1.f;
   };
+  walk_for (walker, walker_test_step, surface, world);
+  const auto gliding = velocity_value (walker.velocity ())[0];
+  walker.set_walk (sig (1));
   walk_for (walker, 1.f, surface, world);
   const auto faster = velocity_value (walker.velocity ())[0];
   walker.jump ();
   walk_for (walker, walker_test_step, surface, world);
   mov::live::evaluate = nullptr;
   MOPPE_CHECK (before > 0.f);
+  MOPPE_CHECK (before > coasting);
+  MOPPE_CHECK_NEAR (coasting - gliding, .25f * (before - coasting), .001f);
   MOPPE_CHECK_NEAR (faster, 2.f * before, .001f);
   MOPPE_CHECK_NEAR (velocity_value (walker.velocity ())[1],
                     1.5f * speed_value (mov::Character::jump_speed),
