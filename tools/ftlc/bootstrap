@@ -27,6 +27,12 @@ build=$(cd "$build" && pwd)
 if [[ ! -f "$build/build.ninja" ]]; then
   cmake -B "$build" "${configure[@]}"
 fi
+# Only a bare interactive invocation should wait for saves. Scripts, test
+# targets and builds with explicit compiler flags still exit after linking.
+if [[ -t 0 && $# == 0 && $FTLC_NATIVE == 1 && -z ${FTLC_EDIT:-} &&
+      -z ${FTLC_LIVE+x} && -z ${FTLC_NOCACHE:-} ]]; then
+  FTLC_LIVE=.
+fi
 shaders=false
 if [[ ${1:-} == --shaders ]]; then
   shift
@@ -35,23 +41,25 @@ if [[ ${1:-} == --shaders ]]; then
     exit 1
   fi
   shaders=true
+elif [[ -n ${FTLC_LIVE:-} && $FTLC_LIVE != 0 ]]; then
+  if [[ -n ${FTLC_EDIT:-} ]]; then
+    echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
+    exit 1
+  fi
+  export FTLC_NATIVE=1
+  set -- --live "$FTLC_LIVE" "$@"
+elif [[ -n ${FTLC_EDIT:-} ]]; then
+  export FTLC_NATIVE=1
+  set -- --edit "$FTLC_EDIT" "$@"
+elif [[ $FTLC_NATIVE == 1 ]]; then
+  set -- --cache "$@"
+fi
+if $shaders; then
   revision=81767e615402c671ed1a3d32271dceb77a06cfed
   export FTLC_ROOT=${FTLC_SHADER_ROOT:-}
   flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
-elif [[ $FTLC_NATIVE == 1 || -n ${FTLC_LIVE:-} || -n ${FTLC_EDIT:-} ]]; then
-  revision=bc4446da43dd9b45b9329e5e79dea9b289024a5a
-  export FTLC_NATIVE=1
-  if [[ -n ${FTLC_LIVE:-} ]]; then
-    if [[ -n ${FTLC_EDIT:-} ]]; then
-      echo 'Choose FTLC_LIVE or FTLC_EDIT, not both.' >&2
-      exit 1
-    fi
-    set -- --live "$FTLC_LIVE" "$@"
-  elif [[ -n ${FTLC_EDIT:-} ]]; then
-    set -- --edit "$FTLC_EDIT" "$@"
-  else
-    set -- --cache "$@"
-  fi
+elif [[ $FTLC_NATIVE == 1 ]]; then
+  revision=ff088dd766e2e503d0b5c3658f4d1d21ba8de4a3
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
