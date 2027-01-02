@@ -1,8 +1,8 @@
 # Blender and texture register
 
-2 January 2027, including the trail bike and route bus.
+2 January 2027, including the trail bike, route bus and farm buildings.
 The [inventory](README.md#where-to-find-an-item) found **79** Blender
-sources, **4,618,487** stored triangles and **659 of 2,060** paint slots
+sources, **4,626,485** stored triangles and **671 of 2,063** paint slots
 with detail tags across **40** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
@@ -55,7 +55,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 
 | Tier | Blender source | Tagged/total | LOD | Finish and first moving check |
 |---|---|---|---|---|
-| A | `farm` | 4/50 | M | Wood; [tiles](../../moppe/shared/building_materials.cc) on named facades, stone and roofs. Inspect gable and tiles through snow and ruin swaps. |
+| A | `farm` | 16/53 | M | Framed windows, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Check snow, ruins and lit windows at tier changes. |
 | B | `wayside` | 0/28 | – | Same file binds directional timber and stone to benches, fences, shelter and kiosk. Test slat gaps. |
 | B | `city` | 0/44 | F | [Near facade tiles](../../moppe/game/alpine_city.cc) on stone, wood, roofs and copper. Check loss of texture at distant switch. |
 | B | `bastu`, `bastu_loft`, `bastu_wood` | 0/53, 0/65, 0/35 | F, M, F | [Tiles](../../moppe/game/sauna_model.cc) on skids, seats, bark, split faces and end grain. Check hot highlights and bench gaps. |
