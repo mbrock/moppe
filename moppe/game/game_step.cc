@@ -154,7 +154,8 @@ namespace moppe::game {
       aim_pad (interval);
     keep_company (interval);
     auto& gallery = m_heads_up.gallery;
-    gallery.tick (interval);
+    if (!m_capture.video_planned ())
+      gallery.tick (interval);
     gallery.tagged = m_company.link && m_company.link->tagged ();
     for (auto player : gallery.hits)
       if (m_company.link && m_company.link->tag_player (player)) {
@@ -170,8 +171,10 @@ namespace moppe::game {
     if (m_capture.video_planned ()) {
       m_simulation_clock.reset ();
       const int steps = m_capture.video_steps ();
-      for (int step = 0; step < steps; ++step)
+      for (int step = 0; step < steps; ++step) {
+        gallery.tick (seconds (1.0f / 60.0f));
         tick_simulation (seconds (1.0f / 60.0f));
+      }
       m_capture.skip_video_frames (steps - 1);
       return;
     }
