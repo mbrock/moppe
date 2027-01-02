@@ -49,6 +49,8 @@ namespace moppe::game {
                                 const map::SurfaceGeometry* surface)
       : m_slot (buffers.borrow (
           places.bus.buses () + places.city.cars ().size () +
+          places.lift.ferry ().buses () +
+          BusLine::train_cars * places.rail.buses () +
           (places.layout.market ? places.layout.market->hauls.size () : 0))),
         m_bodies (m_slot->ref ()) {
     if (peers.size () > max_companions * machine_count)
@@ -56,10 +58,16 @@ namespace moppe::game {
     const auto here = session.subject_position ();
     m_bodies.write (peers).take_ready ();
     m_bodies.write (places.city.cars ()).take_ready ();
-    places.bus.each_bus (
-      bus_time (session.logic ()), [&] (std::size_t, const BusPose& bus) {
-        m_bodies.write (bus_body (bus, here, places.layout.period))
-          .take_ready ();
+    const auto now = bus_time (session.logic ());
+    for (const auto* line :
+         { &places.bus, &places.lift.ferry (), &places.rail })
+      line->each_bus (now, [&] (std::size_t, const BusPose& pose) {
+        if (line->railway ()) {
+          for (int i = 0; i < BusLine::train_cars; ++i)
+            m_bodies.write (line->body (line->carriage (pose, i), here))
+              .take_ready ();
+        } else
+          m_bodies.write (line->body (pose, here)).take_ready ();
       });
     if (surface && places.layout.market)
       market::each_truck (
@@ -669,6 +677,7 @@ namespace moppe::game {
       session ().walker ().tether (
         session ().fire_hose_reel (), 0.0f * u::m, FireHose::max_length);
     const auto meals = logic ().m_hospitality.meals;
+    m_places.lift.sync (session (), floor.period (), dt);
     const GameSessionAdvanceResult advance =
       advance_game_session (world (),
                             surface (),

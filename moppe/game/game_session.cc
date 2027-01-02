@@ -846,6 +846,11 @@ namespace moppe::game {
   void GameSession::restore (const State& state) {
     m_logic = state.logic;
     sync_traffic ({});
+    for (auto* body : { &lift_deck, &lift_weights }) {
+      if (B3_IS_NON_NULL (*body))
+        b3DestroyBody (*body);
+      *body = b3_nullBodyId;
+    }
     jeep ().set_enabled (!m_logic.m_jeep_in_pickup);
     boat ().set_enabled (!m_logic.m_equip.water_cargo.boat);
     jet_ski ().set_enabled (!m_logic.m_equip.water_cargo.ski);

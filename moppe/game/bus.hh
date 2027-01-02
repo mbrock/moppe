@@ -176,6 +176,12 @@ namespace moppe::game {
     direction_t direction (meters_t along) const;
     direction_t carriage_heading (meters_t along) const;
 
+    // The timetable follows the first coach. Each car takes its own
+    // chord through bends, including the rear cab running backwards.
+    static constexpr int train_cars = 4;
+    BusPose carriage (const BusPose& train, int index) const;
+    MachineBody body (const BusPose& pose, position_t near) const;
+
     // A single pass can borrow each pose with its timetable index.
     void each_bus (play_time_t now, auto&& visit) const {
       for (std::size_t k = 0; k < m_buses; ++k)

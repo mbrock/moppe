@@ -964,18 +964,18 @@ namespace moppe::game {
       if (distance > 1800.0f * m)
         continue;
       const auto& cars = distance < detail ? m_express : m_distant;
-      for (int i = 0; i < 4; ++i) {
-        const meters_t s = train.along + (1 - i) * 14.0f * m;
+      for (int i = 0; i < BusLine::train_cars; ++i) {
+        const auto car = line.carriage (train, i);
         const position_t at =
-          terrain::nearest_image (line.point (s), camera, line.period ());
-        const direction_t ahead = line.carriage_heading (s);
+          terrain::nearest_image (car.position, camera, line.period ());
+        const direction_t ahead = car.forward;
         // Keep temporal history per car, even as other trains leave view.
         r.draw_mesh (i == 0   ? *cars.engine
                      : i == 3 ? *cars.tail
                               : *cars.coach,
                      model_mesh::body_frame (
                        at, i == 3 ? -ahead : ahead, mesh_primitives::world_up),
-                     0x310000000ULL + 4 * k + i);
+                     0x310000000ULL + BusLine::train_cars * k + i);
       }
     }
   }

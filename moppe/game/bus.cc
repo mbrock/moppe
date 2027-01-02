@@ -316,6 +316,17 @@ namespace moppe::game {
     return mp_units::value_cast<float> (rem);
   }
 
+  BusPose BusLine::carriage (const BusPose& train, int index) const {
+    constexpr auto spacing = 14.f * u::m;
+    auto car = train;
+    car.along += (1 - index) * spacing;
+    car.position = point (car.along);
+    car.forward = carriage_heading (car.along);
+    const auto& f = direction_value (car.forward);
+    car.up = unit_direction (normalized (cross (f, Vec3 (f[2], 0, -f[0]))));
+    return car;
+  }
+
   std::optional<BusPose> BusLine::bus_at (std::size_t k,
                                           play_time_t now) const {
     using namespace bus_parts;
@@ -374,13 +385,9 @@ namespace moppe::game {
     }
     pose.along = along;
     pose.speed = speed;
+    if (railway ())
+      return carriage (pose, 1);
     pose.position = point (pose.along);
-    if (railway ()) {
-      pose.forward = carriage_heading (along);
-      const auto& f = direction_value (pose.forward);
-      pose.up = unit_direction (normalized (cross (f, Vec3 (f[2], 0, -f[0]))));
-      return pose;
-    }
     const direction_t level = direction (pose.along);
     const direction_t left = left_of (level);
     // Nose and tail over the line's heights, for its pitch.
@@ -1020,6 +1027,42 @@ namespace moppe::game {
     body.velocity =
       velocity (direction_value (pose.forward) * speed_value (pose.speed));
     body.bumpers = bumpers;
+    return body;
+  }
+
+  MachineBody BusLine::body (const BusPose& pose, position_t near) const {
+    auto body = bus_body (pose, near, m_period);
+    if (railway ()) {
+      // From rail level to the roof, with the lower row close enough
+      // to the tread to catch loose loads between the bogies.
+      static const auto coach = [] {
+        std::array<Bumper, 14> row;
+        constexpr auto radius = 1.46f * u::m;
+        constexpr auto pitch = 1.75f * u::m;
+        for (int i = 0; i < 7; ++i) {
+          const auto z = (i - 3) * pitch;
+          row[i] = { displacement (meters_t {}, radius, z), radius };
+          row[i + 7] = { displacement (meters_t {}, 2.45f * u::m, z), radius };
+        }
+        return row;
+      }();
+      body.bumpers = coach;
+    } else if (ferry ()) {
+      // The origin is the waterline. Taper the hull at both gates,
+      // leaving the jetty clear, and step up to the wheelhouse amidships.
+      static const Bumper hull[] = {
+        { displacement (Vec3 (0, .4f, -3.9f)), 1.f * u::m },
+        { displacement (Vec3 (0, .5f, -2.f)), 1.4f * u::m },
+        { displacement (Vec3 (0, .5f, 0)), 1.5f * u::m },
+        { displacement (Vec3 (0, .5f, 2.f)), 1.4f * u::m },
+        { displacement (Vec3 (0, .4f, 3.9f)), 1.f * u::m },
+        { displacement (Vec3 (0, 1.8f, -1.5f)), 1.08f * u::m },
+        { displacement (Vec3 (0, 1.8f, 0)), 1.08f * u::m },
+        { displacement (Vec3 (0, 1.8f, 1.5f)), 1.08f * u::m },
+        { displacement (Vec3 (0, 3.45f, 0)), .85f * u::m },
+      };
+      body.bumpers = hull;
+    }
     return body;
   }
 

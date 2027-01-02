@@ -359,6 +359,85 @@ namespace moppe::test {
   }
 #endif
 
+  MOPPE_TEST (scheduled_traffic_crosses_the_seam_and_lifts_for_the_ferry) {
+    using namespace game;
+    using u::m;
+    RoadFixture site (
+      [] (auto, auto z) -> meters_t {
+        const meters_t bank = abs (z * u::m - 512.f * u::m);
+        return bank < 48.f * u::m ? 6.f * u::m : 11.f * u::m;
+      },
+      1024.f * m,
+      256,
+      10.f * m,
+      20.f * m);
+    const auto ground = site.ground ();
+    const auto period = ground.period ();
+    terrain::Road track;
+    track.loop = true;
+    for (int i = 0; i <= 256; ++i) {
+      track.points.push_back (plan_position (i * 4.f * m, 512.f * m));
+      track.heights.push_back (terrain::surface_elevation_point (20.f * m));
+    }
+    WorldLayout places;
+    places.layout.period = period;
+    places.rail = BusLine (track, {}, period, BusLine::Service::rail);
+    terrain::Road road;
+    road.loop = true;
+    road.points = { plan_position (0.f * m, 420.f * m),
+                    plan_position (1024.f * m, 420.f * m) };
+    road.heights.assign (2, terrain::surface_elevation_point (11.f * m));
+    places.bus = BusLine (road, {}, period);
+    places.lift.plan (ground, places.rail);
+    const auto& lift = places.lift;
+    MOPPE_CHECK (lift.active () && !lift.ferry ().empty ());
+    GameSession s (site.params, ground.surface ());
+    s.start_on_foot ();
+    s.walker ().spawn (position (Vec3 (0, 20, 515)),
+                       unit_direction (Vec3 (1, 0, 0)));
+    TrafficBuffers buffers;
+    const auto sample = [&] (play_time_t now) {
+      s.logic ().m_total_time = now;
+      const TrafficSample traffic (buffers, s, places, period, {}, false);
+      s.sync_traffic (traffic.visitors ());
+      lift.sync (s, period, {});
+    };
+    const mov::MoverScene scene (nullptr, s.physics ().id ());
+    const auto hit = [&] (meters_t x, meters_t y, meters_t z = 512.f * u::m) {
+      return scene
+        .cast_down (at_height (plan_position (x, z), y), .1f * m, 2.f * m)
+        .hit;
+    };
+    sample (play_time (0));
+    for (meters_t x : { 14.f * m, 0.f * m, -14.f * m, -28.f * m })
+      MOPPE_CHECK (hit (x, 25.f * m));
+    MOPPE_CHECK (!hit (-36.f * m, 25.f * m));
+    // The leading cab pushes a loose stone while a bus on the bank
+    // runs into the side of a parked Jeep.
+    s.jeep ().place (position (Vec3 (7, 11, 420)),
+                     unit_direction (Vec3 (0, 0, 1)));
+    LooseGear stone (Load::stone,
+                     s.physics ().id (),
+                     ground.surface (),
+                     position (Vec3 (21, 21.46f, 512)));
+    for (int i = 0; i < 18; ++i)
+      s.physics ().step (1.f * u::s / 120);
+    MOPPE_CHECK (x_of (stone.centre ()) > 21.5f * m);
+    MOPPE_CHECK (x_of (s.jeep ().position ()) > 7.5f * m);
+    const meters_t x = lift.centre ();
+    const meters_t weight = x - 16.87f * m;
+    sample (lift.passage () - 16.0 * u::s);
+    MOPPE_CHECK (hit (x, 21.f * m) && !hit (x, 31.f * m));
+    MOPPE_CHECK (hit (weight, 36.f * m, 514.85f * m));
+    sample (lift.passage ());
+    MOPPE_CHECK (!hit (x, 21.f * m) && hit (x, 31.f * m));
+    MOPPE_CHECK (!hit (weight, 36.f * m, 514.85f * m));
+    MOPPE_CHECK (hit (weight, 26.f * m, 514.85f * m));
+    MOPPE_CHECK (hit (x, 15.f * m) && hit (x, 12.f * m, 516.f * m));
+    sample (lift.passage () + 16.0 * u::s);
+    MOPPE_CHECK (!hit (x, 15.f * m) && hit (x, 21.f * m));
+  }
+
   MOPPE_TEST (a_dismount_borrows_its_own_traffic_while_the_driver_reads) {
     using namespace game;
     const auto world =

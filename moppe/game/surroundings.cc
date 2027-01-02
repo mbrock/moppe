@@ -1546,16 +1546,11 @@ namespace moppe::game {
             group.push_back (self);
           group.push_back ({ .position = at, .machine = true });
         };
-        // Reuse the buses and market trucks sampled for this step. The
+        // Reuse the traffic sampled for this step. The
         // companion fleet also contains parked vehicles, which stay quiet.
         for (const auto& body : traffic)
           if (body.velocity.magnitude () > .5f * u::m / u::s)
             passing (body.position);
-        for (const auto* line : { around.rail, around.ferry })
-          if (line)
-            line->each_bus (now, [&] (std::size_t, const BusPose& bus) {
-              passing (bus.position);
-            });
         if (!group.empty ())
           presences = group;
         sky::step (

@@ -16,6 +16,7 @@ namespace moppe::game {
   class LiftBridge {
   public:
     void plan (const WorldGround&, const BusLine& rail);
+    void sync (GameSession&, plan_extent_t period, seconds_t dt) const;
     void rebuild (render::Renderer&);
     void draw (render::Renderer&,
                const BusLine& rail,
@@ -56,6 +57,7 @@ namespace moppe::game {
                        bool headless) const;
 
   private:
+    meters_t rise (play_time_t now) const;
     // The ferry's masthead over the still water.
     meters_t mast_top () const;
 

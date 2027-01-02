@@ -288,6 +288,8 @@ namespace moppe::game {
   public:
     std::vector<LooseGear> gear;
     Carry carry;
+    // The bridge moves as two rigid assemblies in this session's world.
+    b3BodyId lift_deck {}, lift_weights {};
 
   private:
     std::vector<b3BodyId> m_traffic;

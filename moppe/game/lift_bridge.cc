@@ -3,8 +3,10 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/car_render.hh>
 #include <moppe/game/ferry_model.hh>
+#include <moppe/game/game_session.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/parallel.hh>
 #include <moppe/shared/model_mesh.hh>
 
@@ -750,18 +752,9 @@ namespace moppe::game {
     };
   }
 
-  void LiftBridge::draw (render::Renderer& r,
-                         const BusLine& rail,
-                         play_time_t now,
-                         const position_t& camera) const {
+  meters_t LiftBridge::rise (play_time_t now) const {
     using namespace lift_parts;
     using mesh_primitives::tau;
-    using mesh_primitives::world_up;
-    if (!m_towers)
-      return;
-    const auto p = terrain::nearest_image (m_track[4], camera, rail.period ());
-    if (length (moppe::plan (p) - moppe::plan (camera)) > 2300.0f * m)
-      return;
     // One out-and-back cycle. Folding it at the far berth reverses
     // the ferry without reversing the model or changing its position.
     const auto time = (now - m_passage).numerical_value_in (u::s);
@@ -773,8 +766,93 @@ namespace moppe::game {
       u::s;
     const auto opening =
       std::clamp ((14.0f - seconds_value (abs (t))) / 9.0f, 0.0f, 1.0f);
-    const auto rise = along (
-      world_up, stroke * (0.5f - 0.5f * libm::cos (tau * 0.5f * opening)));
+    return stroke * (0.5f - 0.5f * libm::cos (tau * 0.5f * opening));
+  }
+
+  void LiftBridge::sync (GameSession& session,
+                         plan_extent_t period,
+                         seconds_t dt) const {
+    using namespace lift_parts;
+    if (!active ())
+      return;
+    const auto p =
+      terrain::nearest_image (m_track[4], session.subject_position (), period);
+    // The play clock has already advanced. Start a step behind and
+    // arrive at the drawn height, even on the first step after a seek.
+    const auto now = bus_time (session.logic ());
+    const auto start = rise (now - dt);
+    const auto speed =
+      dt > seconds_t {} ? (rise (now) - start) / dt : speed_t {};
+    for (bool weights : { false, true }) {
+      auto& body = weights ? session.lift_weights : session.lift_deck;
+      const auto at = mov::world_point (
+        shifted (p, along (world_up, weights ? -start : start)));
+      const b3Vec3 v { 0, speed_value (weights ? -speed : speed), 0 };
+      if (B3_IS_NON_NULL (body)) {
+        b3Body_SetTransform (body, at, b3Quat_identity);
+        b3Body_SetLinearVelocity (body, v);
+        continue;
+      }
+      auto def = b3DefaultBodyDef ();
+      def.type = b3_kinematicBody;
+      def.position = at;
+      def.linearVelocity = v;
+      body = b3CreateBody (session.physics ().id (), &def);
+      auto shape = b3DefaultShapeDef ();
+      shape.filter.categoryBits = 8;
+      shape.filter.maskBits = 4 | 8 | mov::loose_bit;
+      // Same local frames as bay and tower. Bake the whole assembly
+      // once, never into a machine's streamed ground patch.
+      const auto box = [&] (displacement_t origin,
+                            displacement_t run,
+                            b3Vec3 offset,
+                            b3Vec3 half) {
+        const auto z = b3Normalize (mov::to_b3 (run));
+        const auto x = b3Normalize (b3Cross ({ 0, 1, 0 }, z));
+        const b3Matrix3 axes { x, b3Cross (z, x), z };
+        const auto centre = b3Add (mov::to_b3 (origin), b3MulMV (axes, offset));
+        const auto hull = b3MakeTransformedBoxHull (
+          half.x, half.y, half.z, { centre, b3MakeQuatFromMatrix (&axes) });
+        b3CreateHullShape (body, &shape, &hull.base);
+      };
+      const auto local = [&] (int i) -> displacement_t {
+        return m_track[i] - m_track[4];
+      };
+      if (weights) {
+        for (int end : { 0, 8 }) {
+          const auto run = local (end ? 7 : 1) - local (end);
+          const auto inward = displacement (x_of (run), m0, z_of (run));
+          for (int side : { -1, 1 })
+            box (local (end),
+                 inward,
+                 { side * 2.85f, 13, -.87f },
+                 { .52f, 1.8f, .45f });
+        }
+      } else {
+        for (int i = 0; i < 8; ++i) {
+          const auto run = local (i + 1) - local (i);
+          const auto mid = local (i) + run * .5f;
+          const auto end = meters_value (run.magnitude () / 2 + .01f * m);
+          box (mid, run, { 0, -.75f, 0 }, { 2.1f, .75f, end });
+          for (int side : { -1, 1 })
+            box (mid, run, { side * 1.99f, 1.13f, 0 }, { .17f, 1.13f, end });
+        }
+      }
+    }
+  }
+
+  void LiftBridge::draw (render::Renderer& r,
+                         const BusLine& rail,
+                         play_time_t now,
+                         const position_t& camera) const {
+    using namespace lift_parts;
+    using mesh_primitives::world_up;
+    if (!m_towers)
+      return;
+    const auto p = terrain::nearest_image (m_track[4], camera, rail.period ());
+    if (length (moppe::plan (p) - moppe::plan (camera)) > 2300.0f * m)
+      return;
+    const auto rise = along (world_up, this->rise (now));
     r.draw_mesh (*m_towers, Mat4::translation (position_value (p)));
     r.draw_mesh (*m_deck,
                  Mat4::translation (position_value (shifted (p, rise))));
