@@ -90,6 +90,24 @@ class Program:
                     raise ValueError(f'{self.name}.{stage}: {key} differ from Luv')
         return {s: p.read_bytes() for s, p in self.outputs.items()}
 
+    def check_targets(self):
+        profiles = {'vertex': 'vs_6_0', 'fragment': 'ps_6_0', 'compute': 'cs_6_0'}
+        for stage, path in self.outputs.items():
+            entry = self.expected[stage]['entryPoints'][0]['name']
+            sp.run(['spirv-cross', path, '--msl', '--msl-version', '30000',
+                    '--output', path.with_suffix('.metal')], check=True)
+            # Fold wrapping uint products before WGSL sees them as constant
+            # expressions, where overflow is a validation error. Keep the
+            # original SPIR-V untouched for Vulkan.
+            folded = path.with_suffix('.fold.spv')
+            sp.run(['spirv-opt', '--ccp', '--simplify-instructions', path,
+                    '-o', folded], check=True)
+            wgsl, hlsl = path.with_suffix('.wgsl'), path.with_suffix('.hlsl')
+            sp.run(['naga', folded.name, wgsl.name, hlsl.name], cwd=path.parent, check=True)
+            sp.run(['naga', wgsl.name], cwd=path.parent, check=True, stdout=sp.DEVNULL)
+            sp.run(['dxc', '-T', profiles[stage], '-E', entry, '-Wno-parentheses-equality',
+                    hlsl, '-Fo', path.with_suffix('.dxil')], check=True)
+
 
 def publish(path, revision, programs, built, changes):
     # The manifest is a complete snapshot even if the game skips saves.
@@ -148,7 +166,7 @@ def run(args, work):
         if missing:
             raise ValueError(f'unknown programs: {sorted(missing)}')
         sources = {k: sources[k] for k in dict.fromkeys(args.only)}
-    elif args.check:
+    elif args.check or args.check_targets:
         missing = {p.stem for p in ref.glob('*.json')} - sources.keys()
         if missing:
             raise ValueError(f'missing FTLC programs: {sorted(missing)}')
@@ -198,6 +216,8 @@ def run(args, work):
                             code = job.result()
                             if p.name not in built or code != built[p.name][1]:
                                 changes[p.name] = (revision + 1, code)
+                        if args.check_targets:
+                            list(pool.map(Program.check_targets, programs))
                     if inputs() != current:
                         # A second save raced the batch. Compile one consistent revision.
                         seen = {}
@@ -213,9 +233,11 @@ def run(args, work):
                     if child is None:
                         raise
                     print(f'Keeping last shaders: {err}', file=sys.stderr, flush=True)
-            if args.check:
+            if args.check or args.check_targets:
                 count = sum(len(p.outputs) for p in programs)
                 print(f'{count} FTLC stages across {len(programs)} complete programs')
+                if args.check_targets:
+                    print('Translated MSL, validated WGSL and compiled DXIL for every stage')
                 return 0
             if child is None:
                 exe = args.host or args.build / ('nhal-demo' if args.demo else 'moppe')
@@ -243,6 +265,8 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
     mode.add_argument('--check', action='store_true', help='validate without launching')
+    mode.add_argument('--check-targets', action='store_true',
+                      help='also translate to MSL, validate WGSL and compile DXIL')
     mode.add_argument('--starter', metavar='PROGRAM', help='print a C++ skeleton from the built Luv program')
     mode.add_argument('--check-interfaces', action='store_true', help='compile interface probes for every Luv program')
     parser.add_argument('game', nargs=argparse.REMAINDER, help='pass game options after --')
