@@ -142,10 +142,14 @@ namespace moppe::game {
       return line.crossing == seconds_t {} ? "Waiting for friends" : nullptr;
     if (line.repaired ())
       return "3 / 3   All aboard!";
+    if (action == prime)
+      return "Generator  /  Start motor";
     if (!(line.latched & CableSignal::met))
       return action == climb  ? "Tow to hut"
              : action == meet ? "Last cable car"
-                              : "Red flags to hut";
+             : team && (line.latched & CableSignal::power)
+               ? "Waiting for Oskars"
+               : "Red flags to hut";
     if (line.cradle) {
       if (action == steady)
         return in_green () ? "Rider  /  Brake now!"
@@ -160,11 +164,10 @@ namespace moppe::game {
       return stops[line.catches];
     }
     if (action == wind)
-      return !team          ? "Solo  /  Wind then ski red"
-             : line.catches ? "Hut  /  Wind again"
-                            : "One winds  /  One skis red";
-    if (action == prime)
-      return "Generator  /  Start motor";
+      return !team                               ? "Solo  /  Wind then ski red"
+             : line.catches                      ? "Hut  /  Wind again"
+             : line.latched & CableSignal::power ? "Hut  /  Wind the drum"
+                                                 : "One winds  /  One skis red";
     if (action == tighten)
       return in_green () ? "Generator  /  Tighten now!"
                          : "Generator  /  Wait for green";
@@ -418,9 +421,17 @@ namespace moppe::game {
     line.rise = car.rise;
     clear_cable_sites ();
     auto& walker = session ().walker ();
-    walker.spawn (run.start, run.downhill);
-    walker.put_on_skis (active_surface (),
-                        ground.snow_cover (plan (run.start)));
+    // An invitation assigns the two stations, but does none of the work.
+    if (shot.empty () && m_outing == OutingId::cable &&
+        (m_joined || m_company.invite.outing == OutingId::cable)) {
+      walker.spawn (m_joined ? foot (run.length, -2.f * u::m)
+                             : foot (hut - 4.f * u::m),
+                    run.downhill);
+    } else {
+      walker.spawn (run.start, run.downhill);
+      walker.put_on_skis (active_surface (),
+                          ground.snow_cover (plan (run.start)));
+    }
     if (shot == "hut") {
       line.latched = CableSignal::met;
       walker.spawn (foot (hut - 2.f * u::m), run.downhill);
@@ -609,6 +620,8 @@ namespace moppe::game {
         return s.travel >= stop ? C::steady : C::none;
       if (near (car.top) && !(s.latched & S::met))
         return C::meet;
+      if (car.team && near (car.generator) && !(s.latched & S::met))
+        return s.latched & S::power ? C::none : C::prime;
       if (!(s.latched & S::met))
         return near (car.generator) ? C::climb : C::none;
       if (near (car.top) && s.pulls <= s.catches)

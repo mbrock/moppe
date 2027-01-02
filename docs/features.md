@@ -1529,8 +1529,10 @@ build, test, and change the code; read this when working on a feature.
     linked turns, a jump and a braking wedge. Set `MOPPE_WALK_CAMERA=side`
     for a profile view.
 - The Last Cable Car (`moppe/game/game_cable.cc`). In the same multiplayer
-  world, each friend chooses Places → Cable car beside Ski run. Follow the
-  red flags to the hut. Use `E` or tap the action in Adventure. Meet Oskars
+  world, invite a friend through Outings to start at the hut and generator.
+  The guest can start the motor while the host meets Oskars. For the ski
+  approach, each friend chooses Places → Cable car beside Ski run and follows
+  the red flags to the hut. Use `E` or tap the action in Adventure. Meet Oskars
   and wind the drum. One skier follows red to the generator, starts it and
   catches the needle in the green. Another follows yellow to the cradle.
   With two, use Tow up at the generator to reach the cradle.
