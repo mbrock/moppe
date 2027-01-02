@@ -55,8 +55,9 @@ root=$(dirname "$(realpath "$0")")
 export PATH="$root/bin:$HOME/.amp/bin:$HOME/.local/bin:$PATH"
 export MOPPE_ASSETS="$root" MOPPE_WHISPER_MODEL="$root/speech.bin"
 export MOPPE_EDIT=${MOPPE_EDIT:-chatgpt}
-if [ -r /usr/lib/libvulkan.so.1 ] && [ -r /usr/share/vulkan/icd.d/radeon_icd.x86_64.json ] && grep -Eq '^(Jupiter|Galileo)$' /sys/class/dmi/id/product_name; then
-  export SDL_VULKAN_LIBRARY=${SDL_VULKAN_LIBRARY:-/usr/lib/libvulkan.so.1}
+# SDL must create the X11 surface through the same loader as NHAL's instance.
+export SDL_VULKAN_LIBRARY="$root/lib/libvulkan.so.1"
+if [ -r /usr/share/vulkan/icd.d/radeon_icd.x86_64.json ] && grep -Eq '^(Jupiter|Galileo)$' /sys/class/dmi/id/product_name; then
   export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}
 fi
 exec python3 -B "$root/tools/ftlc/shaders.py" --compiler "$root/compiler" \
