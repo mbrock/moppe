@@ -25,7 +25,7 @@ whisper=$(command -v whisper-cli)
 ggml=$(ldd "$whisper" | awk '$1=="libggml.so.0" {print $3}')
 cpu=$(dirname "$ggml")/../bin/libggml-cpu-haswell.so
 cp -L "$cpu" "$out/lib/"
-for exe in build/moppe build/moppe-login "$whisper" "$(command -v spirv-cross)" "$(command -v spirv-val)"; do
+for exe in build/moppe build/moppe-login "$whisper" "$(command -v ffmpeg)" "$(command -v spirv-cross)" "$(command -v spirv-val)"; do
   name=$(basename "$exe")
   strip -o "$out/lib/$name" "$exe"
   ldd "$exe" "$cpu" | awk '$2=="=>" && $3 ~ /^\// && $1 !~ /^\// {print $1, $3}' |
@@ -55,6 +55,10 @@ root=$(dirname "$(realpath "$0")")
 export PATH="$root/bin:$HOME/.amp/bin:$HOME/.local/bin:$PATH"
 export MOPPE_ASSETS="$root" MOPPE_WHISPER_MODEL="$root/speech.bin"
 export MOPPE_EDIT=${MOPPE_EDIT:-chatgpt}
+if [ -r /usr/lib/libvulkan.so.1 ] && [ -r /usr/share/vulkan/icd.d/radeon_icd.x86_64.json ] && grep -Eq '^(Jupiter|Galileo)$' /sys/class/dmi/id/product_name; then
+  export SDL_VULKAN_LIBRARY=${SDL_VULKAN_LIBRARY:-/usr/lib/libvulkan.so.1}
+  export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}
+fi
 exec python3 -B "$root/tools/ftlc/shaders.py" --compiler "$root/compiler" \
   --build "$root/build" --watch --only present --scratch -- "$@"
 EOF

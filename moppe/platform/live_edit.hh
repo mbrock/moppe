@@ -16,7 +16,10 @@ namespace moppe::platform {
       applied,
       undone,
       saved,
-      failed
+      failed,
+      video,
+      transcript,
+      recording
     } phase = idle;
     std::deque<std::string> trail;
     std::chrono::steady_clock::time_point sample {};

@@ -9,6 +9,10 @@
 
 #include <SDL3/SDL.h>
 
+namespace moppe::render {
+  class Renderer;
+}
+
 namespace moppe::platform::sdl {
   class VoiceEditor : public LiveEdit {
     using Clock = std::chrono::steady_clock;
@@ -24,12 +28,16 @@ namespace moppe::platform::sdl {
     bool m_talk = false, m_back = false, m_keep = false, m_undoing = false;
     std::uint64_t m_revision = 0;
     Clock::time_point m_deadline {};
+    using Frames = std::deque<std::pair<Clock::time_point, std::string>>;
+    std::shared_ptr<Frames> m_frames;
+    Clock::time_point m_pressed {}, m_next_frame {};
+    bool m_video = false, m_switch = false;
     void submit (std::string expression, bool undo);
     void notice (Phase result);
 
   public:
     VoiceEditor ();
     ~VoiceEditor ();
-    void update (SDL_Gamepad* pad, bool active);
+    void update (SDL_Gamepad* pad, bool active, render::Renderer& renderer);
   };
 }

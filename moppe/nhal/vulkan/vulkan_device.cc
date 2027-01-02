@@ -3200,8 +3200,12 @@ namespace moppe::nhal {
       std::uint32_t m_slot = 0;
       // A film cut can put the camera kilometres away from the player.
       // Leave room for the lift bridge at 1080p without taxing normal play.
+      // The live editor's trailhead scene can exceed 16 MiB on arrival.
       const std::uint64_t m_arena_capacity =
-        (moppe::environment ("MOPPE_VIDEO") ? 96u : 16u) << 20;
+        (moppe::environment ("MOPPE_VIDEO")            ? 96u
+         : moppe::environment ("MOPPE_SHADER_SCRATCH") ? 32u
+                                                       : 16u)
+        << 20;
       Arena m_arena;
       VkCommandBuffer m_cb = VK_NULL_HANDLE;
       bool m_computing = false;

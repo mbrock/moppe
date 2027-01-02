@@ -87,16 +87,21 @@ inline std::string run_filter(std::vector<std::string> args, std::string_view in
 
 struct amp_cli {
     std::filesystem::path settings;
+    std::filesystem::path attachment{};
 };
 
 inline completion_result complete(completion turn, const amp_cli& amp)
 {
-    std::vector<std::string> args{"timeout", "120", "amp", "--settings-file",
-        amp.settings.string(), "--visibility", "private", "--no-archive-after-execute",
+    std::vector<std::string> args{"timeout", "120", "amp",
+        "--visibility", "private", "--no-archive-after-execute",
         "--stream-json"};
+    if (amp.attachment.empty())
+        args.insert(args.end(), {"--settings-file", amp.settings.string()});
+    else
+        args.insert(args.end(), {"--attach", amp.attachment.string()});
     if (!turn.model.empty())
         args.insert(args.end(), {"--model", turn.model});
-    args.push_back("-x");
+    args.push_back(amp.attachment.empty() ? "-x" : "-ox");
     std::istringstream stream(run_filter(args, turn.instructions + "\n\n" + turn.input));
     for (std::string line; std::getline(stream, line);) {
         auto event = nlohmann::json::parse(line);

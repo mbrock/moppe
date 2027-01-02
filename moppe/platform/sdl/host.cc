@@ -649,7 +649,8 @@ namespace moppe::platform {
 #ifdef MOPPE_VOICE_EDIT
           m_editor.update (m_pad.device (),
                            !m_game.loading () && !text_input_active &&
-                             SDL_GetKeyboardFocus () == m_window);
+                             SDL_GetKeyboardFocus () == m_window,
+                           *m_renderer);
 #endif
           if (voice)
             m_voice.begin_frame ((m_talk || m_voice_chord) &&

@@ -914,16 +914,18 @@ namespace moppe {
       }
       using Edit = platform::LiveEdit;
       if (auto* edit = platform::live_edit; edit && edit->phase != Edit::idle) {
-        constexpr const char* labels[] = { "",        "Listening", "Speech",
-                                           "Editing", "FTLC",      "Live",
-                                           "Undone",  "Saved",     "Failed" };
+        constexpr const char* labels[] = {
+          "",       "Listening", "Speech", "Editing", "FTLC",   "Live",
+          "Undone", "Saved",     "Failed", "Video",   "Speech", "Recording"
+        };
         auto& ink = m_heads_up.curves;
         ink.clear ();
         const auto x = .5f * r.width_pts ();
-        const DisplayColor accent =
-          edit->phase == Edit::failed || edit->phase == Edit::listening
-            ? DisplayColor (1.f, .32f, .21f)
-            : DisplayColor (.46f, 1.f, .68f);
+        const DisplayColor accent = edit->phase == Edit::failed ||
+                                        edit->phase == Edit::listening ||
+                                        edit->phase == Edit::recording
+                                      ? DisplayColor (1.f, .32f, .21f)
+                                      : DisplayColor (.46f, 1.f, .68f);
         ink.add_line (x - 50, 40, x + 50, 40, 18, { .025f, .07f, .08f }, .95f);
         auto line = [&] (int a, int b, int c, int d) {
           ink.add_line (
@@ -932,7 +934,7 @@ namespace moppe {
         if (edit->phase == Edit::failed) {
           line (-5, -5, 5, 5);
           line (-5, 5, 5, -5);
-        } else if (edit->phase >= Edit::applied) {
+        } else if (edit->phase >= Edit::applied && edit->phase <= Edit::saved) {
           line (-7, 0, -2, 5);
           line (-2, 5, 7, -5);
         } else {
@@ -951,6 +953,7 @@ namespace moppe {
                       { .size = 16.f },
                       render::TextAlign::Center);
           r.draw_hud_text (m_heads_up.text);
+          r.draw_hud ({});
         }
       }
       if (editing_note && m_heads_up.hud.font ())

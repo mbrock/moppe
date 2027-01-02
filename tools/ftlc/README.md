@@ -43,6 +43,12 @@ Choose one backend:
   and reads the final JSON result. It requests only the `read_thread`
   tool. Set `MOPPE_EDIT_MODEL` to a provider/model ID for Amp or a
   ChatGPT model name for the direct path.
+- `MOPPE_EDIT=amp-video` opts into sending gameplay and microphone audio
+  to a private **remote** Amp thread (`amp -ox --attach`, default model
+  `openai/gpt-6.3-astra`). It needs FFmpeg with libx264, not Whisper.
+  With a Whisper model configured, tap L5 (F8) while idle to switch
+  between video and transcript requests. The other backends never record
+  frames. The kit includes both tools.
 
 ```sh
 MOPPE_EDIT=chatgpt bash tools/ftlc/bootstrap build --shaders \
@@ -53,10 +59,25 @@ Hold L4 to record, release to submit. R4 undoes one applied edit. R5
 saves the current expression in `~/.config/moppe/present.expr` for the
 next scratch session. Undo changes the preview; save again to keep it.
 If Steam Input hides the paddles, bind them to F6, F7 and F9 respectively
-as ordinary keys, without toggle or turbo. L5 is unassigned. Losing focus
-or holding for 30 seconds cancels capture. Only the transcript, ten recent
-travel samples and the current expression go into the prompt. Audio is
-transcribed locally. A rejected shader leaves the last pipeline running.
+as ordinary keys, without toggle or turbo. Losing focus or holding for
+30 seconds (15 for video) cancels capture. Both modes send ten recent
+travel samples and the current expression. Transcript mode runs Whisper
+locally and sends text only. A rejected shader leaves the last pipeline running.
+
+Video mode keeps up to two seconds of the focused game, including its HUD,
+in memory before the press. The microphone opens only during the hold.
+Release encodes a 640×400, 10 fps MP4 on a worker. It pads the lead-in
+with silence and repeats frames across stalls using render timestamps.
+The local clip is removed after the request. The upload stays with the
+thread. Do not combine with `MOPPE_VIDEO`, which owns the same readback.
+Use transcript mode for lower overhead, private audio or long requests.
+
+This is a recording, not a simulation rewind. [GameState](../../docs/game-state.md)
+and `advance_game_session` are a starting point for rendering a second
+take from a checkpoint. That needs the tick durations, inputs and outside
+events, the same world and code, and a check for divergence. Bike solver
+history, camera and temporal rendering state can change the result. Keep
+the original frames for visual bugs even if a replay is available.
 
 For a private SteamOS test build, run `tools/ftlc/voice-kit build/voice`
 in the same build shell with the flake's `whisper-cpp` package on PATH
