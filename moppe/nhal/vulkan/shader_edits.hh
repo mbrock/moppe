@@ -13,6 +13,10 @@
 #include <vector>
 
 namespace moppe::nhal::vulkan {
+  // Render-thread receipt for in-process editors. Publication alone does
+  // not mean the driver accepted a replacement.
+  inline std::uint64_t installed_revision = 0, rejected_revision = 0;
+
   struct ShaderEdit {
     using Words = std::vector<std::uint32_t>;
     struct Stage {

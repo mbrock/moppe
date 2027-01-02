@@ -9,6 +9,9 @@
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/cursor.hh>
+#ifdef MOPPE_VOICE_EDIT
+#include <moppe/platform/sdl/live_edit.hh>
+#endif
 #include <moppe/platform/sdl/sdl.hh>
 #include <moppe/platform/sdl/voice.hh>
 #include <moppe/platform/sdl/window_size.hh>
@@ -217,6 +220,10 @@ namespace {
 
     bool connected () const {
       return m_pad != nullptr;
+    }
+
+    SDL_Gamepad* device () const {
+      return m_pad;
     }
 
     // The controls the sticks and triggers ask for, after pressing and
@@ -639,6 +646,11 @@ namespace moppe::platform {
 #endif
         {
           profile::SlowZone tick_zone ("host.tick");
+#ifdef MOPPE_VOICE_EDIT
+          m_editor.update (m_pad.device (),
+                           !m_game.loading () && !text_input_active &&
+                             SDL_GetKeyboardFocus () == m_window);
+#endif
           if (voice)
             m_voice.begin_frame ((m_talk || m_voice_chord) &&
                                  !text_input_active &&
@@ -1109,6 +1121,9 @@ namespace moppe::platform {
       std::unique_ptr<SDL_AudioStream, decltype (&SDL_DestroyAudioStream)>
         m_audio { nullptr, SDL_DestroyAudioStream };
       sdl::VoiceChat m_voice;
+#ifdef MOPPE_VOICE_EDIT
+      sdl::VoiceEditor m_editor;
+#endif
       bool m_talk = false;
       bool m_voice_chord = false;
       SDL_Window* m_window = nullptr;

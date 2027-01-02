@@ -72,6 +72,10 @@ if [[ -z ${FTLC_ROOT:-} ]]; then
   fi
 fi
 if $shaders; then
+  if [[ ${1:-} == --compiler-path ]]; then
+    printf '%s\n' "$FTLC_ROOT"
+    exit 0
+  fi
   exec python3 -B tools/ftlc/shaders.py --compiler "$FTLC_ROOT" --build "$build" "$@"
 elif [[ $target == x64-linux ]]; then
   exec python3 -B "$FTLC_ROOT/examples/moppe/dev.py" "$build" "$@"

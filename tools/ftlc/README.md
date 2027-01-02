@@ -23,6 +23,52 @@ separate Ninja tree, fetches the pinned Filnix fork, verifies its upstream
 bootstrap and builds the compiler and shaders. Allow a few minutes.
 `make run` and the ordinary Clang build are unchanged.
 
+## Speak a colour edit on Linux
+
+Try “make the landscape black and white”, then “mix half the colour
+back in”. This experiment edits the final `float3` expression of
+`present.cc`. It cannot change gameplay, geometry or the HUD. It uses
+the existing shader watcher below. The game handles audio, the agent,
+undo and checkpoints in C++.
+
+In `nix develop`, configure and build the native `moppe` and `moppe-login`
+targets. Put `whisper-cli` from whisper.cpp on PATH and set
+`MOPPE_WHISPER_MODEL` to an absolute path to its `ggml-tiny.en.bin`.
+Choose one backend:
+
+- Run `build/moppe-login` and sign in through the browser for
+  `MOPPE_EDIT=chatgpt`. This uses the same session as Freja.
+- Run `amp login` for `MOPPE_EDIT=amp`. Each request starts a private,
+  unarchived thread in the Amp app. The game sends stdin to `amp -x`
+  and reads the final JSON result. It requests only the `read_thread`
+  tool. Set `MOPPE_EDIT_MODEL` to a provider/model ID for Amp or a
+  ChatGPT model name for the direct path.
+
+```sh
+MOPPE_EDIT=chatgpt bash tools/ftlc/bootstrap build --shaders \
+  --watch --only present --scratch -- --windowed
+```
+
+Hold L4 to record, release to submit. R4 undoes one applied edit. R5
+saves the current expression in `~/.config/moppe/present.expr` for the
+next scratch session. Undo changes the preview; save again to keep it.
+If Steam Input hides the paddles, bind them to F6, F7 and F9 respectively
+as ordinary keys, without toggle or turbo. L5 is unassigned. Losing focus
+or holding for 30 seconds cancels capture. Only the transcript, ten recent
+travel samples and the current expression go into the prompt. Audio is
+transcribed locally. A rejected shader leaves the last pipeline running.
+
+For a private SteamOS test build, run `tools/ftlc/voice-kit build/voice`
+in the same build shell with the flake's `whisper-cpp` package on PATH
+(`nix shell --inputs-from . nixpkgs#whisper-cpp`). Copy that directory
+as a unit, separately from the installed game. It needs SteamOS Python 3,
+`timeout`, and a user login on the Deck. Run `bin/moppe-login` there for
+the default backend. Add `play` to Steam as a native game. To use Amp,
+install and sign in to the CLI on the Deck and set launch options to
+`MOPPE_EDIT=amp %command% --fullscreen`. The kit contains the local model,
+compiler and assets, with no baked land or account files. Allow time for
+world generation on a machine without cached land.
+
 ## Live shaders on Vulkan
 
 On x86-64 Linux you can change the C++ that draws a frame while the game

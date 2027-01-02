@@ -10,6 +10,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/riga_fx.hh>
 #include <moppe/game/weather_roofs.hh>
+#include <moppe/platform/live_edit.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/indoor_view.hh>
@@ -909,6 +910,47 @@ namespace moppe {
                       render::TextAlign::Center);
           r.draw_hud_text (m_heads_up.text);
           r.draw_hud (m_heads_up.dl);
+        }
+      }
+      using Edit = platform::LiveEdit;
+      if (auto* edit = platform::live_edit; edit && edit->phase != Edit::idle) {
+        constexpr const char* labels[] = { "",        "Listening", "Speech",
+                                           "Editing", "FTLC",      "Live",
+                                           "Undone",  "Saved",     "Failed" };
+        auto& ink = m_heads_up.curves;
+        ink.clear ();
+        const auto x = .5f * r.width_pts ();
+        const DisplayColor accent =
+          edit->phase == Edit::failed || edit->phase == Edit::listening
+            ? DisplayColor (1.f, .32f, .21f)
+            : DisplayColor (.46f, 1.f, .68f);
+        ink.add_line (x - 50, 40, x + 50, 40, 18, { .025f, .07f, .08f }, .95f);
+        auto line = [&] (int a, int b, int c, int d) {
+          ink.add_line (
+            x - 42 + a, 40 + b, x - 42 + c, 40 + d, 1.6f, accent, 1.f);
+        };
+        if (edit->phase == Edit::failed) {
+          line (-5, -5, 5, 5);
+          line (-5, 5, 5, -5);
+        } else if (edit->phase >= Edit::applied) {
+          line (-7, 0, -2, 5);
+          line (-2, 5, 7, -5);
+        } else {
+          for (int i = -2; i <= 2; ++i) {
+            const int h = 8 - 3 * std::abs (i);
+            line (4 * i, -h, 4 * i, h);
+          }
+        }
+        r.draw_hud_curves (ink);
+        if (auto* font = m_heads_up.hud.font ()) {
+          m_heads_up.text.clear ();
+          font->draw (m_heads_up.text,
+                      x + 12,
+                      45,
+                      labels[edit->phase],
+                      { .size = 16.f },
+                      render::TextAlign::Center);
+          r.draw_hud_text (m_heads_up.text);
         }
       }
       if (editing_note && m_heads_up.hud.font ())

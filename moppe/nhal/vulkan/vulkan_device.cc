@@ -252,6 +252,8 @@ namespace moppe::nhal {
         if (m_edits_path && *m_edits_path)
           m_edits = vulkan::ShaderEdits::read (m_edits_path, 0);
         m_last_edit = m_edits.revision;
+        vulkan::installed_revision = m_last_edit;
+        vulkan::rejected_revision = 0;
         create_instance (surface);
         if (surface.create)
           m_surface = surface.create (m_instance);
@@ -802,6 +804,7 @@ namespace moppe::nhal {
           for (auto& p : pending)
             vkDestroyPipeline (m_device, p.pipeline, nullptr);
           std::cerr << "NHAL: shader edit rejected: " << e.what () << '\n';
+          vulkan::rejected_revision = m_last_edit;
           return;
         }
         for (auto& p : pending) {
@@ -810,6 +813,7 @@ namespace moppe::nhal {
           retire (std::move (old));
         }
         m_edits = std::move (next);
+        vulkan::installed_revision = m_edits.revision;
         std::cerr << "NHAL: shader revision " << m_edits.revision << ", "
                   << pending.size () << " pipelines replaced\n";
       }

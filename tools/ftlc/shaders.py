@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -111,6 +112,11 @@ def publish(path, revision, programs, built):
 def run(args, work):
     root = Path(__file__).resolve().parents[2]
     src = root / ('moppe/nhal/demo' if args.demo else 'moppe/renderer') / 'shaders/ftlc'
+    # A disposable edit session. Keep a rejected or unaccepted save out of git.
+    if args.scratch:
+        if not args.watch or args.demo or args.only != ['present']:
+            raise ValueError('use --scratch with --watch --only present')
+        src = shutil.copytree(src, work / 'src')
     ref = args.build / ('nhal-shaders' if args.demo else 'nhal-world')
     sources = {p.stem: p for p in sorted(src.glob('*.cc'))}
     if args.only:
@@ -155,7 +161,7 @@ def run(args, work):
                     for p in programs:
                         if refresh or current[p.source] != good.get(p.source):
                             code = p.compile(args.watch)
-                            if p.name not in built or code != built[p.name][1]:
+                            if args.scratch or p.name not in built or code != built[p.name][1]:
                                 changes[p.name] = (revision + 1, code)
                     if inputs() != current:
                         # A second save raced the batch. Compile one consistent revision.
@@ -172,12 +178,17 @@ def run(args, work):
                 except (ValueError, OSError, sp.CalledProcessError) as err:
                     if child is None:
                         raise
+                    if args.scratch:
+                        (work / 'rejected').touch()
                     print(f'Keeping last shaders: {err}', file=sys.stderr, flush=True)
             if args.check:
                 return 0
             if child is None:
                 exe = args.build / ('nhal-demo' if args.demo else 'moppe')
-                child = sp.Popen([exe, *args.game], env=dict(os.environ, MOPPE_VULKAN_SHADERS=str(snapshot)))
+                env = dict(os.environ, MOPPE_VULKAN_SHADERS=str(snapshot))
+                if args.scratch:
+                    env['MOPPE_SHADER_SCRATCH'] = str(work)
+                child = sp.Popen([exe, *args.game], env=env)
                 if not args.watch:
                     return child.wait()
             time.sleep(0.04)
@@ -196,6 +207,7 @@ if __name__ == '__main__':
                         required=not os.getenv('FTLC_SHADER_ROOT'), help='FTLC checkout with build/ftlc')
     parser.add_argument('--build', type=Path, default=Path('build'))
     parser.add_argument('--demo', action='store_true', help='run nhal-demo instead of Moppe')
+    parser.add_argument('--scratch', action='store_true', help='watch a private copy of present.cc')
     parser.add_argument('--only', action='append', metavar='PROGRAM', help='select a pass (repeatable)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='keep the compiler running and reload on save')
