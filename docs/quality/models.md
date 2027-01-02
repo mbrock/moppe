@@ -1,8 +1,8 @@
 # Blender and texture register
 
-2 January 2027, including the city shop fronts.
+2 January 2027, including the city shop fronts and cottage glazing.
 The [inventory](README.md#where-to-find-an-item) found **79** Blender
-sources, **4,680,855** stored triangles and **684 of 2,083** paint slots
+sources, **4,681,371** stored triangles and **684 of 2,084** paint slots
 with detail tags across **41** palettes. All 79 bundles have vertex normals
 and varying vertex ambient occlusion (AO). Neither is a baked normal map.
 The checks below are aliasing risks inferred from source, not measured
@@ -55,7 +55,7 @@ means no `_far` alternative found, not proof of no runtime simplification.
 
 | Tier | Blender source | Tagged/total | LOD | Finish and first moving check |
 |---|---|---|---|---|
-| A | `farm` | 16/53 | M | Framed windows, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Check snow, ruins and lit windows at tier changes. |
+| A | `farm` | 16/54 | M | Coated panes, vented ridge, braced mill door and spokes across tiers. [Tiles](../../moppe/shared/building_materials.cc) on facades, floors along the boards, stone and roofs. Four flat panes preserve the cottage crossbars at distance (+24 triangles per house). Check snow, ruins and glazing at dusk. |
 | B | `wayside` | 0/29 | – | Directional timber and stone on benches, fences, shelter and kiosk. Export includes lashed split rails and stacked firewood. Test slat gaps. |
 | B | `city` | 13/51 | F | [Near facades](../../moppe/game/alpine_city.cc) use 20 relief bindings and an atlas. Recessed windows and shop glass, stone courses, awning trim and supports. Check the transition to untextured distant walls. |
 | B | `bastu`, `bastu_loft`, `bastu_wood` | 0/61, 0/65, 0/35 | F, M, F | [Tiles](../../moppe/game/sauna_model.cc) on veranda, skids, seats, bark, split faces and end grain. Check veranda handoff, hot highlights and bench gaps. |

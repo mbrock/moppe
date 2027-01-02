@@ -12,7 +12,8 @@ pending. The last column records what the next pass must check.
 
 | Source | Change | Remaining check |
 |---|---|---|
-| [Farm](../../tools/figure/farm.py) | Framed sashes, barn vent, mill door, floor grain and splash wear. | Winter roof and ruin transitions. |
+| [Farm](../../tools/figure/farm.py) | Shuttered windows with divided panes even at distance, barn vent, mill door, floor grain and splash wear. | Winter roof and ruin transitions. |
+| [Market](../../moppe/game/market_render.cc) | Sunburst gables and continuous ribs around the arcade bends. | Check fine spokes and repeating shadows at riding speed. |
 | [City](../../tools/figure/city.py) | Recessed stonework, fanlights, display glass and fitted canvas. | Check awnings, distant walls and the very angular street trees. |
 | [Programming House](../../moppe/game/trailhead_base_render.cc) | Recessed glazing, shaded soffits, zinc coping and radar feet. | Look through the windows and check the open balcony. |
 | [Piers](../../moppe/game/brygga_render.cc) | Wet piles, fittings, contact shade and a simplified distant deck. | Boat approach, waterline and change of detail. |

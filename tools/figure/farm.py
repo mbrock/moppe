@@ -55,6 +55,8 @@ PALETTE = {
     "falu_old": (0.495, 0.19, 0.135),
     "white": (0.91, 0.865, 0.755),
     "glass": (0.16, 0.235, 0.265),
+    "warm_glass": (.68, .405, .205),
+    "shaded_glass": (.425, .30, .235),
     "lamplit": (.95, .615, .31),
     "shingle": (0.33, 0.265, 0.215),
     "slate": (0.365, 0.255, 0.215),
@@ -92,6 +94,8 @@ FINISH = {
     "falu_old": dict(roughness=0.95),
     "white": dict(roughness=0.68, coat=0.12),
     "glass": dict(roughness=0.16, coat=0.65),
+    "warm_glass": dict(roughness=.24, coat=.48, coat_roughness=.17),
+    "shaded_glass": dict(roughness=.24, coat=.48, coat_roughness=.17),
     "lamplit": dict(emit=True),
     "shingle": dict(roughness=0.9),
     "slate": dict(roughness=0.7),
@@ -229,47 +233,77 @@ def gable(asm, name, half_width, half_length, eave, ridge, mat,
 
 
 def window(asm, name, centre, normal, size, m, tier, lit=False):
-    """A white-framed window of four panes, set in a wall facing `normal`:
-    the glass stands 5 cm out of the wall, its glazing bars 2 cm before
-    it, and the frame round them 2 cm further, its inside overlapping the
-    glass so no edge of the glass shows. Far off, where the frame is
-    finer than a pixel, the window is one block in their mean colour."""
+    """Four panes facing `normal`. The cottage's warm windows keep their
+    white cross even when the shutters drop out at the far tier."""
     side = UP.cross(normal).normalized()
     w, h = size
     border, bar = 0.07, 0.06
-    pane = "lamplit" if lit else "glass"
+    if tier == FAR and lit:
+        # Four flat panes on a white backboard leave the same negative
+        # space for the cross without carrying the joinery into the mist.
+        part(asm, name + "_frame",
+             slab(centre + normal * .025, (w / 2 + border, h / 2 + border,
+                                          .035), axes=(side, UP, normal)),
+             m["white"], levels=0, smooth=False)
+        for s, pane in ((1, "shaded_glass"), (-1, "warm_glass")):
+            lights = Cage()
+            for x0, x1 in ((-w / 2, -bar / 2), (bar / 2, w / 2)):
+                y0, y1 = sorted((s * bar / 2, s * h / 2))
+                i = len(lights.verts)
+                lights.verts.extend(V((x, y, .085)) for x, y in
+                                     ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+                lights.faces.append([i, i + 1, i + 2, i + 3])
+            part(asm, name + "_" + pane,
+                 placed(lights, centre, side, UP, normal),
+                 m[pane], levels=0, smooth=False)
+        return
     if tier == FAR:
         ring = (w + 2 * border) * (h + 2 * border) - w * h
         bars = bar * (w + h) - bar * bar
-        key = f"window_{pane}_{w:g}x{h:g}"
+        key = f"window_{w:g}x{h:g}"
         if key not in m:
             m[key] = blend(key, (("white", ring + bars),
-                                 (pane, w * h - bars)))
-            m[key]["moppe_unlit"] = lit
+                                 ("glass", w * h - bars)))
         part(asm, name, placed(slab(V((0, 0, 0.025)),
                                     (w / 2 + border, h / 2 + border,
                                      0.035)),
                                centre, side, UP, normal),
              m[key], levels=0, smooth=False)
         return
-    part(asm, name + "_glass",
-         placed(slab(V((0, 0, 0.02)), (w / 2 + 0.02, h / 2 + 0.02, 0.03)),
-                centre, side, UP, normal), m[pane], levels=0,
-         smooth=False)
-    if tier == NEAR:
+    if lit:
+        # Keep the panes outside the 4 cm battens. The upper lights sit
+        # under the hood; only the round attic lamp is self-luminous.
+        for s, pane in ((1, "shaded_glass"), (-1, "warm_glass")):
+            part(asm, name + "_" + pane,
+                 slab(centre + UP * (s * (h / 4 + .015)) + normal * .02,
+                      (w / 2 + .02, h / 4 + .005, .03),
+                      axes=(side, UP, normal)), m[pane], levels=0,
+                 smooth=False)
+        part(asm, name + "_reveal",
+             placed(frame_ring((w / 2 + .01, h / 2 + .01),
+                               (w / 2 - .032, h / 2 - .032), .035, .095),
+                    centre, side, UP, normal), m["dark_timber"],
+             levels=0, smooth=False)
+    else:
+        part(asm, name + "_glass",
+             placed(slab(V((0, 0, .02)), (w / 2 + .02, h / 2 + .02, .03)),
+                    centre, side, UP, normal), m["glass"], levels=0,
+             smooth=False)
+    if tier == NEAR or lit:
         part(asm, name + "_bars",
-             placed(glazing((w / 2 + 0.01, h / 2 + 0.01), bar, 0.0, 0.07),
+             placed(glazing((w / 2 + .01, h / 2 + .01), bar, 0.,
+                            .104 if lit else .07),
                     centre, side, UP, normal), m["white"], levels=0,
              smooth=False)
     # The porch has deeper sills of its own under the shutters.
-    if not lit or tier == MID:
+    if not lit:
         part(asm, name + "_drips", merge(*[
             slab(centre + UP * (s * (h / 2 + border)) + normal * .085,
                  (w / 2 + .145, .045, .095), axes=(side, UP, normal))
             for s in (-1, 1)]), m["white"], levels=0, smooth=False)
     part(asm, name + "_frame",
          placed(frame_ring((w / 2 + border, h / 2 + border), (w / 2, h / 2),
-                           -0.01, 0.09),
+                           -0.01, .133 if lit else .09),
                 centre, side, UP, normal), m["white"], levels=0,
          bevel=0.012 if tier == NEAR else 0., smooth=False)
 
@@ -589,6 +623,15 @@ def chalet(coll, b, m, suffix, tier):
                            p + .203 * UP], .035)])
     add("lanterns", lanterns, lamp)
     add("iron", iron, m["iron"])
+    # Keep the dark shutters beside the warm glass at walking distance.
+    shutters, sills = [], []
+    for x in (-2.5, .6, 2.3):
+        sills.extend([box(x, 1.425, 2.60, 1.11, .101, .26),
+                      box(x, 2.562, 2.60, 1.10, .096, .18)])
+        for s in (-1, 1):
+            shutters.append(box(x + s * .636, 2., 2.575, .278, 1.005, .081))
+    add("shutters", shutters, pine, .013)
+    add("sills", sills, chalk, .012)
     if tier != NEAR:
         return
     # A potted spruce flanks the doorway. The lower branch tips droop
@@ -634,21 +677,16 @@ def chalet(coll, b, m, suffix, tier):
 
     # Broad weathered shutters and linen curtains on the lit side of
     # the house. Leave the existing glazing bars and frame in relief.
-    shutters, straps, sills, drapes = [], [], [], []
+    straps, drapes = [], []
     for x in (-2.5, .6, 2.3):
-        sills.extend([box(x, 1.425, 2.571, 1.11, .101, .26),
-                      box(x, 2.562, 2.566, 1.10, .096, .18)])
         for s in (-1, 1):
             bx = x + s * .636
-            shutters.append(box(bx, 2., 2.575, .278, 1.005, .081))
             straps.extend([box(bx, h, 2.629, .29, .068, .048)
                            for h in (1.64, 2.36)])
             drapes.append(prism([(x + s * .40, 1.52), (x + s * .29, 1.52),
                                  (x + s * .345, 1.91), (x + s * .20, 2.48),
                                  (x + s * .40, 2.48)], 2.557, 2.568))
-    add("shutters", shutters, pine, .013)
     add("straps", straps, cedar, .008)
-    add("sills", sills, chalk, .012)
     linen = material("curtain", (.52, .275, .15), roughness=.92, sheen=.3)
     linen["moppe_surface"] = "linen"
     add("curtains", drapes, linen)
