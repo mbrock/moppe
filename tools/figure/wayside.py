@@ -41,14 +41,15 @@ def paint(name, colour, **finish):
 
 
 # Name the grain direction in assembly space so the grain follows the timber.
-for name, colour in [
-    ("honey", (0.67, 0.54, 0.38)),
-    ("silver", (0.56, 0.53, 0.46)),
-    ("heart", (0.47, 0.39, 0.31)),
-    ("tar", (0.32, 0.29, 0.25)),
+for name, colour, roughness in [
+    ("honey", (0.67, 0.54, 0.38), 0.64),
+    ("silver", (0.60, 0.57, 0.50), 0.88),
+    ("heart", (0.49, 0.38, 0.29), 0.78),
+    ("tar", (0.32, 0.29, 0.25), 0.58),
 ]:
     for axis in "xyz":
-        paint(name + "_" + axis, colour, roughness=0.76)["moppe_named_paint"] = True
+        timber = paint(name + "_" + axis, colour, roughness=roughness)
+        timber["moppe_named_paint"] = True
 for name, colour in [
     ("granite", (0.59, 0.57, 0.54)),
     ("gneiss", (0.48, 0.49, 0.47)),
@@ -162,6 +163,38 @@ def seat(g, camp=False):
             button(g, "Backrest bolt", c + RIGHT * x + front * 0.027, front)
 
 
+def billet(g, x, y, z, radius, depth, mat):
+    # Keep the split facets hard; expose sapwood only on the sawn ends.
+    log = loft(
+        [
+            (V((x, y, z - depth)), radius, radius * 0.90),
+            (V((x + 0.009, y, z)), radius * 0.97, radius * 0.86),
+        ],
+        RIGHT,
+        sides=6,
+        turn=rng.random(),
+    )
+    obj = solid(g, "Split billet", log, mat)
+    obj.data.materials.append(paints["cut"])
+    for face in list(obj.data.polygons)[-2:]:
+        face.material_index = 1
+
+
+def firewood_stack(g):
+    for z in (-0.15, 0.15):
+        board(g, "Skid", (0, -0.02, z), (1.08, 0.20, 0.09), "tar_x")
+    for x in (-0.52, 0.52):
+        board(g, "Retainer", (x, 0.35, 0), (0.08, 0.94, 0.08), "silver_y")
+    for row in range(6):
+        for i in range(7 - row % 2):
+            x = (i - 3 + 0.5 * (row % 2)) * 0.134
+            z = rng.uniform(0.17, 0.24)
+            mat = rng.choice(("silver_z", "silver_z", "heart_z", "bark"))
+            billet(g, x, 0.14 + row * 0.106, z, 0.073, 0.41, mat)
+    for z in (-0.14, 0.14):
+        board(g, "Rain cap", (0, 0.756, z), (1.20, 0.052, 0.275), "tar_x")
+
+
 def shelter(g):
     # The hearth has its own interactive mesh at the origin.
     pitch = 0.29
@@ -187,6 +220,12 @@ def shelter(g):
             0.12,
             "heart_x",
         )
+        # Peg the knee and the tie into the post. Leave the peg ends proud.
+        for px, y, z in ((x, 1.62, -1.52), (x, 2.04, -1.52), (x * 0.72, 1.96, -1.55)):
+            pipe(g, "Oak peg", [(px, y, z), (px, y, z + 0.038)], 0.026, "cut", 8)
+        board(g, "Drip shoe", (x, 0.24, -1.60), (0.20, 0.16, 0.20), "iron")
+        button(g, "Shoe rivet", (x, 0.26, -1.50), FORWARD)
+    board(g, "Trail blaze", (-1.52, 1.30, -1.508), (0.15, 0.092, 0.009), "blaze", 0.003)
     for z in (-3.57, -1.60):
         board(g, "Tie beam", (0, roof(z) - 0.055, z), (3.4, 0.18, 0.18), "heart_x")
         board(g, "Deck sill", (0, 0.15, z), (3.38, 0.19, 0.17), "heart_x")
@@ -198,30 +237,55 @@ def shelter(g):
             (0.201, 0.070, 2.25),
             "silver_z" if i % 5 == 1 else "honey_z",
         )
+    # Lap each course over the one below. The projecting lower edge casts
+    # a shadow even when the individual fibres are too small to resolve.
+    back_up = V((0, 1, 0.16)).normalized()
     for i in range(9):
         h = 0.382 + i * 0.143
         mat = "silver" if i in (0, 3, 8) else "heart"
-        board(g, "Weatherboards", (0, h, -3.61), (3.26, 0.147, 0.086), mat + "_x")
+        board(
+            g,
+            "Weatherboards",
+            (0, h, -3.61),
+            (3.26, 0.165, 0.065),
+            mat + "_x",
+            0.005,
+            (RIGHT, back_up, RIGHT.cross(back_up)),
+        )
         for x in (-1.54, 1.54):
+            side_up = V((-math.copysign(0.16, x), 1, 0)).normalized()
             # Stepped windbreaks give the opening a view to either side.
             length = 2.08 - max(0, i - 4) * 0.205
             board(
                 g,
                 "Side windbreak",
                 (x, h, -3.65 + length * 0.5),
-                (0.094, 0.145, length),
+                (0.070, 0.165, length),
                 mat + "_z",
+                0.005,
+                (side_up.cross(FORWARD), side_up, FORWARD),
             )
     for x in (-1.68, -0.84, 0, 0.84, 1.68):
         beam(
             g,
             "Exposed rafter",
             (x, roof(-3.99) + 0.05, -3.99),
-            (x, roof(-1.06) + 0.05, -1.06),
+            (x, roof(-0.94) + 0.05, -0.94),
             0.102,
             0.139,
             "heart_z",
         )
+    # Continuous dark sarking closes the narrow gaps between shakes.
+    slope = V((0, pitch, 1)).normalized()
+    board(
+        g,
+        "Sarking",
+        (0, roof(-2.64) + 0.126, -2.64),
+        (3.76, 0.035, 3.28),
+        "tar_x",
+        0.004,
+        (RIGHT, slope.cross(RIGHT), slope),
+    )
     roof_axis = V((0, pitch - 0.065, 1)).normalized()
     roof_up = roof_axis.cross(RIGHT)
     for row in range(9):
@@ -259,7 +323,18 @@ def shelter(g):
             "silver_z",
         )
     board(
-        g, "Drip fascia", (0, roof(-1.07) + 0.095, -1.07), (3.85, 0.139, 0.069), "tar_x"
+        g,
+        "Drip fascia",
+        (0, roof(-1.07) + 0.095, -1.07),
+        (3.85, 0.139, 0.069),
+        "silver_x",
+    )
+    board(
+        g,
+        "Tarred coping",
+        (0, roof(-1.07) + 0.185, -1.07),
+        (3.96, 0.052, 0.19),
+        "tar_x",
     )
     # Split billets in a crib, cut ends facing the hearth.
     for x in (1.75, 2.51):
@@ -270,19 +345,7 @@ def shelter(g):
             x = 1.78 + (i + 0.5 * row) * 0.175
             y = 0.245 + row * 0.139
             z = -2.24 + rng.uniform(-0.055, 0.055)
-            billet = loft(
-                [
-                    (V((x, y, z - 0.55)), 0.096, 0.085),
-                    (V((x + 0.014, y, z)), 0.093, 0.081),
-                ],
-                RIGHT,
-                sides=6,
-                turn=rng.random(),
-            )
-            obj = solid(g, "Firewood", billet, "bark")
-            obj.data.materials.append(paints["cut"])
-            for face in list(obj.data.polygons)[-2:]:
-                face.material_index = 1
+            billet(g, x, y, z, 0.096, 0.55, "bark")
 
 
 def hearth(g):
@@ -509,6 +572,61 @@ paint("ochre", (0.91, 0.62, 0.19), roughness=0.82)
 paint("petal", (0.92, 0.87, 0.72), roughness=0.83)
 
 
+def gardesgard(g):
+    # Paired störar straddle the rails. Keep a crooked crown above the
+    # lashings, where the two stakes are free to spring apart.
+    for i in range(5):
+        x = (i - 2) * 0.90
+        for sign in (-1, 1):
+            z = sign * 0.070
+            y = rng.uniform(1.21, 1.39)
+            tip = V((x + rng.uniform(-0.04, 0.04), y, z * 1.36))
+            stake = loft(
+                [
+                    (V((x, -0.55, z)), 0.047, 0.040),
+                    (V((x, 0.93, z)), 0.037, 0.035),
+                    (tip, 0.031, 0.030),
+                    (tip + V((0.011, 0.055, 0)), 0.012, 0.016),
+                ],
+                RIGHT,
+                sides=7,
+            )
+            solid(g, "Spruce stake", stake, rng.choice(("silver_y", "heart_y")))
+        # Two turns of juniper around both stakes, tucked at the back.
+        for y in (0.31, 0.58, 0.85):
+            turns = []
+            for step in range(18):
+                a = step * math.pi / 4
+                turns.append(
+                    (x + 0.049 * math.sin(a), y + step * 0.003, -0.116 * math.cos(a))
+                )
+            pipe(g, "Juniper withe", turns, 0.014, "bark", 5)
+    # Each slana climbs one binding per bay. Shorter rails fill the ends.
+    for i in range(3):
+        x = (i - 2) * 0.90
+        rail = loft(
+            [
+                (V((x - 0.20, 0.34, 0)), 0.052, 0.035),
+                (V((x + 0.90, 0.67, 0)), 0.046, 0.034),
+                (V((x + 1.98, 0.99, 0)), 0.041, 0.029),
+            ],
+            UP,
+            sides=6,
+            turn=0.20,
+        )
+        solid(g, "Split spruce", rail, rng.choice(("silver_x", "honey_x")))
+    for x, y in ((-1.8, 0.67), (0.9, 0.40)):
+        beam(
+            g,
+            "End rail",
+            (x - 0.16, y - 0.048, 0),
+            (x + 1.1, y + 0.33, 0),
+            0.062,
+            0.085,
+            "silver_x",
+        )
+
+
 def garden_fence(g):
     corners = [
         (-1.16, 3.6),
@@ -545,8 +663,22 @@ def garden_fence(g):
             ),
             "silver_y",
         )
+        if z == 3.6:
+            for y in (0.48, 0.82):
+                button(g, "Drawbore pin", (x, y, z + 0.07), FORWARD, "cut", 0.022)
     for (x, z), (xx, zz) in zip(corners, corners[1:]):
         mat = "silver_z" if x == xx else "honey_x"
+        if z == zz == 3.6:
+            # Brace the two returns without narrowing the entrance.
+            beam(
+                g,
+                "Gate return brace",
+                (x, 0.44, z - 0.054),
+                (xx, 0.86, z - 0.054),
+                0.055,
+                0.083,
+                "silver_x",
+            )
         for y in (0.48, 0.82):
             beam(
                 g,
@@ -721,6 +853,8 @@ for i, (name, fn) in enumerate(
         ("herb_bed", lambda g: garden_bed(g, True)),
         ("flower_bed", lambda g: garden_bed(g, False)),
         ("garden_step", garden_step),
+        ("gardesgard", gardesgard),
+        ("firewood_stack", firewood_stack),
     ]
 ):
     group = assembly(name, coll, mesh=name)

@@ -299,79 +299,6 @@ namespace moppe::game {
                                                           -2.55f * u::m,
                                                           1.57f * u::rad };
 
-      // Stacked cord of split Nordic birch firewood (vedstapel) resting on
-      // timber skids with pale creamy split ends and silver-white birch bark.
-      render::MeshPtr bake_firewood_stack (render::Renderer& renderer) {
-        namespace mp = mesh_primitives;
-        constexpr DisplayColor skid_col { 0.28f, 0.22f, 0.16f };
-        constexpr DisplayColor birch_bark { 0.86f, 0.84f, 0.79f };
-        constexpr DisplayColor split_heart { 0.78f, 0.66f, 0.46f };
-        constexpr DisplayColor roof_board { 0.34f, 0.29f, 0.23f };
-
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.90f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        // Two dark timber ground skids + side retainer stakes.
-        for (const meters_t sz : { -0.15f * u::m, 0.15f * u::m })
-          mp::emit_box (dl,
-                        -0.54f * u::m,
-                        -0.12f * u::m,
-                        sz - 0.045f * u::m,
-                        0.54f * u::m,
-                        0.08f * u::m,
-                        sz + 0.045f * u::m,
-                        skid_col);
-        for (const meters_t sx : { -0.52f * u::m, 0.52f * u::m })
-          mp::emit_box (dl,
-                        sx - 0.035f * u::m,
-                        -0.12f * u::m,
-                        -0.035f * u::m,
-                        sx + 0.035f * u::m,
-                        0.82f * u::m,
-                        0.035f * u::m,
-                        skid_col);
-        // Five staggered rows of split birch billets with pale heartwood ends.
-        std::uint32_t h = 0x57ac4u;
-        for (int row = 0; row < 5; ++row) {
-          const int count = (row % 2 == 0) ? 7 : 6;
-          const meters_t y0 =
-            (0.08f + static_cast<float> (row) * 0.125f) * u::m;
-          const meters_t y1 = y0 + 0.118f * u::m;
-          const meters_t span = 0.94f * u::m;
-          const meters_t step = span / static_cast<float> (count);
-          for (int i = 0; i < count; ++i) {
-            advance_lcg (h);
-            const auto shade =
-              (0.84f + 0.18f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
-              scale_factor[one];
-            const meters_t x0 =
-              -0.5f * span + static_cast<float> (i) * step + 0.008f * u::m;
-            const meters_t x1 = x0 + step - 0.016f * u::m;
-            const meters_t hz =
-              (0.19f + 0.025f * static_cast<float> ((h >> 8) & 15u) / 15.0f) *
-              u::m;
-            const DisplayColor col = ((h >> 24) & 1u)
-                                       ? scale_display (birch_bark, shade)
-                                       : scale_display (split_heart, shade);
-            mp::emit_box (dl, x0, y0, -hz, x1, y1, hz, col);
-          }
-        }
-        // Weathered timber rain cap board across the stacked wood.
-        mp::emit_box (dl,
-                      -0.58f * u::m,
-                      0.73f * u::m,
-                      -0.27f * u::m,
-                      0.58f * u::m,
-                      0.77f * u::m,
-                      0.27f * u::m,
-                      roof_board);
-        return renderer.create_mesh (dl);
-      }
-
       // Cantilevered Nordic weathered-timber viewing deck and two-rail
       // balustrade placed under Waterfall overlook benches.
       render::MeshPtr bake_overlook_deck (render::Renderer& renderer,
@@ -591,133 +518,6 @@ namespace moppe::game {
                       6.52f * u::m,
                       0.06f * u::m,
                       gold_knopp);
-        return renderer.create_mesh (dl);
-      }
-
-      // Traditional Swedish diagonal split-spruce gärdesgård fence: paired
-      // upright stakes (störar) bound with dark juniper withes (vidjor) and
-      // steeply angled overlapping spruce rails (slanor).
-      render::MeshPtr bake_gardesgard (render::Renderer& renderer,
-                                       const render::Texture* wood) {
-        namespace mp = mesh_primitives;
-        constexpr DisplayColor stake_col { 0.56f, 0.51f, 0.44f };
-        constexpr DisplayColor rail_col { 0.68f, 0.62f, 0.53f };
-        constexpr DisplayColor withe_col { 0.24f, 0.20f, 0.16f };
-
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.90f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
-        // Five pairs of upright störar stakes along a 3.6 m span, bound with
-        // dark juniper withe bands at two heights.
-        constexpr int pairs = 5;
-        std::uint32_t h = 0x9a4de5u;
-        for (int i = 0; i < pairs; ++i) {
-          advance_lcg (h);
-          const meters_t sx = (-1.80f + static_cast<float> (i) * 0.90f) * u::m;
-          const meters_t top_y =
-            (1.24f + 0.12f * static_cast<float> ((h >> 16) & 15u) / 15.0f) *
-            u::m;
-          const auto shade =
-            (0.86f + 0.20f * static_cast<float> ((h >> 8) & 15u) / 15.0f) *
-            scale_factor[one];
-          for (const meters_t sz : { -0.065f * u::m, 0.065f * u::m }) {
-            emit_textured_box (dl,
-                               sx - 0.028f * u::m,
-                               -0.55f * u::m,
-                               sz - 0.028f * u::m,
-                               sx + 0.028f * u::m,
-                               top_y,
-                               sz + 0.028f * u::m,
-                               scale_display (stake_col, shade),
-                               1.2f * u::m);
-          }
-          for (const meters_t wy : { 0.46f * u::m, 0.92f * u::m }) {
-            emit_textured_box (dl,
-                               sx - 0.036f * u::m,
-                               wy - 0.022f * u::m,
-                               -0.095f * u::m,
-                               sx + 0.036f * u::m,
-                               wy + 0.022f * u::m,
-                               0.095f * u::m,
-                               withe_col,
-                               1.0f * u::m);
-          }
-        }
-        // Overlapping diagonal spruce rails (slanor) pitched cleanly at ~20°
-        // woven between the paired upright stakes.
-        const auto emit_slanted_rail = [&] (meters_t x0,
-                                            meters_t y0,
-                                            meters_t x1,
-                                            meters_t y1,
-                                            meters_t z_off,
-                                            DisplayColor col) {
-          const displacement_t a = displacement (x0, y0, z_off);
-          const displacement_t b = displacement (x1, y1, z_off);
-          const displacement_t d = b - a;
-          const meters_t len = length (displacement_value (d)) * u::m;
-          if (len < 1e-3f * u::m)
-            return;
-          const direction_t ax =
-            unit_direction (displacement_value (d) / meters_value (len));
-          const direction_t az = mp::axis_z;
-          const direction_t ay =
-            unit_direction (cross (direction_value (az), direction_value (ax)));
-          constexpr meters_t hr = 0.026f * u::m;
-          const std::array<displacement_t, 4> ring = { {
-            along (ay, -hr) + along (az, -hr),
-            along (ay, hr) + along (az, -hr),
-            along (ay, hr) + along (az, hr),
-            along (ay, -hr) + along (az, hr),
-          } };
-          const std::array<direction_t, 4> norms = { {
-            -az,
-            ay,
-            az,
-            -ay,
-          } };
-          dl.color (col);
-          dl.begin (render::Prim::Quads);
-          for (std::size_t f = 0; f < 4; ++f) {
-            const std::size_t fn = (f + 1) % 4;
-            dl.normal (norms[f]);
-            dl.uv (0.0f, 0.0f);
-            dl.vertex (displacement_value (a + ring[f]));
-            dl.uv (meters_value (len) * 0.7f, 0.0f);
-            dl.vertex (displacement_value (b + ring[f]));
-            dl.uv (meters_value (len) * 0.7f, 0.15f);
-            dl.vertex (displacement_value (b + ring[fn]));
-            dl.uv (0.0f, 0.15f);
-            dl.vertex (displacement_value (a + ring[fn]));
-          }
-          dl.end ();
-        };
-        for (int s = 0; s < 6; ++s) {
-          advance_lcg (h);
-          const auto shade =
-            (0.84f + 0.24f * static_cast<float> ((h >> 12) & 15u) / 15.0f) *
-            scale_factor[one];
-          const meters_t rx0 = (-2.05f + static_cast<float> (s) * 0.56f) * u::m;
-          const meters_t rx1 = rx0 + 1.55f * u::m;
-          const meters_t z_jit = ((s % 2 == 0) ? -0.014f : 0.014f) * u::m;
-          emit_slanted_rail (rx0,
-                             0.16f * u::m,
-                             rx1,
-                             0.76f * u::m,
-                             z_jit,
-                             scale_display (rail_col, shade));
-          emit_slanted_rail (rx0 - 0.14f * u::m,
-                             0.52f * u::m,
-                             rx1 - 0.14f * u::m,
-                             1.14f * u::m,
-                             -z_jit,
-                             scale_display (rail_col, shade));
-        }
         return renderer.create_mesh (dl);
       }
 
@@ -3234,7 +3034,10 @@ namespace moppe::game {
         if (!m_eave_lantern)
           m_eave_lantern = cp::bake_eave_lantern (renderer);
         if (!m_firewood_stack)
-          m_firewood_stack = cp::bake_firewood_stack (renderer);
+          m_firewood_stack = bake_wayside (renderer,
+                                           wayside_model::firewood_stack,
+                                           m_wood.get (),
+                                           m_stone.get ());
       }
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
           !m_overlook_deck)
@@ -3266,7 +3069,8 @@ namespace moppe::game {
         if (!m_flower_box)
           m_flower_box = cp::bake_flower_box (renderer, m_wood.get ());
         if (!m_gardesgard)
-          m_gardesgard = cp::bake_gardesgard (renderer, m_wood.get ());
+          m_gardesgard = bake_wayside (
+            renderer, wayside_model::gardesgard, m_wood.get (), m_stone.get ());
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);

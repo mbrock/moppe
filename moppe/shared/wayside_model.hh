@@ -12,36 +12,40 @@ namespace moppe::game::wayside_model {
                                             0u,        2034u, false };
   inline constexpr model_mesh::Mesh fireside_seat { "wayside", 2854u, 1516u,
                                                     2034u,     1092u, false };
-  inline constexpr model_mesh::Mesh flower_bed { "wayside", 4370u, 10172u,
-                                                 3126u,     5574u, false };
-  inline constexpr model_mesh::Mesh fountain { "wayside", 14542u, 8516u,
-                                               8700u,     5208u,  false };
-  inline constexpr model_mesh::Mesh garden_fence { "wayside", 23058u, 4762u,
-                                                   13908u,    3354u,  false };
-  inline constexpr model_mesh::Mesh garden_step { "wayside", 27820u, 140u,
-                                                  17262u,    60u,    false };
-  inline constexpr model_mesh::Mesh hearth { "wayside", 27960u, 5350u,
-                                             17322u,    2960u,  false };
-  inline constexpr model_mesh::Mesh herb_bed { "wayside", 33310u, 8956u,
-                                               20282u,    4478u,  false };
-  inline constexpr model_mesh::Mesh kiosk { "wayside", 42266u, 10796u,
-                                            24760u,    6440u,  false };
-  inline constexpr model_mesh::Mesh shelter { "wayside", 53062u, 26047u,
-                                              31200u,    16046u, false };
+  inline constexpr model_mesh::Mesh firewood_stack { "wayside", 4370u, 2238u,
+                                                     3126u,     1312u, false };
+  inline constexpr model_mesh::Mesh flower_bed { "wayside", 6608u, 10172u,
+                                                 4438u,     5574u, false };
+  inline constexpr model_mesh::Mesh fountain { "wayside", 16780u, 8516u,
+                                               10012u,    5208u,  false };
+  inline constexpr model_mesh::Mesh garden_fence { "wayside", 25296u, 5362u,
+                                                   15220u,    3946u,  false };
+  inline constexpr model_mesh::Mesh garden_step { "wayside", 30658u, 140u,
+                                                  19166u,    60u,    false };
+  inline constexpr model_mesh::Mesh gardesgard { "wayside", 30798u, 2862u,
+                                                 19226u,    3504u,  false };
+  inline constexpr model_mesh::Mesh hearth { "wayside", 33660u, 5350u,
+                                             22730u,    2960u,  false };
+  inline constexpr model_mesh::Mesh herb_bed { "wayside", 39010u, 8956u,
+                                               25690u,    4478u,  false };
+  inline constexpr model_mesh::Mesh kiosk { "wayside", 47966u, 10796u,
+                                            30168u,    6440u,  false };
+  inline constexpr model_mesh::Mesh shelter { "wayside", 58762u, 28535u,
+                                              36608u,    18848u, false };
   inline constexpr unsigned paint_silver_z = 0;
   inline constexpr unsigned paint_heart_y = 1;
   inline constexpr unsigned paint_honey_x = 2;
   inline constexpr unsigned paint_silver_x = 3;
   inline constexpr unsigned paint_heart_x = 5;
   inline constexpr unsigned paint_heart_z = 6;
-  inline constexpr unsigned paint_silver_y = 7;
-  inline constexpr unsigned paint_humus = 8;
-  inline constexpr unsigned paint_granite = 13;
-  inline constexpr unsigned paint_gneiss = 14;
-  inline constexpr unsigned paint_rose = 15;
-  inline constexpr unsigned paint_honey_y = 21;
-  inline constexpr unsigned paint_tar_z = 22;
-  inline constexpr unsigned paint_tar_x = 24;
+  inline constexpr unsigned paint_tar_x = 7;
+  inline constexpr unsigned paint_silver_y = 8;
+  inline constexpr unsigned paint_humus = 11;
+  inline constexpr unsigned paint_granite = 16;
+  inline constexpr unsigned paint_gneiss = 17;
+  inline constexpr unsigned paint_rose = 18;
+  inline constexpr unsigned paint_honey_y = 24;
+  inline constexpr unsigned paint_tar_z = 25;
   inline constexpr unsigned paint_honey_z = 27;
 
   // Points in model space.
