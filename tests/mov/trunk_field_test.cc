@@ -1,3 +1,4 @@
+#include <moppe/mov/character.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <tests/test.hh>
@@ -19,6 +20,68 @@ namespace {
     return field.collide (
       position (Vec3 (x, 1.0f, z)), position (Vec3 (x, 2.0f, z)), 0.45f * u::m);
   }
+}
+
+MOPPE_TEST (streamed_cliff_stops_walkers_and_sweeps_only_inside_the_face) {
+  mov::TrunkField field;
+  field.set_trunks ({}, plan_extent (1000.f * u::m, 600.f * u::m));
+  const auto start = position ({ 0, 0, -2 });
+  field.focus (start);
+  // A triangular wall facing -Z, straddling both seams. The top right
+  // corner of its bounding box is open all the way down to boot height.
+  const displacement_t points[] = { displacement ({ 0, 0, 0 }),
+                                    displacement ({ 10, 0, 0 }),
+                                    displacement ({ 0, 6, 0 }) };
+  const std::uint32_t indices[] = { 0, 2, 1 };
+  field.set_tile_rock (5, position ({ 998, 0, 601 }), points, indices);
+  const auto walk = [&] (position_t feet) {
+    const mov::WalkingGround flat {
+      [] (plan_position_t) { return meters_t {}; },
+      [] (plan_position_t) { return mov::GroundContact {}; }
+    };
+    mov::Character walker;
+    walker.spawn (feet);
+    for (int i = 0; i < 120; ++i)
+      walker.step (1.f * u::s / 60, { velocity ({ 0, 0, 3 }) }, flat, &field);
+    return z_of (walker.position ());
+  };
+  MOPPE_CHECK_NEAR (meters_value (walk (start)), .7f, .03f);
+  MOPPE_CHECK (walk (position ({ 7.8f, 0, -2 })) > 2.f * u::m);
+  MOPPE_CHECK (probe (field, 0, .8f).hit);
+  const displacement_t hull[] = { displacement ({ 0, 1, 0 }),
+                                  displacement ({ 0, 2, 0 }) };
+  const auto sweep = [&] (position_t from) {
+    return field.cast_solid (from, hull, .2f * u::m, displacement ({ 0, 0, 6 }))
+      .numerical_value_in (one);
+  };
+  MOPPE_CHECK_NEAR (sweep (start), 2.8f / 6, .003f);
+  MOPPE_CHECK (sweep (position ({ 7.8f, 0, -2 })) == 1.f);
+  field.set_tile_rock (5, position ({ 998, 0, 603 }), points, indices);
+  MOPPE_CHECK_NEAR (sweep (start), 4.8f / 6, .003f);
+  const auto far = position ({ 1000, 0, 598 });
+  field.focus (far);
+  MOPPE_CHECK (sweep (start) == 1.f);
+  MOPPE_CHECK_NEAR (sweep (far), 4.8f / 6, .003f);
+  field.set_tile_rock (5, {}, {}, {});
+  MOPPE_CHECK (sweep (far) == 1.f);
+}
+
+MOPPE_TEST (cliff_ledge_streams_by_face_bounds_not_tile_origin) {
+  mov::TrunkField field;
+  const auto feet = position ({ 2, 8, 3 });
+  const displacement_t points[] = { displacement ({ 256, 1, 0 }),
+                                    displacement ({ 256, 1, 10 }),
+                                    displacement ({ 266, 1, 0 }) };
+  const std::uint32_t indices[] = { 0, 1, 2 };
+  field.set_tile_rock (0, position ({ -256, 4, 0 }), points, indices);
+  field.focus (feet);
+  const auto hit = field.cast_down (feet, .2f * u::m, 4.f * u::m);
+  MOPPE_CHECK (hit.hit);
+  MOPPE_CHECK_NEAR (meters_value (y_of (hit.point)), 5.f, .01f);
+  const auto revision = field.revision ();
+  field.set_tile_rock (0, position ({ 0, 4, 0 }), points, indices);
+  MOPPE_CHECK (field.changed_since (revision, plan (feet), 1.f * u::m));
+  MOPPE_CHECK (!field.cast_down (feet, .2f * u::m, 4.f * u::m).hit);
 }
 
 MOPPE_TEST (trunk_field_pushes_a_capsule_out_of_a_trunk) {

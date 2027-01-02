@@ -11,6 +11,9 @@
 #include <box3d/id.h>
 #include <nxt/function-ref.hpp>
 
+struct b3MeshData;
+struct b3ShapeDef;
+
 namespace moppe {
   namespace mov {
     // One tree trunk as a collider: a capsule from its root along its axis.
@@ -143,6 +146,12 @@ namespace moppe {
       void set_tile_boxes (std::uint64_t tile_key,
                            std::span<const SolidBox> boxes);
 
+      // Local outward CCW triangles. Copies the mesh; empty spans evict it.
+      void set_tile_rock (std::uint64_t key,
+                          position_t origin,
+                          std::span<const displacement_t> vertices,
+                          std::span<const std::uint32_t> indices);
+
       // Replaces or installs one streamed tile's trunks (identified by an
       // arbitrary caller tile key) and refreshes any resident Box3D cells.
       void set_tile_trunks (std::uint64_t tile_key,
@@ -186,7 +195,7 @@ namespace moppe {
       // gather_boxes knows when to take them again.
       [[nodiscard]] std::uint64_t box_revision () const noexcept;
 
-      // A patch copies both trunks and boxes, independent of focus.
+      // A patch copies scenery independent of focus.
       std::uint64_t revision () const noexcept;
       bool changed_since (std::uint64_t revision,
                           plan_position_t at,
@@ -200,6 +209,18 @@ namespace moppe {
       [[nodiscard]] std::size_t resident_cells () const noexcept;
 
     private:
+      friend class GroundPatch;
+      // Box3D borrows the mesh until the patch destroys the body.
+      struct RockBody {
+        b3BodyId body;
+        std::shared_ptr<const b3MeshData> mesh;
+      };
+      void add_rocks (b3WorldId world,
+                      const b3ShapeDef& shape,
+                      plan_position_t at,
+                      meters_t reach,
+                      std::vector<RockBody>& bodies) const;
+
       struct Impl;
       std::unique_ptr<Impl> m_impl;
     };

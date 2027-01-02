@@ -524,12 +524,15 @@ namespace moppe::mov {
 
   void GroundPatch::forget () {
     m_obstacles = m_ground = b3_nullBodyId;
+    m_rocks.clear ();
     if (m_height_field)
       b3DestroyHeightField (m_height_field);
     m_height_field = nullptr;
   }
 
   void GroundPatch::destroy () {
+    for (const auto& rock : m_rocks)
+      b3DestroyBody (rock.body);
     if (B3_IS_NON_NULL (m_obstacles))
       b3DestroyBody (m_obstacles);
     if (B3_IS_NON_NULL (m_ground))
@@ -720,6 +723,7 @@ namespace moppe::mov {
 
     if (!trunks)
       return;
+    trunks->add_rocks (world, shape, centre (), obstacle_reach (), m_rocks);
     const position_t focus_at = at_height (centre (), 0.0f * u::m);
     const std::vector<Trunk> nearby =
       trunks->gather (focus_at, obstacle_reach ());

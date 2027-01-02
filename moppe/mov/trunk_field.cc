@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <map>
+#include <optional>
 #include <unordered_map>
 
 #include <box3d/box3d.h>
@@ -85,6 +87,22 @@ namespace moppe {
       };
       std::unordered_map<std::uint64_t, BoxFootprint> box_footprints;
       std::unordered_map<std::int64_t, std::vector<CellBox>> box_cells;
+      // A tile may span several cells or straddle a seam. Keep its local
+      // BVH intact and put one body per intersecting image in each world.
+      struct Rock {
+        position_t origin;
+        std::shared_ptr<const b3MeshData> mesh;
+        int x0, x1, z0, z1;
+        std::vector<b3BodyId> resident;
+
+        void unload () {
+          for (auto body : resident)
+            b3DestroyBody (body);
+          resident.clear ();
+        }
+      };
+      std::map<std::uint64_t, Rock> rocks;
+      std::optional<plan_position_t> rock_focus;
       // Wrapped cell -> streamed tile buckets rooted in it.
       std::unordered_map<std::int64_t, std::vector<TileCellBucket>> tile_cells;
       // Streamed tile key -> wrapped cell keys touched by that tile.
@@ -165,6 +183,60 @@ namespace moppe {
 
       std::int64_t wrapped_cell_key (const SolidBox& box) const {
         return wrapped_cell_key (x_of (box.center), z_of (box.center));
+      }
+
+      void stamp (const Rock& rock) {
+        for (int z = rock.z0; z <= rock.z1; ++z)
+          for (int x = rock.x0; x <= rock.x1; ++x)
+            changed[cell_key (wraps ? wrap (x, cells_x) : x,
+                              wraps ? wrap (z, cells_z) : z)] = revision;
+      }
+
+      void place (const Rock& rock,
+                  plan_position_t at,
+                  meters_t reach,
+                  b3WorldId target,
+                  const b3ShapeDef& shape,
+                  auto emit) const {
+        // Image i intersects iff lo + i * count <= last and
+        // hi + i * count >= first. Round down even for negative cells.
+        const auto images =
+          [&] (meters_t p, meters_t size, int count, int lo, int hi) {
+            const int first = cell_index (p - reach, size);
+            const int last = cell_index (p + reach, size);
+            if (!wraps)
+              return std::pair { 0, lo <= last && hi >= first ? 0 : -1 };
+            const auto down = [count] (int n) {
+              return (n - wrap (n, count)) / count;
+            };
+            return std::pair { -down (hi - first), down (last - lo) };
+          };
+        const auto [x0, x1] =
+          images (x_of (at), cell_x, cells_x, rock.x0, rock.x1);
+        const auto [z0, z1] =
+          images (z_of (at), cell_z, cells_z, rock.z0, rock.z1);
+        for (int z = z0; z <= z1; ++z)
+          for (int x = x0; x <= x1; ++x) {
+            b3BodyDef def = b3DefaultBodyDef ();
+            def.position = b3OffsetPos (world_point (rock.origin),
+                                        { meters_value (x * x_of (period)),
+                                          0.f,
+                                          meters_value (z * z_of (period)) });
+            const auto body = b3CreateBody (target, &def);
+            b3CreateMeshShape (body, &shape, rock.mesh.get (), b3Vec3_one);
+            emit (body);
+          }
+      }
+
+      void focus_rock (Rock& rock) {
+        rock.unload ();
+        if (rock_focus)
+          place (rock,
+                 *rock_focus,
+                 resident_reach + std::max (cell_x, cell_z),
+                 world,
+                 b3DefaultShapeDef (),
+                 [&] (b3BodyId body) { rock.resident.push_back (body); });
       }
 
       void make_resident (int x, int z) {
@@ -302,6 +374,10 @@ namespace moppe {
                                  const plan_extent_t& period) {
       Impl& m = *m_impl;
       m.clear_resident ();
+      m.rock_focus.reset ();
+      for (auto& [key, rock] : m.rocks)
+        rock.unload ();
+      m.rocks.clear ();
       m.cells.clear ();
       m.box_cells.clear ();
       m.box_footprints.clear ();
@@ -360,6 +436,68 @@ namespace moppe {
         m.changed[key] = m.revision;
       }
       ++m.box_revision;
+    }
+
+    void TrunkField::set_tile_rock (std::uint64_t key,
+                                    position_t origin,
+                                    std::span<const displacement_t> vertices,
+                                    std::span<const std::uint32_t> indices) {
+      Impl& m = *m_impl;
+      std::shared_ptr<const b3MeshData> mesh;
+      if (!indices.empty () && indices.size () % 3 == 0 &&
+          finite_b3 (to_b3 (origin)) &&
+          std::ranges::all_of (indices,
+                               [&] (auto i) { return i < vertices.size (); })) {
+        std::vector<b3Vec3> points;
+        points.reserve (vertices.size ());
+        for (const auto& v : vertices)
+          points.push_back (to_b3 (v));
+        std::vector<std::int32_t> faces (indices.begin (), indices.end ());
+        b3MeshDef def {};
+        def.vertices = points.data ();
+        def.vertexCount = int (points.size ());
+        def.indices = faces.data ();
+        def.triangleCount = int (faces.size () / 3);
+        def.identifyEdges = true;
+        if (std::ranges::all_of (points, finite_b3))
+          if (auto* data = b3CreateMesh (&def, nullptr, 0))
+            mesh.reset (data, b3DestroyMesh);
+      }
+      const auto old = m.rocks.find (key);
+      if (!mesh && old == m.rocks.end ())
+        return;
+      ++m.revision;
+      if (old != m.rocks.end ()) {
+        m.stamp (old->second);
+        old->second.unload ();
+        m.rocks.erase (old);
+      }
+      if (!mesh)
+        return;
+      const auto& bounds = mesh->bounds;
+      auto& rock = m.rocks[key];
+      rock = {
+        origin,
+        mesh,
+        m.cell_index (x_of (origin) + bounds.lowerBound.x * u::m, m.cell_x),
+        m.cell_index (x_of (origin) + bounds.upperBound.x * u::m, m.cell_x),
+        m.cell_index (z_of (origin) + bounds.lowerBound.z * u::m, m.cell_z),
+        m.cell_index (z_of (origin) + bounds.upperBound.z * u::m, m.cell_z),
+        {}
+      };
+      m.stamp (rock);
+      m.focus_rock (rock);
+    }
+
+    void TrunkField::add_rocks (b3WorldId world,
+                                const b3ShapeDef& shape,
+                                plan_position_t at,
+                                meters_t reach,
+                                std::vector<RockBody>& bodies) const {
+      for (const auto& [key, rock] : m_impl->rocks)
+        m_impl->place (rock, at, reach, world, shape, [&] (b3BodyId body) {
+          bodies.push_back ({ body, rock.mesh });
+        });
     }
 
     void TrunkField::set_tile_boxes (std::uint64_t tile_key,
@@ -510,15 +648,22 @@ namespace moppe {
 
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
-      if (m.trunks.empty () && m.dynamic_trunk_count == 0 &&
-          m.box_cells.empty ())
-        return;
       const plan_position_t at = plan (centre);
       if (!std::isfinite (meters_value (x_of (at))) ||
           !std::isfinite (meters_value (z_of (at))))
         return;
       const int cx = m.cell_index (x_of (at), m.cell_x);
       const int cz = m.cell_index (z_of (at), m.cell_z);
+      if (!m.rock_focus ||
+          cx != m.cell_index (x_of (*m.rock_focus), m.cell_x) ||
+          cz != m.cell_index (z_of (*m.rock_focus), m.cell_z)) {
+        m.rock_focus = at;
+        for (auto& [key, rock] : m.rocks)
+          m.focus_rock (rock);
+      }
+      if (m.trunks.empty () && m.dynamic_trunk_count == 0 &&
+          m.box_cells.empty ())
+        return;
       const int reach_x = static_cast<int> (
         std::ceil ((resident_reach / m.cell_x).numerical_value_in (one)));
       const int reach_z = static_cast<int> (
@@ -544,8 +689,7 @@ namespace moppe {
                                       const position_t& top,
                                       meters_t radius) const {
       TrunkContact contact;
-      if (m_impl->resident.empty () || !(radius > 0.0f * u::m) ||
-          !std::isfinite (meters_value (radius)) ||
+      if (!(radius > 0.0f * u::m) || !std::isfinite (meters_value (radius)) ||
           !finite_b3 (to_b3 (bottom)) || !finite_b3 (to_b3 (top)))
         return contact;
       b3Capsule mover;

@@ -117,6 +117,7 @@ namespace moppe::mov {
     meters_t m_dx, m_dz;
     b3BodyId m_ground = b3_nullBodyId;
     b3BodyId m_obstacles = b3_nullBodyId;
+    std::vector<TrunkField::RockBody> m_rocks;
     b3HeightFieldData* m_height_field = nullptr;
     // Unquantized Box3D input, reusable where successive patches overlap.
     // The compressed field itself has a different range at each origin.

@@ -291,6 +291,30 @@ MOPPE_TEST (rigid_bike_is_stopped_by_a_trunk) {
   MOPPE_CHECK (impact > 1.0f);
 }
 
+MOPPE_TEST (bike_patch_streams_cliff_across_seam_without_walker_focus) {
+  const auto surface = rigid_test_surface (flat);
+  mov::TrunkField field;
+  field.set_trunks ({}, plan_extent (300.f * u::m, 300.f * u::m));
+  auto bike = rigid_bike (surface, Vec3 (60, 0, 50));
+  bike.set_trunks (&field);
+  bike.set_thrust (sig (1.f));
+  const displacement_t points[] = { displacement ({ -10, 0, 0 }),
+                                    displacement ({ -10, 12, 0 }),
+                                    displacement ({ 10, 12, 0 }),
+                                    displacement ({ 10, 0, 0 }) };
+  const std::uint32_t indices[] = { 0, 1, 2, 0, 2, 3 };
+  field.set_tile_rock (9, position ({ 60, 9, 362 }), points, indices);
+  for (int i = 0; i < 360; ++i) {
+    bike.update (tick);
+    MOPPE_CHECK (z_of (bike.position ()) < 62.f * u::m);
+  }
+  MOPPE_CHECK (z_of (bike.position ()) > 59.f * u::m);
+  field.set_tile_rock (9, {}, {}, {});
+  for (int i = 0; i < 240; ++i)
+    bike.update (tick);
+  MOPPE_CHECK (z_of (bike.position ()) > 65.f * u::m);
+}
+
 MOPPE_TEST (slow_bike_motion_survives_far_world_checkpoints_and_wraps) {
   const map::SurfaceGeometry surface = rigid_test_surface (flat);
   const Vec3 forward (0, 0, 1);
