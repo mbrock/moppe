@@ -47,6 +47,36 @@ namespace moppe::game {
       return length (plan (a) - plan (b));
     }
 
+    void Travel::detour (PointPlay& play,
+                         position_t start,
+                         position_t end,
+                         position_t next,
+                         meters_t reach,
+                         bool guiding) const {
+      const bool foot = play.mode == Doing::on_foot ();
+      const auto distance = gap (start, end);
+      // A detour can end well to one side of the direct chord. Keep
+      // walking the checked leg during a replan, including on release,
+      // unless the new aim takes us away from it or stops short.
+      if (!play.road && !play.path.empty () &&
+          gap (play.path.front (), next) > 10 * spacing) {
+        const auto bend = play.path.back ();
+        const auto leg = gap (start, bend);
+        if (!foot || !play.pull.dragging || leg > distance ||
+            gap (bend, end) + .5f * leg > distance)
+          play.path.clear ();
+      }
+      // Reach sets the gait in body lengths, but running speed grows
+      // with the square root of size. Search only a running approach
+      // ahead, still aiming at the true pin rather than a tree on the way.
+      if (foot && guiding) {
+        const auto survey =
+          9.f * u::m * std::sqrt (size.numerical_value_in (one));
+        reach = std::max (reach, distance - survey);
+      }
+      play.search.begin (start, end, radius, reach, spacing);
+    }
+
     position_t offset (position_t a, displacement_t d) {
       return a + quantity_cast<isq::position_vector> (d);
     }
@@ -2216,14 +2246,8 @@ namespace moppe::game {
     }
     if (straight) {
       p.path.assign (1, next);
-    } else {
-      // Keep following the last viable chord during a short replan.
-      // A sharp sweep must not keep pulling toward a stale destination.
-      if (!p.road && !p.path.empty () &&
-          pointing_detail::gap (p.path.front (), next) > 10 * travel.spacing)
-        p.path.clear ();
-      p.search.begin (start, end, radius, reach, travel.spacing);
-    }
+    } else
+      travel.detour (p, start, end, next, reach, guiding);
   }
 
   void MoppeGame::advance_route () {
@@ -2805,6 +2829,7 @@ namespace moppe::game {
       // Tiny cursor shifts while stationary mustn't continually restart
       // an obstructed route which needs more than one planning interval.
       if (p.search.pending () && p.target &&
+          (!final || p.mode != Doing::on_foot ()) &&
           gap (p.target->at, hit->at) <
             scaled_by ((final ? .15f : 1.65f) * u::m, travel.size))
         return;

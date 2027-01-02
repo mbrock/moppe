@@ -883,6 +883,46 @@ MOPPE_TEST (a_sidehill_prefers_the_contour_then_the_fall_line) {
   MOPPE_CHECK (trail.size () == 3 && z_of (trail.back ()) == 3.f * u::m);
 }
 
+MOPPE_TEST (a_giant_keeps_walking_a_clear_bend_while_the_hold_replans) {
+  using namespace moppe::tests::ride;
+  PointPlay play;
+  play.pull.dragging = true;
+  const pointing_detail::Travel travel (
+    play.mode, AvatarCustomization { .size = AvatarSize::Colossal });
+  const auto surface = [] (plan_position_t p) {
+    return at_height (p, meters_t {});
+  };
+  const auto start = surface (place (0, 0));
+  const auto bend = surface (place (32, 9));
+  const auto pin = surface (place (50, 0));
+  play.path = { bend };
+  const auto replan = [&] (position_t to, bool held) {
+    travel.detour (play, start, to, to, .24f * u::m, held);
+    MOPPE_CHECK (play.search.pending ());
+  };
+  replan (pin, true);
+  MOPPE_CHECK (play.path.size () == 1 && play.path.back () == bend);
+  // The moving pin is beyond a wall. A hold can approach it without
+  // waiting for an impossible route. Release still needs the actual pin.
+  const auto finish = [&] (meters_t wall) {
+    for (int i = 0; i < 150; ++i)
+      if (auto result = play.search.advance (
+            surface, [&] (position_t, position_t to, meters_t radius) {
+              return x_of (to) + radius < wall;
+            }))
+        return *result;
+    return LocalRoute::Path {};
+  };
+  const auto approach = finish (38.f * u::m);
+  MOPPE_CHECK (!approach.empty () && x_of (approach.front ()) > 20.f * u::m);
+  replan (pin, false);
+  MOPPE_CHECK (!play.path.empty ());
+  const auto released = finish (60.f * u::m);
+  MOPPE_CHECK (!released.empty () && released.front () == pin);
+  replan (surface (place (-50, 0)), true);
+  MOPPE_CHECK (play.path.empty ());
+}
+
 MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {
   using namespace game;
   using moppe::tests::ride::place;

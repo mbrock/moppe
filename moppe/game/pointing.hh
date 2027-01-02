@@ -13,6 +13,7 @@ namespace moppe::game {
   struct HammockTree;
   struct Doing;
   struct AvatarCustomization;
+  struct PointPlay;
 }
 
 namespace moppe::game::pointing_detail {
@@ -20,6 +21,12 @@ namespace moppe::game::pointing_detail {
     Travel (Doing mode, const AvatarCustomization& avatar);
     scale_factor_t size;
     meters_t radius, horizon, ray_limit, spacing;
+    void detour (PointPlay& play,
+                 position_t start,
+                 position_t end,
+                 position_t next,
+                 meters_t reach,
+                 bool guiding) const;
   };
 
   meters_t gap (position_t a, position_t b);
