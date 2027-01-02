@@ -1,0 +1,32 @@
+#include "terrain_vertex.hh"
+
+TerrainVertex shader_entry (unsigned index,
+                            unsigned instance,
+                            Uniform<Frame, 0> frame,
+                            Uniform<Terrain, 1> terrain,
+                            Uniform<Chunk, 2> chunk,
+                            Storage<float4, 3> road_segments,
+                            Storage<unsigned, 4> road_index,
+                            Storage<float4, 6> chunk_origins,
+                            Texture2D<16> heights,
+                            Texture2D<17> normals,
+                            Texture2D<18> fine_heights,
+                            Texture2D<23> ground,
+                            Texture2D<29> snow_pack,
+                            Sampler<49> linear_repeat) {
+  return near_terrain (index,
+                       instance,
+                       frame,
+                       terrain,
+                       chunk,
+                       road_segments,
+                       road_index,
+                       chunk_origins,
+                       heights,
+                       normals,
+                       fine_heights,
+                       ground,
+                       snow_pack,
+                       linear_repeat,
+                       true);
+}
