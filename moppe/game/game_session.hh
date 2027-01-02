@@ -247,6 +247,7 @@ namespace moppe::game {
     // Begin standing beside the parked bike, seen from behind.
     void start_on_foot ();
     CameraRig camera_rig () const;
+    position_t pointer_subject (const map::SurfaceGeometry& surface) const;
     // In point play the hiker can turn without swinging the boom.
     std::optional<direction_t> orbit;
     std::optional<AdventureIntent> adventure;

@@ -260,6 +260,17 @@ namespace moppe {
                 FOLLOW_HZ,
                 FOLLOW_DAMPING,
                 dt);
+        // A step up a bank can exceed the whole boom at grass height.
+        // Carry the springs over the excess before testing sight lines.
+        if (m_clearance < .5f * scale_factor[one]) {
+          const auto bound = [this] (displacement_t offset) {
+            const auto span = magnitude (offset);
+            const auto limit = .18f * m_distance;
+            return span > limit ? offset * scalar_value (limit / span) : offset;
+          };
+          m_target = bound (m_target);
+          m_position = want_position + bound (m_position - want_position);
+        }
       }
 
       // Clamp the HORIZONTAL trail only, against a smoothed speed so

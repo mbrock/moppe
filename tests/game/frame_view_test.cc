@@ -315,6 +315,36 @@ MOPPE_TEST (tiny_and_colossal_cameras_frame_the_walker_and_personal_car) {
   }
 }
 
+MOPPE_TEST (tiny_pointer_camera_keeps_the_walker_in_view_over_a_bank) {
+  using namespace moppe::game;
+  FrameFixture fixture;
+  auto& s = fixture.running ();
+  s.logic ().m_customization.avatar.size = AvatarSize::Tiny;
+  s.apply_avatar_scale ();
+  s.set_mode (Doing::on_foot ());
+  s.logic ().m_cam_mode = CAM_CHASE;
+  s.orbit = unit_direction (Vec3 (0, 0, 1));
+  // The displayed triangle bridges a dip deeper than the hiker is tall.
+  s.walker ().spawn (position (Vec3 (48, 9.7f, 48)), *s.orbit);
+  s.settle_camera (fixture.surface);
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (s.pointer_subject (fixture.surface))), 10.f, .001f);
+  MOPPE_CHECK (s.camera ().state ().boom > .7f * u::m);
+  s.adventure =
+    AdventureIntent { .landscape = Outlook { .room = 1.f * proportion[one] },
+                      .course = plan_displacement ({}, 1.f * u::m) };
+  for (int i = 1; i <= 90; ++i) {
+    const auto rise = .05f * std::min (i, 10);
+    s.walker ().spawn (position (Vec3 (48, 10 + rise, 48 + .03f * i)),
+                       *s.orbit);
+    s.follow_camera (fixture.surface, seconds (1.f / 60.f));
+    const auto ray = s.camera_rig ().pivot - s.camera ().position ();
+    MOPPE_CHECK (ray.magnitude () < 1.f * u::m);
+    MOPPE_CHECK (dot (direction_value (direction_of (ray)),
+                      direction_value (s.camera ().forward ())) > .95f);
+  }
+}
+
 MOPPE_TEST (loose_stone_meets_a_thin_wall_in_hand_and_in_flight) {
   using namespace moppe::game;
   FrameFixture fixture;

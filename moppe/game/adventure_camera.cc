@@ -163,6 +163,7 @@ namespace moppe::game {
     std::optional<Survey> last;
     Shot shot = Shot::still;
     position_t anchor {};
+    position_t previous {};
     displacement_t lead {};
     std::optional<position_t> pin;
     scale_factor_t width = 1.f * scale_factor[one];
@@ -208,8 +209,11 @@ namespace moppe::game {
     const auto planar = velocity (x_of (a.velocity), {}, z_of (a.velocity));
     const auto speed = magnitude (planar);
     r.anchor = image (r.anchor);
-    if (!r.last || a.walking != r.walking ||
-        magnitude (displacement_t (a.pivot - r.anchor)) > 28.f * u::m) {
+    // Detect a teleport between steps. A giant can walk 28 metres inside
+    // one held composition without ever reaching the edge of the view.
+    const displacement_t step = a.pivot - image (r.previous);
+    r.previous = a.pivot;
+    if (!r.last || a.walking != r.walking || magnitude (step) > 28.f * u::m) {
       if (!r.last || a.walking == r.walking)
         r.width = 1.f * scale_factor[one];
       r.anchor = a.pivot;

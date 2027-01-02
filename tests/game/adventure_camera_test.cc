@@ -57,6 +57,19 @@ MOPPE_TEST (adventure_camera_short_walk_keeps_the_entire_shot_still) {
   MOPPE_CHECK (c.rig.position () == eye);
 }
 
+MOPPE_TEST (adventure_camera_distinguishes_a_giant_stride_from_a_teleport) {
+  Clearing c;
+  c.actor.distance = 62.f * u::m;
+  const auto start = c.tick ().pivot;
+  c.actor.velocity = velocity (Vec3 (0, 0, 18));
+  for (int i = 1; i <= 100; ++i) {
+    c.actor.pivot = position (Vec3 (100, 11.35f, 100 + .3f * i));
+    MOPPE_CHECK (c.tick ().pivot == start);
+  }
+  c.actor.pivot = position (Vec3 (100, 11.35f, 200));
+  MOPPE_CHECK (c.tick ().pivot == c.actor.pivot);
+}
+
 MOPPE_TEST (adventure_camera_holds_a_clearing_then_opens_for_a_longer_click) {
   Clearing c;
   const auto held = c.tick ();

@@ -990,24 +990,41 @@ namespace moppe::game {
       // Show a bearing, not the planner's next move. The mark has a
       // fixed span on the screen, even when the ray crosses the horizon.
       p.preview_time.reset ();
-      const auto body = session ().subject_position ();
+      const auto body = session ().pointer_subject (surface ());
       const auto base = lens.project (body);
-      if (base && p.pull.course && length (*p.pull.course) > .1f * u::m) {
-        const auto ahead =
-          plan (body) + along (direction_of (*p.pull.course), 1.f * u::m);
+      const auto size =
+        riding
+          ? 1.f
+          : logic ().m_customization.avatar.scale ().numerical_value_in (one);
+      if (base && p.pull.course &&
+          length (*p.pull.course) > .1f * u::m * size) {
+        const auto ahead = plan (body) + along (direction_of (*p.pull.course),
+                                                .25f * u::m * size);
         if (const auto tip = lens.project (at_height (ahead, y_of (body)))) {
           const auto dx = tip->first - base->first;
           const auto dy = tip->second - base->second;
           const auto span = lens.cy * (riding ? .52f : .42f);
-          const auto scale =
-            scalar_value (span / std::max (hypot (dx, dy), .1f * u::pt));
+          const auto len = std::max (hypot (dx, dy), .1f * u::pt);
+          // Start beyond the silhouette along this bearing. A forward
+          // stroke must clear the hat, a backward one only the boots.
+          points_t gap {};
+          if (!riding) {
+            const auto hat =
+              at_height (plan (body), y_of (body) + 1.9f * u::m * size);
+            if (const auto head = lens.project (hat))
+              gap = std::max (
+                points_t {},
+                (head->first - base->first) * scalar_value (dx / len) +
+                  (head->second - base->second) * scalar_value (dy / len));
+          }
           std::array<RibbonMark, 9> marks {};
           for (std::size_t i = 0; i < marks.size (); ++i) {
             const auto t = float (i) / (marks.size () - 1);
+            const auto scale = scalar_value ((gap + span * t) / len);
             const auto fade =
               smoothstep (.1f, .36f, t) * (1.f - smoothstep (.4f, 1.f, t));
-            marks[i] = { base->first + dx * (scale * t),
-                         base->second + dy * (scale * t),
+            marks[i] = { base->first + dx * scale,
+                         base->second + dy * scale,
                          (2.9f - 2.f * t) * u::pt,
                          .74f * fade * opacity[one] };
           }

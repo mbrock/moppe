@@ -319,6 +319,19 @@ namespace moppe::game {
     return rig;
   }
 
+  position_t
+  GameSession::pointer_subject (const map::SurfaceGeometry& surface) const {
+    const auto feet = subject_position ();
+    if (m_logic.m_doing != Doing::on_foot () || m_walker.swimming () ||
+        m_walker.scale () >= .5f * scale_factor[one])
+      return feet;
+    // Like pose_avatar, stand on the visible triangle when it bridges
+    // a dip in the capsule's field. At grass height the difference can
+    // hide the entire figure or put the boom underground.
+    const auto floor = mov::terrain_floor (surface, plan (feet), y_of (feet));
+    return at_height (plan (feet), std::max (floor, y_of (feet)));
+  }
+
   void GameSession::follow_camera (const map::SurfaceGeometry& surface,
                                    seconds_t dt) {
     if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
@@ -345,6 +358,11 @@ namespace moppe::game {
         band (1.f * scale_factor[one], max_orbit_zoom, orbit_zoom);
       rig.elevation = zoom < 1.f ? normal + (zoom - 1.f) * 17.f * u::deg
                                  : lerp (normal, wide, pullback);
+      // At grass height, look down past the bank rather than through it.
+      const auto small = walking ? 1.f - smoothstep (.125f, .5f, size) : 0.f;
+      rig.elevation += 14.f * u::deg * small;
+      if (small > 0.f)
+        rig.pivot += pointer_subject (surface) - m_walker.position ();
       if (!walking)
         rig.elevation -= orbit_lower;
       const auto body = rig.pivot;
@@ -393,6 +411,12 @@ namespace moppe::game {
         }
         if (adventure)
           adventure->pan = {};
+      } else if (small > 0.f && adventure && !adventure->cinematic &&
+                 !adventure->framing &&
+                 adventure->course != plan_displacement_t {}) {
+        // A bank can be several hikers high. Keep collision anchored on
+        // the hiker during a hold instead of the previous scenic shot.
+        m_adventure.reset ();
       } else if (walking && m_logic.m_riga.yard.pushing &&
                  !(adventure && adventure->framing)) {
         // Once the handles are up, follow the load directly. The usual
