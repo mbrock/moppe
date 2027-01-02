@@ -20,6 +20,7 @@ Chapel views. The last column records what the next pass must check.
 | [Sauna](../../tools/figure/bastu.py) | Pegged porch braces, red fascia, door fittings and lined eaves. | Check fine highlights at the threshold in daylight. |
 | [Cable stations](../../moppe/game/cable_station_model.hh) | Staggered masonry, curved larch and brass trim at both stops. | Inspect the change of detail on arrival. |
 | [Wayside](../../tools/figure/wayside.py) | Split rails and lashings, shelter joinery and firewood. | Check rails from a moving bike. |
+| [Trail entry](../../tools/figure/trail_entry.py) | Timber braces, shingles, steel straps and looped cycle stands. | The path passes beside the arch in both local captures of the same kiosk. Check placement at other sites. |
 | [Bridges](../../moppe/game/bridge_render.cc) | Fitted rails, crossbeams and flanged lift towers. | Watch the deck and cables at riding speed. |
 | [Bike](../../tools/figure/bike.py) | Round lamp, enamel, saddle and distant wheels centred on the axles. | Dark metal in shade and moving spokes. |
 | [Bus](../../tools/figure/bus.py) | Chapel confirmed seat and lining finish, strapped roof case and rear route badge. | Check door seals and distant glass on Chapel. The chase camera misses the doorway. |

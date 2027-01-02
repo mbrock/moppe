@@ -7,6 +7,7 @@
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/trail_entry_model.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/render/draw.hh>
@@ -612,177 +613,25 @@ namespace moppe::game {
         return renderer.create_mesh (dl);
       }
 
-      // Rustic Swedish timber bicycle & moped hitching rack (cykelställ) placed
-      // beside Trailhead kiosks where riders park to continue on foot.
-      render::MeshPtr bake_bike_rack (render::Renderer& renderer,
-                                      const render::Texture* wood) {
-        constexpr DisplayColor rail_col { 0.78f, 0.80f, 0.68f };
-        constexpr DisplayColor post_col { 0.52f, 0.52f, 0.44f };
-
+      render::MeshPtr bake_trail_entry (render::Renderer& renderer,
+                                        const model_mesh::Mesh& mesh,
+                                        const render::Texture* wood) {
+        using namespace trail_entry_model;
+        using namespace mesh_primitives;
+        const model_mesh::ReliefPaint timber[] {
+          { paint_pine, wood, axis_x },
+          { paint_sleepers, wood, axis_x },
+          { paint_posts, wood, world_up },
+          { paint_feet, wood, axis_z },
+          { paint_shakes, wood, axis_z },
+          { paint_rising, wood, unit_direction (normalized (Vec3 (1, 1, 0))) },
+          { paint_falling,
+            wood,
+            unit_direction (normalized (Vec3 (-1, 1, 0))) },
+        };
         render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.88f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
-        // Ground sleeper skids and twin end posts.
-        for (const meters_t sz : { -0.26f * u::m, 0.26f * u::m })
-          emit_textured_box (dl,
-                             -1.02f * u::m,
-                             -0.25f * u::m,
-                             sz - 0.045f * u::m,
-                             1.02f * u::m,
-                             0.07f * u::m,
-                             sz + 0.045f * u::m,
-                             post_col,
-                             1.2f * u::m);
-        for (const meters_t px : { -0.92f * u::m, 0.92f * u::m })
-          emit_textured_box (dl,
-                             px - 0.05f * u::m,
-                             -0.40f * u::m,
-                             -0.05f * u::m,
-                             px + 0.05f * u::m,
-                             0.82f * u::m,
-                             0.05f * u::m,
-                             post_col,
-                             1.2f * u::m);
-        // Heavy horizontal hitching rail at y = 0.74 m.
-        emit_textured_box (dl,
-                           -1.04f * u::m,
-                           0.70f * u::m,
-                           -0.055f * u::m,
-                           1.04f * u::m,
-                           0.79f * u::m,
-                           0.055f * u::m,
-                           rail_col,
-                           1.4f * u::m);
-        // Five paired vertical wheel-slot cleats along the ground skids.
-        for (int i = 0; i < 4; ++i) {
-          const meters_t cx = (-0.63f + static_cast<float> (i) * 0.42f) * u::m;
-          for (const meters_t dx : { -0.055f * u::m, 0.055f * u::m })
-            emit_textured_box (dl,
-                               cx + dx - 0.018f * u::m,
-                               0.07f * u::m,
-                               -0.24f * u::m,
-                               cx + dx + 0.018f * u::m,
-                               0.46f * u::m,
-                               -0.18f * u::m,
-                               rail_col,
-                               1.2f * u::m);
-        }
-        return renderer.create_mesh (dl);
-      }
-
-      // Rustic Nordic timber trail-entry gateway arch (vandringsportal) with
-      // stout posts, mortised lintel beam, diagonal knee-braces, shingle cap,
-      // and Swedish orange-red trail-blaze markers.
-      render::MeshPtr bake_trail_arch (render::Renderer& renderer,
-                                       const render::Texture* wood) {
-        constexpr DisplayColor post_col { 0.62f, 0.64f, 0.54f };
-        constexpr DisplayColor beam_col { 0.72f, 0.74f, 0.62f };
-        constexpr DisplayColor roof_col { 0.30f, 0.27f, 0.23f };
-        constexpr DisplayColor blaze_red { 0.88f, 0.26f, 0.11f };
-
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.88f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        if (wood)
-          dl.set_texture (wood);
-        // Twin stout portal posts (2.30 m clear span, reaching -0.60 m deep).
-        for (const meters_t px : { -1.18f * u::m, 1.18f * u::m }) {
-          emit_textured_box (dl,
-                             px - 0.085f * u::m,
-                             -0.60f * u::m,
-                             -0.085f * u::m,
-                             px + 0.085f * u::m,
-                             2.42f * u::m,
-                             0.085f * u::m,
-                             post_col,
-                             1.4f * u::m);
-          // Painted Swedish orange-red trail-blaze band on each portal post.
-          emit_textured_box (dl,
-                             px - 0.091f * u::m,
-                             1.32f * u::m,
-                             -0.091f * u::m,
-                             px + 0.091f * u::m,
-                             1.48f * u::m,
-                             0.091f * u::m,
-                             blaze_red,
-                             1.0f * u::m);
-        }
-        // Heavy cross-lintel timber beam + smooth angled 45° timber
-        // knee-braces.
-        emit_textured_box (dl,
-                           -1.46f * u::m,
-                           2.24f * u::m,
-                           -0.095f * u::m,
-                           1.46f * u::m,
-                           2.44f * u::m,
-                           0.095f * u::m,
-                           beam_col,
-                           1.5f * u::m);
-        for (const auto sg : { -1.0f, 1.0f }) {
-          const displacement_t a =
-            displacement (sg * 1.12f * u::m, 1.72f * u::m, 0.0f * u::m);
-          const displacement_t b =
-            displacement (sg * 0.56f * u::m, 2.28f * u::m, 0.0f * u::m);
-          const displacement_t d = b - a;
-          const meters_t len = length (displacement_value (d)) * u::m;
-          const direction_t ax =
-            unit_direction (displacement_value (d) / meters_value (len));
-          const direction_t az = mesh_primitives::axis_z;
-          const direction_t ay =
-            unit_direction (cross (direction_value (az), direction_value (ax)));
-          constexpr meters_t h_w = 0.055f * u::m;
-          const std::array<displacement_t, 4> ring = { {
-            along (ay, -h_w) + along (az, -h_w),
-            along (ay, h_w) + along (az, -h_w),
-            along (ay, h_w) + along (az, h_w),
-            along (ay, -h_w) + along (az, h_w),
-          } };
-          const std::array<direction_t, 4> norms = { { -az, ay, az, -ay } };
-          dl.color (post_col);
-          dl.begin (render::Prim::Quads);
-          for (std::size_t f = 0; f < 4; ++f) {
-            const std::size_t fn = (f + 1) % 4;
-            dl.normal (norms[f]);
-            dl.uv (0.0f, 0.0f);
-            dl.vertex (displacement_value (a + ring[f]));
-            dl.uv (0.8f, 0.0f);
-            dl.vertex (displacement_value (b + ring[f]));
-            dl.uv (0.8f, 0.2f);
-            dl.vertex (displacement_value (b + ring[fn]));
-            dl.uv (0.0f, 0.2f);
-            dl.vertex (displacement_value (a + ring[fn]));
-          }
-          dl.end ();
-        }
-        // Pitched weathered-shingle snow cap along the lintel crest.
-        emit_textured_box (dl,
-                           -1.56f * u::m,
-                           2.44f * u::m,
-                           -0.22f * u::m,
-                           1.56f * u::m,
-                           2.52f * u::m,
-                           0.22f * u::m,
-                           roof_col,
-                           1.4f * u::m);
-        emit_textured_box (dl,
-                           -1.52f * u::m,
-                           2.52f * u::m,
-                           -0.11f * u::m,
-                           1.52f * u::m,
-                           2.58f * u::m,
-                           0.11f * u::m,
-                           roof_col,
-                           1.4f * u::m);
+        model_mesh::record (dl, mesh, false, nullptr, timber);
+        dl.batch_static_materials ();
         return renderer.create_mesh (dl);
       }
 
@@ -3078,9 +2927,11 @@ namespace moppe::game {
         if (!m_eave_lantern)
           m_eave_lantern = cp::bake_eave_lantern (renderer);
         if (!m_bike_rack)
-          m_bike_rack = cp::bake_bike_rack (renderer, m_wood.get ());
+          m_bike_rack = cp::bake_trail_entry (
+            renderer, trail_entry_model::rack, m_wood.get ());
         if (prop.has_trail_arch && !m_trail_arch)
-          m_trail_arch = cp::bake_trail_arch (renderer, m_wood.get ());
+          m_trail_arch = cp::bake_trail_entry (
+            renderer, trail_entry_model::arch, m_wood.get ());
         if (!m_flagstone_slab)
           m_flagstone_slab = cp::bake_flagstone_slab (renderer, m_stone.get ());
       }
