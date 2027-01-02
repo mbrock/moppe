@@ -1813,14 +1813,14 @@ namespace moppe::game {
           }
         // The stringers.
         for (const direction_t& across : { -side, side }) {
-          frame (moved (jetty.root, across, hw - .12f * m), side, up, out);
+          frame (moved (jetty.root, across, hw - .12f * m), side, out, -up);
           mesh_primitives::building_box (dl,
                                          -.05f * m,
-                                         -.21f * m,
                                          {},
                                          .05f * m,
-                                         -.05f * m,
+                                         .05f * m,
                                          jetty.length,
+                                         .21f * m,
                                          stain ({ .32f, .24f, .16f }),
                                          wood,
                                          .005f * m,
@@ -1842,15 +1842,15 @@ namespace moppe::game {
           const auto half = hw + random.between (-.02f * m, .03f * m);
           frame (moved (moved (jetty.root, up, -.025f * m), side, offset),
                  -out,
-                 across_of (out, across),
-                 across);
+                 across,
+                 -across_of (out, across));
           mesh_primitives::building_box (dl,
                                          -d - .09f * m,
-                                         -.025f * m,
                                          -half,
+                                         -.025f * m,
                                          -d + .09f * m,
-                                         .025f * m,
                                          half,
+                                         .025f * m,
                                          color,
                                          wood,
                                          .005f * m,
