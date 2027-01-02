@@ -61,6 +61,12 @@ class Program:
             rule = sp.check_output(self.scan, text=True).replace('\\\n', ' ')
             self.headers = {Path(p.replace('$$', '$')).resolve()
                             for p in shlex.split(rule)[2:]}
+            # FTLC cannot checkpoint a file that defines macros. Most such
+            # files just select a variant of a shared header. Still track
+            # their includes, but skip the failed --edit attempt on each save.
+            if b'#define' in self.source.read_bytes():
+                self.close()
+                watch = False
         if watch and not self.session:
             self.session = sp.Popen(self.command + ['--edit'], text=True,
                                     stdin=sp.PIPE, stdout=sp.PIPE)

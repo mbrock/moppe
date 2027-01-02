@@ -95,9 +95,11 @@ the material directly. Both paths allow floating-point contraction as
 Luv does. The host's simulation flags remain unchanged.
 
 `--watch` polls every 40 ms. It keeps a compiler session per selected
-program. FTLC's include list tells it which sessions to rebuild after a
-local `.hh` or `gpu.hh` edit, even through nested includes. Adding a new
-header refreshes the selection because include lookup may have changed.
+program, except for `.cc` files that define macros. Those need a fresh
+parse on every change. FTLC's include list tells the watcher which programs
+to rebuild after a local `.hh` or `gpu.hh` edit, even through nested
+includes. A new header refreshes the selection because include lookup
+may have changed.
 Restart to add a program or change the host layout. Rebuild the host when
 you update the launcher: they share a private file format.
 
