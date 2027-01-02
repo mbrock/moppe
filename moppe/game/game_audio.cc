@@ -273,7 +273,17 @@ namespace moppe::game {
             scene.bike.pipe.gain *= .34f;
             scene.bike.speed =
               scalar_value (abs (p.speed) / (.2f * u::m / u::s)) * full;
-            scene.bike.throttle = (p.go || p.back ? .75f : .08f) * full;
+            const auto air = smoothstep (0.f, .09f, seconds_value (p.air));
+            scene.bike.throttle =
+              (p.go || p.back ? .75f - .45f * air : .08f) * full;
+            if (p.preload > seconds_t {})
+              scene.bike.throttle = full;
+            const auto hit = std::exp (-23.f * seconds_value (p.landed));
+            const bool wood = country::on_planks (p);
+            cue.impact =
+              std::max (cue.impact, (wood ? .98f : .54f) * hit * full);
+            if (!wood)
+              cue.grains = std::max (cue.grains, hit * full);
           }
         }
       }

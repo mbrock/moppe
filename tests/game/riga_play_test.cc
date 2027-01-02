@@ -561,6 +561,39 @@ namespace moppe::test {
     MOPPE_CHECK (p.active && p.course.bed[9] > 0);
   }
 
+  MOPPE_TEST (little_country_scrub_and_spring_land_on_the_planks) {
+    for (bool hold : { false, true }) {
+      SandPlay tray;
+      country::enter (tray);
+      auto& p = tray.country;
+      country::lay (p, country::bridge);
+      p.course.planks = country::bank - country::dock - 1;
+      p.bike.x = country::dock * country::pitch;
+      country::action (p, country::ride_on, true);
+      sand::step (tray, .25f * u::s);
+      sand::step (tray, .25f * u::s);
+      const auto start = p.bike.x;
+      country::action (p, country::jump, true);
+      if (!hold)
+        country::action (p, country::jump, false);
+      auto peak = country::road;
+      for (int i = 0; i < 90; ++i) {
+        sand::step (tray, 1.f / 120 * u::s);
+        peak = std::max (peak, p.bike.y);
+        if (peak > country::road && p.bike.y == country::road)
+          break;
+      }
+      const auto rise = peak - country::road;
+      MOPPE_CHECK (rise > (hold ? 42 : 22) * country::mm);
+      MOPPE_CHECK (rise < (hold ? 52 : 32) * country::mm);
+      MOPPE_CHECK (p.bike.y == country::road);
+      MOPPE_CHECK (abs (p.bike.tilt) < .13f * u::rad);
+      MOPPE_CHECK (p.bike.x - start < 4 * country::pitch);
+      sand::step (tray, .2f * u::s);
+      MOPPE_CHECK (p.bike.y == country::road);
+    }
+  }
+
   MOPPE_TEST (little_country_five_crossings_and_a_second_turn) {
     SandPlay tray;
     country::enter (tray);

@@ -715,7 +715,8 @@ build, test, and change the code; read this when working on a feature.
     the playhouse, left of the steps. Share one keyboard or have everyone
     in a companion session enter the same opening. One friend gets the
     digger and up to three ride. The operator can pass the seat with `Tab`.
-    Ride with `←` and `→`, jump with `↑`, raise a flag for a lift with `↓`.
+    Ride with `←` and `→`. Tap `↑` to skim a bump or hold it to spring
+    higher. In the air `←` dips the nose and `→` lifts it. Flag a lift with `↓`.
     `R` puts you back on the bank. Use `C` to see the whole sandbox.
     Swing with `A` and `D`, dig or tip with `Space`. The two ends have
     spare sand. Fill the cuts, grade the mountain, clear the castle arch,

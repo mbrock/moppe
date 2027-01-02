@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 360,
-      "typed": 11017,
+      "typed": 11024,
       "raw_float": 50,
       "raw_vector": 79,
-      "escapes": 4673
+      "escapes": 4680
     },
     "Garden planner": {
       "share": 66.1,
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.6,
       "files": 160,
-      "typed": 5623,
+      "typed": 5624,
       "raw_float": 271,
       "raw_vector": 116,
-      "escapes": 2689
+      "escapes": 2693
     },
     "Rivers, water & sediment": {
       "share": 99.1,

@@ -71,9 +71,17 @@ namespace moppe::game::country {
     bool visitor = false, wide = false;
     bool back = false, go = false, left = false, right = false;
     speed_t speed {}, rise {};
+    bool held = false, sprung = false;
+    seconds_t buffer {}, preload {}, air {}, landed = 1.f * u::s;
+    meters_t launch = road, follow = road;
     seconds_t age {}, rescue {};
     meters_t checkpoint = pitch;
   };
+
+  inline bool on_planks (const Play& p) {
+    return p.course.planks && p.bike.x >= (dock + .5f) * pitch &&
+           p.bike.x <= (dock + p.course.planks + .5f) * pitch;
+  }
 
   inline radians_t angle (meters_t x) {
     return start - scalar_value (x / radius) * u::rad;

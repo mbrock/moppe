@@ -125,6 +125,9 @@ namespace moppe::game::riga::reel {
         country::action (p, country::jump, true);
       if (tap (4.18f * u::s))
         country::action (p, country::jump, true);
+      if (tap (3.82f * u::s) || tap (4.27f * u::s) || tap (11.8f * u::s) ||
+          tap (12.68f * u::s) || tap (20.2f * u::s))
+        country::action (p, country::jump, false);
       if (tap (5.25f * u::s))
         country::action (p, country::ride_on, false);
       if (tap (5.1f * u::s))
@@ -179,10 +182,10 @@ namespace moppe::game::riga::reel {
                                  country::radius + dr * country::mm);
           return along (tray.across (), x_of (v)) +
                  along (tray.forward, z_of (v)) +
-                 displacement ({}, p.bike.y + dy * country::mm, {});
+                 displacement ({}, p.follow + dy * country::mm, {});
         };
         const auto eye = point (lead, out, up);
-        const auto target = point (look, 0, 38);
+        const auto target = point (look, 0, 45);
         s.cameras.insert ({ tray.at,
                             eye,
                             target,
@@ -197,11 +200,11 @@ namespace moppe::game::riga::reel {
       else if (t >= 7 && t < 10.5f)
         lens (int (100 * (9 - t)), 278, 116, 14, 43);
       else if (t >= 10.5f && t < 14)
-        lens (int (95 * (12 - t)), 152, 34, 12, 44);
+        lens (int (95 * (12 - t)), 176, 34, 12, 44);
       else if (t >= 14 && t < 18.7f)
         lens (int (108 * (16 - t)), 497, 152, 0, 45);
       else if (t >= 18.7f)
-        lens (-113, 148, 49, 24, 41);
+        lens (-113, 171, 49, 24, 41);
       return input;
     }
     if (script == "kalna-sand") {

@@ -29,6 +29,7 @@
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_slide.hh>
 #include <moppe/game/waterfowl.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/model_scale.hh>
@@ -921,15 +922,34 @@ namespace moppe {
             direction_value (tray.forward) * libm::cos (a);
           VehiclePose pose;
           constexpr auto tyre = 11 * country::mm;
-          pose.position =
-            tray.world (displacement (x_of (at), b.y + tyre, z_of (at)));
+          constexpr auto scale = 60.f / 1792.f;
+          // The tyre contact line stays put while the chassis moves on
+          // its springs. The rider's existing leg and arm IK follows it.
+          const auto gap = b.y - country::height (p.course, b.x);
+          const auto lift =
+            b.aboard ? 0.f
+                     : smoothstep (0.f, 14.f, scalar_value (gap / country::mm));
+          const auto t = seconds_value (p.landed);
+          const auto soak =
+            t < .24f ? std::sin (t * 26.f) * std::exp (-9.f * t) : 0.f;
+          const auto load = &b == &p.bike
+                              ? (p.preload > seconds_t {}
+                                   ? 1.f - seconds_value (p.preload) / .058f
+                                   : 1.65f * soak)
+                              : 0.f;
+          const auto travel = (.062f * lift - .115f * load) * u::m;
+          pose.front_wheel_drop = pose.rear_wheel_drop = travel;
+          pose.rider_lean =
+            (.21f * radians_value (b.tilt) - .08f * load) * control_signal[one];
+          pose.position = tray.world (
+            displacement (x_of (at), b.y + tyre + travel * scale, z_of (at)));
           pose.render_orientation = unit_direction (
             tangent * libm::cos (b.tilt) + Vec3 (0, libm::sin (b.tilt), 0));
           pose.wheel_spin = scalar_value (b.x / tyre) * u::rad;
           auto& dl = m_world_dl.next ();
           const render::DrawList::Object object (dl);
           const render::ModelScale tiny (pose.position,
-                                         (60.f / 1792.f) * scale_factor[one]);
+                                         scale * scale_factor[one]);
           tiny.apply (dl);
           const figure::ScopedStream rider (
             r, 0x4b350000u + slot, frame.environment.time);

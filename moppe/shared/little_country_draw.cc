@@ -6,6 +6,7 @@
 #include <moppe/game/k5_house_model.hh>
 #include <moppe/game/k5_sand_model.hh>
 #include <moppe/game/k5_wood_model.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/shared/country_models.hh>
@@ -72,8 +73,7 @@ namespace moppe::game::country {
     const auto scale =
       std::clamp (1.55f / aspect.numerical_value_in (one), 1.f, 2.5f);
     const auto x = wide ? 17 * pitch : p.bike.x;
-    const auto y =
-      wide ? road : p.bike.y - (p.bike.y - height (p.course, x)) * .29f;
+    const auto y = wide ? road : p.follow;
     // Come alongside the bike until the striped post is behind us.
     const auto trail =
       std::min (x, 108 * mm) - (p.bike.aboard ? 188 * mm : 0 * mm);
@@ -363,14 +363,18 @@ namespace moppe::game::country {
       // Throw a fan of grains off the tyre on contact.
       dl.begin (render::Prim::Triangles);
       const auto& b = p.bike;
-      if (!p.driving && p.speed > 40 * mm / u::s && b.y <= height (c, b.x) + mm)
+      const auto burst = 1.f - smoothstep (0.f, .18f, seconds_value (p.landed));
+      const bool wood = on_planks (p);
+      if (!p.driving && p.speed > 40 * mm / u::s &&
+          b.y <= height (c, b.x) + mm && (!wood || burst > 0.f))
         for (int i = 0; i < 24; ++i) {
           const auto t = std::fmod (seconds_value (p.age) * 3 + i / 24.f, 1.f);
-          const auto at = point (b.x - (20 + 83 * t) * mm,
-                                 b.y + (56 + i % 7 * 14) * t * (1 - t) * mm,
-                                 (i % 9 - 4) * t * 7 * mm);
+          const auto at =
+            point (b.x - (20 + 83 * t) * mm,
+                   b.y + (26 + i % 7 * 6 + burst * 98) * t * (1 - t) * mm,
+                   (i % 9 - 4) * t * 7 * mm);
           dl.color (c.water >= road - 8 * mm ? foam : i % 2 ? honey : wet);
-          sand::detail::fleck (dl, at, (3 - 2 * t) * mm, i);
+          sand::detail::fleck (dl, at, (1.6f + burst - t) * mm, i);
         }
       dl.end ();
     }
