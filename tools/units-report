@@ -72,6 +72,8 @@ GENERATED = (
 BOUNDARIES = (
     # GPU hardware layer, its devices and demo.
     ("NHAL GPU layer", ("moppe/nhal/*",)),
+    # Device code compiled to SPIR-V, separate from the mp-units host.
+    ("FTLC device shaders", ("moppe/renderer/shaders/ftlc/*",)),
     # Column-major float matrices handed straight to the GPU, and the
     # renderer API's plain vertex and colour types and RGBA8 mip filtering.
     ("Matrices & render types",
@@ -117,7 +119,7 @@ AREAS = (
         "moppe/game/game_state*", "moppe/game/world_cache*",
         "moppe/game/*checkpoint*", "moppe/game/*_state.hh", "moppe/shared/*_state.hh")),
     # Count the core and world passes separately from the game-facing API.
-    # Only the generated shader layouts are a storage boundary.
+    # Keep host code here, including the code that packs shader layouts.
     ("NHAL renderer", ("moppe/renderer/*",)),
     ("Renderer & render glue", (
         "moppe/shared/*_render.*", "moppe/shared/frame_view*",
