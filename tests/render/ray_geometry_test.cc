@@ -150,6 +150,31 @@ MOPPE_TEST (ray_proxy_localises_map_wide_batches_and_crossing_bridges) {
   MOPPE_CHECK_NEAR (rays.positions ()[9], -200.f, .001f);
 }
 
+MOPPE_TEST (ray_proxy_keeps_the_courses_of_a_nearby_terrace) {
+  render::IndexedMesh mesh;
+  // The 16 m wall shares a mesh with small foliage. A cut by area alone
+  // must not let indirect light straight through the stone courses.
+  for (int i = 0; i < 32; ++i)
+    for (int j = 0; j < 16; ++j) {
+      const auto x = .5f * i, y = .25f * j;
+      const auto a = position ({ x, y, 0 });
+      const auto b = position ({ x + .5f, y + .25f, 0 });
+      triangle (mesh, a, position ({ x + .5f, y, 0 }), b);
+      triangle (mesh, a, b, position ({ x, y + .25f, 0 }));
+      for (int k = 0; k < 6; ++k)
+        triangle (mesh,
+                  a,
+                  position ({ x + .02f, y, 0 }),
+                  position ({ x, y + .01f * (k + 1), 0 }));
+    }
+  RayProxy wall (mesh, position ({ 8, 2, 0 }), displacement ({ 8, 2, 0 }));
+  RayGeometry rays;
+  rays.begin (1, {});
+  rays.add (wall, {});
+  rays.finish ();
+  MOPPE_CHECK (rays.size () == 32 * 16 * 2);
+}
+
 MOPPE_TEST (ray_geometry_reserves_the_budget_for_nearby_instances) {
   const auto proxy = panel ();
   RayGeometry rays;

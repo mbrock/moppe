@@ -145,10 +145,12 @@ namespace moppe::nhal::core {
       .hits = m_hits,
       .ray_count = cols * rows,
     });
-    if (traced && !m_reported_trace) {
+    // The first frame is often open water. Report substantial increases
+    // without logging every change of pose during a ride.
+    if (traced && mesh.size () > m_reported_triangles * 3 / 2) {
       std::cerr << "moppe: traced " << cols * rows << " lighting rays against "
                 << mesh.size () << " triangles\n";
-      m_reported_trace = true;
+      m_reported_triangles = mesh.size ();
     }
     // The initial device-side build can permanently disable ray
     // queries. Retire this frame's buffers then, not at the next resize.

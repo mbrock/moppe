@@ -82,13 +82,18 @@ namespace moppe::nhal::core {
     }
 
     std::size_t face_budget (meters_t radius, std::size_t triangles) {
+      // A single building or garden can include the masonry, all the
+      // stairs and a grove. Preserve these local faces without expanding
+      // the per-cell budget of map-wide batches.
+      if (radius >= 4.f * u::m && radius <= cluster_width && triangles >= 4096)
+        return 2048;
       if (radius * 2 > cluster_width)
         return 96;
       if (radius <= 1.f * u::m)
         return 80;
       if (triangles < 4096)
         return 160;
-      return radius < 4.f * u::m ? 240 : 640;
+      return 240;
     }
 
     // Unit tapered hexagon. The field supplies the rendered stem's root,
@@ -186,7 +191,10 @@ namespace moppe::nhal::core {
     // Ignore trim relative to the model's size. Cap the threshold for
     // world-sized batches such as every road sign on the map.
     const meters_t trim = radius * .02f;
-    const square_meters_t minimum = std::min (trim * trim, .125f * u::m * u::m);
+    const auto cutoff =
+      radius <= cluster_width && radius >= 4.f * u::m ? .025f : .125f;
+    const square_meters_t minimum =
+      std::min (trim * trim, cutoff * u::m * u::m);
     std::vector<Candidate> candidates;
     for (const auto& run : source.runs) {
       if (!run.state.opaque ())
