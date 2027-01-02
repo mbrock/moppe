@@ -652,6 +652,21 @@ namespace moppe::game {
       result.pitch.x = mix (a.pitch.x, b.pitch.x, within);
       result.pitch.z = mix (a.pitch.z, b.pitch.z, within);
     }
+    if (a.run && b.run && a.run->host && b.run->host) {
+      auto& hill = *result.run;
+      const auto& old = *a.run;
+      // Don't fly backwards to the start when the sled resets.
+      if (old.phase == hill.phase && old.seat == hill.seat &&
+          abs (old.z - hill.z) < 5.f * u::m) {
+        hill.z = mix (old.z, hill.z, within);
+        hill.height = mix (old.height, hill.height, within);
+        hill.offset = mix (old.offset, hill.offset, within);
+        hill.age = mix (old.age, hill.age, within);
+      }
+      if (old.batch == hill.batch)
+        hill.bus = mix (old.bus, hill.bus, within);
+      hill.boat = mix (old.boat, hill.boat, within);
+    }
     if (a.country.active && b.country.active &&
         a.country.driving == b.country.driving &&
         a.country.course.round == b.country.course.round) {

@@ -16,6 +16,24 @@ namespace moppe::game {
     constexpr auto coast_window = 6.f * u::s;
   }
 
+  std::optional<EchoLap> DownhillClock::first_lap () const {
+    if (!laps || echo == Echo::Off)
+      return {};
+    const EchoLap lap { static_cast<std::uint32_t> (course), m_marks };
+    return lap.valid () ? std::optional (lap) : std::nullopt;
+  }
+
+  void DownhillClock::answer (const EchoLap& lap) {
+    // Accept a late first lap only until the first blue posts. Never
+    // change the target mid-phrase or send a friend's times back to them.
+    if (echo != Echo::Answering || passed || m_friend || lap.course != course)
+      return;
+    m_friend = lap;
+    if (environment ("MOPPE_DOWNHILL_TRACE"))
+      std::cerr << "moppe: answering friend at " << seconds_value (lap.marks[2])
+                << " s\n";
+  }
+
   void DownhillClock::step (std::span<const terrain::DownhillRun> runs,
                             plan_extent_t period,
                             std::optional<plan_position_t> rider,
@@ -51,6 +69,7 @@ namespace moppe::game {
         clean = m_next_jump = 0;
         if (autumn_ride && !run.rally && run.jumps.size () >= 2) {
           echo = Echo::Listening;
+          m_friend.reset ();
           passed = 0;
           paired = {};
           quiet_age = {};
@@ -122,7 +141,7 @@ namespace moppe::game {
         if (echo == Echo::Listening)
           m_marks[passed] = at;
         else {
-          m_gap = at - m_marks[passed];
+          m_gap = at - (m_friend ? m_friend->marks : m_marks)[passed];
           paired[passed] = abs (m_gap) <= echo_window;
           if (abs (m_gap) > abs (m_widest))
             m_widest = m_gap;
@@ -195,7 +214,8 @@ namespace moppe::game {
     } else if (echo == Echo::Answering && !passed && elapsed < 6.f * u::s) {
       std::snprintf (text,
                      sizeof text,
-                     "Lap 2   ·   Within %.0f s",
+                     "%s   ·   Within %.0f s",
+                     m_friend ? "Friend" : "Lap 2",
                      seconds_value (echo_window));
     } else if (echo == Echo::Answering && passed &&
                elapsed - m_split < 4.f * u::s) {
@@ -207,12 +227,14 @@ namespace moppe::game {
                      m_gap < seconds_t {} ? "early" : "late");
     } else if (echo == Echo::Answering) {
       const char* posts[] = { "First blue", "Last blue", "Finish" };
-      std::snprintf (text,
-                     sizeof text,
-                     "%s   ·   %.1f / %.1f s",
-                     posts[passed],
-                     seconds_value (elapsed),
-                     seconds_value (m_marks[passed]));
+      std::snprintf (
+        text,
+        sizeof text,
+        "%s%s   ·   %.1f / %.1f s",
+        m_friend ? "Friend   ·   " : "",
+        posts[passed],
+        seconds_value (elapsed),
+        seconds_value ((m_friend ? m_friend->marks : m_marks)[passed]));
     } else if (echo == Echo::Listening && passed &&
                elapsed - m_split < 4.f * u::s) {
       std::snprintf (text,

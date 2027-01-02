@@ -12,7 +12,9 @@
 
 #include <moppe/game/cable_car.hh>
 #include <moppe/game/camp_state.hh>
+#include <moppe/game/downhill_clock.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/toboggan.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/wildfire_sync.hh>
 #include <moppe/shared/customization.hh>
@@ -185,6 +187,8 @@ namespace moppe::game {
     std::uint32_t beacons = 0;
     CableSignal cable;
     PitchSignal pitch;
+    std::optional<EchoLap> echo;
+    std::optional<RunSignal> run;
 
     // Their frying pan, if it is on a fire: where, its handle's way,
     // how done (camp.hh's pan_cooked), and what fries in it.

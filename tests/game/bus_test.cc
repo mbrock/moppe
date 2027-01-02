@@ -271,7 +271,9 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
                    goal->pitch.leaves > seconds_t {});
       home.pitch.z = 4.f * u::m;
       MOPPE_CHECK (!decode (encode (home)));
-      city.share_pitch (11, feet, {});
+      // The outing can change before the interpolated feet clear the pitch.
+      visitor.run.emplace ();
+      city.share_pitch (11, feet, { &visitor, 1 });
       MOPPE_CHECK (!city.paired () && city.in_reach (feet));
     }
   }

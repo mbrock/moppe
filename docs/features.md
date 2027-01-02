@@ -450,7 +450,12 @@ build, test, and change the code; read this when working on a feature.
   seconds of matching all three to let the leaves go. Keep riding for
   ordinary lap times. Try `MOPPE_SEASON=autumn MOPPE_DEMO=downhill-start`
   with `--seed 123 --world-size 80 --terrain-resolution 4096` on desktop.
-  Record with `tools/record OUT.mp4 two-echoes`.
+  Join the same room with `J` and ride the same circuit. On lap two,
+  **Friend** means you are matching another rider's first lap. The first
+  set of times received before the first blue landing stays fixed, even
+  if they leave. Otherwise you answer your own lap. Riders can pass through
+  each other during the timed ride. Each rider sends only
+  their own splits (wire 46). Record with `tools/record OUT.mp4 two-echoes`.
 
   ```sh
   tools/record /tmp/approach.mp4 downhill-approach --seconds 12
@@ -1221,7 +1226,11 @@ build, test, and change the code; read this when working on a feature.
   the fenced queue doubles capacity. Hold gate leaves dispatch to you.
   In Bus, hold W to bring the shuttle to the stop. In Rescue, use W/S
   to meet a swimmer. Player changes the local rider for up to six taking
-  turns on one device. Walk returns to ordinary play; the run keeps going
+  turns on one device. To play online, join the same room with J and
+  both choose Places → Summer toboggan. One friend chooses Take seat.
+  The other can change the bank and choose Send friend. Hold S to brake
+  as the rider. Press Space to reopen the wheel and swap after the return.
+  Walk returns to ordinary play; the run keeps going
   in this world session. `MOPPE_OPENING=none MOPPE_TOBOGGAN=1` starts on
   the wheel. `MOPPE_TOBOGGAN=public` starts on the first busload with the
   gate held. Record a built run with `tools/record outing.mp4 toboggan`.
@@ -2364,6 +2373,11 @@ build, test, and change the code; read this when working on a feature.
   on the map. A controller can open Multiplayer with Menu then X,
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
+  Keep the room open across outings. The Little Country, The Last Cable Car,
+  The Summer Toboggan Run, Last Leaves and Two Echoes use this same link.
+  New outings should publish their state through `CompanionSnapshot` in
+  `Companionship::follow`, consume compatible peers from `snapshots()` and
+  leave connection, room selection and disconnect to the game-wide menu.
   On Mac, press Command+X in play to see a friend's live camera.
   Repeat to cycle through friends and back home. Escape returns immediately.
   With no available camera the shortcut opens Multiplayer.

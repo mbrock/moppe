@@ -4,12 +4,23 @@
 #include <moppe/terrain/trail.hh>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace moppe::game {
+  struct EchoLap {
+    std::uint32_t course;
+    std::array<seconds_t, 3> marks;
+
+    bool valid () const {
+      const auto& [a, b, finish] = marks;
+      return a > seconds_t {} && a < b && b < finish && finish <= 3600.f * u::s;
+    }
+  };
+
   // A local stopwatch. No course ownership or effect on the simulation.
   // Remember each personal best until the world is put away.
   struct DownhillClock {
@@ -27,6 +38,8 @@ namespace moppe::game {
     std::size_t passed = 0;
     std::array<bool, 3> paired {};
     seconds_t quiet_age {};
+    std::optional<EchoLap> first_lap () const;
+    void answer (const EchoLap& lap);
 
     void step (std::span<const terrain::DownhillRun> runs,
                plan_extent_t period,
@@ -44,6 +57,7 @@ namespace moppe::game {
     std::size_t m_next_jump = 0;
     bool m_record = false;
     std::array<seconds_t, 3> m_marks {};
+    std::optional<EchoLap> m_friend;
     seconds_t m_split {}, m_gap {}, m_widest {};
   };
 }

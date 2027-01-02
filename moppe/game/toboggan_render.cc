@@ -516,7 +516,7 @@ namespace moppe::game {
       d.rotate ((.14f + chatter) * u::rad, 1, 0, 0);
     }
     if (phase != Phase::hauling)
-      person (phase == Phase::ready ? player : rider,
+      person (phase == Phase::ready && !seat ? player : rider,
               displacement ({ 0, -.08f, -.29f }),
               true,
               false);

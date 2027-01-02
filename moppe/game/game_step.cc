@@ -615,11 +615,12 @@ namespace moppe::game {
       (m_point.road || m_point.stopping || m_point.pull.held ||
        !m_point.path.empty () || m_point.search.pending ());
     const auto nearby = traffic (steering);
-    if (m_run && (!m_run->active () || !m_heads_up.wheel.open ())) {
+    if (m_run &&
+        (m_run->me || !m_run->active () || !m_heads_up.wheel.open ())) {
       if (m_run->trailer)
         m_run->direct (dt);
       else
-        m_run->step (dt, input);
+        m_run->step (dt, m_heads_up.wheel.open () ? InputFrame {} : input);
     }
     if (m_run && m_run->active ()) {
       input = {};

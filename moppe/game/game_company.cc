@@ -111,17 +111,40 @@ namespace moppe {
     }
 
     void MoppeGame::keep_company (seconds_t interval) {
-      if (!m_company.link && !m_places.city.online ())
+      if (!m_company.link && !m_places.city.online () && !(m_run && m_run->me))
         return;
       const bool playing = m_company.link && !logic ().m_on_moon &&
+                           !(m_run && m_run->active ()) &&
                            logic ().m_doing == Doing::on_foot ();
       m_company.pitch = m_places.city.share_pitch (
         playing ? m_company.link->player () : 0,
         session ().walker ().position (),
         playing ? m_company.snapshots ()
                 : std::span<const CompanionSnapshot> {});
+      if (m_run && (m_run->me || (m_company.link && m_run->active ()))) {
+        const bool shared = m_run->me != 0;
+        const auto seat = m_run->seat;
+        const auto phase = m_run->phase;
+        m_run->meet (m_company.link ? m_company.link->player () : 0,
+                     m_company.snapshots ());
+        if (m_run->active () && m_heads_up.wheel.sheet () &&
+            (shared != (m_run->me != 0) || seat != m_run->seat ||
+             phase != m_run->phase))
+          run_menu (Toboggan::ride);
+      }
       if (!m_company.link)
         return;
+      if (m_run && m_run->active ())
+        m_company.run = *m_run;
+      else
+        m_company.run.reset ();
+      auto& clock = m_heads_up.downhill;
+      m_company.timing_echo = clock.echo != DownhillClock::Echo::Off;
+      m_company.echo = clock.first_lap ();
+      if (m_company.echo)
+        for (const auto& peer : m_company.snapshots ())
+          if (peer.echo)
+            clock.answer (*peer.echo);
       const WorldSummary world = this_world_summary ();
       const plan_extent_t period = world_ground ().period ();
       auto& wildfire = session ().firefighting ().wildfire;

@@ -744,6 +744,13 @@ namespace moppe::game {
         // to move aside. An overlap at that instant is not an impact.
         // Once clear, even a return to the same bay is a real collision.
         const auto bit = 1u << i;
+        // A delayed bike can block the very line we are trying to repeat.
+        // Let riders pass through each other until clear of the timed ride.
+        if (timing_echo && machine == Machine::bike &&
+            driven_machine (theirs.mode) == Machine::bike) {
+          peer.shared_bays |= bit;
+          continue;
+        }
         const bool shared = (peer.shared_bays & bit) != 0;
         if (!peer.strangers_were || shared) {
           const auto separation = (local.position - body.position).magnitude ();
@@ -1166,6 +1173,8 @@ namespace moppe::game {
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
     mine.pitch = pitch;
+    mine.echo = echo;
+    mine.run = run;
     mine.camera = local_camera;
     mine.parking_marks = parking_marks;
     const std::uint32_t seq = snapshots_sent++;

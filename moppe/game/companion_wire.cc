@@ -20,10 +20,13 @@ namespace moppe::game {
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
       constexpr std::uint8_t wire_version = 43;
       constexpr std::uint8_t pitch_version = 44;
+      constexpr std::uint8_t run_version = 45;
+      constexpr std::uint8_t echo_version = 46;
       constexpr std::uint8_t cable_tail = 0x80, country_tail = 0x40;
       constexpr bool supported (std::uint8_t version) {
         const auto base = version & ~(cable_tail | country_tail);
-        return base == wire_version || base == pitch_version;
+        return base == wire_version || base == pitch_version ||
+               base == run_version || base == echo_version;
       }
 
       constexpr std::uint32_t has_glider = 1u << 0;
@@ -828,12 +831,72 @@ namespace moppe::game {
         io.optional_if (has_fish, s.pan_fish, visit_fish);
       }
 
+      constexpr auto visit_run = [] (auto& io, auto& r) {
+        io.field (r.host);
+        io.enum_byte (r.view, 7);
+        io.fields (r.throttle, r.serial);
+        io.enum_byte (r.request, RunState::sit + 1);
+        io.check (abs (r.throttle) <= 1.f * control_signal[one]);
+        if (!r.host)
+          return;
+        const auto works = [] (auto& codec, auto& w) {
+          codec.fields (w.bank, w.ramp, w.raft);
+          codec.bit_flags (w.lift, w.kiosk, w.queue);
+          codec.check (w.bank >= 0 && w.bank <= 2 && w.ramp >= 0 &&
+                       w.ramp <= 2 && w.raft >= 0 && w.raft <= 3);
+        };
+        works (io, r.works);
+        bool undo = r.undo.has_value ();
+        io.bit_flags (undo, r.open, r.manual, r.buying);
+        if (undo) {
+          if constexpr (io.is_reader)
+            r.undo = RunState::Works {};
+          works (io, *r.undo);
+        }
+        io.enum_byte (r.phase, 8);
+        io.fields (r.seat,
+                   r.rider,
+                   r.z,
+                   r.height,
+                   r.offset,
+                   r.splash,
+                   r.speed,
+                   r.vertical,
+                   r.age,
+                   r.clock,
+                   r.batch,
+                   r.bus,
+                   r.boat,
+                   r.stop,
+                   r.arriving);
+        io.check (
+          r.rider >= 0 && r.rider <= 12 && r.z >= RunState::start &&
+          r.z <= 64.f * u::m && abs (r.height) <= 64.f * u::m &&
+          abs (r.offset) <= 16.f * u::m && abs (r.splash) <= 64.f * u::m &&
+          abs (r.speed) <= 14.f * u::m / u::s &&
+          abs (r.vertical) <= 64.f * u::m / u::s && r.age >= seconds_t {} &&
+          r.age <= 1e7f * u::s && r.clock >= seconds_t {} &&
+          r.clock <= 1e7f * u::s && r.batch >= 0 && r.batch < 10000000 &&
+          abs (r.bus) <= 36.f * u::m && abs (r.boat) <= 30.f * u::m &&
+          r.stop >= seconds_t {} && r.stop <= 13.f * u::s && r.arriving >= 0 &&
+          r.arriving <= 4);
+        io.bounded_vector (r.visitors, 8, [] (auto& sub, auto& g) {
+          sub.fields (g.id, g.ice);
+          sub.check (g.id >= 7 && g.id <= 12);
+        });
+        io.bounded_vector (r.receipts, max_companions, [] (auto& sub, auto& a) {
+          sub.fields (a.player, a.serial);
+        });
+      };
+
       constexpr auto visit_snapshot = [] (auto& io, auto& s) {
         std::uint32_t magic = wire_magic;
-        std::uint8_t version =
-          (s.pitch.partner ? pitch_version : wire_version) |
-          (s.cable.outing ? cable_tail : 0) |
-          (s.country.active ? country_tail : 0);
+        std::uint8_t version = (s.run             ? run_version
+                                : s.echo          ? echo_version
+                                : s.pitch.partner ? pitch_version
+                                                  : wire_version) |
+                               (s.cable.outing ? cable_tail : 0) |
+                               (s.country.active ? country_tail : 0);
         io.fields (magic, version);
         if constexpr (io.is_reader) {
           if (!io.good () || magic != wire_magic || !supported (version)) {
@@ -1065,6 +1128,17 @@ namespace moppe::game {
                       abs (b.tilt) <= 1.6f * u::rad);
           }
         }
+        io.optional_if ((version & ~(country_tail | cable_tail)) == run_version,
+                        s.run,
+                        visit_run);
+        io.optional_if ((version & ~(country_tail | cable_tail)) ==
+                          echo_version,
+                        s.echo,
+                        [] (auto& sub, auto& lap) {
+                          auto& [a, b, finish] = lap.marks;
+                          sub.fields (lap.course, a, b, finish);
+                          sub.check (lap.valid ());
+                        });
       };
     }
   }

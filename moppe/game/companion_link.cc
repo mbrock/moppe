@@ -456,7 +456,10 @@ namespace moppe::game {
       first.sequence = state.sequence++;
       first.fleet_mask = part_a;
       first.picks.clear ();
-      first.felled.clear ();
+      if (snapshot.run)
+        snapshot.felled.clear ();
+      else
+        first.felled.clear ();
       first.wildfires.clear ();
       first.chat_seq = 0;
       first.chat_text.clear ();
@@ -466,8 +469,9 @@ namespace moppe::game {
       second.sequence = state.sequence++;
       second.fleet_mask = part_b;
       second.customization.reset ();
-      // Make room for the sand profile beside the wildfire window.
-      if (snapshot.country.active)
+      // Keep the sand profile or the shared hill beside the wildfire window.
+      if (snapshot.country.active || snapshot.run || snapshot.echo ||
+          snapshot.pitch.partner)
         snapshot.picks.clear ();
       else
         second.picks.clear ();

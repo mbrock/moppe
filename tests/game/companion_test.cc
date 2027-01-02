@@ -1816,6 +1816,24 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
 
   chunk_b.picks = std::move (chunk_c.picks);
   chunk_c.picks.clear ();
+  std::swap (chunk_a.felled, chunk_c.felled);
+  for (auto* chunk : { &chunk_a, &chunk_b, &chunk_c }) {
+    auto& hill = chunk->run.emplace ();
+    hill.host = true;
+    hill.undo = hill.works;
+    hill.visitors.resize (8, { 7, false });
+    hill.receipts.resize (max_companions);
+    MOPPE_CHECK (encode (*chunk).size () < 1200);
+    chunk->run.reset ();
+    chunk->echo = EchoLap { 3, { 5.f * u::s, 17.f * u::s, 30.f * u::s } };
+    const auto lap = decode (encode (*chunk));
+    MOPPE_CHECK (lap && lap->echo && lap->echo->course == 3 &&
+                 lap->echo->marks == chunk->echo->marks);
+    chunk->echo->marks[2] = 17.f * u::s;
+    MOPPE_CHECK (!decode (encode (*chunk)));
+    chunk->echo.reset ();
+  }
+  std::swap (chunk_a.felled, chunk_c.felled);
   for (auto* chunk : { &chunk_a, &chunk_b, &chunk_c }) {
     chunk->country.active = chunk->country.driving = true;
     chunk->cable.outing = 8;
@@ -2677,6 +2695,15 @@ MOPPE_TEST (shared_spawn_bays_clear_once_and_visitors_follow_their_driver) {
   MOPPE_CHECK (!meets (Machine::jeep));
   MOPPE_CHECK (!meets (Machine::boat));
   MOPPE_CHECK (!meets (Machine::jet_ski));
+  host.mode = Doing::driving (Machine::bike);
+  const auto grid = host.fleet.bike.position;
+  host.fleet.bike.position = position (position_value (grid) + Vec3 (15, 0, 0));
+  MOPPE_CHECK (meets (Machine::bike));
+  company.timing_echo = true;
+  MOPPE_CHECK (!meets (Machine::bike));
+  host.fleet.bike.position = grid;
+  company.timing_echo = false;
+  MOPPE_CHECK (!meets (Machine::bike));
   host.fleet.jeep.position =
     position (position_value (before) + Vec3 (12, 0, 0));
   MOPPE_CHECK (meets (Machine::jeep));

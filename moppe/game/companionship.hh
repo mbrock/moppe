@@ -268,6 +268,7 @@ namespace moppe::game {
     }
 
     CompanionCamera local_camera {};
+    std::optional<RunSignal> run;
     std::uint64_t watching = 0;
     const CompanionSnapshot* watched () const;
     void cycle_camera ();
@@ -280,6 +281,8 @@ namespace moppe::game {
     std::vector<CompanionSnapshot> arrived;
     std::vector<CompanionSnapshot> active;
     PitchSignal pitch;
+    std::optional<EchoLap> echo;
+    bool timing_echo = false;
     std::vector<Outfit> active_outfits;
     // Their machines as ours bump into them.
     std::vector<MachineBody> strangers;

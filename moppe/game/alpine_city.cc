@@ -1234,7 +1234,7 @@ namespace moppe::game {
     int ahead = 0;
     if (m_pitch && room (feet) == Room::pitch)
       for (const auto& peer : peers) {
-        if (!peer.walker || peer.mode != Doing::on_foot () ||
+        if (peer.run || !peer.walker || peer.mode != Doing::on_foot () ||
             room (peer.walker->position) != Room::pitch)
           continue;
         ahead += peer.player < me;

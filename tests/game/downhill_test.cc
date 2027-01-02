@@ -125,6 +125,33 @@ MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
   // Equal totals, different rhythms. A delay at the first blue posts
   // can't be bought back with a fast straight on the return leg.
   run.jumps = { { 14, 20 }, { 65, 70 } };
+  clock = {};
+  for (int i = 6; i <= 114; ++i)
+    clock.step (runs, period, run.points[i % 100], .125f * u::s, false, true);
+  const auto original = clock.first_lap ();
+  MOPPE_CHECK (original && original->marks[2] == 12.5f * u::s);
+  auto solo = clock;
+  auto other = *original;
+  other.marks[0] += 3.f * u::s;
+  other.marks[2] += 4.f * u::s;
+  ++other.course;
+  clock.answer (other);
+  MOPPE_CHECK (!clock.reading (run).contains ("Friend"));
+  --other.course;
+  clock.answer (other);
+  clock.answer (*original);
+  MOPPE_CHECK (clock.reading (run).contains ("Friend"));
+  MOPPE_CHECK (clock.first_lap ()->marks == original->marks);
+  for (int i = 115; i <= 211; ++i) {
+    for (auto* rider : { &clock, &solo })
+      rider->step (
+        runs, period, run.points[i % 100], .125f * u::s, false, true);
+    if (i == 120)
+      solo.answer (other);
+  }
+  MOPPE_CHECK (solo.echo == Clock::Echo::Matched);
+  MOPPE_CHECK (!clock.paired[0] && clock.paired[1] && !clock.paired[2]);
+
   for (const auto delay : { 2.f * u::s, 2.125f * u::s }) {
     clock = {};
     for (int i = 6; i <= 211; ++i) {

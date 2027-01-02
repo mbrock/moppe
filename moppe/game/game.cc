@@ -1268,7 +1268,7 @@ namespace moppe {
           if (choice == Toboggan::build || choice == Toboggan::operate)
             run_menu (choice);
           else
-            m_run->act (choice);
+            m_run->choose (choice);
         }
         return;
       }
@@ -2091,6 +2091,16 @@ namespace moppe {
         return;
       }
 
+      // Keep the same room reachable from outing controls, too.
+      if (k == Key::J && down &&
+          (!m_heads_up.wheel.open () || m_heads_up.wheel.sheet ())) {
+        if (m_heads_up.multiplayer_open)
+          close_multiplayer_menu ();
+        else
+          open_multiplayer_menu ();
+        return;
+      }
+
       // Reading a sign from the saddle brakes the machine. The arrow
       // keys and stick browse the directions. WASD still rides away.
       if (down && !pad && m_heads_up.wheel.sheet () &&
@@ -2326,16 +2336,6 @@ namespace moppe {
         return;
       }
 
-      // J opens the multiplayer menu: connect on LAN, open/join a relay
-      // room, or disconnect.
-      if (k == Key::J && down) {
-        if (m_heads_up.multiplayer_open) {
-          close_multiplayer_menu ();
-        } else {
-          open_multiplayer_menu ();
-        }
-        return;
-      }
       if (m_heads_up.multiplayer_open) {
         if (!down) {
           m_live_input.key (k, down, pad);
