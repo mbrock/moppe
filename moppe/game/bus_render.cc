@@ -277,10 +277,11 @@ namespace moppe::game {
           const direction_t right = unit_direction (
             normalized (frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
           render::TextStyle style;
-          style.size = 104.0f; // millimetres on the white front eaves fascia
-          style.red = 0.06f;
-          style.green = 0.34f;
-          style.blue = 0.18f;
+          // Leave room for the ring on Å on the 205 mm white fascia.
+          style.size = 164.0f;
+          style.red = 0.015f;
+          style.green = 0.085f;
+          style.blue = 0.045f;
           const meters_t room = 2.95f * u::m;
           const meters_t wanted =
             m_font->measure (stop.name, style) * 0.001f * u::m;
