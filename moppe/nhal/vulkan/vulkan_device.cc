@@ -24,6 +24,7 @@
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
+#include <moppe/startup_batch.hh>
 #ifdef MOPPE_VULKAN_RAY_QUERY
 #include <moppe/nhal/vulkan/ray_queries.hh>
 #endif
@@ -41,6 +42,7 @@
 #include <list>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -210,6 +212,15 @@ namespace moppe::nhal {
       const Layout* layout = nullptr;
       bool compute = false;
       const char* name = "";
+      StartupBatch<VkPipeline>::Pending pending;
+
+      VkPipeline resolve () {
+        if (pending.valid ()) {
+          pipeline = pending.get ();
+          pending = {};
+        }
+        return pipeline;
+      }
     };
 
     // What a destroyed object leaves for the device to release once the
@@ -277,12 +288,21 @@ namespace moppe::nhal {
       ~VulkanDevice () override {
         if (!m_device)
           return;
+        try {
+          m_compiles.finish ();
+        } catch (const std::exception& e) {
+          std::cerr << e.what () << '\n';
+        }
         vkDeviceWaitIdle (m_device);
         collect_all ();
         destroy_backbuffers ();
         // What the host never destroyed goes with the device.
         m_pipelines.each ([&] (VkPipelineRow& p) {
-          vkDestroyPipeline (m_device, p.pipeline, nullptr);
+          try {
+            vkDestroyPipeline (m_device, p.resolve (), nullptr);
+          } catch (const std::exception&) {
+            // A failed compile has no pipeline to release.
+          }
         });
         m_buffers.each ([] (VkBufferRow& b) { b = {}; });
         m_textures.each ([&] (VkTextureRow& t) {
@@ -537,9 +557,58 @@ namespace moppe::nhal {
         finish_setup (std::move (staging));
       }
 
+      void begin_pipeline_batch () override {
+        m_batching = true;
+      }
+
+      void end_pipeline_batch (std::size_t workers,
+                               PipelineCompilation mode) override {
+        m_batching = false;
+        // Leave a core for the survey, which claims its own shaders on bind.
+        const auto count = std::min<std::size_t> (workers, 4);
+        if (mode == PipelineCompilation::background && count > 1)
+          m_compiles.start (count - 1);
+        else
+          m_compiles.run (count);
+      }
+
+      template <class Desc>
+      Pipeline make_pipeline (const Desc& desc) {
+        // Only the caller touches the handle table and layout cache. The
+        // heap-owned layout survives rehash and the label may be transient.
+        const Layout& layout = program_layout (*desc.program);
+        VkPipelineRow row;
+        row.layout = &layout;
+        row.name = desc.program->name;
+        row.compute = std::is_same_v<Desc, ComputePipelineDesc>;
+        if (m_batching) {
+          row.pending = m_compiles.add (
+            [this,
+             desc,
+             &layout,
+             label = std::string (desc.label ? desc.label : row.name)] {
+              auto owned = desc;
+              owned.label = label.c_str ();
+              return compile (owned, layout);
+            });
+        } else {
+          row.pipeline = compile (desc, layout);
+        }
+        return m_pipelines.insert<Pipeline> (std::move (row));
+      }
+
       Pipeline
       create_render_pipeline (const RenderPipelineDesc& desc) override {
-        const Layout& layout = program_layout (*desc.program);
+        return make_pipeline (desc);
+      }
+
+      Pipeline
+      create_compute_pipeline (const ComputePipelineDesc& desc) override {
+        return make_pipeline (desc);
+      }
+
+      VkPipeline compile (const RenderPipelineDesc& desc,
+                          const Layout& layout) {
         std::vector<VkPipelineShaderStageCreateInfo> stages;
         VkShaderModule vertex =
           shader_module (desc.vertex, desc.program, "vertex");
@@ -660,11 +729,9 @@ namespace moppe::nhal {
         info.pColorBlendState = &blend;
         info.pDynamicState = &dynamic;
         info.layout = layout.pipeline;
-        VkPipelineRow row;
-        row.layout = &layout;
-        row.name = desc.program->name;
+        VkPipeline pipeline = VK_NULL_HANDLE;
         const VkResult result = vkCreateGraphicsPipelines (
-          m_device, VK_NULL_HANDLE, 1, &info, nullptr, &row.pipeline);
+          m_device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
         vkDestroyShaderModule (m_device, vertex, nullptr);
         if (fragment)
           vkDestroyShaderModule (m_device, fragment, nullptr);
@@ -673,14 +740,13 @@ namespace moppe::nhal {
             std::string ("NHAL: pipeline ") + desc.program->name +
             " failed: " + std::to_string (int (result)));
         name (VK_OBJECT_TYPE_PIPELINE,
-              std::uint64_t (row.pipeline),
+              std::uint64_t (pipeline),
               desc.label ? desc.label : desc.program->name);
-        return m_pipelines.insert<Pipeline> (row);
+        return pipeline;
       }
 
-      Pipeline
-      create_compute_pipeline (const ComputePipelineDesc& desc) override {
-        const Layout& layout = program_layout (*desc.program);
+      VkPipeline compile (const ComputePipelineDesc& desc,
+                          const Layout& layout) {
         VkShaderModule module =
           shader_module (desc.compute, desc.program, "compute");
         VkComputePipelineCreateInfo info {
@@ -689,21 +755,18 @@ namespace moppe::nhal {
         info.stage = stage_info (
           VK_SHADER_STAGE_COMPUTE_BIT, module, desc.program->compute_entry);
         info.layout = layout.pipeline;
-        VkPipelineRow row;
-        row.layout = &layout;
-        row.name = desc.program->name;
-        row.compute = true;
+        VkPipeline pipeline = VK_NULL_HANDLE;
         const VkResult result = vkCreateComputePipelines (
-          m_device, VK_NULL_HANDLE, 1, &info, nullptr, &row.pipeline);
+          m_device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
         vkDestroyShaderModule (m_device, module, nullptr);
         if (result != VK_SUCCESS)
           throw std::runtime_error (
             std::string ("NHAL: compute pipeline ") + desc.program->name +
             " failed: " + std::to_string (int (result)));
         name (VK_OBJECT_TYPE_PIPELINE,
-              std::uint64_t (row.pipeline),
+              std::uint64_t (pipeline),
               desc.label ? desc.label : desc.program->name);
-        return m_pipelines.insert<Pipeline> (row);
+        return pipeline;
       }
 
       void destroy (Buffer buffer) override {
@@ -723,7 +786,7 @@ namespace moppe::nhal {
 
       void destroy (Pipeline pipeline) override {
         Retired r;
-        r.pipeline = m_pipelines.take (pipeline).pipeline;
+        r.pipeline = m_pipelines.take (pipeline).resolve ();
         retire (std::move (r));
       }
 
@@ -775,6 +838,7 @@ namespace moppe::nhal {
       }
 
       bool begin_frame () override {
+        m_compiles.poll ();
         if (m_surface && (m_width == 0 || m_height == 0))
           return false;
         const std::uint64_t next = m_serial + 1;
@@ -1067,9 +1131,10 @@ namespace moppe::nhal {
       }
 
       void set_pipeline (Pipeline handle) override {
-        const VkPipelineRow& p = m_pipelines[handle];
+        VkPipelineRow& p = m_pipelines[handle];
         if (m_pipeline == &p)
           return;
+        p.resolve ();
         m_pipeline = &p;
         m_pipeline_bound = false;
         m_bindings_dirty = true;
@@ -1281,6 +1346,8 @@ namespace moppe::nhal {
             m_monotonic = false;
           } else
             check (result, "vkQueuePresentKHR");
+          if (m_serial == 1 && result == VK_SUCCESS)
+            std::cerr << "moppe: Vulkan first frame presented\n";
         }
         m_cb = VK_NULL_HANDLE;
       }
@@ -3077,6 +3144,8 @@ namespace moppe::nhal {
       Table<VkPipelineRow> m_pipelines;
       Retirement<Retired> m_retired;
       std::unordered_map<const Program*, std::unique_ptr<Layout>> m_layouts;
+      bool m_batching = false;
+      StartupBatch<VkPipeline> m_compiles;
 
       std::uint64_t m_serial = 0;
       std::uint64_t m_submitted = 0;
