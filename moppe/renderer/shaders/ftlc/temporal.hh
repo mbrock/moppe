@@ -1,11 +1,7 @@
 #pragma once
 
 #include "frame.hh"
-
-struct Screen {
-  float4 position;
-  float2 ndc;
-};
+#include "fullscreen.hh"
 
 // Only clip position flips Y for Vulkan. The varying stays Y-up.
 inline float2 fullscreen_corner (unsigned index) {

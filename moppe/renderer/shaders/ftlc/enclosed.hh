@@ -1,8 +1,9 @@
 #pragma once
 
 #include "haze.hh"
+#include "noise.hh"
 #include "scene.hh"
-#include "uber_vertex.hh"
+#include "temporal.hh"
 
 // Tile relief in the plane of the lining, including mirrored UVs.
 inline float3 relief_normal (const float3& n,
@@ -293,13 +294,15 @@ inline float inset_filter (const Depth2D<24>& map,
   return (1.0f - contact) * trees;
 }
 
-inline float sun_lit_relative (const Uniform<Frame, 0>& frame,
-                               const Depth2D<24>& map,
-                               const Sampler<51>& compare,
-                               Storage<float, 10> shade,
-                               const float3& receiver,
-                               const float3& world,
-                               float bias) {
+struct SunPlace {
+  float3 at;
+  float trust, fine;
+};
+
+inline SunPlace sun_place (const Uniform<Frame, 0>& frame,
+                           const float3& receiver,
+                           const float3& world,
+                           float bias) {
   // Keep the receiver relative through both projections, but lock the
   // dither and cloud field to absolute world coordinates.
   float4 shadow = frame.value.shadow;
@@ -322,26 +325,38 @@ inline float sun_lit_relative (const Uniform<Frame, 0>& frame,
                      inside_sun_map (far_at) *
                      (shadow.w >= 1e-7f ? 1.0f : 0.0f);
   float trust = shadow.x * mix (far_weight, 1.0f, near);
+  float3 at = mix (far_at, near_at, near);
+  float2 uv = { 0.4f * (at.x + (1.0f - near)), at.y };
+  float2 tight = { 0.8f + 0.2f * inset.x, inset.y };
+  float2 tile = mix (uv, tight, fine);
+  float scale = mix (
+    1.0f / gpu_max (1.0f, window.w), 1.0f, gpu_smoothstep (0.4f, 1.5f, bias));
+  float depth_bias = mix ((bias * 1.5f + 0.5f) * shadow.w,
+                          bias * shadow.z * mix (1.0f, scale, fine),
+                          near);
+  return { { tile.x, tile.y, at.z - depth_bias }, trust, fine };
+}
+
+inline float sun_lit_relative (const Uniform<Frame, 0>& frame,
+                               const Depth2D<24>& map,
+                               const Sampler<51>& compare,
+                               Storage<float, 10> shade,
+                               const float3& receiver,
+                               const float3& world,
+                               float bias) {
+  SunPlace place = sun_place (frame, receiver, world, bias);
+  float4 shadow = frame.value.shadow;
   float taps = 1.0f;
-  if (trust > 0.0f) {
-    float3 at = mix (far_at, near_at, near);
-    float2 uv = { 0.4f * (at.x + (1.0f - near)), at.y };
-    float2 tight = { 0.8f + 0.2f * inset.x, inset.y };
-    float2 tile = mix (uv, tight, fine);
-    float scale = mix (
-      1.0f / gpu_max (1.0f, window.w), 1.0f, gpu_smoothstep (0.4f, 1.5f, bias));
-    float depth_bias = mix ((bias * 1.5f + 0.5f) * shadow.w,
-                            bias * shadow.z * mix (1.0f, scale, fine),
-                            near);
-    float3 place = { tile.x, tile.y, at.z - depth_bias };
+  if (place.trust > 0.0f) {
     taps =
-      fine > 0.5f
-        ? inset_filter (map, compare, place, shadow, window.w)
-        : shadow_disk (map, compare, place, shadow.y, float2 { 0.5f, 0.5f });
+      place.fine > 0.5f
+        ? inset_filter (
+            map, compare, place.at, shadow, frame.value.sun_detail.w)
+        : shadow_disk (map, compare, place.at, shadow.y, float2 { 0.5f, 0.5f });
   }
   float cloud = cloud_lit (
     shade, frame.value.cloud_shadow, world, rgb (frame.value.sun_direction));
-  return cloud * mix (1.0f, taps, trust);
+  return cloud * mix (1.0f, taps, place.trust);
 }
 
 inline float3 srgb (float r, float g, float b) {
@@ -418,17 +433,21 @@ hemisphere_lobes (const float3& ambient, const float3& normal, float overcast) {
   return ambient * mix (ground, sky, 0.5f + 0.5f * normalize (normal).y);
 }
 
-// material-light with the enclosed finish: opaque body, no coat or sheen.
-// The original coat channel has already contributed to dampness instead.
-inline float3 enclosed_material (const Uniform<Frame, 0>& frame,
-                                 const float3& albedo,
-                                 float metallic,
-                                 float rough,
-                                 const float3& n,
-                                 const float3& eye,
-                                 const float3& diffuse,
-                                 float direct,
-                                 float seen) {
+// The alpha channel reports the share reflected rather than transmitted.
+inline float4 material_light (const Uniform<Frame, 0>& frame,
+                              const float3& albedo,
+                              const float4& finish,
+                              const float3& n,
+                              const float3& eye,
+                              const float3& diffuse,
+                              float direct,
+                              float seen,
+                              float opacity,
+                              float coat_width) {
+  float metallic = finish.x;
+  float rough = gpu_max (finish.y, 0.03f);
+  float coat = finish.z;
+  float sheen = gpu_clamp ((finish.w - 0.502f) * 2.008f, 0.0f, 1.0f);
   float3 sun = rgb (frame.value.sun_direction);
   float nv = gpu_max (dot (n, eye), 0.001f);
   float nl = gpu_clamp (dot (n, sun), 0.0f, 1.0f);
@@ -448,7 +467,7 @@ inline float3 enclosed_material (const Uniform<Frame, 0>& frame,
   float3 hemi = hemisphere_lobes (
     rgb (frame.value.ambient), reflected, gpu_smoothstep (0.6f, 0.95f, cloud));
   float3 sky = hemi;
-  if (rough < 0.5f) {
+  if (rough < 0.5f || (coat > 0.001f && coat_width < 0.5f)) {
     sky = water_sky (reflected,
                      rgb (frame.value.sky_sun),
                      rgb (frame.value.fog_color),
@@ -458,8 +477,27 @@ inline float3 enclosed_material (const Uniform<Frame, 0>& frame,
   float3 blurred = mix (sky, hemi, gpu_smoothstep (0.02f, 0.5f, rough));
   float3 f_env = f0 + (gpu_max (1.0f - rough, f0) - f0) * grazing;
   float3 body = albedo * (1.0f - metallic) * diffuse * (1.0f - f_env);
-  return body + glint * (rgb (frame.value.sun_specular) * direct) +
-         seen * (f_env * blurred);
+  float fc = 0.0f;
+  float coat_glint = 0.0f;
+  float3 coat_sky = { 0.0f, 0.0f, 0.0f };
+  if (coat > 0.001f) {
+    fc = coat * (0.04f + gpu_max (0.0f, 0.96f - coat_width) * grazing);
+    coat_sky = mix (sky, hemi, gpu_smoothstep (0.02f, 0.5f, coat_width));
+    float rc = gpu_max (0.18f, coat_width);
+    float a2c = rc * rc * rc * rc;
+    coat_glint = coat * (0.04f + 0.96f * schlick) * 3.14159265f *
+                 ggx (nh, a2c) * smith (nl, nv, a2c) * nl;
+  }
+  float3 cloth = { 0.0f, 0.0f, 0.0f };
+  if (sheen > 0.001f) {
+    cloth = sheen * (0.35f * gpu_pow (gpu_max (1.0f - nv, 0.0f), 3.0f)) *
+            mix (albedo, float3 { 1.0f, 1.0f, 1.0f }, 0.4f) * diffuse;
+  }
+  float3 specular = rgb (frame.value.sun_specular) * direct;
+  float3 base = opacity * body + glint * specular;
+  float3 reflection = seen * (f_env * blurred * (1.0f - fc) + fc * coat_sky);
+  return rgba (base * (1.0f - fc) + coat_glint * specular + cloth + reflection,
+               gpu_clamp (f_env.y * (1.0f - fc) + fc, 0.0f, 1.0f));
 }
 
 inline GuidedOut enclosed_surface (const float3& relative,
@@ -529,15 +567,17 @@ inline GuidedOut enclosed_surface (const float3& relative,
   float3 sunlight =
     rgb (frame.value.sun_diffuse) * (direct * gpu_max (dot (n, sun), 0.0f));
   float3 fire = fire_light (frame.value.lamp, frame.value.lamp_color, world, n);
-  float3 lit = enclosed_material (frame,
-                                  albedo,
-                                  made.x,
-                                  rough,
-                                  n,
-                                  eye,
-                                  daylight + sunlight + fire,
-                                  direct,
-                                  aperture * 0.75f);
+  // The lining is opaque. Its coat channel already supplied the dampness.
+  float3 lit = rgb (material_light (frame,
+                                    albedo,
+                                    float4 { made.x, rough, 0.0f, 0.0f },
+                                    n,
+                                    eye,
+                                    daylight + sunlight + fire,
+                                    direct,
+                                    aperture * 0.75f,
+                                    1.0f,
+                                    0.0f));
   float3 light = mix (2.45f * albedo, lit + lamps, shading.x);
   float3 fogged = hazed (light,
                          world,

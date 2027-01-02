@@ -38,7 +38,7 @@ def prepare():
   signature = r'virtual ([^()]+?)\s+(\w+)\s*\(([^()]*)\)\s*(const)?'
   for result, name, args, const in re.findall(signature, ' '.join(header.split())):
     if name in ('info', 'capture_frame', 'capture_region', 'pass_timings',
-                'frame_progress', 'supports_temporal_denoise'):
+                'frame_progress', 'pipeline_revision', 'supports_temporal_denoise'):
       continue
     op = len(packets)
     types = [re.sub(r' \w+$', '', a.split(' =')[0].strip())

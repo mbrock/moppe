@@ -22,6 +22,7 @@
 #include <iostream>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 namespace moppe::nhal::world {
   static_assert (sizeof (core::FrameBlock) == sizeof (shaders::terrain::Frame));
@@ -706,13 +707,16 @@ namespace moppe::nhal::world {
   }
 
   void TerrainPass::update_gi (Texture canopy_closure) {
+    Device& device = m_frame.device ();
+    const auto revision = device.pipeline_revision (m_gi_bake);
+    if (std::exchange (m_gi_revision, revision) != revision)
+      mark_gi_dirty ();
     if (!m_have || !m_gi_dirty) {
       bake_near_canopy ();
       return;
     }
     ensure_terrain_gi ();
     m_frame.pause_dynamic_resolution ();
-    Device& device = m_frame.device ();
     const auto& p = m_params;
     const meters_t r_start =
       std::max ({ 1e-3f, p.scale[0], p.scale[2] }) * u::m;
@@ -758,9 +762,12 @@ namespace moppe::nhal::world {
   }
 
   void TerrainPass::bake_near_canopy () {
-    if (!m_near_canopy || !m_near_dirty || !m_sky_gi)
+    if (!m_near_canopy || !m_sky_gi)
       return;
     Device& device = m_frame.device ();
+    const auto revision = device.pipeline_revision (m_near_bake);
+    if (std::exchange (m_near_revision, revision) == revision && !m_near_dirty)
+      return;
     constexpr auto side = std::uint32_t (NearCanopy::side);
     if (!m_near_sky) {
       m_near_sky = device.create_texture ({ terrain_gi_size,
@@ -870,15 +877,16 @@ namespace moppe::nhal::world {
     if (!m_have || !use_terrain_cache ())
       return;
     ensure_terrain_cache ();
+    Device& device = m_frame.device ();
     const auto [strips, cold_fill] =
-      m_cache.update (plan (m_frame.params ().camera_pos));
+      m_cache.update (plan (m_frame.params ().camera_pos),
+                      device.pipeline_revision (m_cache_bake));
     if (strips.empty ())
       return;
 
     if (cold_fill)
       m_frame.pause_dynamic_resolution ();
 
-    Device& device = m_frame.device ();
     const Load load = cold_fill ? Load::discard : Load::load;
     RenderPassDesc pass;
     pass.label = "terrain material cache";

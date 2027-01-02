@@ -102,13 +102,18 @@ bright. Undo and wait for the next submission before comparing again.
 
 `FTLC N` means the compiler published the shaders. The game still needs to
 build the pipelines and submit a frame. Submission confirms neither GPU
-completion nor that a particular pass ran. A bake may only run at world
-load. For a change to both gameplay and shading, wait for the native
-`rendered revision` **and** shader `submitted frame` messages. The counters
-are independent. Either edit can fail while the other goes live.
+completion nor that a particular pass ran. For a change to both gameplay
+and shading, wait for the native `rendered revision` **and** shader
+`submitted frame` messages. The counters are independent. Either edit can
+fail while the other goes live.
 
-Repeat `--only` for related passes. Omit it to load every port. A shared
-header save rebuilds its dependants as one batch. On `Keeping last shaders`,
-fix the error and save again. Restart both processes for a host layout
-change. For shader-only runs, the [Vulkan guide](../tools/ftlc/README.md#live-shaders-on-vulkan)
-uses the ordinary Clang build and shows how to start another port.
+Repeat `--only` for related passes. Omit `--only present` to run all 236
+world stages through FTLC. A shared header save rebuilds its dependants
+as one batch. Editing `terrain_bake` repaints the ground on the next
+terrain update, even if the camera stays still. The horizon and near-canopy
+caches also refresh when their own shaders change.
+
+On `Keeping last shaders`, fix the error and save again. Restart both
+processes for a host layout change. For shader-only runs, the
+[Vulkan guide](../tools/ftlc/README.md#live-shaders-on-vulkan)
+uses the ordinary Clang build and shows how to check the whole library.

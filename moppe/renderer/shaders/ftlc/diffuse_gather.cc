@@ -1,10 +1,8 @@
+#include "bounce_lighting.hh"
 #include "diffuse_trace.hh"
-#include "world_text.hh"
 
 Screen diffuse_gather_vertex (unsigned index) {
-  float2 corner = fullscreen_corner (index);
-  float2 p = { corner.x, -corner.y };
-  return { { p.x, p.y, 0.0f, 1.0f }, p * 0.5f + 0.5f };
+  return fullscreen (index);
 }
 
 // Integrate both sides of a rotating axis. Each tap contributes only the
@@ -219,48 +217,6 @@ float4 terrain_bounce (Storage<float4, 5> cells,
     light = rgb (field) * weight;
   }
   return rgba (light, t);
-}
-
-// One shadow comparison from the dithered cascade, including the inset's
-// reduced receiver bias and the cloud field in absolute world space.
-float sun_lit_once (const Uniform<Frame, 0>& frame,
-                    const Depth2D<20>& map,
-                    const Sampler<51>& compare,
-                    Storage<float, 10> shade,
-                    const float3& world,
-                    float bias) {
-  float4 shadow = frame.value.shadow;
-  float4 window = frame.value.sun_detail;
-  float4 p = rgba (world - rgb (frame.value.camera_position), 1.0f);
-  float3 near_at = sun_map_coordinate (frame.value.sun_view * p);
-  float3 far_at = sun_map_coordinate (frame.value.sun_view_far * p);
-  float2 near_uv = swizzle (near_at, 0, 1);
-  float edge = cascade_edge (near_uv);
-  float dither = shadow_dither ((edge < 0.8f ? 8.0f : 1.0f) * world);
-  float near_weight =
-    (1.0f - gpu_smoothstep (0.86f, 0.96f, edge)) * inside_sun_map (near_at);
-  float near = near_weight > dither ? 1.0f : 0.0f;
-  float2 inset =
-    0.5f + (near_uv - swizzle (window, 0, 1)) * swizzle (window, 2, 3);
-  float detail = 1.0f - gpu_smoothstep (0.82f, 0.96f, cascade_edge (inset));
-  float fine = detail > dither ? near : 0.0f;
-  float far_edge = cascade_edge (swizzle (far_at, 0, 1));
-  float far_weight = (1.0f - gpu_smoothstep (0.75f, 0.97f, far_edge)) *
-                     inside_sun_map (far_at) *
-                     (shadow.w >= 1e-7f ? 1.0f : 0.0f);
-  float3 at = mix (far_at, near_at, near);
-  float2 uv = { 0.4f * (at.x + (1.0f - near)), at.y };
-  float2 tight = { 0.8f + 0.2f * inset.x, inset.y };
-  float scale = mix (
-    1.0f / gpu_max (1.0f, window.w), 1.0f, gpu_smoothstep (0.4f, 1.5f, bias));
-  float depth_bias = mix ((bias * 1.5f + 0.5f) * shadow.w,
-                          bias * shadow.z * mix (1.0f, scale, fine),
-                          near);
-  float tap =
-    gpu_compare (map, compare, mix (uv, tight, fine), at.z - depth_bias);
-  float cloud = cloud_lit (
-    shade, frame.value.cloud_shadow, world, rgb (frame.value.sun_direction));
-  return cloud * mix (1.0f, tap, shadow.x * mix (far_weight, 1.0f, near));
 }
 
 float3 mesh_outgoing (const Uniform<Frame, 0>& frame,

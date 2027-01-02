@@ -233,6 +233,7 @@ namespace moppe::nhal::world {
     Texture m_ground_light;
     Texture m_sky_gi, m_horizon_a, m_horizon_b;
     bool m_gi_dirty = false;
+    std::uint64_t m_gi_revision = 0, m_near_revision = 0;
     // The world's sky map with the near canopy's below it, and the
     // foliage it is swept from. Frames in flight keep theirs.
     Pipeline m_near_bake;

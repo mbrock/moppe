@@ -189,6 +189,12 @@ MOPPE_TEST (material_cache_fills_atlas_with_one_slot_per_ring) {
   }
   MOPPE_CHECK (std::ranges::all_of (filled, [] (bool b) { return b; }));
   MOPPE_CHECK (cache.update (eye).strips.empty ());
+  // A new bake shader repaints the world and all rings exactly once,
+  // even when the camera never moves.
+  const auto repaint = cache.update (eye, 7);
+  MOPPE_CHECK (repaint.cold_fill);
+  MOPPE_CHECK (repaint.strips.size () == (MaterialCache::rings + 1) * 3);
+  MOPPE_CHECK (cache.update (eye, 7).strips.empty ());
 }
 
 MOPPE_TEST (material_cache_blends_continuously_across_map_sizes) {

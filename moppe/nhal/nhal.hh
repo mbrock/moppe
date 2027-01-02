@@ -444,6 +444,11 @@ namespace moppe::nhal {
     create_render_pipeline (const RenderPipelineDesc& desc) = 0;
     virtual Pipeline
     create_compute_pipeline (const ComputePipelineDesc& desc) = 0;
+    // Cached draws can outlive a live edit. Changes only when this
+    // pipeline has actually been replaced, with its handle still valid.
+    virtual std::uint64_t pipeline_revision (Pipeline) {
+      return 0;
+    }
     virtual void destroy (Buffer buffer) = 0;
     virtual void destroy (Texture texture) = 0;
     virtual void destroy (Pipeline pipeline) = 0;

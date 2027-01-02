@@ -29,6 +29,16 @@ struct Draw {
   float4 class_;
 };
 
+// Cull and shade the transition at the same apparent crown width.
+inline float stand_start (float focal) {
+  return gpu_clamp ((4.2f / 10.2f) * focal, 338.0f, 660.0f);
+}
+
+inline float far_forest_handoff (float distance, float focal) {
+  float end = gpu_clamp ((4.2f / 6.15f) * focal, 550.0f, 1020.0f);
+  return gpu_smoothstep (stand_start (focal), end, distance);
+}
+
 // Each class starts at a candidate slot. Each visible tree takes six float4s.
 inline unsigned
 tree_start (Storage<unsigned, 4> candidates, float first, unsigned instance) {
