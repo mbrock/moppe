@@ -60,7 +60,7 @@ if $shaders; then
   fi
   flags+=(-DFTLC_LIVE_GPU "-I${SPIRV_HEADERS:-/usr/include}")
 elif [[ $FTLC_NATIVE == 1 ]]; then
-  revision=23edc1ab13921c7ed9af4d0631dc87bfba451d9a
+  revision=18ca033e27d213c040da5e1ac528d6c07c64c8e0
 else
   # FTLC_NATIVE=0 keeps the original Metal build for comparison.
   revision=a00807dc5620733fee04e3f9903dcdac073de6f8
