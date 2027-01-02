@@ -20,6 +20,7 @@
 #   hola-cove   the new common, the baths and the walk from the Caddy
 #   hola-scout, hola-trailer, hola-close  Scouting and earlier rolls
 #   play      on foot at the trailhead, no opening (the default)
+#   soccer    two keyboards' worth of hands, one pass and the last leaves
 #   toboggan  the banked turn and the jump onto the lake
 #   toboggan-trailer  three runs, from the berries to opening day
 #   rally     drive the gravel circuit with throttle alone
@@ -302,6 +303,15 @@ case $scene in
   hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival|hola-cove)
     exec bash "$root/film/hola" "$output" "${scene#hola-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
+  soccer)
+    stage MOPPE_OPENING=none MOPPE_HOME=sports MOPPE_HUD=none \
+          MOPPE_WEATHER=fair MOPPE_CLOCK=16.5 MOPPE_SEASON=autumn \
+          MOPPE_POINT=0 MOPPE_CUSTOMIZER=off
+    set -- --world-size 10 "$@"
+    control=('wait .3' 'down W' 'wait 1.7' 'tap Enter' 'down Up' 'wait 1.05' 'up Up'
+             'up W' 'wait .35' 'tap E' 'wait .78' 'tap Enter' 'wait .5'
+             'hold D .48' 'hold Left .48' 'wait 4')
+    : "${seconds:=9}" ;;
   toboggan|toboggan-trailer)
     if [[ $scene == toboggan-trailer ]]; then
       stage MOPPE_TOBOGGAN=trailer MOPPE_CLOCK=14

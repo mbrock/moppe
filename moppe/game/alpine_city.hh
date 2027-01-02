@@ -4,6 +4,7 @@
 #include <moppe/game/city_style.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/building_materials.hh>
 #include <moppe/terrain/site_earthworks.hh>
@@ -71,6 +72,16 @@ namespace moppe::game {
       return m_guest;
     }
     bool kick (position_t feet, direction_t heading);
+    bool partner_key (platform::Key key, bool down);
+    bool paired () const {
+      return m_pair.active;
+    }
+    bool autumn () const {
+      return m_pair.leaves > seconds_t {};
+    }
+    direction_t pitch_forward () const {
+      return -m_plots[*m_pitch].front;
+    }
     bool in_reach (position_t feet) const;
     int goals () const {
       return m_goals;
@@ -149,6 +160,8 @@ namespace moppe::game {
       folk_mac,
       folk_seated,
       folk_reader,
+      football,
+      leaf,
       items
     };
     struct Fixture {
@@ -210,6 +223,13 @@ namespace moppe::game {
       radians_t facing {};
       seconds_t kickoff = 4.f * u::s, reaction {}, touch {};
     } m_rival;
+    struct Pair {
+      bool active = false;
+      bool left = false, right = false, up = false, down = false;
+      seconds_t first {}, second {}, leaves {};
+      enum Boot { none, player, alex } passer = none;
+      bool shot = false;
+    } m_pair;
     int m_goals = 0, m_conceded = 0;
     seconds_t m_goal_time {};
     std::vector<mov::Trunk> m_colliders;

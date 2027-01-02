@@ -10,6 +10,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/riga_fx.hh>
 #include <moppe/game/weather_roofs.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/indoor_view.hh>
@@ -816,6 +817,7 @@ namespace moppe {
       const auto* chat =
         logic ().m_on_moon ? nullptr : m_places.city.conversation ();
       std::string sports;
+      bool pitch = false;
       if (!logic ().m_on_moon && logic ().m_doing == Doing::on_foot ()) {
         const auto& walker = session ().walker ();
         const auto room = m_places.city.room (walker.position ());
@@ -828,14 +830,17 @@ namespace moppe {
           sports = m_places.city.hotel_hint (room);
         else if (room == AlpineCity::Room::skatepark)
           sports = "E   Ride skateboard";
-        else if (room == AlpineCity::Room::pitch)
-          sports = (m_places.city.goal_for_player () ? "Goal!   /   You "
-                    : m_places.city.scored ()        ? "Alex scores!   /   You "
-                    : m_places.city.in_reach (walker.position ())
-                      ? "Aim at teal · Click or E   /   You "
-                      : "Attack teal   /   You ") +
-                   std::to_string (m_places.city.goals ()) + " : " +
-                   std::to_string (m_places.city.conceded ()) + " Alex";
+        else if (room == AlpineCity::Room::pitch && !m_heads_up.hud.hidden () &&
+                 !m_places.city.autumn ()) {
+          pitch = true;
+          const auto& city = m_places.city;
+          const auto score = std::to_string (city.goals ()) + " : " +
+                             std::to_string (city.conceded ());
+          sports = platform::touch_controls () ? score
+                   : city.paired ()
+                     ? "WASD   E       +       Arrows   Enter"
+                     : "E      " + score + "      + Alex   Enter";
+        }
         if (!sports.empty ())
           chat = sports.c_str ();
       }
@@ -875,6 +880,27 @@ namespace moppe {
                         danger ? DisplayColor (.16f, .035f, .015f)
                                : DisplayColor (.06f, .19f, .14f),
                         .94f);
+        if (pitch && !danger) {
+          for (int side : { -1, 1 }) {
+            const auto cx = x + side * 8.7f * size;
+            const auto coat = side > 0 ? DisplayColor (1.f, .7f, .16f)
+                                       : DisplayColor (.98f, .29f, .13f);
+            glare.add_line (cx,
+                            at - .34f * size,
+                            cx + .1f,
+                            at - .34f * size,
+                            .27f * size,
+                            coat,
+                            1.f);
+            glare.add_line (cx - .21f * size,
+                            at + .34f * size,
+                            cx + .21f * size,
+                            at + .34f * size,
+                            .29f * size,
+                            coat,
+                            1.f);
+          }
+        }
         if (!danger && !chat && m_meal != Meal::finished) {
           const auto cx = x - 6.8f * size;
           const auto dot =

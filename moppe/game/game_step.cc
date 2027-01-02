@@ -246,6 +246,12 @@ namespace moppe::game {
                          plan.in_field () &&
                          !session ().logic ().m_camp.resting;
     InputFrame input = m_live_input.take_frame (dt, walking);
+    if (walking && m_places.city.paired ()) {
+      // Both players use the same fixed sideline axes.
+      input.look_yaw = yaw_between (session ().walker ().heading (),
+                                    m_places.city.pitch_forward ());
+      input.look_pitch = {};
+    }
     if (using_spyglass ()) {
       input.look_pitch *= .2f;
       input.look_yaw *= .2f;

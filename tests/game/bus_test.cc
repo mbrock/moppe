@@ -173,6 +173,52 @@ MOPPE_TEST (station_streets_follow_the_dry_terraces_across_the_world_seam) {
           1.f * u::s / 60, country.ground (), sideline, 12.f * u::h, {}, true);
       MOPPE_CHECK (city.goals () == 1 && city.conceded () == 1);
       MOPPE_CHECK (city.scored () && !city.goal_for_player ());
+      using platform::Key;
+      const auto play = [&] (int frames) {
+        for (int i = 0; i < frames; ++i)
+          city.step (
+            1.f * u::s / 60, country.ground (), feet, 12.f * u::h, {}, true);
+      };
+      play (90);
+      MOPPE_CHECK (!city.partner_key (Key::Left, true));
+      MOPPE_CHECK (city.partner_key (Key::Enter, true));
+      // Run Alex into the centre, then leave the keyboard alone. The AI
+      // would have tackled and scored by now.
+      city.partner_key (Key::Up, true);
+      play (48);
+      city.partner_key (Key::Up, false);
+      city.partner_key (Key::Left, true);
+      play (54);
+      city.partner_key (Key::Left, false);
+      play (420);
+      MOPPE_CHECK (city.paired () && city.in_reach (feet) &&
+                   city.conceded () == 1);
+      city.partner_key (Key::Enter, true);
+      play (10);
+      MOPPE_CHECK (!city.autumn () && city.kick (feet, across));
+      play (45);
+      MOPPE_CHECK (city.goals () == 2 && city.autumn ());
+      play (330);
+      MOPPE_CHECK (!city.autumn () && city.in_reach (feet));
+      // Reverse the roles across four metres. An early request expires;
+      // a second one just before the ball gets there should connect.
+      city.partner_key (Key::Right, true);
+      play (54);
+      city.partner_key (Key::Right, false);
+      MOPPE_CHECK (city.kick (feet, across));
+      city.partner_key (Key::Enter, true);
+      play (21);
+      MOPPE_CHECK (!city.in_reach (feet) && !city.scored ());
+      city.partner_key (Key::Enter, true);
+      play (30);
+      MOPPE_CHECK (city.goals () == 3 && city.autumn ());
+      city.step (1.f * u::s / 60,
+                 country.ground (),
+                 at_height (hall->pavement, y_of (feet)),
+                 12.f * u::h,
+                 {},
+                 true);
+      MOPPE_CHECK (!city.paired () && !city.autumn ());
     }
   }
 }

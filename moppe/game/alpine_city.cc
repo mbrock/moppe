@@ -5,6 +5,7 @@
 #include <moppe/game/city_model.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/soccer_model.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/world_ground.hh>
@@ -256,6 +257,7 @@ namespace moppe::game {
     m_ball_x = m_ball_z = {};
     m_roll_x = m_roll_z = {};
     m_rival = {};
+    m_pair = {};
     m_goals = m_conceded = 0;
     m_goal_time = {};
     m_blocks.clear ();
@@ -1044,6 +1046,10 @@ namespace moppe::game {
                                         direction_t heading) const {
     const auto& hall = m_plots[*m_pitch];
     const auto at = terrain::nearest_image (hall.at, feet, m_period);
+    if (paired ())
+      return at_height (moppe::plan (at) +
+                          moppe::plan (along (hall.front, 4.35f * u::m)),
+                        y_of (at) + 6.f * u::m);
     const auto left = unit_direction (
       cross (direction_value (quarters::up), direction_value (hall.front)));
     // Clip the chase arm against the four outer walls, never the open
@@ -1213,7 +1219,51 @@ namespace moppe::game {
     return hypot (dx, dz) <= 1.35f * u::m && abs (y_of (delta)) <= .65f * u::m;
   }
 
+  namespace {
+    constexpr auto pass_buffer = .28f * u::s;
+    constexpr auto leaf_time = 5.f * u::s;
+  }
+
+  bool AlpineCity::partner_key (platform::Key key, bool down) {
+    using platform::Key;
+    if (!paired ()) {
+      if (!m_pitch || key != Key::Enter || !down)
+        return false;
+      m_pair.active = true;
+      return true;
+    }
+    switch (key) {
+    case Key::Backspace:
+      if (down)
+        m_pair = {};
+      break;
+    case Key::Left:
+      m_pair.left = down;
+      break;
+    case Key::Right:
+      m_pair.right = down;
+      break;
+    case Key::Up:
+      m_pair.up = down;
+      break;
+    case Key::Down:
+      m_pair.down = down;
+      break;
+    case Key::Enter:
+      if (down && !scored ())
+        m_pair.second = pass_buffer;
+      break;
+    default:
+      return false;
+    }
+    return true;
+  }
+
   bool AlpineCity::kick (position_t feet, direction_t heading) {
+    if (paired () && !scored () && room (feet) == Room::pitch) {
+      m_pair.first = pass_buffer;
+      return true;
+    }
     if (!in_reach (feet))
       return false;
     const auto& hall = m_plots[*m_pitch];
@@ -1284,7 +1334,68 @@ namespace moppe::game {
     on_foot = on_foot && where == Room::outside;
     auto& rival = m_rival;
     rival.speed = {};
-    if (where == Room::pitch && !scored () && dt > seconds_t {}) {
+    if (where != Room::pitch)
+      m_pair = {};
+    if (paired () && dt > seconds_t {}) {
+      auto& pair = m_pair;
+      pair.leaves = std::max (seconds_t {}, pair.leaves - dt);
+      const auto x = pair.right - pair.left, z = pair.down - pair.up;
+      if (x || z) {
+        const auto stride =
+          3.6f * u::m / u::s * dt / std::hypot (float (x), float (z));
+        const auto tx =
+          std::clamp (rival.x + stride * x, -5.f * u::m, 5.f * u::m);
+        const auto tz =
+          std::clamp (rival.z + stride * z, -3.4f * u::m, 3.4f * u::m);
+        const auto travel = hypot (tx - rival.x, tz - rival.z);
+        rival.speed = travel / dt;
+        rival.travel += travel;
+        rival.x = tx;
+        rival.z = tz;
+        rival.facing = std::atan2 (float (z), -float (x)) * u::rad;
+      } else
+        rival.facing = std::atan2 (meters_value (m_ball_z - rival.z),
+                                   meters_value (rival.x - m_ball_x)) *
+                       u::rad;
+
+      const auto& hall = m_plots[*m_pitch];
+      const auto left = unit_direction (
+        cross (direction_value (quarters::up), direction_value (hall.front)));
+      const auto delta =
+        terrain::nearest_image (traveller, hall.at, m_period) - hall.at;
+      const meters_t px = quantity_cast<isq::length> (dot (delta, left));
+      const meters_t pz = quantity_cast<isq::length> (dot (delta, hall.front));
+      const auto a = hypot (px - m_ball_x, pz - m_ball_z);
+      const auto b = hypot (rival.x - m_ball_x, rival.z - m_ball_z);
+      // A soft trap leaves time to look up. Either boot can start the
+      // move; the other gets the finish, even on a first-time volley.
+      if (!pair.shot && ((pair.passer == Pair::player && b < .85f * u::m) ||
+                         (pair.passer == Pair::alex && a < .85f * u::m)))
+        m_roll_x = m_roll_z = {};
+      const bool first = pair.first > seconds_t {} && a <= 1.35f * u::m;
+      const bool second = pair.second > seconds_t {} && b <= 1.35f * u::m;
+      if (!scored () && (first || second)) {
+        const bool you = first && (!second || a <= b);
+        const auto boot = you ? Pair::player : Pair::alex;
+        pair.shot = pair.passer != Pair::none && pair.passer != boot;
+        const auto dx = (pair.shot ? 5.6f * u::m
+                         : you     ? rival.x
+                                   : px) -
+                        m_ball_x;
+        const auto dz = (pair.shot ? meters_t {}
+                         : you     ? rival.z
+                                   : pz) -
+                        m_ball_z;
+        const auto rate = (pair.shot ? 11.f : 8.f) * u::m / u::s /
+                          std::max (.01f * u::m, hypot (dx, dz));
+        m_roll_x = dx * rate;
+        m_roll_z = dz * rate;
+        pair.passer = boot;
+        (you ? pair.first : pair.second) = {};
+      }
+      pair.first = std::max (seconds_t {}, pair.first - dt);
+      pair.second = std::max (seconds_t {}, pair.second - dt);
+    } else if (where == Room::pitch && !scored () && dt > seconds_t {}) {
       const auto& hall = m_plots[*m_pitch];
       const auto left = unit_direction (
         cross (direction_value (quarters::up), direction_value (hall.front)));
@@ -1351,7 +1462,10 @@ namespace moppe::game {
       m_goal_time -= dt;
       if (!scored ()) {
         m_ball_x = m_ball_z = {};
-        rival = {};
+        if (!paired ())
+          rival = {};
+        m_pair.passer = Pair::none;
+        m_pair.shot = false;
       }
     } else if (m_roll_x != speed_t {} || m_roll_z != speed_t {}) {
       const auto advance = [dt] (meters_t& p, speed_t& v, meters_t limit) {
@@ -1367,7 +1481,9 @@ namespace moppe::game {
       };
       advance (m_ball_z, m_roll_z, 3.55f * u::m);
       if (advance (m_ball_x, m_roll_x, 5.5f * u::m) &&
-          abs (m_ball_z) < .98f * u::m) {
+          abs (m_ball_z) < .98f * u::m && (!paired () || m_pair.shot)) {
+        if (paired () && m_ball_x > meters_t {})
+          m_pair.leaves = leaf_time;
         if (m_ball_x > meters_t {})
           ++m_goals;
         else
@@ -1565,14 +1681,17 @@ namespace moppe::game {
       if ((at - eye).magnitude () < 38.f * u::m) {
         const auto model =
           model_mesh::body_frame (at, hall.front, quarters::up);
+        const auto amber =
+          std::sin (std::numbers::pi_v<float> *
+                    (m_pair.leaves / leaf_time).numerical_value_in (one));
         for (int x : { -3, 3, 11, 17 })
           lights.add (
             { .source = position (model.transform_point (Vec3 (x, 5.7f, 0))),
               .axis = -quarters::up,
               .reach = 10.f * u::m,
-              .color = { 1.f, .94f, .84f },
+              .color = { 1.f, .94f - .42f * amber, .84f - .7f * amber },
               .shape = render::LocalLight::Shape::pendant,
-              .intensity = 5.f * scale_factor[one],
+              .intensity = (5.f + 10.f * amber) * scale_factor[one],
               .lens = false });
       }
     }
@@ -1690,7 +1809,8 @@ namespace moppe::game {
         dl.push ();
         dl.mult (model);
         dl.translate (displacement (m_ball_x, .19f * u::m, m_ball_z));
-        if (player && !player->boarding () && in_reach (player->position ())) {
+        if (!paired () && player && !player->boarding () &&
+            in_reach (player->position ())) {
           const auto f = direction_value (hall.front);
           const auto heading = direction_value (player->heading ());
           const auto dx =
@@ -1708,22 +1828,50 @@ namespace moppe::game {
             dl.pop ();
           }
         }
-        dl.rotate (meters_value (m_ball_x) * -9.f * u::rad, 0, 0, 1);
-        dl.rotate (meters_value (m_ball_z) * 9.f * u::rad, 1, 0, 0);
-        dl.color (1, .95f, .85f);
-        dl.sphere (.11f * u::m, 16, 10);
-        dl.color (.06f, .1f, .15f);
-        for (int i = 0; i < 3; ++i)
-          for (int side : { -1, 1 }) {
-            dl.push ();
-            const auto offset = side * .085f * u::m;
-            dl.translate (displacement (i == 0 ? offset : meters_t {},
-                                        i == 1 ? offset : meters_t {},
-                                        i == 2 ? offset : meters_t {}));
-            dl.sphere (.036f * u::m, 8, 6);
-            dl.pop ();
-          }
         dl.pop ();
+        if (m_items[football])
+          r.draw_mesh (
+            *m_items[football],
+            model *
+              Mat4::translation (
+                { meters_value (m_ball_x), .19f, meters_value (m_ball_z) }) *
+              Mat4::rotation (meters_value (m_ball_x) * -9.f * u::rad,
+                              { 0, 0, 1 }) *
+              Mat4::rotation (meters_value (m_ball_z) * 9.f * u::rad,
+                              { 1, 0, 0 }));
+        if (autumn () && m_items[leaf]) {
+          // A draught from the door turns the leaves once before they land.
+          const auto age = leaf_time - m_pair.leaves;
+          for (int i = 0; i < 88; ++i) {
+            const auto t = age - (i * 17 % 43) * .027f * u::s;
+            if (t <= seconds_t {})
+              continue;
+            const auto duration = (2.7f + (i % 9) * .11f) * u::s;
+            const auto fall = std::min (t, duration);
+            const auto phase = i * 2.4f * u::rad + fall * (3.f * u::rad / u::s);
+            const auto size =
+              smoothstep (0.f, .3f, seconds_value (t)) *
+              smoothstep (0.f, .6f, seconds_value (m_pair.leaves));
+            const meters_t height =
+              (duration - fall) * (4.6f * u::m / duration);
+            const auto sway = std::sin (radians_value (phase));
+            const auto p =
+              displacement (((i * 37 % 89) * .125f - 6.f + .4f * sway) * u::m +
+                              .35f * u::m / u::s * fall,
+                            .104f * u::m + height,
+                            ((i * 13 % 71) * .092f - 3.f +
+                             .4f * std::cos (radians_value (phase))) *
+                              u::m);
+            r.draw_mesh (
+              *m_items[leaf],
+              model * Mat4::translation (displacement_value (p)) *
+                Mat4::rotation (phase, { 0, 1, 0 }) *
+                Mat4::rotation (sway * std::min (meters_value (height), 1.f) *
+                                  u::rad,
+                                { 1, 0, 0 }) *
+                Mat4::scaling ({ size, size, size }));
+          }
+        }
       }
     }
     for (const auto& block : m_blocks) {
@@ -1873,7 +2021,8 @@ namespace moppe::game {
       city_model::fountain,    city_model::cafe,        city_model::planter,
       city_model::kiosk,       city_model::bicycle,     city_model::folk_coat,
       city_model::folk_dress,  city_model::folk_jacket, city_model::folk_mac,
-      city_model::folk_seated, city_model::folk_reader,
+      city_model::folk_seated, city_model::folk_reader, soccer_model::football,
+      soccer_model::leaf,
     };
     static_assert (std::size (meshes) == items);
     for (std::size_t i = 0; i < items; ++i)

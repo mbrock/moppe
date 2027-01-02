@@ -1822,6 +1822,9 @@ namespace moppe {
       // The desktop host owns push-to-talk. Don't also cycle the camera.
       if (k == Key::F5 && platform::voice && m_company.link)
         return;
+      // A menu opened during a run must not swallow Alex's release.
+      if (!pad && !down && m_places.city.paired ())
+        m_places.city.partner_key (k, false);
       if (k == Key::O && !down) {
         m_live_input.key (k, false);
         m_sun_focus = {};
@@ -2128,6 +2131,14 @@ namespace moppe {
                         !logic ().m_camp.resting && !logic ().m_sauna.busy () &&
                         !m_point.gripping && !m_point.pending_grab &&
                         !session ().carry.carried_by;
+      if (down && !pad && free && !logic ().m_on_moon &&
+          (m_places.city.paired () || k == Key::Enter) &&
+          m_places.city.room (session ().walker ().position ()) ==
+            AlpineCity::Room::pitch &&
+          m_places.city.partner_key (k, down)) {
+        m_live_input.clear_arrows ();
+        return;
+      }
       if (free && k == Key::E && !logic ().m_on_moon) {
         if (logic ().m_cable.action != CableCar::none) {
           if (down)
@@ -2765,6 +2776,9 @@ namespace moppe {
           lens.forward = unit_direction (
             normalized (position_value (target) -
                         position_value (lens.position) + ahead * 1.2f));
+          if (room == AlpineCity::Room::pitch && m_places.city.paired ())
+            lens.forward = unit_direction (normalized (
+              direction_value (m_places.city.pitch_forward ()) * .68f - up));
         }
         lens.view =
           Mat4::look_at (Vec3 (), direction_value (lens.forward), up) *
